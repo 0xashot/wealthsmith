@@ -27,6 +27,7 @@ import {
   kaminoLendStaticAccounts,
   verifyKaminoLendInstructions,
   verifyKaminoLendTransaction,
+  LEND_WITHDRAW_ALL,
   type LendActionKind,
   type LendInstruction,
 } from "../../suggestions/lendExecution/kaminoLendVerification";
@@ -36,6 +37,12 @@ export const KAMINO_TRANSACTIONS_API_BASE = "https://api.kamino.finance/ktx/klen
 /** Priority fee we attach, in micro-lamports per compute unit. Kamino's limit is 1,000,000 units, so this is 0.00001 SOL. */
 export const KAMINO_LEND_COMPUTE_UNIT_PRICE = 10_000;
 export const KAMINO_LEND_REQUEST_TIMEOUT_MS = 12_000;
+/**
+ * How "everything" is asked of Kamino: u64::MAX expressed in USDC's 6 decimals. Kamino turns it into
+ * a receipt amount of exactly u64::MAX — the program's "all of it" — which the rule set then requires.
+ * Verified against the live API 2026-11-28.
+ */
+export const KAMINO_WITHDRAW_ALL_AMOUNT = "18446744073709.551615" as const;
 /** A Solana transaction is at most 1232 bytes on the wire. */
 export const SOLANA_MAX_TRANSACTION_BYTES = 1232;
 const MAX_INSTRUCTIONS = 16;
@@ -53,7 +60,7 @@ export interface KaminoLendBuildRpc {
 export interface KaminoLendBuildRequest {
   kind: LendActionKind;
   walletPublicKey: string;
-  /** USDC, raw (6 decimals). */
+  /** USDC, raw (6 decimals) — or "all" for a withdrawal of the whole position. */
   amountRaw: string;
 }
 
@@ -119,9 +126,10 @@ function maskKey(used: Set<string>): PublicKey {
 export async function buildKaminoLendTransaction(request: KaminoLendBuildRequest, ctx: KaminoLendBuildContext): Promise<KaminoLendBuildResult> {
   const now = ctx.now ?? Date.now;
   const fetchImpl = ctx.fetchImpl ?? fetch;
-  const amount = rawToDecimalString(request.amountRaw, POSITION_IDENTITY.liquidityDecimals);
+  const withdrawAll = request.kind === "withdraw" && request.amountRaw === LEND_WITHDRAW_ALL;
+  const amount = withdrawAll ? KAMINO_WITHDRAW_ALL_AMOUNT : rawToDecimalString(request.amountRaw, POSITION_IDENTITY.liquidityDecimals);
   const staticAccounts = kaminoLendStaticAccounts(request.walletPublicKey);
-  if (amount == null || staticAccounts == null || !/^[1-9][0-9]*$/.test(request.amountRaw)) return unavailable("invalid_request");
+  if (amount == null || staticAccounts == null || (!withdrawAll && !/^[1-9][0-9]*$/.test(request.amountRaw))) return unavailable("invalid_request");
 
   // 1. Ask Kamino for the instructions. Market and reserve are ours, not the caller's.
   let status: number;

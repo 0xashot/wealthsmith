@@ -13,7 +13,7 @@ export const LEND_EXECUTION_CONTRACT_VERSION = "lend_execution_contract_1.0.0" a
 export interface LendExecutionRequest {
   actionId: string;
   kind: LendActionKind;
-  /** USDC, raw (6 decimals). */
+  /** USDC, raw (6 decimals) — or "all" (LEND_WITHDRAW_ALL) for a withdrawal of the whole position. */
   amountRaw: string;
   walletPublicKey: string;
 }
@@ -25,16 +25,22 @@ export interface LendExecutionTerms {
   assetSymbol: "USDC";
   assetMint: string;
   assetDecimals: 6;
-  /** What was asked for. */
+  /** What was asked for. For a withdrawal of everything: what the simulation saw arrive. */
   amountRaw: string;
   amountTokens: string;
+  /** True for a withdrawal of the whole position. */
+  withdrawAll: boolean;
   /** True when this transaction also opens the wallet's Kamino account (a first deposit). */
   firstTimeSetup: boolean;
   /** All the SOL the simulation saw leave the wallet: networkFeeLamports + accountRentLamports. */
   solCostLamports: string;
   /** The network fee, read from the transaction's own compute budget. */
   networkFeeLamports: string;
-  /** SOL locked as rent for accounts this transaction opens — the Kamino account on a first deposit. "0" otherwise, almost always. */
+  /**
+   * SOL locked as rent for accounts this transaction opens — the Kamino account on a first deposit.
+   * "0" otherwise, almost always. NEGATIVE on a withdrawal of everything: that closes the wallet's
+   * Kamino account and its rent is returned.
+   */
   accountRentLamports: string;
 }
 
@@ -78,6 +84,13 @@ export const LEND_MAX_SOL_COST_LAMPORTS = {
   firstTimeSetup: 60_000_000n,
 } as const;
 
+/**
+ * The most SOL that may ARRIVE with a withdrawal of everything. Emptying the position closes the
+ * wallet's Kamino account and its rent comes back — measured 2026-11-28: 0.02416512 SOL. Nothing
+ * else may ever bring SOL in.
+ */
+export const LEND_MAX_RENT_REFUND_LAMPORTS = 60_000_000n;
+
 /** A deposit may take this many raw units LESS than asked (rounding in the user's favour). Never more. */
 export const LEND_DEPOSIT_ROUNDING_RAW = 2n;
 
@@ -89,23 +102,29 @@ export type LendEffectFailure = "asset_delta_mismatch" | "sol_cost_too_high";
 /**
  * PURE. `assetDeltaRaw` is the signed change of the wallet's USDC; `solCostLamports` the SOL that left it.
  *   deposit  — takes the amount shown or up to LEND_DEPOSIT_ROUNDING_RAW less. Never more.
- *   withdraw — arrives within LEND_WITHDRAW_TOLERANCE_BPS (+2 raw) of the amount asked for.
- *   SOL      — between zero and the ceiling for this kind of transaction.
+ *   withdraw — arrives within LEND_WITHDRAW_TOLERANCE_BPS (+2 raw) of the amount asked for;
+ *              a withdrawal of EVERYTHING (`all`) has no amount to compare with — USDC must arrive.
+ *   SOL      — between zero and the ceiling for this kind of transaction. The one exception: a withdrawal
+ *              of everything may bring SOL IN (the closed Kamino account's rent), up to its own ceiling.
  */
 export function judgeLendEffect(
-  params: { kind: "deposit" | "withdraw"; amountRaw: bigint; firstTimeSetup: boolean },
+  params: { kind: "deposit" | "withdraw"; amountRaw: bigint; firstTimeSetup: boolean; all?: boolean },
   assetDeltaRaw: bigint,
   solCostLamports: bigint,
 ): LendEffectFailure | null {
   if (params.kind === "deposit") {
     const taken = -assetDeltaRaw;
     if (taken > params.amountRaw || taken < params.amountRaw - LEND_DEPOSIT_ROUNDING_RAW) return "asset_delta_mismatch";
+  } else if (params.all === true) {
+    if (assetDeltaRaw <= 0n) return "asset_delta_mismatch";
   } else {
     const band = (params.amountRaw * LEND_WITHDRAW_TOLERANCE_BPS) / 10_000n + 2n;
     if (assetDeltaRaw < params.amountRaw - band || assetDeltaRaw > params.amountRaw + band) return "asset_delta_mismatch";
   }
   const ceiling = params.firstTimeSetup ? LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup : LEND_MAX_SOL_COST_LAMPORTS.ordinary;
-  // SOL may never ARRIVE from moving USDC either — a negative cost is as wrong as a large one.
-  if (solCostLamports < 0n || solCostLamports > ceiling) return "sol_cost_too_high";
+  // SOL may never ARRIVE from moving USDC — a negative cost is as wrong as a large one — except the
+  // rent of the Kamino account that a withdrawal of everything closes.
+  const floor = params.kind === "withdraw" && params.all === true ? -LEND_MAX_RENT_REFUND_LAMPORTS : 0n;
+  if (solCostLamports < floor || solCostLamports > ceiling) return "sol_cost_too_high";
   return null;
 }

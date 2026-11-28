@@ -24,8 +24,9 @@ import {
   type LendInstruction,
   type LendStructuralResult,
 } from "../lendExecution/kaminoLendVerification";
-import { rawToDecimalString } from "../lendExecution/lendExecutionContracts";
+import { LEND_MAX_RENT_REFUND_LAMPORTS, judgeLendEffect, rawToDecimalString } from "../lendExecution/lendExecutionContracts";
 import {
+  KAMINO_WITHDRAW_ALL_AMOUNT,
   KAMINO_LEND_COMPUTE_UNIT_PRICE,
   KAMINO_TRANSACTIONS_API_BASE,
   SOLANA_MAX_TRANSACTION_BYTES,
@@ -38,6 +39,7 @@ import { LEND_EXECUTION_ENABLED_KEY, createLendExecuteHandler } from "../../serv
 import {
   REAL_KAMINO_DEPOSIT_EXISTING,
   REAL_KAMINO_DEPOSIT_FIRST_TIME,
+  REAL_KAMINO_WITHDRAW_ALL,
   REAL_KAMINO_WITHDRAW_EXISTING,
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
@@ -97,7 +99,7 @@ function rpcStub(set: RealKaminoInstructionSet, over: Partial<KaminoLendBuildRpc
     getLatestBlockhash: async () => ({ blockhash: BLOCKHASH, lastValidBlockHeight: 1234 }),
     getLookupTable: async (address) => (address === set.lookupTable.address ? { addresses: set.lookupTable.addresses } : null),
     getBalances: async () => ({ lamports: 1_000_000_000n, tokenRaw: 50_000_000n }),
-    simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n + (set.kind === "deposit" ? -BigInt(set.amountRaw) : BigInt(set.amountRaw)) }),
+    simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n + (set.amountRaw === "all" ? 15_496_370_000n : set.kind === "deposit" ? -BigInt(set.amountRaw) : BigInt(set.amountRaw)) }),
     ...over,
   };
 }
@@ -264,7 +266,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       j("withdraw", 10_010_003n, 15_000n) === "asset_delta_mismatch" && j("withdraw", 9_989_997n, 15_000n) === "asset_delta_mismatch" && j("withdraw", -10_000_000n, 15_000n) === "asset_delta_mismatch" &&
       j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary) === "ok" && j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary + 1n) === "sol_cost_too_high" &&
       j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary + 1n, true) === "ok" && j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup + 1n, true) === "sol_cost_too_high" &&
-      j("deposit", -10_000_000n, -1n) === "sol_cost_too_high";
+      j("deposit", -10_000_000n, -1n) === "sol_cost_too_high" && j("withdraw", 10_000_000n, -1n) === "sol_cost_too_high" &&
+      // SOL may ARRIVE only with a withdrawal of everything (the closed Kamino account's rent), and only so much of it.
+      (() => {
+        const all = (tokenDelta: bigint, solCost: bigint) => judgeLendEffect({ kind: "withdraw", amountRaw: 0n, firstTimeSetup: false, all: true }, tokenDelta, solCost);
+        return all(15_496_522_440n, -24_150_120n) === null && all(15_496_522_440n, 15_000n) === null && all(15_496_522_440n, -LEND_MAX_RENT_REFUND_LAMPORTS) === null &&
+          all(15_496_522_440n, -LEND_MAX_RENT_REFUND_LAMPORTS - 1n) === "sol_cost_too_high" && all(0n, -24_150_120n) === "asset_delta_mismatch" && all(-1n, 15_000n) === "asset_delta_mismatch" &&
+          judgeLendEffect({ kind: "deposit", amountRaw: 10_000_000n, firstTimeSetup: false, all: true }, -10_000_000n, -24_150_120n) === "sol_cost_too_high";
+      })();
   })(), "value judgement");
 
   const set = REAL_KAMINO_DEPOSIT_EXISTING;
@@ -512,6 +521,54 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /\{header\.back !== "hidden" && \(\s*<button type="button" className="review-modal__back" onClick=\{back\} disabled=\{header\.back === "disabled"\}/.test(modal) &&
       /\.review-modal__back:disabled \{\s*color: var\(--color-text-disabled\);\s*cursor: not-allowed;\s*\}/.test(css);
   })(), "back control");
+
+  add("KL-27: WITHDRAW EVERYTHING — asked of Kamino by its own maximum, required on chain as the program's own sentinel, and stated as what the simulation saw arrive", await (async () => {
+    const A = REAL_KAMINO_WITHDRAW_ALL;
+    const all = normalize(A);
+    const v = (ixs: LendInstruction[], amountRaw: string, kind: "deposit" | "withdraw" = "withdraw") => reason(verifyKaminoLendInstructions(ixs, { kind, walletPublicKey: A.wallet, amountRaw }));
+    const index = actionIndex(all);
+    const nearlyAll = withIx(all, index, (ix) => { ix.data.set(u64(18_446_744_073_709_551_614n), 8); return ix; });
+    const structural = v(all, "all") === "ok" &&
+      v(all, "1000000000000") === "amount_out_of_bounds" && // the sentinel under a stated amount: far above any bound
+      v(wd, "all") === "amount_mismatch" && // a partial withdrawal is not "everything"
+      v(nearlyAll, "all") === "amount_mismatch" && // only the exact sentinel, never "a very large number"
+      v(dep, "all", "deposit") === "amount_mismatch" && v(all, "ALL") === "amount_mismatch";
+    // The builder asks Kamino with its maximum, and what it compiles passes the app's check as "all" only.
+    const kamino = kaminoStub(A);
+    const built = await buildKaminoLendTransaction({ kind: "withdraw", walletPublicKey: A.wallet, amountRaw: "all" }, { rpc: rpcStub(A), fetchImpl: kamino.fetchImpl, now: () => NOW });
+    const builder = built.kind === "built" && kamino.calls[0].body.amount === KAMINO_WITHDRAW_ALL_AMOUNT && KAMINO_WITHDRAW_ALL_AMOUNT === "18446744073709.551615" &&
+      verifyKaminoLendTransaction(built.unsignedTransaction, { kind: "withdraw", walletPublicKey: A.wallet, amountRaw: "all" }).ok &&
+      reason(verifyKaminoLendTransaction(built.unsignedTransaction, { kind: "withdraw", walletPublicKey: A.wallet, amountRaw: "15496370000" })) === "amount_out_of_bounds";
+    const depositAll = await buildKaminoLendTransaction({ kind: "deposit", walletPublicKey: A.wallet, amountRaw: "all" }, { rpc: rpcStub(set), fetchImpl: kaminoStub(set).fetchImpl });
+    // The route: "all" is a withdrawal; the plan states the simulated figure and says it is everything.
+    const h = handlerWith({}, on, A);
+    const res = await h.handler({ method: "POST", body: { actionId: "lend:all", kind: "withdraw", amountRaw: "all", walletPublicKey: A.wallet } });
+    const refused = await h.handler({ method: "POST", body: { actionId: "lend:all", kind: "deposit", amountRaw: "all", walletPublicKey: A.wallet } });
+    const nothingCame = await handlerWith({ simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n }) }, on, A)
+      .handler({ method: "POST", body: { actionId: "lend:all", kind: "withdraw", amountRaw: "all", walletPublicKey: A.wallet } });
+    if (res.status !== 200) return false;
+    const plan = res.body;
+    const ctx = { kind: "withdraw" as const, amountRaw: "all", walletPublicKey: A.wallet, nowMs: NOW };
+    const r = (p2: LendExecutionPlan, c = ctx) => { const x = resolveLendPlan({ ok: true, plan: p2 }, c); return x.ok ? "ok" : x.failure; };
+    // As measured live: emptying the position closes the Kamino account and its rent comes back.
+    const refundRes = await handlerWith({ simulate: async () => ({ err: null, lamports: 1_000_000_000n + 24_150_120n, tokenRaw: 50_000_000n + 15_496_522_440n }) }, on, A)
+      .handler({ method: "POST", body: { actionId: "lend:all", kind: "withdraw", amountRaw: "all", walletPublicKey: A.wallet } });
+    const refundOnPartial = await handlerWith({ simulate: async () => ({ err: null, lamports: 1_000_000_000n + 24_150_120n, tokenRaw: 50_000_000n + 3_000_000n }) }, on, REAL_KAMINO_WITHDRAW_EXISTING)
+      .handler({ method: "POST", body: { actionId: "lend:1", kind: "withdraw", amountRaw: REAL_KAMINO_WITHDRAW_EXISTING.amountRaw, walletPublicKey: REAL_KAMINO_WITHDRAW_EXISTING.wallet } });
+    const refund = refundRes.status === 200 && refundRes.body.terms.solCostLamports === "-24150120" && refundRes.body.terms.networkFeeLamports === "15000" &&
+      refundRes.body.terms.accountRentLamports === "-24165120" && r(refundRes.body) === "ok" &&
+      r({ ...refundRes.body, terms: { ...refundRes.body.terms, withdrawAll: false } }) === "verification_failed" &&
+      refundOnPartial.status === 503; // SOL arriving with a partial withdrawal is not something we understand
+    const route = refund && plan.terms.withdrawAll === true && plan.terms.amountRaw === "15496370000" && plan.terms.amountTokens === "15496.37" && plan.verification.simulatedAssetDeltaRaw === "15496370000" &&
+      refused.status === 400 && refused.body.error === "invalid_amount" && nothingCame.status === 503 &&
+      depositAll.kind === "unavailable" && depositPlan.terms.withdrawAll === false;
+    const app = r(plan) === "ok" &&
+      r(terms(plan, { amountRaw: "15500000000", amountTokens: "15500" })) === "verification_failed" && // states more than the simulation saw arrive
+      r(terms(plan, { withdrawAll: false })) === "verification_failed" &&
+      r(plan, { ...ctx, amountRaw: "15496370000" }) === "verification_failed" && // asked for a stated amount, got "everything"
+      r(withdrawPlan, { ...ctx, walletPublicKey: REAL_KAMINO_WITHDRAW_EXISTING.wallet }) === "verification_failed"; // asked for everything, got a partial
+    return structural && builder && route && app;
+  })(), "withdraw all");
 
   return checks;
 }

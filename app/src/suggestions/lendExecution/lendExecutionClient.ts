@@ -45,7 +45,7 @@ export function validateLendPlanShape(body: unknown): LendExecutionClientError |
   if (!isString(p.planId) || !isString(p.actionId) || !isString(p.unsignedTransaction)) return "invalid_plan";
   if (typeof p.lastValidBlockHeight !== "number" || !Number.isFinite(Date.parse(String(p.expiresAt)))) return "invalid_plan";
   if (t == null || (t.kind !== "deposit" && t.kind !== "withdraw") || t.providerId !== "kamino" || !isString(t.assetMint)) return "invalid_plan";
-  if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean") return "invalid_plan";
+  if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean" || typeof t.withdrawAll !== "boolean") return "invalid_plan";
   if (!isAmount(t.solCostLamports) || !isAmount(t.networkFeeLamports) || !isAmount(t.accountRentLamports)) return "invalid_plan";
   if (v == null || !isAmount(v.simulatedAssetDeltaRaw) || !isAmount(v.simulatedSolCostLamports)) return "invalid_plan";
   return null;

@@ -15,7 +15,7 @@
 import { VersionedTransaction } from "@solana/web3.js";
 import { POSITION_IDENTITY } from "../../suggestions/klendDirectLendingPosition";
 import { associatedTokenAddress } from "../../suggestions/swapExecution/executionVerification";
-import { KAMINO_LEND_VERIFICATION_VERSION, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { KAMINO_LEND_VERIFICATION_VERSION, LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
 import { buildKaminoLendTransaction, type KaminoLendBuildRpc } from "./kaminoLendClient";
 import { LEND_PLAN_VERIFICATION_VERSION, simulateAndVerifyLend, type LendSimulationRpc } from "./lendPlanVerification";
@@ -55,9 +55,14 @@ function validate(req: LendExecuteHttpRequest): LendExecuteError | null {
   if ("market" in b || "reserve" in b || "mint" in b || "assetMint" in b || "vault" in b) return "destination_not_selectable";
   if (typeof b.actionId !== "string" || b.actionId.length === 0 || b.actionId.length > 200) return "invalid_action";
   if (!isKind(b.kind)) return "invalid_kind";
-  if (typeof b.amountRaw !== "string" || !/^[1-9][0-9]{0,19}$/.test(b.amountRaw)) return "invalid_amount";
-  const amount = BigInt(b.amountRaw);
-  if (amount < LEND_MIN_AMOUNT_RAW || amount > LEND_MAX_AMOUNT_RAW) return "invalid_amount";
+  // "all" is a withdrawal of the whole position. There is no such thing as a deposit of "all".
+  if (b.amountRaw === LEND_WITHDRAW_ALL) {
+    if (b.kind !== "withdraw") return "invalid_amount";
+  } else {
+    if (typeof b.amountRaw !== "string" || !/^[1-9][0-9]{0,19}$/.test(b.amountRaw)) return "invalid_amount";
+    const amount = BigInt(b.amountRaw);
+    if (amount < LEND_MIN_AMOUNT_RAW || amount > LEND_MAX_AMOUNT_RAW) return "invalid_amount";
+  }
   if (typeof b.walletPublicKey !== "string" || !PUBKEY_RE.test(b.walletPublicKey)) return "invalid_wallet";
   return null;
 }
@@ -87,8 +92,8 @@ export function createLendExecuteHandler(deps: {
     const b = req.body as { actionId: string; kind: LendActionKind; amountRaw: string; walletPublicKey: string };
     const now = deps.now ?? Date.now;
     const tokenAccount = associatedTokenAddress(b.walletPublicKey, POSITION_IDENTITY.liquidityMint);
-    const amountTokens = rawToDecimalString(b.amountRaw, POSITION_IDENTITY.liquidityDecimals);
-    if (tokenAccount == null || amountTokens == null) return { status: 400, body: { error: "invalid_wallet" } };
+    const withdrawAll = b.amountRaw === LEND_WITHDRAW_ALL;
+    if (tokenAccount == null) return { status: 400, body: { error: "invalid_wallet" } };
 
     const built = await buildKaminoLendTransaction(
       { kind: b.kind, walletPublicKey: b.walletPublicKey, amountRaw: b.amountRaw },
@@ -106,7 +111,7 @@ export function createLendExecuteHandler(deps: {
       return { status: 503, body: { error: "unavailable" } };
     }
     const value = await simulateAndVerifyLend(
-      { kind: b.kind, transaction, walletPublicKey: b.walletPublicKey, tokenAccount, amountRaw: BigInt(b.amountRaw), firstTimeSetup: built.firstTimeSetup },
+      { kind: b.kind, transaction, walletPublicKey: b.walletPublicKey, tokenAccount, amountRaw: withdrawAll ? 0n : BigInt(b.amountRaw), firstTimeSetup: built.firstTimeSetup, all: withdrawAll },
       deps.rpc,
     );
     if (!value.ok) {
@@ -119,7 +124,17 @@ export function createLendExecuteHandler(deps: {
     // A fee we cannot read, or one larger than the whole cost, is a plan we do not understand.
     const decoded = decodeKaminoLendTransaction(built.unsignedTransaction);
     const networkFee = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
-    if (networkFee == null || networkFee > value.solCostLamports) return { status: 503, body: { error: "unavailable" } };
+    if (networkFee == null) return { status: 503, body: { error: "unavailable" } };
+    // Rent is what is left after the fee. It can be negative only where SOL is allowed to arrive at
+    // all — a withdrawal of everything, which the simulation check has already bounded.
+    const withdrawAllRequested = (req.body as { amountRaw?: unknown }).amountRaw === LEND_WITHDRAW_ALL;
+    if (value.solCostLamports - networkFee < 0n && !withdrawAllRequested) return { status: 503, body: { error: "unavailable" } };
+
+    // The stated amount. For a withdrawal of everything it is what the simulation saw arrive — the
+    // only honest figure there is, and the one the user approves.
+    const amountRaw = withdrawAll ? value.assetDeltaRaw.toString() : b.amountRaw;
+    const amountTokens = rawToDecimalString(amountRaw, POSITION_IDENTITY.liquidityDecimals);
+    if (amountTokens == null) return { status: 503, body: { error: "unavailable" } };
 
     const plan: LendExecutionPlan = {
       planId: (deps.planId ?? (() => `lend_${now()}`))(),
@@ -132,8 +147,9 @@ export function createLendExecuteHandler(deps: {
         assetSymbol: "USDC",
         assetMint: POSITION_IDENTITY.liquidityMint,
         assetDecimals: 6,
-        amountRaw: b.amountRaw,
+        amountRaw,
         amountTokens,
+        withdrawAll,
         firstTimeSetup: built.firstTimeSetup,
         solCostLamports: value.solCostLamports.toString(),
         networkFeeLamports: networkFee.toString(),

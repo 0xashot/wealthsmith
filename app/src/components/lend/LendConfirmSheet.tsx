@@ -19,7 +19,7 @@ import { formatSolFromLamports, lendOffersRetry, type LendFailureKey, type LendP
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL,
-  LEND_CONFIRMING, LEND_DONE_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
+  LEND_CONFIRMING, LEND_DONE_LABEL, LEND_RENT_RETURNED_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
   LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, SWAP_CONFIRM_DEMO_DISABLED, lendAmountLabel, lendCompleteLabel,
   lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel,
 } from "../../state/approvedCopy";
@@ -124,7 +124,9 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   const afterApproval = phase === "awaiting_wallet" || phase === "confirming";
   const t = plan?.terms ?? null;
   const fee = t ? formatSolFromLamports(t.networkFeeLamports) : null;
-  const rent = t && t.accountRentLamports !== "0" ? formatSolFromLamports(t.accountRentLamports) : null;
+  // Negative rent is SOL coming BACK: a withdrawal of everything closes the Kamino account.
+  const rentReturned = t != null && t.accountRentLamports.startsWith("-");
+  const rent = t && t.accountRentLamports !== "0" ? formatSolFromLamports(t.accountRentLamports.replace(/^-/, "")) : null;
   const kaminoIcon = resolveProtocolIcon("kamino.svg");
 
   return (
@@ -132,7 +134,8 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
       <dl className="review-modal__metrics swap-confirm__terms">
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{lendAmountLabel(kind)}</dt>
-          <dd className="review-modal__metric-value">{amountTokens} USDC</dd>
+          {/* Once there is a plan, its own figure — for a withdrawal of everything that is the only exact one. */}
+          <dd className="review-modal__metric-value">{t ? formatUsdcTokens(t.amountRaw) : amountTokens} USDC</dd>
         </div>
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{lendVenueLabel(kind)}</dt>
@@ -162,7 +165,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
         )}
         {t && !t.firstTimeSetup && rent && (
           <div className="review-modal__metric">
-            <dt className="review-modal__metric-label">{LEND_ACCOUNT_RENT_LABEL}</dt>
+            <dt className="review-modal__metric-label">{rentReturned ? LEND_RENT_RETURNED_LABEL : LEND_ACCOUNT_RENT_LABEL}</dt>
             <dd className="review-modal__metric-value">~{rent} SOL</dd>
           </div>
         )}

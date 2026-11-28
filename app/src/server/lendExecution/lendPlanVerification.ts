@@ -47,13 +47,16 @@ export interface LendValueParams {
   walletPublicKey: string;
   /** The wallet's USDC account. */
   tokenAccount: string;
+  /** The USDC amount asked for. Ignored when `all` is set. */
   amountRaw: bigint;
   firstTimeSetup: boolean;
+  /** A withdrawal of the whole position: there is no amount to compare with — USDC must arrive. */
+  all?: boolean;
 }
 
 /** PURE: judge measured balances. Separate from the RPC so it can be tested on plain numbers. */
 export function judgeLendBalances(
-  params: { kind: LendActionKind; amountRaw: bigint; firstTimeSetup: boolean },
+  params: { kind: LendActionKind; amountRaw: bigint; firstTimeSetup: boolean; all?: boolean },
   before: { lamports: bigint; tokenRaw: bigint },
   after: { lamports: bigint; tokenRaw: bigint },
 ): LendValueResult {

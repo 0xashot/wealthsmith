@@ -33,6 +33,14 @@ export const KAMINO_LEND_VERIFICATION_VERSION = "kamino_lend_verification_1.0.0"
 
 export type LendActionKind = "deposit" | "withdraw";
 
+/**
+ * A withdrawal of the WHOLE position. The amount is not a number: the position grows every block, so
+ * "everything" cannot be named as USDC in advance. On chain it is the program's own convention — a
+ * receipt amount of u64::MAX means "all of it".
+ */
+export const LEND_WITHDRAW_ALL = "all" as const;
+export const U64_MAX = 18_446_744_073_709_551_615n;
+
 export const KAMINO_LEND_PROGRAM_ID = POSITION_IDENTITY.klendProgram;
 export const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111" as const;
 export const ASSOCIATED_TOKEN_PROGRAM_ID = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as const;
@@ -79,7 +87,8 @@ export interface LendExpectation {
   kind: LendActionKind;
   walletPublicKey: string;
   /** Deposit: the exact USDC amount (raw, 6 decimals) the instruction must carry. Withdraw: the USDC
-   *  amount asked for — used only to bound the receipt amount, see maxReceiptRaw. */
+   *  amount asked for — used only to bound the receipt amount, see maxReceiptRawFor — or
+   *  LEND_WITHDRAW_ALL, where the instruction must carry exactly u64::MAX. */
   amountRaw: string;
 }
 
@@ -162,8 +171,10 @@ export function maxReceiptRawFor(usdcAmountRaw: bigint): bigint {
 /** The rule set, on a normalized instruction list. Used on Kamino's own instructions and on the compiled transaction. */
 export function verifyKaminoLendInstructions(instructions: LendInstruction[], expectation: LendExpectation): LendStructuralResult {
   const wallet = expectation.walletPublicKey;
-  if (!/^[1-9][0-9]*$/.test(expectation.amountRaw)) return fail("amount_mismatch", "expected_amount_invalid");
-  const expectedAmount = BigInt(expectation.amountRaw);
+  // "All" exists only for a withdrawal. A deposit of "all" is not a thing we build or accept.
+  const withdrawAll = expectation.kind === "withdraw" && expectation.amountRaw === LEND_WITHDRAW_ALL;
+  if (!withdrawAll && !/^[1-9][0-9]*$/.test(expectation.amountRaw)) return fail("amount_mismatch", "expected_amount_invalid");
+  const expectedAmount = withdrawAll ? 0n : BigInt(expectation.amountRaw);
   const obligation = kaminoObligationAddress(wallet);
   const usdcAccount = associatedTokenAddress(wallet, POSITION_IDENTITY.liquidityMint);
   if (obligation == null || usdcAccount == null) return fail("signer_mismatch", "wallet_invalid");
@@ -261,7 +272,12 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
       if (!bound) return fail("account_mismatch", thisKind);
       if (thisKind === "deposit") {
         if (amount !== expectedAmount) return fail("amount_mismatch", `${amount}`);
+      } else if (withdrawAll) {
+        // Everything, and only by the program's own sentinel — never "a very large number".
+        if (amount !== U64_MAX) return fail("amount_mismatch", `${amount}`);
+        receiptAmountRaw = amount.toString();
       } else {
+        // A stated amount can never be the sentinel: u64::MAX is far above any bound.
         if (amount <= 0n || amount > maxReceiptRawFor(expectedAmount)) return fail("amount_out_of_bounds", `${amount}`);
         receiptAmountRaw = amount.toString();
       }

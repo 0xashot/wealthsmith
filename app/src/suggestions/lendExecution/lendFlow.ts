@@ -13,7 +13,7 @@
  */
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import type { SubmitOutcome } from "../swapExecution/submitResolution";
-import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
+import { LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
 import { judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
 import type { LendExecutionClientResult } from "./lendExecutionClient";
 
@@ -36,6 +36,7 @@ export type LendPlanResolution = { ok: true; plan: LendExecutionPlan } | { ok: f
 
 export interface LendPlanContext {
   kind: LendActionKind;
+  /** USDC raw, or "all" for a withdrawal of the whole position. */
   amountRaw: string;
   walletPublicKey: string;
   nowMs: number;
@@ -56,7 +57,11 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
   const plan = result.plan;
   const t = plan.terms;
   // 1. It is the plan that was asked for.
-  if (t.kind !== ctx.kind || t.amountRaw !== ctx.amountRaw || t.providerId !== "kamino" || t.assetMint !== POSITION_IDENTITY.liquidityMint) return bad;
+  const all = ctx.kind === "withdraw" && ctx.amountRaw === LEND_WITHDRAW_ALL;
+  if (t.kind !== ctx.kind || t.providerId !== "kamino" || t.assetMint !== POSITION_IDENTITY.liquidityMint || t.withdrawAll !== all) return bad;
+  // A stated amount must be the one asked for. "Everything" has no number to match: the plan states
+  // what the simulation saw arrive, and that figure — checked below — is what the user approves.
+  if (all ? t.amountRaw !== plan.verification.simulatedAssetDeltaRaw : t.amountRaw !== ctx.amountRaw) return bad;
   // 2. It has not already expired.
   if (!(Date.parse(plan.expiresAt) > ctx.nowMs)) return { ok: false, failure: "expired" };
   // 3. Its transaction passes the rule set — one signer, one approved destination, the exact amount.
@@ -71,10 +76,11 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
     return bad;
   }
   if (plan.verification.simulatedSolCostLamports !== t.solCostLamports) return bad;
-  if (judgeLendEffect({ kind: ctx.kind, amountRaw: amount, firstTimeSetup: t.firstTimeSetup }, delta, solCost) != null) return bad;
+  if (judgeLendEffect({ kind: ctx.kind, amountRaw: amount, firstTimeSetup: t.firstTimeSetup, all }, delta, solCost) != null) return bad;
   const decoded = decodeKaminoLendTransaction(plan.unsignedTransaction);
   const feeFromTransaction = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
-  if (feeFromTransaction == null || fee !== feeFromTransaction || rent < 0n || fee + rent !== solCost) return bad;
+  // Rent below zero is SOL coming back — only a withdrawal of everything does that (judged above).
+  if (feeFromTransaction == null || fee !== feeFromTransaction || (rent < 0n && !all) || fee + rent !== solCost) return bad;
   return { ok: true, plan };
 }
 

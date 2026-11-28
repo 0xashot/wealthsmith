@@ -1487,7 +1487,9 @@ export const LEND_NETWORK_FEE_LABEL = "Network fee";
 export const LEND_SETUP_LABEL = "One-time Kamino account setup";
 export const LEND_SETUP_INFO_LABEL = "What is the one-time setup?";
 export const LEND_SETUP_INFO =
-  "The first time you deposit, Kamino opens a lending account for your wallet. Solana holds this SOL as rent for that account. It is charged once and is not a WealthSmith fee.";
+  "The first time you deposit, Kamino opens a lending account for your wallet. Solana holds this SOL as rent for that account, and most of it is returned if you later withdraw everything. It is not a WealthSmith fee.";
+/** A withdrawal of everything closes the wallet's Kamino account; its rent comes back. */
+export const LEND_RENT_RETURNED_LABEL = "Kamino account rent returned";
 /** A token account opened by the transaction (rare: a withdrawal into a wallet with no USDC account). */
 export const LEND_ACCOUNT_RENT_LABEL = "Account rent";
 

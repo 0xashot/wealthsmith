@@ -40,7 +40,7 @@ export function walkthroughLendPlan(tx: WalkthroughLendTransaction, nowMs: numbe
     terms: {
       kind: tx.kind, providerId: "kamino", venueName: "Kamino", assetSymbol: "USDC",
       assetMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", assetDecimals: 6,
-      amountRaw: tx.amountRaw, amountTokens: rawToDecimalString(tx.amountRaw, 6) ?? tx.amountRaw,
+      amountRaw: tx.amountRaw, amountTokens: rawToDecimalString(tx.amountRaw, 6) ?? tx.amountRaw, withdrawAll: false,
       firstTimeSetup: tx.firstTimeSetup,
       solCostLamports: (fee + rent).toString(), networkFeeLamports: fee.toString(), accountRentLamports: rent.toString(),
     },
