@@ -142,6 +142,9 @@ export default function SwapWalkthroughPage() {
   const [flowEvents, setFlowEvents] = useState<SwapFlowEvent[]>([]);
   const recordFlowEvent = useCallback((e: SwapFlowEvent) => setFlowEvents((prev) => [...prev, e]), []);
 
+  // RECORDING VIEW (`&clean=1`): the same flows with none of this page's own text, test navigation or
+  // debug lists on screen — only the suggestions rail and the review. For screen recordings.
+  const clean = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("clean");
   const simKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sim");
   const simulation = SIMULATIONS.find((x) => x.key === simKey) ?? null;
 
@@ -231,7 +234,7 @@ export default function SwapWalkthroughPage() {
   return (
     <div className="dashboard-page">
       <main className="dashboard-page__main">
-        <header className="dashboard-page__header">
+        {!clean && <header className="dashboard-page__header">
           <h1 className="dashboard-page__title">Swap flow walkthrough</h1>
           <p className="modal__intro">
             The real rail, review modal and confirm sheet, fed by the real pipeline on a
@@ -330,7 +333,7 @@ export default function SwapWalkthroughPage() {
             <strong>{swapActions}</strong> swap action(s).
             {swapActions === 0 && " — no swap action means the derivation is broken."}
           </p>
-        </header>
+        </header>}
       </main>
       <aside className="dashboard-page__rail">
         {simParts && seam ? (
@@ -356,7 +359,7 @@ export default function SwapWalkthroughPage() {
             {/* What the flow WOULD send to analytics, in order. Nothing leaves the page: the
                 walkthrough has no analytics, so this list is the only receiver. It is here so
                 the events can be read — and their contents checked — alongside the screens. */}
-            <details className="walkthrough-events" open={flowEvents.length > 0}>
+            {!clean && <details className="walkthrough-events" open={flowEvents.length > 0}>
               <summary>Analytics events ({flowEvents.length}) — shown here only, sent nowhere</summary>
               <ol>
                 {flowEvents.map((e, i) => {
@@ -364,7 +367,7 @@ export default function SwapWalkthroughPage() {
                   return <li key={i}><code>{name}</code> {Object.keys(props).length > 0 ? <code>{JSON.stringify(props)}</code> : null}</li>;
                 })}
               </ol>
-            </details>
+            </details>}
            </SwapFlowEventsContext.Provider>
           </SwapExecutionSeamContext.Provider>
         ) : (
