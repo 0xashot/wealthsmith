@@ -2291,3 +2291,11 @@ Decisions by Ashot, 2026-11-28: the "Earn yield on excess USDC" card may open an
 - **Never more than shown.** A deposit takes the amount shown or up to 0.000002 USDC less (the protocol rounds in the user's favour) — never more. A withdrawal lands within 0.1% of the amount asked for.
 - **First deposit has a one-time cost.** Opening a wallet's Kamino account locks about 0.03 SOL of account rent (measured: 0.0298 SOL). It is Kamino's and Solana's cost, not a WealthSmith fee. Approved by Ashot 2026-11-28: the review step shows it as its own line for first-time users ("One-time Kamino account setup: ~0.03 SOL"), and a wallet without enough SOL is told so before signing rather than left to a failed transaction.
 - **Nothing is offered unverified.** Every plan is checked against the rule set and simulated first; the app re-checks the same transaction before the wallet is asked to sign.
+
+## The back control in a confirm step (2026-11-28)
+
+Ashot: a control that cannot be used right now is shown disabled, not removed; and a finished step has no back control. One rule for swaps, Trim and Kamino deposit / withdraw:
+
+- **Available** while nothing has been sent — it returns to the review.
+- **Disabled** (shown, greyed) while going back is not possible right now: from Approve until the chain answers, and for the whole of a Trim that is under way.
+- **Absent** once it has ended on chain — "Swap Completed", "Deposit Completed", "Trim Completed", a failed transaction, or one still awaiting confirmation. There is nothing to go back to.

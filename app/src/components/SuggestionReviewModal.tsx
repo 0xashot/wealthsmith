@@ -184,7 +184,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
    * step vanished the instant it was asked for. Hiding also keeps the quote it already
    * fetched, so Back does not pay for a refetch.
    */
-  const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; title: string } | null>(null);
+  const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; backDisabled?: boolean; title: string } | null>(null);
   /**
    * A TRIM NAMING SEVERAL TOKENS. Each token is its own sale, so there is no single swap for
    * this review to offer; instead its footer is "Trim", which opens a token selector and then
@@ -412,7 +412,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
           <div className="modal__header">
             <div className="review-modal__heading">
               {swapStepActive
-                ? <SubpageHeading onBack={swapStep!.onBack} title={swapStep!.title} titleId={titleId} />
+                ? <SubpageHeading onBack={swapStep!.onBack} backDisabled={swapStep!.backDisabled} title={swapStep!.title} titleId={titleId} />
                 : <h2 id={titleId} className="modal__title">{cr.title}</h2>}
             </div>
             <button ref={closeRef} type="button" className="modal__close" aria-label="Close review details" onClick={onClose}>
@@ -506,7 +506,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
         <div className="modal__header">
           <div className="review-modal__heading">
             {swapStepActive ? (
-              <SubpageHeading onBack={swapStep!.onBack} title={swapStep!.title} titleId={titleId} />
+              <SubpageHeading onBack={swapStep!.onBack} backDisabled={swapStep!.backDisabled} title={swapStep!.title} titleId={titleId} />
             ) : (
               <h2 id={titleId} className="modal__title">
                 {summary.title}
@@ -968,13 +968,15 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
  * the close button on the same baseline, and so the title is a `modal__title` like every other
  * modal heading — a step that looked like a section heading sat at the wrong size and indent.
  */
-function SubpageHeading({ onBack, title, titleId }: { onBack?: () => void; title: string; titleId: string }) {
+function SubpageHeading({ onBack, backDisabled = false, title, titleId }: { onBack?: () => void; backDisabled?: boolean; title: string; titleId: string }) {
   return (
     <div className="review-modal__subpage-heading">
-      {/* No back control where going back makes no sense: a Trim that is under way, or its
-          summary. A control that does nothing, or that abandons a run, is worse than none. */}
-      {onBack && (
-        <button type="button" className="review-modal__back" onClick={onBack} aria-label={SWAP_CONFIRM_BACK_LABEL}>
+      {/* Three states. AVAILABLE while nothing has been sent. DISABLED while going back is not
+          possible right now — the wallet or the chain is answering, or a Trim is under way: the
+          control stays in place, greyed, rather than vanishing mid-flow. ABSENT once it has ended
+          (a completed or failed swap, a Trim's summary), where there is nothing to go back to. */}
+      {(onBack || backDisabled) && (
+        <button type="button" className="review-modal__back" onClick={backDisabled ? undefined : onBack} disabled={backDisabled} aria-label={SWAP_CONFIRM_BACK_LABEL}>
           <ButtonIcon src={chevronLeftUrl} size={18} />
         </button>
       )}

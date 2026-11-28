@@ -90,7 +90,7 @@ export interface SwapExecutionSectionProps {
    * this sheet's back control returns them. Reported rather than assumed, because the review
    * owns its own layout and this component should not reach into it.
    */
-  onStepChange?: (step: { active: boolean; onBack: () => void; title: string }) => void;
+  onStepChange?: (step: { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string }) => void;
   /**
    * Demo Mode only: rest the sheet in a given ENDING instead of the terms preview.
    *
@@ -269,9 +269,17 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
   // near-empty modal titled "Review Swap" with nothing to review yet.
   const stepOpen = started && !awaitingFirstPlan;
 
+  // THE BACK CONTROL. Available while nothing has been sent; shown DISABLED from Approve until
+  // the chain answers — it stays where it was and visibly cannot be used; gone once the swap has
+  // ended on chain (completed, failed, or still pending), where there is nothing to go back to.
+  const stepBack: "available" | "disabled" | "hidden" =
+    shownPhase === "signing" || shownPhase === "submitting" || shownPhase === "confirming" ? "disabled"
+    : shownPhase === "confirmed" || shownSignature != null ? "hidden"
+    : "available";
+
   useEffect(() => {
-    onStepChange?.({ active: stepOpen, onBack: leaveStep, title: stepTitle });
-  }, [stepOpen, onStepChange, leaveStep, stepTitle]);
+    onStepChange?.({ active: stepOpen, onBack: stepBack === "hidden" ? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle });
+  }, [stepOpen, onStepChange, leaveStep, stepTitle, stepBack]);
 
   /**
    * Pressing Swap.

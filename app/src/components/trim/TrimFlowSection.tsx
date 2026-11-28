@@ -67,11 +67,15 @@ import {
 /** How long a token's result stays on screen before the next token's terms are requested. */
 export const TRIM_ADVANCE_DELAY_MS = 900;
 
-/** What the review needs to draw the step's header. No `onBack` means no back control. */
+/**
+ * What the review needs to draw the step's header. `onBack` → a working back control;
+ * `backDisabled` → the control shown but unusable (a Trim under way); neither → no control (the summary).
+ */
 export interface TrimStep {
   active: boolean;
   title: string;
   onBack?: () => void;
+  backDisabled?: boolean;
 }
 
 export interface TrimFlowSectionProps {
@@ -171,7 +175,8 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
   useLayoutEffect(() => {
     if (stage === "review") { onStepChange({ active: false, title: TRIM_SELECT_TITLE }); return; }
     if (stage === "select") { onStepChange({ active: true, title: TRIM_SELECT_TITLE, onBack: backToReview }); return; }
-    if (stage === "run") { onStepChange({ active: true, title: trimRunTitle(Math.min(index + 1, queue.length), queue.length) }); return; }
+    // A Trim under way cannot be left, so its back control is shown disabled — not removed.
+    if (stage === "run") { onStepChange({ active: true, title: trimRunTitle(Math.min(index + 1, queue.length), queue.length), backDisabled: true }); return; }
     onStepChange({ active: true, title: summaryTitle });
   }, [stage, index, queue.length, summaryTitle, onStepChange, backToReview]);
   // Leaving the review entirely must not leave it hidden behind a step that is gone.

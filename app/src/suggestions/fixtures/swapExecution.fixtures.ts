@@ -2445,7 +2445,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // `active` was `started`, so the press swapped the review's heading and hid its body while
     // the footer was still fetching — a near-empty modal titled "Review Swap".
     return /const stepOpen = started && !awaitingFirstPlan;/.test(section) &&
-      /onStepChange\?\.\(\{ active: stepOpen, onBack: leaveStep, title: stepTitle \}\);/.test(section) &&
+      /onStepChange\?\.\(\{ active: stepOpen, onBack: stepBack === "hidden" \? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle \}\);/.test(section) &&
       !/active: started,/.test(section);
   })(), "button holds the wait");
   add("SWXE-11: `reset` puts a pre-signing attempt away, so reopening the step starts clean", (() => {
@@ -2858,7 +2858,13 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
       /hostShowsPlan=\{trimLegs != null\}/.test(modal) && /\{trimFlow\}/.test(modal);
     const single = /continueLabel=\{swapLeg\.suggestionCategory === "trim" \? TRIM_ACTION_LABEL : undefined\}/.test(modal);
     // The step header has no back control where going back makes no sense.
-    const noDeadBack = /\{onBack && \(\s*<button type="button" className="review-modal__back"/.test(modal);
+    // A back control is drawn only when it works or is deliberately shown disabled (a step that cannot
+    // be left right now) — and a disabled one has no handler at all.
+    const noDeadBack = /\{\(onBack \|\| backDisabled\) && \(\s*<button type="button" className="review-modal__back" onClick=\{backDisabled \? undefined : onBack\} disabled=\{backDisabled\}/.test(modal) &&
+      // Swap: disabled from Approve until the chain answers; gone once it has ended on chain.
+      /shownPhase === "signing" \|\| shownPhase === "submitting" \|\| shownPhase === "confirming" \? "disabled"\s*: shownPhase === "confirmed" \|\| shownSignature != null \? "hidden"\s*: "available";/.test(stripComments(readSrc("src/components/swapExecution/SwapExecutionSection.tsx"))) &&
+      // Trim: disabled while it is under way; the summary has none.
+      /if \(stage === "run"\) \{ onStepChange\(\{ active: true, title: trimRunTitle\([^;]*\), backDisabled: true \}\); return; \}\s*onStepChange\(\{ active: true, title: summaryTitle \}\);/.test(stripComments(readSrc("src/components/trim/TrimFlowSection.tsx")));
     // The gallery's presets have nothing to run against.
     const galleryInert = /canRun=\{swapQuotePresetAssessments == null\}/.test(modal);
     return multi && single && noDeadBack && galleryInert && TRIM_ACTION_LABEL === "Trim";
