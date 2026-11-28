@@ -499,7 +499,9 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // Still gated by everything that gated the card before: emitted by the runtime adapter AND allowed by completeness.
       /if \(dl\.emit && completeness\.gates\.directLending === "allowed"\) \{/.test(railData) &&
       /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+walletConnected=\{lendWalletConnected\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
-      /const lendWalletConnected = lendSeam \? lendSeam\.walletPublicKey != null : walletConnected;/.test(rail);
+      /const lendWalletConnected = lendSeam \? lendSeam\.walletPublicKey != null : walletConnected;/.test(rail) &&
+      // The "What to know" banner is the first thing in the review body, as in every other review.
+      /<div className=\{`review-modal__body\$\{stepOpen \? " review-modal__body--behind-subpage" : ""\}`\}>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<InfoBanner title=\{review\.riskTitle\} description=\{review\.riskDisclosure\} \/>/.test(readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8"));
   })(), "rail wiring");
 
   add("KL-26: from Approve until the chain answers, the back control is shown DISABLED — never removed mid-flow, and never usable", (() => {

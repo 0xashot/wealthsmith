@@ -104,6 +104,9 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
         </div>
         {/* Hidden, not unmounted, behind the step — Back returns to exactly what was read. */}
         <div className={`review-modal__body${stepOpen ? " review-modal__body--behind-subpage" : ""}`}>
+          {/* First in the body, directly under the title — where every other review puts its banner.
+              The risk disclosure is read before the amount, not after it. */}
+          <InfoBanner title={review.riskTitle} description={review.riskDisclosure} />
           <section className="review-modal__section" aria-label="Recommendation">
             <p id={reasonId} className="modal__intro">{review.description}</p>
           </section>
@@ -128,9 +131,6 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
               </ul>
             </section>
           )}
-          <section className="review-modal__section" aria-label="Risks">
-            <InfoBanner title={review.riskTitle} description={review.riskDisclosure} />
-          </section>
         </div>
         {stepOpen ? (
           <LendFlowSection
