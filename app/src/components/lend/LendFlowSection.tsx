@@ -1,0 +1,163 @@
+/**
+ * LendFlowSection — the confirm step of a Kamino deposit / withdrawal, mounted.
+ *
+ * It joins the pure flow (lendFlow) to the four things that touch the outside world — the wallet's
+ * address, the plan route, the wallet's sign-and-send, and the confirmation route — and renders the
+ * sheet. Mounted when the user presses Deposit / Withdraw, so the 25-second plan clock starts when
+ * they have signalled intent, not while they are still reading the review.
+ *
+ * WHAT IT NEVER DOES: build, alter or re-sign a transaction. It asks for a plan, checks it
+ * (resolveLendPlan), and hands that exact transaction to the wallet once, on an explicit Approve.
+ */
+import { useContext, useEffect, useReducer, useRef } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
+import { LendExecutionSeamContext } from "./lendExecutionSeam";
+import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
+import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
+import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
+import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState } from "../../suggestions/lendExecution/lendFlow";
+import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle } from "../../state/approvedCopy";
+
+/** REVIEW SURFACES ONLY: open the step frozen at a given state. Nothing runs, nothing is fetched. */
+export type LendFlowPreset = LendFlowState;
+
+/** Reported to the host: a transaction was sent, or it landed. The host hides the card and refreshes the wallet read. */
+export type LendProgress = "sent" | "landed";
+
+export interface LendFlowSectionProps {
+  kind: LendActionKind;
+  actionId: string;
+  /** USDC, raw (6 decimals). */
+  amountRaw: string;
+  apyText?: string | null;
+  /** Back to the review (only offered while nothing has been sent). */
+  onBack: () => void;
+  /** Close the whole modal. */
+  onClose: () => void;
+  onProgress?: (progress: LendProgress) => void;
+  /** The step's header: its title, and whether a back control makes sense right now. */
+  onHeader?: (header: { title: string; canGoBack: boolean }) => void;
+  preset?: LendFlowPreset;
+  demo?: boolean;
+}
+
+export default function LendFlowSection(props: LendFlowSectionProps) {
+  const { kind, actionId, amountRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
+  const seam = useContext(LendExecutionSeamContext);
+  const wallet = useWallet();
+  const walletSubmit = useWalletLendSubmitter();
+  const walletPublicKey = seam ? seam.walletPublicKey : wallet.publicKey?.toBase58() ?? null;
+  const submit = seam ? seam.submit : walletSubmit;
+  const planFetcher = seam?.planFetcher ?? fetchLendExecutionPlan;
+  const confirmationFetcher = seam?.confirmationFetcher ?? fetchConfirmationState;
+  const frozen = preset != null;
+
+  const [state, dispatch] = useReducer(reduceLendFlow, preset ?? LEND_FLOW_INITIAL);
+
+  // Start as soon as the step opens.
+  useEffect(() => {
+    if (!frozen) dispatch({ type: "prepare" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // PREPARING → ask for a plan, then run the app's own check on it.
+  useEffect(() => {
+    if (frozen || state.phase !== "preparing") return;
+    if (walletPublicKey == null) {
+      dispatch({ type: "plan", resolution: { ok: false, failure: "unavailable" } });
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    void planFetcher({ actionId, kind, amountRaw, walletPublicKey }, { signal: controller.signal }).then((result) => {
+      if (cancelled) return;
+      dispatch({ type: "plan", resolution: resolveLendPlan(result, { kind, amountRaw, walletPublicKey, nowMs: Date.now() }) });
+    });
+    return () => { cancelled = true; controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, frozen]);
+
+  // READY → the plan expires on its own clock if it is not approved in time.
+  useEffect(() => {
+    if (frozen || state.phase !== "ready" || state.plan == null) return;
+    const ms = Math.max(0, Date.parse(state.plan.expiresAt) - Date.now());
+    const timer = setTimeout(() => dispatch({ type: "expire" }), ms);
+    return () => clearTimeout(timer);
+  }, [state.phase, state.plan, frozen]);
+
+  // APPROVE → the wallet is asked exactly once per plan. The ref closes the gap between the press
+  // and the reducer's answer, so a double-click cannot reach the wallet twice.
+  const sendingRef = useRef(false);
+  const onApprove = () => {
+    if (frozen || demo || sendingRef.current || state.phase !== "ready" || state.plan == null || submit == null) return;
+    // A plan that has aged out between render and press is not sent.
+    if (!(Date.parse(state.plan.expiresAt) > Date.now())) { dispatch({ type: "expire" }); return; }
+    sendingRef.current = true;
+    const plan = state.plan;
+    dispatch({ type: "approve" });
+    void submit(plan).then((outcome) => {
+      sendingRef.current = false;
+      dispatch({ type: "submitted", outcome });
+    });
+  };
+
+  // CONFIRMING → watch the signature until the chain answers or the deadline passes.
+  useEffect(() => {
+    if (frozen || state.phase !== "confirming" || state.signature == null) return;
+    const signature = state.signature;
+    const startedAt = Date.now();
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
+      if (stopped) return;
+      const result = await confirmationFetcher(signature);
+      if (stopped) return;
+      if (result.ok && result.state === "confirmed") { dispatch({ type: "confirmation", state: "confirmed" }); return; }
+      if (result.ok && result.state === "failed") { dispatch({ type: "confirmation", state: "failed" }); return; }
+      if (Date.now() - startedAt >= CONFIRMATION_DEADLINE_MS) { dispatch({ type: "confirm_timeout" }); return; }
+      timer = setTimeout(() => void tick(), CONFIRMATION_POLL_INTERVAL_MS);
+    };
+    void tick();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.signature, frozen]);
+
+  // Tell the host what happened to the money, once per milestone.
+  const reportedRef = useRef<LendProgress | null>(null);
+  useEffect(() => {
+    if (frozen) return;
+    if (state.phase === "confirmed" && reportedRef.current !== "landed") { reportedRef.current = "landed"; onProgress?.("landed"); }
+    else if (lendReachedChain(state) && reportedRef.current == null) { reportedRef.current = "sent"; onProgress?.("sent"); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.signature, frozen]);
+
+  // The step's header: the failure's own name when it failed, "… Completed" when it landed.
+  const title = state.phase === "failed" && state.failure ? lendFailureCopy(kind, state.failure).title
+    : state.phase === "confirmed" ? lendCompleteTitle(kind)
+    : lendSubpageTitle(kind);
+  const canGoBack = state.phase === "preparing" || state.phase === "ready" || (state.phase === "failed" && !lendReachedChain(state));
+  useEffect(() => {
+    onHeader?.({ title, canGoBack });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title, canGoBack]);
+
+  return (
+    <LendConfirmSheet
+      kind={kind}
+      phase={state.phase === "idle" ? "preparing" : state.phase}
+      amountTokens={formatUsdcTokens(amountRaw)}
+      apyText={apyText}
+      plan={state.plan}
+      failure={state.failure}
+      signature={state.signature}
+      onApprove={onApprove}
+      // Before anything is sent, Cancel returns to the review. After, the only way out is closing.
+      onCancel={lendReachedChain(state) || state.phase === "failed" ? onClose : onBack}
+      onRetry={frozen ? undefined : () => dispatch({ type: "prepare" })}
+      onDone={onClose}
+      demo={demo}
+    />
+  );
+}

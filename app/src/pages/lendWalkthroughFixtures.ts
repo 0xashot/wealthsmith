@@ -1,0 +1,145 @@
+/**
+ * Every state of a Kamino deposit / withdrawal, each opened directly (`/swap-walkthrough?lend=…`).
+ *
+ * Two kinds of state:
+ *   • FROZEN — the confirm step opened at one state. Nothing runs.
+ *   • LIVE   — the real flow in motion against a pretend server and a pretend wallet. The pretend
+ *              server hands back a REAL unsigned transaction (lendWalkthroughTransactions), so the
+ *              app's own check genuinely runs; the pretend wallet never signs.
+ *
+ * Nothing here can reach a real wallet or a real route: the seam replaces all four edges.
+ */
+import type { LendExecutionSeam } from "../components/lend/lendExecutionSeam";
+import type { LendFlowPreset } from "../components/lend/LendFlowSection";
+import type { LendExecutionClientError, LendExecutionClientResult } from "../suggestions/lendExecution/lendExecutionClient";
+import type { LendExecutionPlan } from "../suggestions/lendExecution/lendExecutionContracts";
+import { rawToDecimalString } from "../suggestions/lendExecution/lendExecutionContracts";
+import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports } from "../suggestions/lendExecution/kaminoLendVerification";
+import type { LendFailureKey } from "../suggestions/lendExecution/lendFlow";
+import { buildLendDepositReview, buildLendWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
+import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
+
+/** Measured on real wallets 2026-11-28: the rent a first deposit locks. */
+const FIRST_TIME_RENT_LAMPORTS = 29_789_120n;
+const PRETEND_SIGNATURE = "5pretendSignatureWalkthroughOnly1111111111111111111111111111111111111111111111111111111";
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** A plan as the server would return it for this transaction, expiring 25s from `nowMs`. */
+export function walkthroughLendPlan(tx: WalkthroughLendTransaction, nowMs: number): LendExecutionPlan {
+  const decoded = decodeKaminoLendTransaction(tx.unsignedTransaction);
+  const fee = (decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null) ?? 15_000n;
+  const rent = tx.firstTimeSetup ? FIRST_TIME_RENT_LAMPORTS : 0n;
+  const amount = BigInt(tx.amountRaw);
+  // As measured: a first deposit took one raw unit less than asked; a withdrawal landed one above.
+  const delta = tx.kind === "deposit" ? -(tx.firstTimeSetup ? amount - 1n : amount) : amount + 1n;
+  return {
+    planId: "lend_walkthrough",
+    actionId: "lend-walkthrough",
+    unsignedTransaction: tx.unsignedTransaction,
+    terms: {
+      kind: tx.kind, providerId: "kamino", venueName: "Kamino", assetSymbol: "USDC",
+      assetMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", assetDecimals: 6,
+      amountRaw: tx.amountRaw, amountTokens: rawToDecimalString(tx.amountRaw, 6) ?? tx.amountRaw,
+      firstTimeSetup: tx.firstTimeSetup,
+      solCostLamports: (fee + rent).toString(), networkFeeLamports: fee.toString(), accountRentLamports: rent.toString(),
+    },
+    verification: {
+      simulatedAssetDeltaRaw: delta.toString(), simulatedSolCostLamports: (fee + rent).toString(),
+      checkedAt: new Date(nowMs).toISOString(), methodologyVersion: "walkthrough",
+    },
+    lastValidBlockHeight: 1,
+    builtAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + 25_000).toISOString(),
+  };
+}
+
+export interface LendWalkthroughState {
+  key: string;
+  group: string;
+  label: string;
+  note: string;
+  tx: WalkthroughLendTransaction;
+  walletConnected: boolean;
+  /** FROZEN: the confirm step's state. Absent with no `live` → the review itself. */
+  preset?: (plan: LendExecutionPlan) => LendFlowPreset;
+  /** LIVE: what the pretend server, wallet and chain answer. */
+  live?: { plan: "ok" | LendExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
+}
+
+const failed = (failure: LendFailureKey, signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
+  ({ phase: "failed", plan: signature ? plan : null, failure, signature });
+const at = (phase: LendFlowPreset["phase"], signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
+  ({ phase, plan: phase === "preparing" ? null : plan, failure: null, signature });
+
+const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W = WALKTHROUGH_LEND_WITHDRAW;
+const REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", WD = "Withdraw", LIVE = "Live (pretend wallet)";
+
+export const LEND_STATES: LendWalkthroughState[] = [
+  { key: "review", group: REVIEW, label: "Review", note: "What opens from the card’s Review Deposit button. Deposit opens the confirm step.", tx: D, walletConnected: true },
+  { key: "review-no-wallet", group: REVIEW, label: "No wallet connected", note: "The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
+
+  { key: "preparing", group: STEP, label: "Preparing", note: "The transaction is being built, checked and simulated.", tx: D, walletConnected: true, preset: at("preparing") },
+  { key: "ready", group: STEP, label: "Ready to approve", note: "Exact terms. Approve asks the wallet.", tx: D, walletConnected: true, preset: at("ready") },
+  { key: "ready-first", group: STEP, label: "Ready — first Kamino deposit", note: "A wallet that has never used Kamino: the one-time account setup has its own line.", tx: F, walletConnected: true, preset: at("ready") },
+  { key: "wallet", group: STEP, label: "Waiting for wallet", note: "The wallet has been asked. Cancel is gone: nothing here can cancel it.", tx: D, walletConnected: true, preset: at("awaiting_wallet") },
+  { key: "confirming", group: STEP, label: "Confirming", note: "Sent. Waiting for the chain.", tx: D, walletConnected: true, preset: at("confirming", PRETEND_SIGNATURE) },
+  { key: "completed", group: STEP, label: "Completed", note: "The amount that actually moved, not the amount asked.", tx: D, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+  { key: "completed-first", group: STEP, label: "Completed — first deposit", note: "Asked 5, took 4.999999: the protocol rounds in the user’s favour.", tx: F, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+
+  { key: "declined", group: ENDS, label: "Declined in wallet", note: "Close only — Cancel would be cancelling a cancellation.", tx: D, walletConnected: true, preset: failed("declined") },
+  { key: "expired", group: ENDS, label: "Expired", note: "Not approved within 25 seconds.", tx: D, walletConnected: true, preset: failed("expired") },
+  { key: "unavailable", group: ENDS, label: "Couldn’t prepare", note: "Kamino or the server did not answer, or the transaction did not pass the server’s checks.", tx: D, walletConnected: true, preset: failed("unavailable") },
+  { key: "no-usdc", group: ENDS, label: "Not enough USDC", note: "The wallet holds less than the deposit.", tx: D, walletConnected: true, preset: failed("insufficient_balance") },
+  { key: "no-sol", group: ENDS, label: "Not enough SOL for setup", note: "A first deposit from a wallet that cannot pay the account rent.", tx: F, walletConnected: true, preset: failed("insufficient_sol") },
+  { key: "not-verified", group: ENDS, label: "Couldn’t verify", note: "The app’s own check refused the plan. The wallet was never asked.", tx: D, walletConnected: true, preset: failed("verification_failed") },
+  { key: "not-sent", group: ENDS, label: "Wasn’t sent", note: "The wallet errored before sending.", tx: D, walletConnected: true, preset: failed("submit_failed") },
+  { key: "failed", group: ENDS, label: "Failed on chain", note: "The chain ran it and rejected it. The link is the only way to see what happened.", tx: D, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
+  { key: "timeout", group: ENDS, label: "Awaiting confirmation", note: "We stopped watching; it may still land. No Try Again — a second deposit must be a fresh decision.", tx: D, walletConnected: true, preset: failed("confirm_timeout", PRETEND_SIGNATURE) },
+
+  { key: "w-review", group: WD, label: "Review", note: "Opened from the Kamino position.", tx: W, walletConnected: true },
+  { key: "w-ready", group: WD, label: "Ready to approve", note: "No APY row on a withdrawal.", tx: W, walletConnected: true, preset: at("ready") },
+  { key: "w-completed", group: WD, label: "Completed", note: "Asked 3, received 3.000001: interest accrued between the quote and the transaction.", tx: W, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+  { key: "w-nothing", group: WD, label: "Nothing to withdraw", note: "No Kamino deposit found for this wallet.", tx: W, walletConnected: true, preset: failed("no_position") },
+  { key: "w-declined", group: WD, label: "Declined in wallet", note: "", tx: W, walletConnected: true, preset: failed("declined") },
+  { key: "w-failed", group: WD, label: "Failed on chain", note: "", tx: W, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
+
+  { key: "live", group: LIVE, label: "Deposit, start to finish", note: "Press Deposit, then Approve. The pretend wallet approves; the pretend chain confirms.", tx: D, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "live-first", group: LIVE, label: "First deposit, start to finish", note: "The same, for a wallet opening its Kamino account.", tx: F, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "live-decline", group: LIVE, label: "Decline in wallet", note: "The pretend wallet declines.", tx: D, walletConnected: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+  { key: "live-revert", group: LIVE, label: "Fails on chain", note: "The pretend chain rejects it.", tx: D, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "failed" } },
+  { key: "live-down", group: LIVE, label: "Server unavailable, then Try Again", note: "The first request fails; Try Again succeeds.", tx: D, walletConnected: true, live: { plan: "unavailable", wallet: "approve", chain: "confirmed" } },
+  { key: "live-withdraw", group: LIVE, label: "Withdraw, start to finish", note: "Press Withdraw, then Approve.", tx: W, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+];
+
+export function lendWalkthroughReview(state: LendWalkthroughState): LendReviewModelData {
+  return state.tx.kind === "deposit"
+    ? buildLendDepositReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw, measuredApyPct: 6.42 })
+    : buildLendWithdrawReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw });
+}
+
+/** The four edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */
+export function lendWalkthroughSeam(state: LendWalkthroughState): LendExecutionSeam {
+  let planCalls = 0;
+  return {
+    walletPublicKey: state.walletConnected ? state.tx.wallet : null,
+    planFetcher: async (): Promise<LendExecutionClientResult> => {
+      await wait(900);
+      planCalls += 1;
+      const answer = state.live?.plan ?? "unavailable";
+      // A scripted outage happens once, so Try Again can be seen working.
+      if (answer !== "ok" && planCalls === 1) return { ok: false, error: answer };
+      return { ok: true, plan: walkthroughLendPlan(state.tx, Date.now()) };
+    },
+    submit: async (): Promise<SubmitOutcome> => {
+      await wait(1400);
+      if (state.live?.wallet === "approve") return { kind: "submitted", signature: PRETEND_SIGNATURE };
+      return state.live?.wallet === "decline" ? { kind: "declined" } : { kind: "failed", detail: "walkthrough" };
+    },
+    confirmationFetcher: async () => {
+      await wait(1200);
+      if (state.live?.chain === "never") return { ok: true, state: "pending" };
+      return { ok: true, state: state.live?.chain === "failed" ? "failed" : "confirmed" };
+    },
+  };
+}

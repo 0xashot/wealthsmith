@@ -1,0 +1,203 @@
+/**
+ * LendConfirmSheet — the confirm step of a Kamino deposit / withdrawal, as pure presentation.
+ *
+ * Same layout, classes and rhythm as the swap confirm sheet, on purpose: a user who has approved a
+ * swap here already knows how to read this. It shows only what it is given — every figure comes
+ * from a plan the app has already checked (see resolveLendPlan), and it never computes one.
+ */
+import InfoPopover from "../InfoPopover";
+import ButtonIcon from "../ButtonIcon";
+import ModalActionsFooter from "../ModalActionsFooter";
+import alertCircleUrl from "../../../../assets/icons/ui/alert-circle-solid.svg";
+import clockUrl from "../../../../assets/icons/ui/clock-solid.svg";
+import xCircleUrl from "../../../../assets/icons/ui/x-circle-solid.svg";
+import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
+import { resolveProtocolIcon, resolveTokenIcon } from "../../state/iconRegistry";
+import { solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
+import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
+import { formatSolFromLamports, lendOffersRetry, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import {
+  LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL,
+  LEND_CONFIRMING, LEND_DONE_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
+  LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, SWAP_CONFIRM_DEMO_DISABLED, lendAmountLabel, lendCompleteLabel,
+  lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel,
+} from "../../state/approvedCopy";
+
+export interface LendConfirmSheetProps {
+  kind: LendActionKind;
+  phase: LendPhase;
+  /** What was asked for, shown before a plan exists: "2.5". */
+  amountTokens: string;
+  /** "~6.42% variable APY", when a fresh APY is known. */
+  apyText?: string | null;
+  plan: LendExecutionPlan | null;
+  failure: LendFailureKey | null;
+  signature?: string | null;
+  onApprove?: () => void;
+  onCancel: () => void;
+  onRetry?: () => void;
+  onDone?: () => void;
+  /** Demo Mode: every state is reviewable, and Approve is visibly unavailable. */
+  demo?: boolean;
+}
+
+const MARK: Partial<Record<LendFailureKey, { kind: "warning" | "clock" | "cross"; glyph: string }>> = {
+  expired: { kind: "clock", glyph: clockUrl },
+  confirm_timeout: { kind: "clock", glyph: clockUrl },
+  declined: { kind: "cross", glyph: xCircleUrl },
+};
+const WARNING = { kind: "warning" as const, glyph: alertCircleUrl };
+
+/** "2500000" → "2.5". Thousands separators on the whole part; the fraction is exact. */
+export function formatUsdcTokens(raw: string): string {
+  const decimal = rawToDecimalString(raw.replace(/^-/, ""), 6) ?? raw;
+  const [whole, fraction] = decimal.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction ? `${grouped}.${fraction}` : grouped;
+}
+
+export default function LendConfirmSheet(props: LendConfirmSheetProps) {
+  const { kind, phase, amountTokens, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
+  const label = lendSubpageTitle(kind);
+  const explorer = signature ? solscanTransactionUrl(signature) : null;
+  const usdcIcon = resolveTokenIcon("usdc.svg");
+
+  if (phase === "confirmed") {
+    // What actually moved, from the simulation the plan was checked against — a deposit can take a
+    // hair less than asked, and the completed screen states the real figure, not the request.
+    const moved = plan ? formatUsdcTokens(plan.verification.simulatedAssetDeltaRaw) : amountTokens;
+    return (
+      <section className="review-modal__section swap-confirm swap-confirm--settled" aria-label={label}>
+        <span className="swap-confirm__alert swap-confirm__alert--success" aria-hidden="true">
+          <ButtonIcon src={checkBadgeUrl} size={40} />
+        </span>
+        <div className="swap-confirm__settled-block">
+          <p className="swap-confirm__settled-label">{lendCompleteLabel(kind)}</p>
+          <p className="swap-confirm__settled-amount">
+            <img className="swap-confirm__settled-icon" src={usdcIcon.url} alt="" width={24} height={24} />
+            <span>{moved} USDC</span>
+          </p>
+          <p className="swap-confirm__settled-swapped">{lendCompleteNote(kind)}</p>
+        </div>
+        <ModalActionsFooter
+          secondary={
+            explorer
+              ? { kind: "external-link", label: LEND_VIEW_TRANSACTION, href: explorer, newTab: true, ariaLabel: `${LEND_VIEW_TRANSACTION}. Opens Solscan in a new tab.` }
+              : { kind: "button", label: LEND_CLOSE_LABEL, onClick: onDone ?? onCancel }
+          }
+          primary={{ kind: "button", label: LEND_DONE_LABEL, onClick: onDone ?? onCancel }}
+        />
+      </section>
+    );
+  }
+
+  if (phase === "failed" && failure) {
+    const copy = lendFailureCopy(kind, failure);
+    const mark = MARK[failure] ?? WARNING;
+    return (
+      <section className="review-modal__section swap-confirm" aria-label={label}>
+        <span className={`swap-confirm__alert swap-confirm__alert--${mark.kind}`} aria-hidden="true">
+          <ButtonIcon src={mark.glyph} size={40} />
+        </span>
+        <p className="modal__intro">{copy.desc}</p>
+        {/* A signature that survives into a failure is the only way to find out what became of the
+            money: a timeout may still land, and a revert was run by the chain. */}
+        {explorer && (
+          <p className="swap-confirm__transaction">
+            <a href={explorer} target="_blank" rel="noopener noreferrer">{LEND_VIEW_TRANSACTION}</a>
+          </p>
+        )}
+        {onRetry && lendOffersRetry(failure) ? (
+          <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onCancel} primary={{ kind: "button", label: LEND_RETRY_LABEL, onClick: onRetry }} />
+        ) : (
+          <div className="review-modal__footer review-modal__footer--actions">
+            <button type="button" className="review-modal__tertiary-action" onClick={onCancel}>{LEND_CLOSE_LABEL}</button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const ready = phase === "ready";
+  const busyLabel = phase === "preparing" ? LEND_PREPARING : phase === "awaiting_wallet" ? LEND_AWAITING_WALLET : phase === "confirming" ? LEND_CONFIRMING : null;
+  const afterApproval = phase === "awaiting_wallet" || phase === "confirming";
+  const t = plan?.terms ?? null;
+  const fee = t ? formatSolFromLamports(t.networkFeeLamports) : null;
+  const rent = t && t.accountRentLamports !== "0" ? formatSolFromLamports(t.accountRentLamports) : null;
+  const kaminoIcon = resolveProtocolIcon("kamino.svg");
+
+  return (
+    <section className="review-modal__section swap-confirm" aria-label={label}>
+      <dl className="review-modal__metrics swap-confirm__terms">
+        <div className="review-modal__metric">
+          <dt className="review-modal__metric-label">{lendAmountLabel(kind)}</dt>
+          <dd className="review-modal__metric-value">{amountTokens} USDC</dd>
+        </div>
+        <div className="review-modal__metric">
+          <dt className="review-modal__metric-label">{lendVenueLabel(kind)}</dt>
+          <dd className="review-modal__metric-value swap-quote__route-value">
+            {kaminoIcon && <img className="swap-quote__provider-logo" src={kaminoIcon} alt="" width={20} height={20} aria-hidden="true" />}
+            <span>{LEND_VENUE_VALUE}</span>
+          </dd>
+        </div>
+        {kind === "deposit" && apyText && (
+          <div className="review-modal__metric">
+            <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>
+            <dd className="review-modal__metric-value">{apyText}</dd>
+          </div>
+        )}
+        {/* The one-time cost of opening a Kamino account. Its own line, never folded into the fee:
+            it is thousands of times larger, it is charged once, and it is not ours. */}
+        {t?.firstTimeSetup && rent && (
+          <div className="review-modal__metric">
+            <dt className="review-modal__metric-label metric__label--with-info">
+              {LEND_SETUP_LABEL}
+              <InfoPopover label={LEND_SETUP_INFO_LABEL} align="right" strategy="fixed">
+                <p className="info-popover__text">{LEND_SETUP_INFO}</p>
+              </InfoPopover>
+            </dt>
+            <dd className="review-modal__metric-value">~{rent} SOL</dd>
+          </div>
+        )}
+        {t && !t.firstTimeSetup && rent && (
+          <div className="review-modal__metric">
+            <dt className="review-modal__metric-label">{LEND_ACCOUNT_RENT_LABEL}</dt>
+            <dd className="review-modal__metric-value">~{rent} SOL</dd>
+          </div>
+        )}
+        {fee && (
+          <div className="review-modal__metric">
+            <dt className="review-modal__metric-label">{LEND_NETWORK_FEE_LABEL}</dt>
+            <dd className="review-modal__metric-value">{fee} SOL</dd>
+          </div>
+        )}
+      </dl>
+      <div className="review-modal__footer review-modal__footer--actions">
+        {/* No Cancel once the wallet has been asked: there is nothing here that can cancel it. */}
+        {!afterApproval && (
+          <button type="button" className="review-modal__tertiary-action" onClick={onCancel}>{LEND_CANCEL_LABEL}</button>
+        )}
+        {ready && demo && (
+          <span className="swap-confirm__approve-wrap">
+            <button type="button" className="review-modal__primary-action review-modal__primary-action--unavailable" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+              <span>{LEND_APPROVE_LABEL}</span>
+            </button>
+            <span className="swap-confirm__approve-tip" role="tooltip">{SWAP_CONFIRM_DEMO_DISABLED}</span>
+          </span>
+        )}
+        {ready && !demo && onApprove && (
+          <button type="button" className="review-modal__primary-action" onClick={onApprove}>
+            <span>{LEND_APPROVE_LABEL}</span>
+          </button>
+        )}
+        {busyLabel && (
+          <button type="button" className="review-modal__primary-action review-modal__primary-action--busy" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+            <span className="swap-confirm__spinner" aria-hidden="true" />
+            <span role="status" aria-live="polite">{busyLabel}</span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -50,6 +50,9 @@ import {
   simWait,
   SIM_RECONNECT_DELAY_MS,
 } from "./swapLiveSimulation";
+import LendReviewModal from "../components/lend/LendReviewModal";
+import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
+import { LEND_STATES, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 
 /** The live-simulation variants. Each runs the real (non-demo) flow against stand-ins. */
 const SIMULATIONS = [
@@ -143,6 +146,12 @@ export default function SwapWalkthroughPage() {
   // A Trim state opened directly. It runs on the same live branch as a simulation.
   const trimKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("trim");
   const trimState = simulation == null ? TRIM_STATES.find((x) => x.key === trimKey) ?? null : null;
+  // A Kamino deposit / withdraw state: its own modal over the page, on a seam of pretend edges.
+  const lendKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lend");
+  const lendState = LEND_STATES.find((x) => x.key === lendKey) ?? null;
+  const lendSeam = useMemo(() => (lendState ? lendWalkthroughSeam(lendState) : null), [lendState]);
+  const lendPreset = useMemo(() => (lendState?.preset ? lendState.preset(walkthroughLendPlan(lendState.tx, Date.now())) : undefined), [lendState]);
+  const [lendOpen, setLendOpen] = useState(true);
 
   // The scenario already carries the offline demo fetcher; the live client is never used here.
   const isTrimSim = trimState != null || (simulation != null && simulation.key.startsWith("trim"));
@@ -272,7 +281,29 @@ export default function SwapWalkthroughPage() {
               ))}
             </nav>
           ))}
-          {trimState
+          <p className="modal__intro">
+            <strong>Kamino deposit and withdraw states</strong> — every state, each opened directly.
+            The pretend wallet never signs and nothing is sent anywhere.
+          </p>
+          {[...new Set(LEND_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Kamino states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {LEND_STATES.filter((x) => x.group === group).map((x) => (
+                <a
+                  key={x.key}
+                  href={`?lend=${x.key}`}
+                  className={`swap-walkthrough__outcome${x.key === lendState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                  aria-current={x.key === lendState?.key ? "page" : undefined}
+                >
+                  {x.label}
+                </a>
+              ))}
+            </nav>
+          ))}
+          {lendState
+            ? <p className="modal__intro"><strong>{lendState.label}.</strong> {lendState.note}{" "}
+                {!lendOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setLendOpen(true)}>Open again</button>}</p>
+            : trimState
             ? <p className="modal__intro"><strong>{trimState.label}.</strong> {trimState.note}</p>
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
@@ -329,6 +360,18 @@ export default function SwapWalkthroughPage() {
           />
         )}
       </aside>
+      {lendState && lendSeam && lendOpen && (
+        <LendExecutionSeamContext.Provider value={lendSeam}>
+          <LendReviewModal
+            review={lendWalkthroughReview(lendState)}
+            walletConnected={lendState.walletConnected}
+            onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            onClose={() => setLendOpen(false)}
+            onProgress={(progress) => pushToast(progress === "landed" ? "Host told: landed — hide the card, refresh the wallet read." : "Host told: a transaction was sent.")}
+            preset={lendPreset}
+          />
+        </LendExecutionSeamContext.Provider>
+      )}
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>
   );

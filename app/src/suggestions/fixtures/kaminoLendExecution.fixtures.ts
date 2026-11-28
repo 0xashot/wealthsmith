@@ -45,6 +45,9 @@ import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClient
 import { LEND_FLOW_INITIAL, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { LEND_STATES, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
@@ -435,8 +438,38 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // Nothing that did not reach the chain may say a fee was charged; a revert must.
       lendFailureCopy("deposit", "reverted").desc.includes("network fee was charged") && !lendFailureCopy("deposit", "declined").desc.includes("fee") &&
       formatSolFromLamports("29804120") === "0.0298" && formatSolFromLamports("15000") === "0.000015" && formatSolFromLamports("1000000000") === "1" &&
-      formatSolFromLamports("0") === "0" && formatSolFromLamports("2039280") === "0.00203" && formatSolFromLamports("x") === null;
+      formatSolFromLamports("0") === "0" && formatSolFromLamports("2039280") === "0.00204" && formatSolFromLamports("29789120") === "0.0298" && formatSolFromLamports("999999999") === "1" && formatSolFromLamports("1234567890") === "1.2346" && formatSolFromLamports("x") === null;
   })(), "copy");
+
+  add("KL-22: the walkthrough's pretend server hands out plans the app REALLY verifies — every state's transaction passes the rule set", (() => {
+    const results = LEND_STATES.map((st) => {
+      const plan = walkthroughLendPlan(st.tx, NOW);
+      const r = resolveLendPlan({ ok: true, plan }, { kind: st.tx.kind, amountRaw: st.tx.amountRaw, walletPublicKey: st.tx.wallet, nowMs: NOW });
+      return r.ok && plan.terms.firstTimeSetup === st.tx.firstTimeSetup;
+    });
+    const keys = LEND_STATES.map((st) => st.key);
+    return results.length >= 25 && results.every(Boolean) && new Set(keys).size === keys.length &&
+      // Every way the flow can end has a state to look at, for a deposit.
+      (["declined", "expired", "unavailable", "insufficient_balance", "insufficient_sol", "verification_failed", "submit_failed", "reverted", "confirm_timeout"] as const)
+        .every((failure) => LEND_STATES.some((st) => st.tx.kind === "deposit" && st.preset?.(walkthroughLendPlan(st.tx, NOW)).failure === failure));
+  })(), "walkthrough states");
+
+  add("KL-23: only the flow container can reach the real wallet, the browser never imports the server lane, and a review surface always supplies a seam", (() => {
+    const root = join(process.cwd(), "src");
+    const files: string[] = [];
+    const walk = (dir: string) => { for (const name of readdirSync(dir)) { const full = join(dir, name); if (statSync(full).isDirectory()) walk(full); else if (/\.tsx?$/.test(name)) files.push(full); } };
+    walk(root);
+    const rel = (f: string) => f.slice(root.length + 1);
+    const importing = (re: RegExp) => files.filter((f) => re.test(readFileSync(f, "utf8"))).map(rel).sort();
+    const realSubmitter = importing(/from "[^"]*useWalletLendSubmitter"/);
+    const serverLane = importing(/from "[^"]*server\/lendExecution\//).filter((f) => !f.startsWith("server/") && !f.includes("fixtures"));
+    const page = readFileSync(join(root, "pages/SwapWalkthroughPage.tsx"), "utf8");
+    const flow = readFileSync(join(root, "components/lend/LendFlowSection.tsx"), "utf8");
+    return realSubmitter.join() === "components/lend/LendFlowSection.tsx" && serverLane.length === 0 &&
+      /<LendExecutionSeamContext\.Provider value=\{lendSeam\}>\s*<LendReviewModal/.test(page) &&
+      // The seam, when present, replaces the wallet's submitter outright — never a fallback to it.
+      flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = seam ? seam.walletPublicKey :");
+  })(), "boundaries");
 
   return checks;
 }

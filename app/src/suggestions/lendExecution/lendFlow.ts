@@ -127,14 +127,20 @@ export function lendReachedChain(state: LendFlowState): boolean {
   return typeof state.signature === "string" && state.signature.length > 0;
 }
 
-/** "29804120" lamports → "0.0298" (4 significant decimals past the leading zeros, no trailing zeros). */
+/**
+ * "29789120" lamports → "0.0298": rounded to the nearest at 4 decimals, or further for a figure that
+ * small ("15000" → "0.000015"). Rounded, not truncated — a cost shown lower than it is would be wrong
+ * in the one direction that matters. No trailing zeros.
+ */
 export function formatSolFromLamports(lamports: string): string | null {
   if (!/^[0-9]+$/.test(lamports)) return null;
-  const padded = lamports.padStart(10, "0");
-  const whole = padded.slice(0, padded.length - 9).replace(/^0+(?=\d)/, "");
-  const fraction = padded.slice(padded.length - 9);
-  const firstSignificant = fraction.search(/[1-9]/);
-  if (firstSignificant === -1) return whole;
-  const kept = fraction.slice(0, Math.min(9, Math.max(4, firstSignificant + 3))).replace(/0+$/, "");
+  const value = BigInt(lamports);
+  const fractionOf = (v: bigint) => (v % 1_000_000_000n).toString().padStart(9, "0");
+  const firstSignificant = fractionOf(value).search(/[1-9]/);
+  const digits = firstSignificant === -1 ? 4 : Math.min(9, Math.max(4, firstSignificant + 3));
+  const unit = 10n ** BigInt(9 - digits);
+  const rounded = ((value + unit / 2n) / unit) * unit;
+  const whole = (rounded / 1_000_000_000n).toString();
+  const kept = fractionOf(rounded).slice(0, digits).replace(/0+$/, "");
   return kept.length > 0 ? `${whole}.${kept}` : whole;
 }
