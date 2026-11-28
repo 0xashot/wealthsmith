@@ -56,6 +56,8 @@ import { deriveStableYieldPlanSuggestion } from "./stableYieldProductInput";
 import { evaluateDirectLendingForRail, type RuntimeSuppressionReason } from "./directUsdcLendingRuntimeAdapter";
 import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount, type KlendDirectUsdcMarketSnapshot } from "./klendDirectUsdcMarketData";
 import { deriveDirectLendingExcessUsd, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
+import { buildLendDepositReview, depositAmountRawFromExcess, type RailLendReview } from "./lendExecution/lendReviewModels";
+import { LEND_CARD_REVIEW_LABEL } from "../state/approvedCopy";
 import type { StableYieldReviewPresentation } from "./yieldStrategyPlanPresentationTypes";
 import { CANONICAL_CONTRIBUTION_PRICE_SOURCE_ID } from "./contributionPricePolicy";
 import type { ContributionPlanReviewDetails } from "./contributionPlanReviewDetails";
@@ -92,6 +94,13 @@ export interface RailSuggestionsData {
    * providers); real wallet leaves it undefined so the modal uses the live `/api/swap-quote` client.
    */
   swapQuoteFetcher?: SwapQuoteFetcher;
+  /**
+   * The in-app Kamino deposit review per card (today: the direct USDC-lending card, real wallet only).
+   * A card with an entry opens the deposit review — amount, APY, risk disclosure, then a confirm step
+   * approved in the user's own wallet. A card without one stays review-only. Absent for callers that
+   * don't derive it.
+   */
+  lendReviewById?: Record<string, RailLendReview>;
   notice?: string;
   /** True when the engine produced at least one card. */
   available: boolean;
@@ -541,6 +550,7 @@ export function deriveRailSuggestions(args: {
   // the adapter FAIL-CLOSES and appends no card (production output unchanged). Demo never emits
   // (real-wallet-only path). Appended last → never Top Pick, never reorders other suggestions.
   let directLendingSuppression: RuntimeSuppressionReason | null = null;
+  const lendReviewById: Record<string, RailLendReview> = {};
   if (dataMode === "real_wallet") {
     // Exact-mint canonical USDC only (16H-S.4): aggregate direct wallet balances of the exact mint —
     // never symbol matches, never cTokens/vault shares/bridged/receipt tokens.
@@ -579,8 +589,20 @@ export function deriveRailSuggestions(args: {
         : marketInput, // when capacity does not cover the amount, keep the snapshot's own (insufficient) capacity
     });
     // 17H.1 — AND-narrow with the completeness direct-lending gate (never enables; only suppresses).
-    if (dl.emit && completeness.gates.directLending === "allowed") cards.push(dl.card);
-    else directLendingSuppression = dl.suppressionReason;
+    if (dl.emit && completeness.gates.directLending === "allowed") {
+      // The card can open the in-app deposit review when the excess converts to a depositable amount
+      // (whole cents, at least 1 USDC, never more than the wallet holds). Otherwise it stays as it was.
+      const depositRaw = depositAmountRawFromExcess({ excessUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd });
+      if (depositRaw != null) {
+        lendReviewById[dl.card.id] = {
+          ...buildLendDepositReview({ id: dl.card.id, amountRaw: depositRaw, measuredApyPct: marketInput?.apy.measuredApyPct ?? null }),
+          generatedAt: checkedAt,
+        };
+        cards.push({ ...dl.card, cta: { ...dl.card.cta, label: LEND_CARD_REVIEW_LABEL } });
+      } else {
+        cards.push(dl.card);
+      }
+    } else directLendingSuppression = dl.suppressionReason;
   }
 
   // Engine-owned review details, keyed by the SAME stable suggestion id the
@@ -628,6 +650,7 @@ export function deriveRailSuggestions(args: {
     contributionReviewById,
     stableYieldReviewById: stableYield.reviewById,
     swapActionById,
+    lendReviewById,
     notice: warningsToNotice(engineResult.warnings),
     available: cards.length > 0,
     directLendingSuppression,
@@ -665,7 +688,7 @@ export function useRailSuggestions(args: {
   const marketCache = useMarketConditionsCache();
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
   // read it yet — nothing consumes the canonical target in Slice 2, so it is intentionally not lifted to the page.
-  const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
+  const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -703,7 +726,7 @@ export function useRailSuggestions(args: {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);

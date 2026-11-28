@@ -2280,7 +2280,12 @@ UI copy is implemented correctly when:
 
 ## Kamino deposit and withdraw: what the server may build (2026-11-28)
 
-The "Earn yield on excess USDC" suggestion is still review-only on screen. The server lane that will back an in-app deposit exists and is OFF by default (`LEND_EXECUTION_ENABLED`).
+Decisions by Ashot, 2026-11-28: the "Earn yield on excess USDC" card may open an in-app deposit; its button reads **Review Deposit**; the risk disclosure stays on the review itself; deposit and withdraw ship together. The server lane is OFF by default (`LEND_EXECUTION_ENABLED`).
+
+- **The card's button opens a review, it does not deposit.** "Review Deposit" → the review (amount, variable APY, key facts, risk disclosure) → **Deposit** → the confirm step with exact terms → **Approve** in the user's own wallet. The words are always deposit / withdraw — never invest, earn now, start earning or move funds.
+- **The review says only what the card was approved to say.** Its title, description, key facts and risk disclosure are the approved card copy, reused word for word.
+- **The amount is the engine's excess**, in whole cents, never more than the excess and never more than the wallet holds. A card whose excess is under 1 USDC keeps its old review-only button.
+- **Every state is reviewable at `/swap-walkthrough?lend=<key>`** (30 states). Review surfaces use a pretend wallet through a seam and can never reach a real one.
 
 - **One destination.** The server builds only for the one approved Kamino USDC reserve. A request that names a market, reserve or token is refused.
 - **Never more than shown.** A deposit takes the amount shown or up to 0.000002 USDC less (the protocol rounds in the user's favour) — never more. A withdrawal lands within 0.1% of the amount asked for.

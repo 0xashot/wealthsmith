@@ -61,3 +61,23 @@ export function buildLendWithdrawReview(opts: { id: string; amountRaw: string })
     riskDisclosure: LEND_WITHDRAW_REVIEW_COPY.note,
   };
 }
+
+/** What the rail carries for a card that can open the deposit review: the model, and the wallet read it came from. */
+export type RailLendReview = LendReviewModelData & { generatedAt: string };
+
+/**
+ * The deposit amount in raw USDC, from the engine's deterministic excess (USD) and the wallet's
+ * canonical USDC. Integer math; rounded DOWN to whole cents, so it is never more than the excess
+ * and never more than the wallet holds. null when there is no amount worth a transaction (< 1 USDC).
+ */
+export function depositAmountRawFromExcess(a: { excessUsd: number | null; walletUsdcRaw: bigint | null; walletUsdcUsd: number }): string | null {
+  if (a.excessUsd == null || !(a.excessUsd > 0) || a.walletUsdcRaw == null || a.walletUsdcRaw <= 0n || !(a.walletUsdcUsd > 0)) return null;
+  const SCALE = 1_000_000;
+  const numerator = BigInt(Math.floor(Math.min(a.excessUsd, a.walletUsdcUsd) * SCALE));
+  const denominator = BigInt(Math.round(a.walletUsdcUsd * SCALE));
+  if (denominator <= 0n) return null;
+  const CENT = 10_000n;
+  let raw = ((a.walletUsdcRaw * numerator) / denominator / CENT) * CENT;
+  if (raw > a.walletUsdcRaw) raw = (a.walletUsdcRaw / CENT) * CENT;
+  return raw >= 1_000_000n ? raw.toString() : null;
+}

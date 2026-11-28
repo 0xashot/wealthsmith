@@ -13,7 +13,7 @@
  * exists (the Dashboard's Safety Buffer card); it never executes, signs, or
  * completes anything.
  */
-import { useRef, useState, useEffect } from "react";
+import { useContext, useRef, useState, useEffect } from "react";
 import SuggestionRail from "./SuggestionRail";
 import EmptyStateCard from "./EmptyStateCard";
 import SuggestionReviewModal from "./SuggestionReviewModal";
@@ -32,6 +32,10 @@ import { useDismissedSuggestions } from "../state/dismissedSuggestions";
 import type { SwapProgress } from "./swapExecution/SwapExecutionSection";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
+import { useWallet } from "@solana/wallet-adapter-react";
+import LendReviewModal from "./lend/LendReviewModal";
+import { LendExecutionSeamContext } from "./lend/lendExecutionSeam";
+import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
 import {
   REAL_WALLET_SUGGESTIONS_TITLE,
   SUGGESTIONS_RAIL_DESC,
@@ -99,6 +103,8 @@ interface OpenedReview {
   stableYieldReview?: RailSuggestions["stableYieldReviewById"][string];
   swapAction?: SwapActionReadiness;
   swapQuoteFetcher?: SwapQuoteFetcher;
+  /** The in-app Kamino deposit review, when this card carries one. */
+  lendReview?: RailLendReview;
 }
 
 /**
@@ -109,6 +115,14 @@ interface OpenedReview {
  */
 export function portfolioStampOf(swapAction: SwapActionReadiness | undefined): string {
   return swapAction?.status === "ready" ? swapAction.legs.map((l) => l.generatedAt).join("|") : "";
+}
+
+/**
+ * The portfolio read a card's ACTION was derived from — its swap, or its Kamino deposit. A deposit
+ * review carries the time of the read it was built on, exactly as a swap's legs do.
+ */
+export function actionStampOf(swapAction: SwapActionReadiness | undefined, lendReview: RailLendReview | undefined): string {
+  return portfolioStampOf(swapAction) || (lendReview?.generatedAt ?? "");
 }
 
 export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuoteGaveUp, onConnectWallet, autoOpenId, trimPreset, demo, demoOutcome }: Props) {
@@ -130,7 +144,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       // The swap landed: the card it came from goes at once, not when the next read arrives —
       // closing "Swap Completed" onto the same suggestion asked for the swap a second time.
       if (progress === "landed") {
-        const stamp = portfolioStampOf(opened.swapAction);
+        const stamp = actionStampOf(opened.swapAction, opened.lendReview);
         setActed((prev) => ({ ...prev, [opened.id]: stamp }));
       }
       // And the wallet is read again, the way Refresh dashboard does — for a swap that landed and
@@ -139,6 +153,11 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     }
     setOpened(null);
   };
+  // Whether a wallet is there to approve a deposit. A review surface answers through its seam; the
+  // app through the connected wallet. (`connected` is safe to read with no wallet provider mounted.)
+  const lendSeam = useContext(LendExecutionSeamContext);
+  const { connected: walletConnected } = useWallet();
+  const lendWalletConnected = lendSeam ? lendSeam.walletPublicKey != null : walletConnected;
   const onSwapProgress = (progress: SwapProgress) => {
     if (swapProgressRef.current !== "landed") swapProgressRef.current = progress;
   };
@@ -160,7 +179,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     const details = rail.reviewDetailsById[card.id];
     const contributionReview = rail.contributionReviewById[card.id];
     const stableYieldReview = rail.stableYieldReviewById[card.id];
-    if (!details && !contributionReview && !stableYieldReview) return;
+    const lendReview = rail.lendReviewById?.[card.id];
+    if (!details && !contributionReview && !stableYieldReview && !lendReview) return;
     const snapshot: OpenedReview = {
       id: card.id,
       card,
@@ -169,6 +189,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       stableYieldReview,
       swapAction: rail.swapActionById?.[card.id],
       swapQuoteFetcher: rail.swapQuoteFetcher,
+      lendReview,
     };
 
     // THE REVIEW OPENS WITH ITS ROUTE ALREADY CHOSEN. A suggestion that carries a swap fetches
@@ -244,7 +265,18 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
     : undefined;
 
-  const reviewModal = opened?.stableYieldReview ? (
+  const reviewModal = opened?.lendReview ? (
+    // A deposit that landed is reported exactly like a swap that landed: the card goes when the
+    // review closes, and the wallet is read again.
+    <LendReviewModal
+      review={opened.lendReview}
+      walletConnected={lendWalletConnected}
+      onConnectWallet={leaveToConnectWallet}
+      onProgress={onSwapProgress}
+      onClose={close}
+      demo={demo}
+    />
+  ) : opened?.stableYieldReview ? (
     <SuggestionReviewModal
       stableYieldReview={opened.stableYieldReview}
       onClose={close}
@@ -283,7 +315,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // portfolio read the swap was made from. Once a newer read arrives, whatever the engine says
   // is shown — usually nothing, sometimes what is left (a Trim where one token was declined).
   const visibleCards = rail
-    ? rail.cards.filter((c) => acted[c.id] == null || portfolioStampOf(rail.swapActionById?.[c.id]) !== acted[c.id])
+    ? rail.cards.filter((c) => acted[c.id] == null || actionStampOf(rail.swapActionById?.[c.id], rail.lendReviewById?.[c.id]) !== acted[c.id])
     : [];
   // Every card hidden that way means a refresh is on its way and there is nothing to show yet:
   // the same "preparing" state as a reload, not "suggestions unavailable".

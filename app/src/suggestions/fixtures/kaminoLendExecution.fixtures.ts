@@ -48,6 +48,8 @@ import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailu
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
+import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, lendApyText } from "../lendExecution/lendReviewModels";
+import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
@@ -470,6 +472,35 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // The seam, when present, replaces the wallet's submitter outright — never a fallback to it.
       flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = seam ? seam.walletPublicKey :");
   })(), "boundaries");
+
+  add("KL-24: the card's deposit amount is the engine's excess — whole cents, never more than the excess or the wallet, and nothing under 1 USDC", (() => {
+    const amt = (excessUsd: number | null, walletUsdcRaw: bigint | null, walletUsdcUsd: number) => depositAmountRawFromExcess({ excessUsd, walletUsdcRaw, walletUsdcUsd });
+    return amt(500, 1_200_000_000n, 1200) === "500000000" && // $500 of a $1,200 balance at $1
+      amt(500.129, 1_200_000_000n, 1200) === "500120000" && // rounded DOWN to the cent
+      amt(500, 1_200_000_000n, 1199.4) === "500250000" && // USDC a hair under $1 → slightly more tokens for the same dollars
+      amt(5000, 1_200_000_000n, 1200) === "1200000000" && // excess above the balance → the balance, not more
+      amt(5000, 1_200_004_999n, 1200.004999) === "1200000000" && // and never a fraction of a cent over it
+      amt(0.99, 1_200_000_000n, 1200) === null && amt(1, 1_200_000_000n, 1200) === "1000000" &&
+      amt(null, 1_200_000_000n, 1200) === null && amt(-5, 1_200_000_000n, 1200) === null && amt(500, null, 1200) === null && amt(500, 0n, 0) === null;
+  })(), "amount from excess");
+
+  add("KL-25: the deposit review says what the approved card says — and the rail opens it only for a card that carries one", (() => {
+    const dep = buildLendDepositReview({ id: "direct-lending-x", amountRaw: "500000000", measuredApyPct: 6.4219 });
+    const wdr = buildLendWithdrawReview({ id: "kamino-position", amountRaw: "3000000" });
+    const railData = readFileSync(join(process.cwd(), "src/suggestions/useRailSuggestions.ts"), "utf8");
+    const rail = readFileSync(join(process.cwd(), "src/components/RealWalletSuggestionsRail.tsx"), "utf8");
+    return dep.kind === "deposit" && dep.title === DIRECT_USDC_LENDING_CARD_COPY.title && dep.description === DIRECT_USDC_LENDING_CARD_COPY.description &&
+      dep.keyFacts === DIRECT_USDC_LENDING_CARD_COPY.keyFacts && dep.riskDisclosure === DIRECT_USDC_LENDING_CARD_COPY.riskDisclosure && dep.riskDisclosure.length > 0 &&
+      dep.apyText === "~6.42%" && lendApyText(null) === null && lendApyText(0) === null &&
+      wdr.kind === "withdraw" && wdr.apyText === null && wdr.amountRaw === "3000000" &&
+      // The button says Review Deposit only when there is a review to open; otherwise the card is untouched.
+      /if \(depositRaw != null\) \{[\s\S]{0,400}cards\.push\(\{ \.\.\.dl\.card, cta: \{ \.\.\.dl\.card\.cta, label: LEND_CARD_REVIEW_LABEL \} \}\);\s*\} else \{\s*cards\.push\(dl\.card\);/.test(railData) &&
+      /generatedAt: checkedAt,/.test(railData) &&
+      // Still gated by everything that gated the card before: emitted by the runtime adapter AND allowed by completeness.
+      /if \(dl\.emit && completeness\.gates\.directLending === "allowed"\) \{/.test(railData) &&
+      /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+walletConnected=\{lendWalletConnected\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
+      /const lendWalletConnected = lendSeam \? lendSeam\.walletPublicKey != null : walletConnected;/.test(rail);
+  })(), "rail wiring");
 
   return checks;
 }
