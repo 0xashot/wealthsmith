@@ -1,0 +1,334 @@
+/**
+ * In-app Kamino deposit / withdraw — the SERVER lane and the rule set. Held here:
+ *
+ *   1. the rule set a Kamino lend transaction must pass — on real captured instruction sets and on
+ *      tampered copies of them;
+ *   2. the server builder — what it asks Kamino for, what it compiles, and what it refuses;
+ *   3. the judgement of simulated balances;
+ *   4. the execute route — off by default, the caller never chooses the destination.
+ *
+ * Offline: Kamino and the RPC are stubbed; the rule set and the compiler run for real on real instructions.
+ */
+import { VersionedTransaction } from "@solana/web3.js";
+import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
+import { associatedTokenAddress } from "../swapExecution/executionVerification";
+import {
+  KAMINO_LEND_ALLOWED_PROGRAM_IDS,
+  KAMINO_LEND_INSTRUCTION,
+  KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE,
+  decodeKaminoLendTransaction,
+  kaminoLendStaticAccounts,
+  kaminoObligationAddress,
+  verifyKaminoLendInstructions,
+  verifyKaminoLendTransaction,
+  type LendInstruction,
+  type LendStructuralResult,
+} from "../lendExecution/kaminoLendVerification";
+import { rawToDecimalString } from "../lendExecution/lendExecutionContracts";
+import {
+  KAMINO_LEND_COMPUTE_UNIT_PRICE,
+  KAMINO_TRANSACTIONS_API_BASE,
+  SOLANA_MAX_TRANSACTION_BYTES,
+  buildKaminoLendTransaction,
+  parseKaminoInstructionResponse,
+  type KaminoLendBuildRpc,
+} from "../../server/lendExecution/kaminoLendClient";
+import { LEND_MAX_SOL_COST_LAMPORTS, judgeLendBalances, type LendSimulationRpc } from "../../server/lendExecution/lendPlanVerification";
+import { LEND_EXECUTION_ENABLED_KEY, createLendExecuteHandler } from "../../server/lendExecution/lendExecutionHandler";
+import {
+  REAL_KAMINO_DEPOSIT_EXISTING,
+  REAL_KAMINO_DEPOSIT_FIRST_TIME,
+  REAL_KAMINO_WITHDRAW_EXISTING,
+  type RealKaminoInstructionSet,
+} from "./realKaminoLendInstructions";
+import type { FixtureCheck } from "./fixtureCheck";
+
+const SYSTEM_PROGRAM = "11111111111111111111111111111111";
+const OTHER_WALLET = REAL_KAMINO_DEPOSIT_FIRST_TIME.wallet;
+const BLOCKHASH = SYSTEM_PROGRAM; // any 32-byte value decodes as a blockhash
+
+const normalize = (set: RealKaminoInstructionSet): LendInstruction[] =>
+  set.instructions.map((ix) => ({
+    programId: ix.programAddress,
+    data: Uint8Array.from(Buffer.from(ix.data, "base64")),
+    accounts: ix.accounts.map((a) => ({ address: a.address, signer: a.role.endsWith("SIGNER") })),
+  }));
+const expect = (set: RealKaminoInstructionSet, over: Partial<{ amountRaw: string; walletPublicKey: string; kind: "deposit" | "withdraw" }> = {}) =>
+  ({ kind: set.kind, walletPublicKey: set.wallet, amountRaw: set.amountRaw, ...over });
+const reason = (r: LendStructuralResult) => (r.ok ? "ok" : r.reason);
+const hexOf = (ix: LendInstruction) => Buffer.from(ix.data.slice(0, 8)).toString("hex");
+const actionIndex = (ixs: LendInstruction[]) => ixs.findIndex((ix) => hexOf(ix) === KAMINO_LEND_INSTRUCTION.deposit || hexOf(ix) === KAMINO_LEND_INSTRUCTION.withdraw);
+/** A copy with one instruction changed. */
+function withIx(ixs: LendInstruction[], index: number, change: (ix: LendInstruction) => LendInstruction): LendInstruction[] {
+  return ixs.map((ix, i) => (i === index ? change({ ...ix, data: Uint8Array.from(ix.data), accounts: ix.accounts.map((a) => ({ ...a })) }) : ix));
+}
+const setAccount = (index: number, address: string | null) => (ix: LendInstruction): LendInstruction => {
+  ix.accounts[index] = { ...ix.accounts[index], address };
+  return ix;
+};
+function u64(value: bigint): Uint8Array {
+  const out = new Uint8Array(8);
+  let v = value;
+  for (let i = 0; i < 8; i++) { out[i] = Number(v & 0xffn); v >>= 8n; }
+  return out;
+}
+
+/** Kamino, stubbed: answers with a captured instruction set and records what it was asked. */
+function kaminoStub(set: RealKaminoInstructionSet | { status: number; body: unknown }) {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const fetchImpl = (async (url: unknown, init?: { body?: unknown }) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
+    if ("status" in set) return { status: set.status, json: async () => set.body };
+    return { status: 200, json: async () => ({ instructions: set.instructions, lutsByAddress: { [set.lookupTable.address]: set.lookupTable.addresses } }) };
+  }) as unknown as typeof fetch;
+  return { fetchImpl, calls };
+}
+function rpcStub(set: RealKaminoInstructionSet, over: Partial<KaminoLendBuildRpc & LendSimulationRpc> = {}): KaminoLendBuildRpc & LendSimulationRpc {
+  return {
+    getLatestBlockhash: async () => ({ blockhash: BLOCKHASH, lastValidBlockHeight: 1234 }),
+    getLookupTable: async (address) => (address === set.lookupTable.address ? { addresses: set.lookupTable.addresses } : null),
+    getBalances: async () => ({ lamports: 1_000_000_000n, tokenRaw: 50_000_000n }),
+    simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n + (set.kind === "deposit" ? -BigInt(set.amountRaw) : BigInt(set.amountRaw)) }),
+    ...over,
+  };
+}
+const NOW = Date.parse("2026-11-28T10:00:00.000Z");
+
+export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureCheck[]> {
+  const checks: FixtureCheck[] = [];
+  const add = (name: string, pass: boolean, detail: string) => checks.push({ name, pass, detail });
+
+  const dep = normalize(REAL_KAMINO_DEPOSIT_EXISTING);
+  const first = normalize(REAL_KAMINO_DEPOSIT_FIRST_TIME);
+  const wd = normalize(REAL_KAMINO_WITHDRAW_EXISTING);
+  const depAction = actionIndex(dep);
+
+  add("KL-1: the rule set accepts the three real instruction sets — and knows a first deposit from a later one", (() => {
+    const a = verifyKaminoLendInstructions(dep, expect(REAL_KAMINO_DEPOSIT_EXISTING));
+    const b = verifyKaminoLendInstructions(first, expect(REAL_KAMINO_DEPOSIT_FIRST_TIME));
+    const c = verifyKaminoLendInstructions(wd, expect(REAL_KAMINO_WITHDRAW_EXISTING));
+    return a.ok && !a.firstTimeSetup && a.receiptAmountRaw === null && b.ok && b.firstTimeSetup && c.ok && !c.firstTimeSetup &&
+      c.receiptAmountRaw !== null && BigInt(c.receiptAmountRaw) > 0n && BigInt(c.receiptAmountRaw) < BigInt(REAL_KAMINO_WITHDRAW_EXISTING.amountRaw);
+  })(), "real instructions pass");
+
+  add("KL-2: a deposit must carry exactly the amount shown, for the wallet that asked", (() => {
+    const otherAmount = reason(verifyKaminoLendInstructions(dep, expect(REAL_KAMINO_DEPOSIT_EXISTING, { amountRaw: "2500001" })));
+    const otherWallet = reason(verifyKaminoLendInstructions(dep, expect(REAL_KAMINO_DEPOSIT_EXISTING, { walletPublicKey: OTHER_WALLET })));
+    const askedWithdraw = reason(verifyKaminoLendInstructions(dep, expect(REAL_KAMINO_DEPOSIT_EXISTING, { kind: "withdraw" })));
+    return otherAmount === "amount_mismatch" && otherWallet === "signer_mismatch" && askedWithdraw === "klend_instruction_not_allowed";
+  })(), "amount, wallet and action are bound");
+
+  add("KL-3: the deposit is bound to the approved market and reserve and to the wallet's own accounts", (() => {
+    const e = expect(REAL_KAMINO_DEPOSIT_EXISTING);
+    const r = (index: number, address: string | null) => reason(verifyKaminoLendInstructions(withIx(dep, depAction, setAccount(index, address)), e));
+    return r(1, kaminoObligationAddress(OTHER_WALLET)) === "account_mismatch" && // someone else's Kamino account
+      r(2, OTHER_WALLET) === "account_mismatch" && // another market
+      r(4, POSITION_IDENTITY.cTokenMint) === "account_mismatch" && // another reserve
+      r(5, POSITION_IDENTITY.cTokenMint) === "account_mismatch" && // another token
+      r(9, associatedTokenAddress(OTHER_WALLET, POSITION_IDENTITY.liquidityMint)) === "account_mismatch" && // someone else's USDC account
+      r(4, null) === "account_mismatch"; // table-loaded, so unreadable without an RPC — never a pass
+  })(), "six account positions");
+
+  add("KL-4: nothing rides along — unknown Kamino instructions, other programs, second actions and extra signers all fail", (() => {
+    const e = expect(REAL_KAMINO_DEPOSIT_EXISTING);
+    const v = (ixs: LendInstruction[]) => reason(verifyKaminoLendInstructions(ixs, e));
+    const borrow: LendInstruction = { programId: POSITION_IDENTITY.klendProgram, data: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, ...u64(1_000_000n)]), accounts: dep[depAction].accounts };
+    const transfer: LendInstruction = { programId: SYSTEM_PROGRAM, data: Uint8Array.from([2, 0, 0, 0, ...u64(5_000n)]), accounts: [{ address: e.walletPublicKey, signer: true }, { address: OTHER_WALLET, signer: false }] };
+    const coSigned = withIx(dep, depAction, (ix) => { ix.accounts[3] = { address: OTHER_WALLET, signer: true }; return ix; });
+    const noAction = dep.filter((_, i) => i !== depAction);
+    return v([...dep, borrow]) === "klend_instruction_not_allowed" && v([...dep, transfer]) === "program_not_allowed" &&
+      v([...dep, dep[depAction]]) === "action_count" && v(noAction) === "action_count" && v(coSigned) === "signer_mismatch" &&
+      v([...dep, wd[actionIndex(wd)]]) === "klend_instruction_not_allowed";
+  })(), "allow-lists hold");
+
+  add("KL-5: setup steps are bound too — the fee ceiling, the wallet's own USDC account, and account opening only with a deposit", (() => {
+    const e = expect(REAL_KAMINO_DEPOSIT_EXISTING);
+    const price = (microLamports: bigint): LendInstruction => ({ programId: "ComputeBudget111111111111111111111111111111", data: Uint8Array.from([3, ...u64(microLamports)]), accounts: [] });
+    const atCeiling = reason(verifyKaminoLendInstructions([price(BigInt(KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE)), ...dep], e));
+    const overCeiling = reason(verifyKaminoLendInstructions([price(BigInt(KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE) + 1n), ...dep], e));
+    const twoPrices = reason(verifyKaminoLendInstructions([price(1n), price(1n), ...dep], e));
+    const ataIndex = dep.findIndex((ix) => ix.programId === "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+    const otherMint = reason(verifyKaminoLendInstructions(withIx(dep, ataIndex, setAccount(3, POSITION_IDENTITY.cTokenMint)), e));
+    const forSomeoneElse = reason(verifyKaminoLendInstructions(withIx(dep, ataIndex, setAccount(2, OTHER_WALLET)), e));
+    // The first-time set's table creation and account opening, moved onto the wrong transactions.
+    const tableIx = first.find((ix) => ix.programId === "AddressLookupTab1e1111111111111111111111111") as LendInstruction;
+    const initObligation = first.find((ix) => hexOf(ix) === KAMINO_LEND_INSTRUCTION.initObligation) as LendInstruction;
+    const strayTable = reason(verifyKaminoLendInstructions([...first.filter((ix) => hexOf(ix) !== KAMINO_LEND_INSTRUCTION.initUserMetadata)], expect(REAL_KAMINO_DEPOSIT_FIRST_TIME)));
+    const twiceOpened = reason(verifyKaminoLendInstructions([...first, initObligation], expect(REAL_KAMINO_DEPOSIT_FIRST_TIME)));
+    const openedForAnother = reason(verifyKaminoLendInstructions(first, expect(REAL_KAMINO_DEPOSIT_FIRST_TIME, { walletPublicKey: REAL_KAMINO_DEPOSIT_EXISTING.wallet })));
+    return atCeiling === "ok" && overCeiling === "compute_budget_too_high" && twoPrices === "compute_budget_not_recognized" &&
+      otherMint === "token_account_setup_mismatch" && forSomeoneElse === "token_account_setup_mismatch" &&
+      strayTable === "lookup_table_setup_mismatch" && twiceOpened === "account_setup_incomplete" && openedForAnother === "signer_mismatch" && tableIx != null;
+  })(), "setup instructions");
+
+  add("KL-6: a withdrawal can never burn more receipt units than the USDC shown, and never opens an account", (() => {
+    const e = expect(REAL_KAMINO_WITHDRAW_EXISTING);
+    const index = actionIndex(wd);
+    const burn = (amount: bigint) => reason(verifyKaminoLendInstructions(withIx(wd, index, (ix) => { ix.data.set(u64(amount), 8); return ix; }), e));
+    const initObligation = first.find((ix) => hexOf(ix) === KAMINO_LEND_INSTRUCTION.initObligation) as LendInstruction;
+    const rebound = withIx([initObligation], 0, (ix) => { ix.accounts[0].address = e.walletPublicKey; ix.accounts[1].address = e.walletPublicKey; ix.accounts[2].address = kaminoObligationAddress(e.walletPublicKey); return ix; });
+    return burn(BigInt(e.amountRaw)) === "ok" && burn(BigInt(e.amountRaw) + 1n) === "amount_out_of_bounds" && burn(0n) === "amount_out_of_bounds" &&
+      reason(verifyKaminoLendInstructions(wd, { ...e, kind: "deposit" })) === "klend_instruction_not_allowed" &&
+      reason(verifyKaminoLendInstructions([...rebound, ...wd], e)) === "account_setup_incomplete";
+  })(), "withdraw bounds");
+
+  const builtDeposit = await (async () => {
+    const kamino = kaminoStub(REAL_KAMINO_DEPOSIT_EXISTING);
+    const built = await buildKaminoLendTransaction(
+      { kind: "deposit", walletPublicKey: REAL_KAMINO_DEPOSIT_EXISTING.wallet, amountRaw: REAL_KAMINO_DEPOSIT_EXISTING.amountRaw },
+      { rpc: rpcStub(REAL_KAMINO_DEPOSIT_EXISTING), fetchImpl: kamino.fetchImpl, now: () => NOW },
+    );
+    return { built, calls: kamino.calls };
+  })();
+
+  add("KL-7: the builder asks Kamino for the ONE approved reserve, with the amount in decimal USDC", (() => {
+    const call = builtDeposit.calls[0];
+    return builtDeposit.calls.length === 1 && call.url === `${KAMINO_TRANSACTIONS_API_BASE}/deposit-instructions` &&
+      call.body.wallet === REAL_KAMINO_DEPOSIT_EXISTING.wallet && call.body.market === POSITION_IDENTITY.marketAddress &&
+      call.body.reserve === POSITION_IDENTITY.reserveAddress && call.body.amount === "2.5" && Object.keys(call.body).length === 4;
+  })(), "request shape");
+
+  add("KL-8: what it compiles passes the app's own check with NO RPC — the checked accounts are static, a priority fee is set, one signer", (() => {
+    const b = builtDeposit.built;
+    if (b.kind !== "built") return false;
+    const decoded = decodeKaminoLendTransaction(b.unsignedTransaction);
+    if (!decoded.ok) return false;
+    const tx = VersionedTransaction.deserialize(Uint8Array.from(Buffer.from(b.unsignedTransaction, "base64")));
+    const staticKeys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+    const pinned = kaminoLendStaticAccounts(REAL_KAMINO_DEPOSIT_EXISTING.wallet) ?? [];
+    const priceIx = decoded.instructions.filter((ix) => ix.programId === "ComputeBudget111111111111111111111111111111" && ix.data[0] === 3);
+    const price = priceIx.length === 1 ? Buffer.from(priceIx[0].data).readBigUInt64LE(1) : -1n;
+    const ok = verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING));
+    const otherAmount = reason(verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING, { amountRaw: "9000000" })));
+    const otherWallet = reason(verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING, { walletPublicKey: OTHER_WALLET })));
+    return ok.ok && !ok.firstTimeSetup && pinned.length === 6 && pinned.every((p) => staticKeys.includes(p)) &&
+      price === BigInt(KAMINO_LEND_COMPUTE_UNIT_PRICE) && decoded.requiredSignatures === 1 && decoded.feePayer === REAL_KAMINO_DEPOSIT_EXISTING.wallet &&
+      decoded.lookupTableAddresses.join() === REAL_KAMINO_DEPOSIT_EXISTING.lookupTable.address && tx.message.recentBlockhash === BLOCKHASH &&
+      b.lastValidBlockHeight === 1234 && b.builtAt === new Date(NOW).toISOString() &&
+      otherAmount === "amount_mismatch" && otherWallet === "signer_mismatch" &&
+      reason(verifyKaminoLendTransaction("AAAA", expect(REAL_KAMINO_DEPOSIT_EXISTING))) === "undecodable";
+  })(), "compiled transaction");
+
+  add("KL-9: a first deposit and a withdrawal compile and fit in one transaction", await (async () => {
+    const results: boolean[] = [];
+    for (const set of [REAL_KAMINO_DEPOSIT_FIRST_TIME, REAL_KAMINO_WITHDRAW_EXISTING]) {
+      const built = await buildKaminoLendTransaction({ kind: set.kind, walletPublicKey: set.wallet, amountRaw: set.amountRaw }, { rpc: rpcStub(set), fetchImpl: kaminoStub(set).fetchImpl, now: () => NOW });
+      if (built.kind !== "built") { results.push(false); continue; }
+      const bytes = Buffer.from(built.unsignedTransaction, "base64").length;
+      const check = verifyKaminoLendTransaction(built.unsignedTransaction, expect(set));
+      results.push(bytes <= SOLANA_MAX_TRANSACTION_BYTES && check.ok && built.firstTimeSetup === (set === REAL_KAMINO_DEPOSIT_FIRST_TIME));
+    }
+    return results.length === 2 && results.every(Boolean);
+  })(), "first-time + withdraw");
+
+  add("KL-10: the builder refuses rather than repairs — a wrong amount, a rider, a bad response, a missing table, an outage", await (async () => {
+    const set = REAL_KAMINO_DEPOSIT_EXISTING;
+    const run = async (kamino: ReturnType<typeof kaminoStub>, over: Partial<KaminoLendBuildRpc> = {}, kind: "deposit" | "withdraw" = "deposit", amountRaw = set.amountRaw) => {
+      const built = await buildKaminoLendTransaction({ kind, walletPublicKey: set.wallet, amountRaw }, { rpc: rpcStub(set, over), fetchImpl: kamino.fetchImpl, now: () => NOW });
+      return built.kind === "unavailable" ? built.reason : built.kind;
+    };
+    const rider = { ...set, instructions: [...set.instructions, { programAddress: SYSTEM_PROGRAM, data: Buffer.from([2, 0, 0, 0, ...u64(5_000n)]).toString("base64"), accounts: [{ address: set.wallet, role: "WRITABLE_SIGNER" }, { address: OTHER_WALLET, role: "WRITABLE" }] }] };
+    const throwing = { fetchImpl: (async () => { throw new Error("down"); }) as unknown as typeof fetch, calls: [] };
+    return (await run(kaminoStub(set), {}, "deposit", "3000000")) === "structure_amount_mismatch" && // Kamino built 2.5, we asked for 3
+      (await run(kaminoStub(rider))) === "structure_program_not_allowed" &&
+      (await run(kaminoStub({ status: 200, body: { instructions: "nope" } }))) === "provider_malformed" &&
+      (await run(kaminoStub({ status: 200, body: { instructions: [{ programAddress: SYSTEM_PROGRAM, data: "AA==", accounts: [{ address: set.wallet, role: "OWNER" }] }] } }))) === "provider_malformed" &&
+      (await run(kaminoStub({ status: 500, body: null }))) === "provider_http_500" &&
+      (await run(kaminoStub({ status: 400, body: { code: "KLEND_OBLIGATION_NOT_FOUND" } }), {}, "withdraw")) === "no_position" &&
+      (await run(kaminoStub({ status: 400, body: { code: "KLEND_OBLIGATION_NOT_FOUND" } }))) === "provider_http_400" && // only a withdrawal has "nothing to withdraw"
+      (await run(kaminoStub(set), { getLookupTable: async () => null })) === "lookup_table_unresolved" &&
+      (await run(kaminoStub(set), { getLatestBlockhash: async () => { throw new Error("rpc"); } })) === "rpc_unavailable" &&
+      (await run(throwing)) === "provider_unreachable" &&
+      parseKaminoInstructionResponse({ instructions: set.instructions, lutsByAddress: { a: [], b: [], c: [] } }) === null;
+  })(), "refusals");
+
+  add("KL-11: simulated balances — a deposit never takes more than shown (at most 2 raw units less), a withdrawal lands in a narrow band, and SOL has a ceiling", (() => {
+    const before = { lamports: 1_000_000_000n, tokenRaw: 100_000_000n };
+    const j = (kind: "deposit" | "withdraw", tokenDelta: bigint, solCost: bigint, firstTimeSetup = false) => {
+      const r = judgeLendBalances({ kind, amountRaw: 10_000_000n, firstTimeSetup }, before, { lamports: before.lamports - solCost, tokenRaw: before.tokenRaw + tokenDelta });
+      return r.ok ? "ok" : r.reason;
+    };
+    return j("deposit", -10_000_000n, 15_000n) === "ok" && j("deposit", -10_000_001n, 15_000n) === "asset_delta_mismatch" &&
+      j("deposit", -9_999_999n, 15_000n) === "ok" && j("deposit", -9_999_998n, 15_000n) === "ok" && j("deposit", -9_999_997n, 15_000n) === "asset_delta_mismatch" && j("deposit", 0n, 15_000n) === "asset_delta_mismatch" &&
+      j("deposit", 10_000_000n, 15_000n) === "asset_delta_mismatch" &&
+      j("withdraw", 10_000_000n, 15_000n) === "ok" && j("withdraw", 10_010_002n, 15_000n) === "ok" && j("withdraw", 9_989_998n, 15_000n) === "ok" &&
+      j("withdraw", 10_010_003n, 15_000n) === "asset_delta_mismatch" && j("withdraw", 9_989_997n, 15_000n) === "asset_delta_mismatch" && j("withdraw", -10_000_000n, 15_000n) === "asset_delta_mismatch" &&
+      j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary) === "ok" && j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary + 1n) === "sol_cost_too_high" &&
+      j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.ordinary + 1n, true) === "ok" && j("deposit", -10_000_000n, LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup + 1n, true) === "sol_cost_too_high" &&
+      j("deposit", -10_000_000n, -1n) === "sol_cost_too_high";
+  })(), "value judgement");
+
+  const set = REAL_KAMINO_DEPOSIT_EXISTING;
+  const body = { actionId: "lend:1", kind: "deposit", amountRaw: set.amountRaw, walletPublicKey: set.wallet };
+  const on = (key: string) => (key === LEND_EXECUTION_ENABLED_KEY ? "true" : undefined);
+  const handlerWith = (over: Partial<KaminoLendBuildRpc & LendSimulationRpc> = {}, env: (k: string) => string | undefined = on, source: RealKaminoInstructionSet = set) => {
+    const kamino = kaminoStub(source);
+    return { handler: createLendExecuteHandler({ env, rpc: rpcStub(source, over), fetchImpl: kamino.fetchImpl, now: () => NOW, planId: () => "lend_test" }), calls: kamino.calls };
+  };
+
+  add("KL-12: the route is OFF unless explicitly enabled, and a disabled route does no work", await (async () => {
+    const results: boolean[] = [];
+    for (const value of [undefined, "", "1", "yes", "TRUE"]) {
+      const h = handlerWith({}, (k) => (k === LEND_EXECUTION_ENABLED_KEY ? value : undefined));
+      const res = await h.handler({ method: "POST", body });
+      results.push(res.status === 503 && res.body.error === "execution_disabled" && h.calls.length === 0);
+    }
+    return results.every(Boolean);
+  })(), "kill switch");
+
+  add("KL-13: the caller names an action and an amount — never a destination, a URL or a key", await (async () => {
+    const h = handlerWith();
+    const err = async (b: Record<string, unknown>, method = "POST") => { const res = await h.handler({ method, body: b }); return res.status === 200 ? "200" : `${res.status}:${res.body.error}`; };
+    const out = [
+      await err({ ...body, reserve: POSITION_IDENTITY.reserveAddress }), await err({ ...body, market: "x" }), await err({ ...body, mint: "x" }),
+      await err({ ...body, rpcUrl: "x" }), await err({ ...body, apiBase: "x" }), await err({ ...body, secretKey: "x" }),
+      await err({ ...body, kind: "borrow" }), await err({ ...body, amountRaw: "999999" }), await err({ ...body, amountRaw: "2.5" }), await err({ ...body, amountRaw: "10000000000001" }),
+      await err({ ...body, walletPublicKey: "nope" }), await err({ ...body, actionId: "" }), await err(body, "GET"),
+    ];
+    return out.join(" ") === [
+      "400:destination_not_selectable", "400:destination_not_selectable", "400:destination_not_selectable",
+      "400:arbitrary_url_not_allowed", "400:arbitrary_url_not_allowed", "400:credential_in_request",
+      "400:invalid_kind", "400:invalid_amount", "400:invalid_amount", "400:invalid_amount",
+      "400:invalid_wallet", "400:invalid_action", "405:method_not_allowed",
+    ].join(" ") && h.calls.length === 0;
+  })(), "validation before any provider call");
+
+  add("KL-14: an offered plan states the amount, the SOL cost and whether it opens a Kamino account — all from the simulation", await (async () => {
+    const res = await handlerWith().handler({ method: "POST", body });
+    if (res.status !== 200) return false;
+    const p = res.body;
+    const firstRes = await handlerWith({ simulate: async () => ({ err: null, lamports: 1_000_000_000n - 30_000_000n, tokenRaw: 45_000_000n }) }, on, REAL_KAMINO_DEPOSIT_FIRST_TIME)
+      .handler({ method: "POST", body: { ...body, walletPublicKey: REAL_KAMINO_DEPOSIT_FIRST_TIME.wallet, amountRaw: REAL_KAMINO_DEPOSIT_FIRST_TIME.amountRaw } });
+    return p.planId === "lend_test" && p.actionId === "lend:1" && p.terms.kind === "deposit" && p.terms.providerId === "kamino" && p.terms.assetSymbol === "USDC" &&
+      p.terms.assetMint === POSITION_IDENTITY.liquidityMint && p.terms.amountRaw === "2500000" && p.terms.amountTokens === "2.5" &&
+      p.terms.firstTimeSetup === false && p.terms.solCostLamports === "15000" && p.verification.simulatedAssetDeltaRaw === "-2500000" &&
+      p.expiresAt === new Date(NOW + 25_000).toISOString() && p.lastValidBlockHeight === 1234 &&
+      verifyKaminoLendTransaction(p.unsignedTransaction, expect(set)).ok &&
+      firstRes.status === 200 && firstRes.body.terms.firstTimeSetup === true && firstRes.body.terms.solCostLamports === "30000000";
+  })(), "plan shape");
+
+  add("KL-15: no plan is offered unverified — and the two failures a user can fix are named", await (async () => {
+    const status = async (over: Partial<KaminoLendBuildRpc & LendSimulationRpc>, source: RealKaminoInstructionSet = set, extra: Record<string, unknown> = {}) => {
+      const res = await handlerWith(over, on, source).handler({ method: "POST", body: { ...body, ...extra } });
+      return res.status === 200 ? "200" : `${res.status}:${res.body.error}`;
+    };
+    const firstBody = { walletPublicKey: REAL_KAMINO_DEPOSIT_FIRST_TIME.wallet, amountRaw: REAL_KAMINO_DEPOSIT_FIRST_TIME.amountRaw };
+    const noRpc = await createLendExecuteHandler({ env: on, rpc: null })({ method: "POST", body });
+    return (await status({ getBalances: async () => ({ lamports: 1_000_000_000n, tokenRaw: 2_499_999n }) })) === "422:insufficient_balance" &&
+      (await status({ getBalances: async () => null })) === "503:unavailable" &&
+      (await status({ simulate: async () => ({ err: { InstructionError: [4, "Custom"] }, lamports: null, tokenRaw: null }) })) === "503:unavailable" &&
+      (await status({ simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n - 2_400_000n }) })) === "503:unavailable" && // moved a different amount
+      (await status({ simulate: async () => ({ err: null, lamports: 1_000_000_000n - 5_000_000n, tokenRaw: 47_500_000n }) })) === "503:unavailable" && // SOL above the ordinary ceiling
+      (await status({ getBalances: async () => ({ lamports: 1_000_000n, tokenRaw: 50_000_000n }), simulate: async () => ({ err: "AccountNotFound", lamports: null, tokenRaw: null }) }, REAL_KAMINO_DEPOSIT_FIRST_TIME, firstBody)) === "422:insufficient_sol" &&
+      (await status({ getBalances: async () => ({ lamports: 1_000_000n, tokenRaw: 50_000_000n }), simulate: async () => ({ err: "AccountNotFound", lamports: null, tokenRaw: null }) })) === "503:unavailable" && // not a first deposit → not a rent problem
+      noRpc.status === 503 && noRpc.body.error === "unavailable";
+  })(), "verify before offering");
+
+  add("KL-16: amounts never pass through floating point, and the program allow-list is the short one", (() =>
+    rawToDecimalString("2500000", 6) === "2.5" && rawToDecimalString("1", 6) === "0.000001" && rawToDecimalString("1000000", 6) === "1" &&
+    rawToDecimalString("9007199254740993000000", 6) === "9007199254740993" && rawToDecimalString("12", 0) === "12" && rawToDecimalString("1.5", 6) === null &&
+    KAMINO_LEND_ALLOWED_PROGRAM_IDS.length === 4 && !KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(SYSTEM_PROGRAM) && KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(POSITION_IDENTITY.klendProgram)
+  )(), "exact amounts");
+
+  return checks;
+}

@@ -21,6 +21,8 @@
  */
 import http from "node:http";
 import { createSwapExecuteHandler, isExecutionEnabled } from "./executionHandler";
+import { createLendExecuteHandler } from "../lendExecution/lendExecutionHandler";
+import { createLendRpcFromEnv } from "../lendExecution/connectionLendRpc";
 import { createConfirmationChecker } from "./confirmationStatus";
 import { createJupiterPriceSource } from "../swapQuote/jupiterPriceSource";
 import { createResilientPriceSource } from "../swapQuote/resilientPriceSource";
@@ -100,6 +102,10 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     now: opts.now,
     priceSource: prices,
   });
+  // LENDING (Kamino deposit / withdraw) shares this listener — same origin rule, same rate limiter —
+  // but nothing else: its own handler, its own kill switch (LEND_EXECUTION_ENABLED, default off), and
+  // a plain fetch (the Jupiter key wrapper has no business on a request to another provider).
+  const lendHandler = createLendExecuteHandler({ env, rpc: createLendRpcFromEnv(env), fetchImpl: opts.fetchImpl, now: opts.now });
   // The fee on a reverted swap is reported as a charge that already happened, so it is priced
   // from the SAME public source the terms above it were priced with rather than from the
   // conservative constant the quote carried. A failed price simply drops the dollar figure.
@@ -153,7 +159,8 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       return;
     }
 
-    if (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute")) {
+    const isLend = req.method === "POST" && req.url?.startsWith("/api/lend-execute") === true;
+    if (!isLend && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
       send(404, { error: "not_found" });
       return;
     }
@@ -177,7 +184,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       let body: unknown;
       try { body = JSON.parse(raw); } catch { limiter.release(); send(400, { error: "invalid_json" }); return; }
       try {
-        const result = await handler({ method: "POST", body });
+        const result = isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
         send(result.status, result.body);
       } catch {
         // Never a stack trace, never a provider error. The client has one correct response to all

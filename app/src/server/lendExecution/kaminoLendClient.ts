@@ -1,0 +1,238 @@
+/**
+ * kaminoLendClient — SERVER-ONLY. Builds an UNSIGNED Kamino deposit / withdraw transaction.
+ *
+ * Kamino's public transactions API returns the INSTRUCTIONS for the action. We do not pass its
+ * ready-made transaction through; we compile our own from those instructions, because that lets us:
+ *
+ *   1. check every instruction against our rule set BEFORE anything is compiled;
+ *   2. add a priority fee (Kamino's own transaction sets a compute limit and no price);
+ *   3. keep the accounts our rule set reads as STATIC keys, so the browser — which has no RPC — can
+ *      re-check the very same bytes;
+ *   4. take lookup-table CONTENTS from the chain, never from the provider's response.
+ *
+ * The destination is not a parameter. Market and reserve come from POSITION_IDENTITY — the one
+ * approved Kamino USDC reserve — and nothing a caller sends can change them.
+ */
+import {
+  AddressLookupTableAccount,
+  ComputeBudgetProgram,
+  PublicKey,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+} from "@solana/web3.js";
+import { POSITION_IDENTITY } from "../../suggestions/klendDirectLendingPosition";
+import {
+  COMPUTE_BUDGET_PROGRAM_ID,
+  kaminoLendStaticAccounts,
+  verifyKaminoLendInstructions,
+  verifyKaminoLendTransaction,
+  type LendActionKind,
+  type LendInstruction,
+} from "../../suggestions/lendExecution/kaminoLendVerification";
+import { rawToDecimalString } from "../../suggestions/lendExecution/lendExecutionContracts";
+
+export const KAMINO_TRANSACTIONS_API_BASE = "https://api.kamino.finance/ktx/klend" as const;
+/** Priority fee we attach, in micro-lamports per compute unit. Kamino's limit is 1,000,000 units, so this is 0.00001 SOL. */
+export const KAMINO_LEND_COMPUTE_UNIT_PRICE = 10_000;
+export const KAMINO_LEND_REQUEST_TIMEOUT_MS = 12_000;
+/** A Solana transaction is at most 1232 bytes on the wire. */
+export const SOLANA_MAX_TRANSACTION_BYTES = 1232;
+const MAX_INSTRUCTIONS = 16;
+const MAX_LOOKUP_TABLES = 2;
+const PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const ROLES = ["READONLY", "WRITABLE", "READONLY_SIGNER", "WRITABLE_SIGNER"] as const;
+type Role = (typeof ROLES)[number];
+
+export interface KaminoLendBuildRpc {
+  getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
+  /** A lookup table's addresses, read from the chain. null = it does not exist. */
+  getLookupTable(address: string): Promise<{ addresses: string[] } | null>;
+}
+
+export interface KaminoLendBuildRequest {
+  kind: LendActionKind;
+  walletPublicKey: string;
+  /** USDC, raw (6 decimals). */
+  amountRaw: string;
+}
+
+export interface KaminoLendBuildContext {
+  rpc: KaminoLendBuildRpc;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  apiBase?: string;
+  computeUnitPriceMicroLamports?: number;
+  timeoutMs?: number;
+}
+
+export type KaminoLendBuildResult =
+  | { kind: "built"; unsignedTransaction: string; lastValidBlockHeight: number; firstTimeSetup: boolean; builtAt: string }
+  /** The wallet has nothing deposited to withdraw. */
+  | { kind: "no_position" }
+  | { kind: "unavailable"; reason: string };
+
+interface ProviderAccount { address: string; role: Role }
+interface ProviderInstruction { programAddress: string; data: string; accounts: ProviderAccount[] }
+
+const unavailable = (reason: string): KaminoLendBuildResult => ({ kind: "unavailable", reason });
+
+/** Strict shape check of the provider's response. Anything unexpected is refused, never repaired. */
+export function parseKaminoInstructionResponse(body: unknown): { instructions: ProviderInstruction[]; lookupTableAddresses: string[] } | null {
+  if (body == null || typeof body !== "object") return null;
+  const b = body as { instructions?: unknown; lutsByAddress?: unknown };
+  if (!Array.isArray(b.instructions) || b.instructions.length === 0 || b.instructions.length > MAX_INSTRUCTIONS) return null;
+  const instructions: ProviderInstruction[] = [];
+  for (const raw of b.instructions) {
+    if (raw == null || typeof raw !== "object") return null;
+    const ix = raw as { programAddress?: unknown; data?: unknown; accounts?: unknown };
+    if (typeof ix.programAddress !== "string" || !PUBKEY_RE.test(ix.programAddress)) return null;
+    if (typeof ix.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(ix.data)) return null;
+    if (!Array.isArray(ix.accounts) || ix.accounts.length > 40) return null;
+    const accounts: ProviderAccount[] = [];
+    for (const rawAccount of ix.accounts) {
+      const a = rawAccount as { address?: unknown; role?: unknown } | null;
+      if (a == null || typeof a.address !== "string" || !PUBKEY_RE.test(a.address)) return null;
+      if (typeof a.role !== "string" || !(ROLES as readonly string[]).includes(a.role)) return null;
+      accounts.push({ address: a.address, role: a.role as Role });
+    }
+    instructions.push({ programAddress: ix.programAddress, data: ix.data, accounts });
+  }
+  const tables = b.lutsByAddress == null ? {} : b.lutsByAddress;
+  if (typeof tables !== "object" || Array.isArray(tables)) return null;
+  const lookupTableAddresses = Object.keys(tables as Record<string, unknown>);
+  if (lookupTableAddresses.length > MAX_LOOKUP_TABLES || !lookupTableAddresses.every((a) => PUBKEY_RE.test(a))) return null;
+  return { instructions, lookupTableAddresses };
+}
+
+const isSigner = (role: Role) => role === "READONLY_SIGNER" || role === "WRITABLE_SIGNER";
+const isWritable = (role: Role) => role === "WRITABLE" || role === "WRITABLE_SIGNER";
+
+/** A key that is certainly not one of the transaction's accounts — used to hide a table entry from the compiler. */
+function maskKey(used: Set<string>): PublicKey {
+  for (;;) {
+    const candidate = PublicKey.unique();
+    if (!used.has(candidate.toBase58())) return candidate;
+  }
+}
+
+export async function buildKaminoLendTransaction(request: KaminoLendBuildRequest, ctx: KaminoLendBuildContext): Promise<KaminoLendBuildResult> {
+  const now = ctx.now ?? Date.now;
+  const fetchImpl = ctx.fetchImpl ?? fetch;
+  const amount = rawToDecimalString(request.amountRaw, POSITION_IDENTITY.liquidityDecimals);
+  const staticAccounts = kaminoLendStaticAccounts(request.walletPublicKey);
+  if (amount == null || staticAccounts == null || !/^[1-9][0-9]*$/.test(request.amountRaw)) return unavailable("invalid_request");
+
+  // 1. Ask Kamino for the instructions. Market and reserve are ours, not the caller's.
+  let status: number;
+  let body: unknown;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), ctx.timeoutMs ?? KAMINO_LEND_REQUEST_TIMEOUT_MS) : null;
+  try {
+    const res = await fetchImpl(`${ctx.apiBase ?? KAMINO_TRANSACTIONS_API_BASE}/${request.kind}-instructions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        wallet: request.walletPublicKey,
+        market: POSITION_IDENTITY.marketAddress,
+        reserve: POSITION_IDENTITY.reserveAddress,
+        amount,
+      }),
+      signal: controller?.signal,
+    });
+    status = res.status;
+    body = await res.json().catch(() => null);
+  } catch {
+    return unavailable("provider_unreachable");
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (status !== 200) {
+    const code = (body as { code?: unknown } | null)?.code;
+    if (request.kind === "withdraw" && code === "KLEND_OBLIGATION_NOT_FOUND") return { kind: "no_position" };
+    return unavailable(`provider_http_${status}`);
+  }
+  const parsed = parseKaminoInstructionResponse(body);
+  if (parsed == null) return unavailable("provider_malformed");
+
+  // 2. The rule set, on Kamino's instructions as given — before anything is compiled.
+  const expectation = { kind: request.kind, walletPublicKey: request.walletPublicKey, amountRaw: request.amountRaw };
+  const normalized: LendInstruction[] = parsed.instructions.map((ix) => ({
+    programId: ix.programAddress,
+    data: Uint8Array.from(Buffer.from(ix.data, "base64")),
+    accounts: ix.accounts.map((a) => ({ address: a.address, signer: isSigner(a.role) })),
+  }));
+  const structure = verifyKaminoLendInstructions(normalized, expectation);
+  if (!structure.ok) return unavailable(`structure_${structure.reason}`);
+
+  // 3. Our instruction list: Kamino's, plus a priority fee if it set none.
+  let instructions: TransactionInstruction[];
+  try {
+    instructions = parsed.instructions.map((ix) => new TransactionInstruction({
+      programId: new PublicKey(ix.programAddress),
+      data: Buffer.from(ix.data, "base64"),
+      keys: ix.accounts.map((a) => ({ pubkey: new PublicKey(a.address), isSigner: isSigner(a.role), isWritable: isWritable(a.role) })),
+    }));
+  } catch {
+    return unavailable("provider_malformed");
+  }
+  const hasPrice = normalized.some((ix) => ix.programId === COMPUTE_BUDGET_PROGRAM_ID && ix.data[0] === 3);
+  if (!hasPrice) {
+    instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: ctx.computeUnitPriceMicroLamports ?? KAMINO_LEND_COMPUTE_UNIT_PRICE }));
+  }
+
+  // 4. Lookup tables: the provider names them, the CHAIN says what is in them.
+  const used = new Set<string>();
+  for (const ix of instructions) {
+    used.add(ix.programId.toBase58());
+    for (const k of ix.keys) used.add(k.pubkey.toBase58());
+  }
+  const pinned = new Set(staticAccounts);
+  const realTables: AddressLookupTableAccount[] = [];
+  const maskedTables: AddressLookupTableAccount[] = [];
+  let blockhash: string;
+  let lastValidBlockHeight: number;
+  try {
+    for (const address of parsed.lookupTableAddresses) {
+      const table = await ctx.rpc.getLookupTable(address);
+      if (table == null) return unavailable("lookup_table_unresolved");
+      const key = new PublicKey(address);
+      const addresses = table.addresses.map((a) => new PublicKey(a));
+      const state = { deactivationSlot: BigInt("18446744073709551615"), lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0, authority: undefined };
+      realTables.push(new AddressLookupTableAccount({ key, state: { ...state, addresses } }));
+      // Hide the accounts our rule set reads, so the compiler keeps them static. Every other index is unchanged.
+      maskedTables.push(new AddressLookupTableAccount({ key, state: { ...state, addresses: addresses.map((a) => (pinned.has(a.toBase58()) ? maskKey(used) : a)) } }));
+    }
+    ({ blockhash, lastValidBlockHeight } = await ctx.rpc.getLatestBlockhash());
+  } catch {
+    return unavailable("rpc_unavailable");
+  }
+
+  // 5. Compile, then prove the compiled transaction is the one we meant.
+  let unsignedTransaction: string;
+  try {
+    const message = new TransactionMessage({ payerKey: new PublicKey(request.walletPublicKey), recentBlockhash: blockhash, instructions }).compileToV0Message(maskedTables);
+    // Resolved with the REAL tables, every instruction must name exactly the accounts it was given.
+    const keys = message.getAccountKeys({ addressLookupTableAccounts: realTables.filter((t) => message.addressTableLookups.some((l) => l.accountKey.equals(t.key))) });
+    for (let i = 0; i < instructions.length; i++) {
+      const compiled = message.compiledInstructions[i];
+      const want = instructions[i];
+      if (keys.get(compiled.programIdIndex)?.toBase58() !== want.programId.toBase58()) return unavailable("compile_mismatch");
+      if (compiled.accountKeyIndexes.length !== want.keys.length) return unavailable("compile_mismatch");
+      for (let k = 0; k < want.keys.length; k++) {
+        if (keys.get(compiled.accountKeyIndexes[k])?.toBase58() !== want.keys[k].pubkey.toBase58()) return unavailable("compile_mismatch");
+      }
+    }
+    const bytes = new VersionedTransaction(message).serialize();
+    if (bytes.length > SOLANA_MAX_TRANSACTION_BYTES) return unavailable("transaction_too_large");
+    unsignedTransaction = Buffer.from(bytes).toString("base64");
+  } catch {
+    return unavailable("compile_failed");
+  }
+
+  // 6. The same check the browser will run, on the same bytes.
+  const compiledCheck = verifyKaminoLendTransaction(unsignedTransaction, expectation);
+  if (!compiledCheck.ok) return unavailable(`compiled_${compiledCheck.reason}`);
+
+  return { kind: "built", unsignedTransaction, lastValidBlockHeight, firstTimeSetup: compiledCheck.firstTimeSetup, builtAt: new Date(now()).toISOString() };
+}

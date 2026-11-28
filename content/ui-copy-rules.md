@@ -2277,3 +2277,12 @@ UI copy is implemented correctly when:
 - Accessibility labels are present.
 - No UI copy implies guaranteed returns, custody, automatic execution, or risk-free yield.
 - No UI copy asks for seed phrases or private keys.
+
+## Kamino deposit and withdraw: what the server may build (2026-11-28)
+
+The "Earn yield on excess USDC" suggestion is still review-only on screen. The server lane that will back an in-app deposit exists and is OFF by default (`LEND_EXECUTION_ENABLED`).
+
+- **One destination.** The server builds only for the one approved Kamino USDC reserve. A request that names a market, reserve or token is refused.
+- **Never more than shown.** A deposit takes the amount shown or up to 0.000002 USDC less (the protocol rounds in the user's favour) — never more. A withdrawal lands within 0.1% of the amount asked for.
+- **First deposit has a one-time cost.** Opening a wallet's Kamino account locks about 0.03 SOL of account rent (measured: 0.0298 SOL). It is Kamino's and Solana's cost, not a WealthSmith fee. Approved by Ashot 2026-11-28: the review step shows it as its own line for first-time users ("One-time Kamino account setup: ~0.03 SOL"), and a wallet without enough SOL is told so before signing rather than left to a failed transaction.
+- **Nothing is offered unverified.** Every plan is checked against the rule set and simulated first; the app re-checks the same transaction before the wallet is asked to sign.
