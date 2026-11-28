@@ -152,6 +152,9 @@ export default function SwapWalkthroughPage() {
   const lendSeam = useMemo(() => (lendState ? lendWalkthroughSeam(lendState) : null), [lendState]);
   const lendPreset = useMemo(() => (lendState?.preset ? lendState.preset(walkthroughLendPlan(lendState.tx, Date.now())) : undefined), [lendState]);
   const [lendOpen, setLendOpen] = useState(true);
+  // What the modal reports to the page behind it. The app shows NOTHING at these moments — it hides
+  // the card and re-reads the wallet when the modal closes — so here they are a note, never a toast.
+  const [lendHostLog, setLendHostLog] = useState<string[]>([]);
 
   // The scenario already carries the offline demo fetcher; the live client is never used here.
   const isTrimSim = trimState != null || (simulation != null && simulation.key.startsWith("trim"));
@@ -302,7 +305,8 @@ export default function SwapWalkthroughPage() {
           ))}
           {lendState
             ? <p className="modal__intro"><strong>{lendState.label}.</strong> {lendState.note}{" "}
-                {!lendOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setLendOpen(true)}>Open again</button>}</p>
+                {!lendOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setLendOpen(true)}>Open again</button>}
+                {lendHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {lendHostLog.join(" → ")}.</>}</p>
             : trimState
             ? <p className="modal__intro"><strong>{trimState.label}.</strong> {trimState.note}</p>
             : simulation
@@ -367,7 +371,7 @@ export default function SwapWalkthroughPage() {
             walletConnected={lendState.walletConnected}
             onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
             onClose={() => setLendOpen(false)}
-            onProgress={(progress) => pushToast(progress === "landed" ? "Host told: landed — hide the card, refresh the wallet read." : "Host told: a transaction was sent.")}
+            onProgress={(progress) => setLendHostLog((log) => [...log, progress === "landed" ? "the deposit or withdrawal landed (on close: hide the card, re-read the wallet)" : "a transaction was sent"])}
             preset={lendPreset}
           />
         </LendExecutionSeamContext.Provider>
