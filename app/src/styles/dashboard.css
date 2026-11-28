@@ -5814,6 +5814,11 @@ td.vetting-scores-table__date {
   outline: none;
   box-shadow: var(--shadow-control-focus);
 }
+/* Shown but unusable: a step that cannot be left right now (the wallet or the chain is answering). */
+.review-modal__back:disabled {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
 
 /* USD under a token amount. Its own line, secondary colour, body size: the swap
    is denominated in tokens and nothing is guaranteed in dollars, so this is

@@ -26,6 +26,8 @@ export type LendFlowPreset = LendFlowState;
 /** Reported to the host: a transaction was sent, or it landed. The host hides the card and refreshes the wallet read. */
 export type LendProgress = "sent" | "landed";
 
+export interface LendStepHeader { title: string; back: "available" | "disabled" | "hidden" }
+
 export interface LendFlowSectionProps {
   kind: LendActionKind;
   actionId: string;
@@ -37,8 +39,14 @@ export interface LendFlowSectionProps {
   /** Close the whole modal. */
   onClose: () => void;
   onProgress?: (progress: LendProgress) => void;
-  /** The step's header: its title, and whether a back control makes sense right now. */
-  onHeader?: (header: { title: string; canGoBack: boolean }) => void;
+  /**
+   * The step's header: its title, and its back control —
+   *   "available" while nothing has been sent (back to the review);
+   *   "disabled"  from Approve until the chain answers: shown, greyed, so the header does not jump
+   *               and it is plain that going back is not possible right now;
+   *   "hidden"    once it has ended on chain (completed, failed, or still pending) — there is nothing to go back to.
+   */
+  onHeader?: (header: LendStepHeader) => void;
   preset?: LendFlowPreset;
   demo?: boolean;
 }
@@ -137,11 +145,14 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   const title = state.phase === "failed" && state.failure ? lendFailureCopy(kind, state.failure).title
     : state.phase === "confirmed" ? lendCompleteTitle(kind)
     : lendSubpageTitle(kind);
-  const canGoBack = state.phase === "preparing" || state.phase === "ready" || (state.phase === "failed" && !lendReachedChain(state));
+  const back: LendStepHeader["back"] =
+    state.phase === "awaiting_wallet" || state.phase === "confirming" ? "disabled"
+    : state.phase === "confirmed" || lendReachedChain(state) ? "hidden"
+    : "available";
   useEffect(() => {
-    onHeader?.({ title, canGoBack });
+    onHeader?.({ title, back });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, canGoBack]);
+  }, [title, back]);
 
   return (
     <LendConfirmSheet

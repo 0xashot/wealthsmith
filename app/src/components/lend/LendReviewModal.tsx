@@ -13,7 +13,7 @@ import ModalActionsFooter from "../ModalActionsFooter";
 import { useScrollLock } from "../useScrollLock";
 import closeUrl from "../../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../../assets/icons/ui/chevron-left.svg";
-import LendFlowSection, { type LendFlowPreset, type LendProgress } from "./LendFlowSection";
+import LendFlowSection, { type LendFlowPreset, type LendProgress, type LendStepHeader } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { CONNECT_WALLET_LABEL, LEND_APY_LABEL, LEND_CANCEL_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendContinueLabel } from "../../state/approvedCopy";
@@ -54,7 +54,7 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
   const titleId = useId();
   const reasonId = useId();
   const [stepOpen, setStepOpen] = useState(preset != null);
-  const [header, setHeader] = useState<{ title: string; canGoBack: boolean } | null>(null);
+  const [header, setHeader] = useState<LendStepHeader | null>(null);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -85,8 +85,10 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
           <div className="review-modal__heading">
             {stepOpen && header ? (
               <div className="review-modal__subpage-heading">
-                {header.canGoBack && (
-                  <button type="button" className="review-modal__back" onClick={back} aria-label={SWAP_CONFIRM_BACK_LABEL}>
+                {/* Disabled, not removed, while the wallet or the chain is answering: the control
+                    stays where it was and visibly cannot be used. */}
+                {header.back !== "hidden" && (
+                  <button type="button" className="review-modal__back" onClick={back} disabled={header.back === "disabled"} aria-label={SWAP_CONFIRM_BACK_LABEL}>
                     <ButtonIcon src={chevronLeftUrl} size={18} />
                   </button>
                 )}

@@ -502,5 +502,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /const lendWalletConnected = lendSeam \? lendSeam\.walletPublicKey != null : walletConnected;/.test(rail);
   })(), "rail wiring");
 
+  add("KL-26: from Approve until the chain answers, the back control is shown DISABLED — never removed mid-flow, and never usable", (() => {
+    const flow = readFileSync(join(process.cwd(), "src/components/lend/LendFlowSection.tsx"), "utf8");
+    const modal = readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src/styles/dashboard.css"), "utf8");
+    return /state\.phase === "awaiting_wallet" \|\| state\.phase === "confirming" \? "disabled"\s*: state\.phase === "confirmed" \|\| lendReachedChain\(state\) \? "hidden"\s*: "available";/.test(flow) &&
+      /\{header\.back !== "hidden" && \(\s*<button type="button" className="review-modal__back" onClick=\{back\} disabled=\{header\.back === "disabled"\}/.test(modal) &&
+      /\.review-modal__back:disabled \{\s*color: var\(--color-text-disabled\);\s*cursor: not-allowed;\s*\}/.test(css);
+  })(), "back control");
+
   return checks;
 }
