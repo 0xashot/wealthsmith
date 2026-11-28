@@ -17,8 +17,8 @@ import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
 import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
 import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState } from "../../suggestions/lendExecution/lendFlow";
-import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle } from "../../state/approvedCopy";
+import { LEND_WITHDRAW_ALL, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
 
 /** REVIEW SURFACES ONLY: open the step frozen at a given state. Nothing runs, nothing is fetched. */
 export type LendFlowPreset = LendFlowState;
@@ -31,8 +31,10 @@ export interface LendStepHeader { title: string; back: "available" | "disabled" 
 export interface LendFlowSectionProps {
   kind: LendActionKind;
   actionId: string;
-  /** USDC, raw (6 decimals). */
+  /** USDC, raw (6 decimals) — or "all" for a withdrawal of the whole position. */
   amountRaw: string;
+  /** With "all": the position's value as last read, for the "All (about …)" text until the plan states the exact figure. */
+  approxAllRaw?: string;
   apyText?: string | null;
   /** Back to the review (only offered while nothing has been sent). */
   onBack: () => void;
@@ -52,7 +54,7 @@ export interface LendFlowSectionProps {
 }
 
 export default function LendFlowSection(props: LendFlowSectionProps) {
-  const { kind, actionId, amountRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
+  const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
   const seam = useContext(LendExecutionSeamContext);
   const wallet = useWallet();
   const walletSubmit = useWalletLendSubmitter();
@@ -158,7 +160,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     <LendConfirmSheet
       kind={kind}
       phase={state.phase === "idle" ? "preparing" : state.phase}
-      amountTokens={formatUsdcTokens(amountRaw)}
+      amountText={amountRaw === LEND_WITHDRAW_ALL ? lendWithdrawAllText(formatUsdcTokens(approxAllRaw ?? "0")) : `${formatUsdcTokens(amountRaw)} USDC`}
       apyText={apyText}
       plan={state.plan}
       failure={state.failure}

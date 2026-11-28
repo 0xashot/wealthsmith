@@ -26,6 +26,12 @@ import ExternalHoldingsSection from "./ExternalHoldingsSection";
 import { useManualAssets } from "../wallet/manualAssetPositions";
 import LiquidAssetsCard from "./LiquidAssetsCard";
 import EarningAssetsCard from "./EarningAssetsCard";
+import { useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import LendReviewModal from "./lend/LendReviewModal";
+import { withdrawReviewForPosition } from "../suggestions/lendExecution/lendReviewModels";
+import type { LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import EmptyStateCard from "./EmptyStateCard";
 import {
   PORT_DEPLOYMENT_TITLE,
@@ -87,6 +93,18 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
 
   const onManageOpen = () => pushToast?.(PROTOCOL_OPENED_TOAST);
 
+  // IN-APP WITHDRAWAL from the Kamino USDC lending row. The review is a snapshot of the position as
+  // it was when Withdraw was pressed; the exact figure is established when the transaction is built.
+  // Anything sent — landed or still pending — re-reads the wallet when the review closes.
+  const { connected: walletConnected } = useWallet();
+  const [withdrawReview, setWithdrawReview] = useState<LendReviewModelData | null>(null);
+  const [withdrawSent, setWithdrawSent] = useState(false);
+  const closeWithdraw = () => {
+    if (withdrawSent) requestWalletPortfolioRefresh();
+    setWithdrawSent(false);
+    setWithdrawReview(null);
+  };
+
   return (
     <>
       {status === "error" ? (
@@ -130,11 +148,20 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
               loading={!settled}
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}
+              onWithdraw={(p) => setWithdrawReview(withdrawReviewForPosition(p))}
             />
           </section>
 
           {/* External Holdings — manually added BTC/ETH (empty state for now).
               Display-only: never part of totals, allocation, or suggestions. */}
+          {withdrawReview && (
+            <LendReviewModal
+              review={withdrawReview}
+              walletConnected={walletConnected}
+              onProgress={() => setWithdrawSent(true)}
+              onClose={closeWithdraw}
+            />
+          )}
           <ExternalHoldingsSection
             loading={!settled}
             amounts={manual.amounts}

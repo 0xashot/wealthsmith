@@ -27,8 +27,8 @@ import {
 export interface LendConfirmSheetProps {
   kind: LendActionKind;
   phase: LendPhase;
-  /** What was asked for, shown before a plan exists: "2.5". */
-  amountTokens: string;
+  /** What was asked for, shown before a plan exists — complete text: "2.5 USDC", or "All (about 15,496.52 USDC)". */
+  amountText: string;
   /** "~6.42% variable APY", when a fresh APY is known. */
   apyText?: string | null;
   plan: LendExecutionPlan | null;
@@ -58,7 +58,7 @@ export function formatUsdcTokens(raw: string): string {
 }
 
 export default function LendConfirmSheet(props: LendConfirmSheetProps) {
-  const { kind, phase, amountTokens, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
+  const { kind, phase, amountText, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
   const label = lendSubpageTitle(kind);
   const explorer = signature ? solscanTransactionUrl(signature) : null;
   const usdcIcon = resolveTokenIcon("usdc.svg");
@@ -66,7 +66,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   if (phase === "confirmed") {
     // What actually moved, from the simulation the plan was checked against — a deposit can take a
     // hair less than asked, and the completed screen states the real figure, not the request.
-    const moved = plan ? formatUsdcTokens(plan.verification.simulatedAssetDeltaRaw) : amountTokens;
+    const moved = plan ? `${formatUsdcTokens(plan.verification.simulatedAssetDeltaRaw)} USDC` : amountText;
     return (
       <section className="review-modal__section swap-confirm swap-confirm--settled" aria-label={label}>
         <span className="swap-confirm__alert swap-confirm__alert--success" aria-hidden="true">
@@ -76,7 +76,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
           <p className="swap-confirm__settled-label">{lendCompleteLabel(kind)}</p>
           <p className="swap-confirm__settled-amount">
             <img className="swap-confirm__settled-icon" src={usdcIcon.url} alt="" width={24} height={24} />
-            <span>{moved} USDC</span>
+            <span>{moved}</span>
           </p>
           <p className="swap-confirm__settled-swapped">{lendCompleteNote(kind)}</p>
         </div>
@@ -135,7 +135,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{lendAmountLabel(kind)}</dt>
           {/* Once there is a plan, its own figure — for a withdrawal of everything that is the only exact one. */}
-          <dd className="review-modal__metric-value">{t ? formatUsdcTokens(t.amountRaw) : amountTokens} USDC</dd>
+          <dd className="review-modal__metric-value">{t ? `${formatUsdcTokens(t.amountRaw)} USDC` : amountText}</dd>
         </div>
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{lendVenueLabel(kind)}</dt>

@@ -137,6 +137,12 @@ export interface WalletPosition {
   withdrawalState?: string;
   /** True when the position is visible for existing holders but is not a new-capital suggestion source. */
   existingPositionOnly?: boolean;
+  /**
+   * True when this Kamino Direct USDC position is held in the wallet's Kamino account (how Kamino's own
+   * app and our in-app deposit hold it) — the kind an in-app withdrawal can reach. Absent for receipt
+   * tokens held loose in the wallet, which it cannot.
+   */
+  kaminoAccountHeld?: boolean;
   /** Canonical economic-position dedup key — binds to the position (reserve+cTokenMint), not a label. */
   dedupeKey?: string;
   /** Approved product candidate id, when the position maps to one. */

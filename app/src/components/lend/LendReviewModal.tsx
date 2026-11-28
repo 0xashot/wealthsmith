@@ -16,7 +16,11 @@ import chevronLeftUrl from "../../../../assets/icons/ui/chevron-left.svg";
 import LendFlowSection, { type LendFlowPreset, type LendProgress, type LendStepHeader } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { CONNECT_WALLET_LABEL, LEND_APY_LABEL, LEND_CANCEL_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendContinueLabel } from "../../state/approvedCopy";
+import { parseWithdrawAmount } from "../../suggestions/lendExecution/lendReviewModels";
+import {
+  CONNECT_WALLET_LABEL, LEND_APY_LABEL, LEND_CANCEL_LABEL, LEND_WITHDRAW_AMOUNT_LABEL, LEND_WITHDRAW_AMOUNT_PLACEHOLDER, LEND_WITHDRAW_ERROR_INVALID,
+  LEND_WITHDRAW_ERROR_MINIMUM, LEND_WITHDRAW_MAX_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendContinueLabel, lendWithdrawAvailable, lendWithdrawErrorAbove,
+} from "../../state/approvedCopy";
 
 /** Everything the review shows. Built by the engine side; this component formats nothing but the amount. */
 export interface LendReviewModel {
@@ -25,8 +29,10 @@ export interface LendReviewModel {
   kind: LendActionKind;
   title: string;
   description: string;
-  /** USDC, raw (6 decimals). */
+  /** USDC, raw (6 decimals). "" when the user sets the amount (a withdrawal with `availableRaw`). */
   amountRaw: string;
+  /** Withdraw only: the position's value in raw USDC. Present → the review asks for an amount, with Max. */
+  availableRaw?: string;
   /** "~6.42% variable APY", or null when no fresh APY is known. */
   apyText: string | null;
   keyFacts: readonly string[];
@@ -45,6 +51,11 @@ interface Props {
   demo?: boolean;
   /** REVIEW SURFACES ONLY: open directly on the confirm step, frozen at this state. */
   preset?: LendFlowPreset;
+}
+
+/** "15496523861" → "15496.523861": the plain number a field holds — no separators. */
+function rawToPlain(raw: string): string {
+  return formatUsdcTokens(raw).replace(/,/g, "");
 }
 
 export default function LendReviewModal({ review, onClose, walletConnected, onConnectWallet, onProgress, demo = false, preset }: Props) {
@@ -74,6 +85,20 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
   };
 
   const back = () => { setStepOpen(false); setHeader(null); };
+  // A WITHDRAWAL THE USER SIZES. With `availableRaw` the amount is typed (or Max); otherwise it is
+  // given — a deposit's amount comes from the engine, never from a field.
+  const fieldId = useId();
+  const helpId = useId();
+  const available = review.kind === "withdraw" && review.availableRaw != null ? review.availableRaw : null;
+  const [typed, setTyped] = useState("");
+  const parsed = available != null ? parseWithdrawAmount(typed, available) : null;
+  const availableText = available != null ? formatUsdcTokens(available) : "";
+  // An error is shown for what was typed, never for an empty field.
+  const fieldError = parsed == null || parsed.ok || parsed.error === "empty" ? null
+    : parsed.error === "above_available" ? lendWithdrawErrorAbove(availableText)
+    : parsed.error === "below_minimum" ? LEND_WITHDRAW_ERROR_MINIMUM
+    : LEND_WITHDRAW_ERROR_INVALID;
+  const requestRaw = available != null ? (parsed?.ok ? parsed.amountRaw : null) : review.amountRaw;
   const amount = `${formatUsdcTokens(review.amountRaw)} USDC`;
   // A demo has no wallet to connect and still needs to walk the step, so it always opens it.
   const canOpenStep = walletConnected || demo;
@@ -111,11 +136,39 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
             <p id={reasonId} className="modal__intro">{review.description}</p>
           </section>
           <section className="review-modal__section" aria-label="Details">
-            <dl className="review-modal__metrics">
-              <div className="review-modal__metric">
-                <dt className="review-modal__metric-label">{lendAmountLabel(review.kind)}</dt>
-                <dd className="review-modal__metric-value">{amount}</dd>
+            {available != null && (
+              <div className="goal-field lend-amount">
+                <label className="goal-field__label" htmlFor={fieldId}>{LEND_WITHDRAW_AMOUNT_LABEL}</label>
+                <div className="lend-amount__row">
+                  <input
+                    id={fieldId}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    className="goal-input"
+                    placeholder={LEND_WITHDRAW_AMOUNT_PLACEHOLDER}
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    aria-describedby={helpId}
+                    aria-invalid={fieldError ? true : undefined}
+                  />
+                  {/* Max fills in the whole position; a full amount is sent as a withdrawal of everything. */}
+                  <button type="button" className="review-modal__tertiary-action lend-amount__max" onClick={() => setTyped(rawToPlain(available))}>
+                    {LEND_WITHDRAW_MAX_LABEL}
+                  </button>
+                </div>
+                <p id={helpId} className={fieldError ? "goal-field__error" : "goal-field__helper"} role={fieldError ? "alert" : undefined}>
+                  {fieldError ?? lendWithdrawAvailable(availableText)}
+                </p>
               </div>
+            )}
+            <dl className="review-modal__metrics">
+              {available == null && (
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{lendAmountLabel(review.kind)}</dt>
+                  <dd className="review-modal__metric-value">{amount}</dd>
+                </div>
+              )}
               {review.apyText && (
                 <div className="review-modal__metric">
                   <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>
@@ -136,7 +189,8 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
           <LendFlowSection
             kind={review.kind}
             actionId={review.id}
-            amountRaw={review.amountRaw}
+            amountRaw={requestRaw ?? review.amountRaw}
+            approxAllRaw={available ?? undefined}
             apyText={review.apyText}
             onBack={back}
             onClose={onClose}
@@ -145,6 +199,14 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
             preset={preset}
             demo={demo}
           />
+        ) : canOpenStep && requestRaw == null ? (
+          // No valid amount yet: the button is there, visibly unavailable — not missing.
+          <div className="review-modal__footer review-modal__footer--actions">
+            <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>
+            <button type="button" className="review-modal__primary-action review-modal__primary-action--unavailable" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+              <span>{lendContinueLabel(review.kind)}</span>
+            </button>
+          </div>
         ) : canOpenStep ? (
           <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label: lendContinueLabel(review.kind), onClick: () => setStepOpen(true) }} />
         ) : onConnectWallet ? (

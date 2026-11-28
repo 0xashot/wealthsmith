@@ -2299,3 +2299,10 @@ Ashot: a control that cannot be used right now is shown disabled, not removed; a
 - **Available** while nothing has been sent — it returns to the review.
 - **Disabled** (shown, greyed) while going back is not possible right now: from Approve until the chain answers, and for the whole of a Trim that is under way.
 - **Absent** once it has ended on chain — "Swap Completed", "Deposit Completed", "Trim Completed", a failed transaction, or one still awaiting confirmation. There is nothing to go back to.
+
+## Kamino withdraw from the Portfolio (2026-11-28)
+
+- **Where it starts.** The Kamino USDC lending row on the Portfolio shows **Withdraw** in place of the Manage handoff — only for a position held in the wallet's Kamino account (how Kamino's app and our deposit hold it). Every other row keeps Manage.
+- **The user chooses the amount.** The review asks for an amount in USDC with a **Max** shortcut and shows what is available. Withdraw is visibly unavailable until the amount is valid: at least 1 USDC, at most the position, up to 6 decimals.
+- **The whole position is "everything", not a number.** A position grows every block, so Max (or typing the full amount) asks to withdraw everything. Until the transaction is built the amount reads "All (about X USDC)"; the confirm step then states the exact figure, and that is what the user approves.
+- **Rent comes back on a full withdrawal.** Emptying the position closes the wallet's Kamino account; its rent returns (measured: 0.0242 SOL) and the confirm step shows it as "Kamino account rent returned".

@@ -1555,3 +1555,15 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey)
       };
   }
 }
+
+/* Withdraw: the amount is the user's to choose. */
+export const LEND_WITHDRAW_ROW_LABEL = "Withdraw";
+export const LEND_WITHDRAW_AMOUNT_LABEL = "Amount to withdraw (USDC)";
+export const LEND_WITHDRAW_AMOUNT_PLACEHOLDER = "0.00";
+export const LEND_WITHDRAW_MAX_LABEL = "Max";
+export const lendWithdrawAvailable = (tokens: string): string => `Available: ${tokens} USDC`;
+export const LEND_WITHDRAW_ERROR_INVALID = "Enter an amount in USDC, with up to 6 decimals.";
+export const LEND_WITHDRAW_ERROR_MINIMUM = "Enter at least 1 USDC.";
+export const lendWithdrawErrorAbove = (tokens: string): string => `You can withdraw up to ${tokens} USDC.`;
+/** Shown for the amount while a withdrawal of everything is being prepared — the exact figure comes with the plan. */
+export const lendWithdrawAllText = (tokens: string): string => `All (about ${tokens} USDC)`;

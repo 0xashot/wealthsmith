@@ -50,7 +50,8 @@ import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailu
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
-import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, lendApyText } from "../lendExecution/lendReviewModels";
+import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, lendApyText, parseWithdrawAmount, withdrawReviewForPosition } from "../lendExecution/lendReviewModels";
+import { WALKTHROUGH_KAMINO_ROW } from "../../pages/lendWalkthroughFixtures";
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { FixtureCheck } from "./fixtureCheck";
 
@@ -456,7 +457,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const results = LEND_STATES.map((st) => {
       const plan = walkthroughLendPlan(st.tx, NOW);
       const r = resolveLendPlan({ ok: true, plan }, { kind: st.tx.kind, amountRaw: st.tx.amountRaw, walletPublicKey: st.tx.wallet, nowMs: NOW });
-      return r.ok && plan.terms.firstTimeSetup === st.tx.firstTimeSetup;
+      return r.ok && plan.terms.firstTimeSetup === st.tx.firstTimeSetup && plan.terms.withdrawAll === (st.tx.amountRaw === "all");
     });
     const keys = LEND_STATES.map((st) => st.key);
     return results.length >= 25 && results.every(Boolean) && new Set(keys).size === keys.length &&
@@ -569,6 +570,40 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       r(withdrawPlan, { ...ctx, walletPublicKey: REAL_KAMINO_WITHDRAW_EXISTING.wallet }) === "verification_failed"; // asked for everything, got a partial
     return structural && builder && route && app;
   })(), "withdraw all");
+
+  add("KL-28: a withdrawal amount is parsed exactly — and the whole position is a withdrawal of EVERYTHING, never its number", (() => {
+    const AVAILABLE = "15496523861";
+    const p = (text: string) => { const r = parseWithdrawAmount(text, AVAILABLE); return r.ok ? r.amountRaw : r.error; };
+    return p("3") === "3000000" && p("3.5") === "3500000" && p(" 1,250.25 ") === "1250250000" && p("1.000001") === "1000001" && p(".5") === "below_minimum" && p("5.") === "5000000" &&
+      p("15496.523861") === "all" && p("15,496.523861") === "all" && p("15496.52386") === "15496523860" && // one raw unit under the position is still a stated amount
+      p("15496.523862") === "above_available" && p("20000") === "above_available" &&
+      p("0.999999") === "below_minimum" && p("1") === "1000000" && p("0") === "below_minimum" &&
+      p("") === "empty" && p("   ") === "empty" && p("abc") === "invalid" && p("1.1234567") === "invalid" && p("-5") === "invalid" && p("1e3") === "invalid" && p(".") === "invalid" && p("1.2.3") === "invalid" &&
+      // No floating point: a figure a double cannot hold exactly comes through intact.
+      (() => { const r = parseWithdrawAmount("9007199254.740993", "99999999999999999"); return r.ok && r.amountRaw === "9007199254740993"; })();
+  })(), "amount parsing");
+
+  add("KL-29: Withdraw appears only on the position an in-app withdrawal can reach — and takes the place of Manage on that row alone", (() => {
+    const row = WALKTHROUGH_KAMINO_ROW;
+    const review = withdrawReviewForPosition(row);
+    const table = readFileSync(join(process.cwd(), "src/components/EarningAssetsCard.tsx"), "utf8");
+    const portfolio = readFileSync(join(process.cwd(), "src/components/RealWalletPortfolio.tsx"), "utf8");
+    const hook = readFileSync(join(process.cwd(), "src/wallet/useWalletPortfolio.ts"), "utf8");
+    return review != null && review.kind === "withdraw" && review.availableRaw === row.amount && review.amountRaw === "" &&
+      withdrawReviewForPosition({ ...row, kaminoAccountHeld: undefined }) === null && // receipt tokens loose in the wallet
+      withdrawReviewForPosition({ ...row, candidateId: "kamino_steakhouse_usdc" }) === null && // another product
+      withdrawReviewForPosition({ ...row, existingPositionOnly: false }) === null &&
+      withdrawReviewForPosition({ ...row, mint: POSITION_IDENTITY.cTokenMint }) === null && // not valued: the amount is receipt units, not USDC
+      withdrawReviewForPosition({ ...row, amount: "999999" }) === null && withdrawReviewForPosition({ ...row, amount: "abc" }) === null &&
+      // Only a position found in the wallet's Kamino account is marked; one built from loose receipt tokens is not.
+      /if \(fromObligation\) \{ cTokenAccounts\.push\(fromObligation\); heldInKaminoAccount = true; \}/.test(hook) &&
+      /if \(heldInKaminoAccount\) merged = merged\.map\(\(p\) => \(p\.candidateId === "kamino_usdc_lending" && p\.existingPositionOnly === true \? \{ \.\.\.p, kaminoAccountHeld: true \} : p\)\);/.test(hook) &&
+      /const withdraw = onWithdraw && withdrawReviewForPosition\(p\) != null \? \(\) => onWithdraw\(p\) : null;/.test(table) &&
+      /\{withdraw \? \([\s\S]{0,200}<button type="button" className="portfolio-table__manage" onClick=\{withdraw\}[\s\S]{0,200}\) : manageUrl && \(\s*<ManageHandoff/.test(table) &&
+      // The portfolio re-reads the wallet when a review that SENT something closes — and only then.
+      /const closeWithdraw = \(\) => \{\s*if \(withdrawSent\) requestWalletPortfolioRefresh\(\);/.test(portfolio) &&
+      /onWithdraw=\{\(p\) => setWithdrawReview\(withdrawReviewForPosition\(p\)\)\}/.test(portfolio);
+  })(), "withdraw entry");
 
   return checks;
 }

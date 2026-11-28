@@ -52,7 +52,9 @@ import {
 } from "./swapLiveSimulation";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
-import { LEND_STATES, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import { LEND_STATES, WALKTHROUGH_KAMINO_ROW, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import EarningAssetsCard from "../components/EarningAssetsCard";
+import { PORT_YIELD_CAPTION, PORT_YIELD_TITLE } from "../state/approvedCopy";
 
 /** The live-simulation variants. Each runs the real (non-demo) flow against stand-ins. */
 const SIMULATIONS = [
@@ -151,7 +153,8 @@ export default function SwapWalkthroughPage() {
   const lendState = LEND_STATES.find((x) => x.key === lendKey) ?? null;
   const lendSeam = useMemo(() => (lendState ? lendWalkthroughSeam(lendState) : null), [lendState]);
   const lendPreset = useMemo(() => (lendState?.preset ? lendState.preset(walkthroughLendPlan(lendState.tx, Date.now())) : undefined), [lendState]);
-  const [lendOpen, setLendOpen] = useState(true);
+  // The "Portfolio row" state starts on the table; its Withdraw button opens the review.
+  const [lendOpen, setLendOpen] = useState(lendState?.row !== true);
   // What the modal reports to the page behind it. The app shows NOTHING at these moments — it hides
   // the card and re-reads the wallet when the modal closes — so here they are a note, never a toast.
   const [lendHostLog, setLendHostLog] = useState<string[]>([]);
@@ -312,6 +315,16 @@ export default function SwapWalkthroughPage() {
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
               : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}</p>}
+          {lendState?.row && (
+            <EarningAssetsCard
+              title={PORT_YIELD_TITLE}
+              caption={PORT_YIELD_CAPTION}
+              valueHeader="Value"
+              positions={[WALKTHROUGH_KAMINO_ROW]}
+              completeness={null}
+              onWithdraw={() => setLendOpen(true)}
+            />
+          )}
           <p className="modal__intro">
             Pipeline produced <strong>{rail.cards.length}</strong> card(s) and{" "}
             <strong>{swapActions}</strong> swap action(s).

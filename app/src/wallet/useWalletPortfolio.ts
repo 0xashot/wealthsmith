@@ -631,9 +631,10 @@ export function useWalletPortfolio(): WalletPortfolio {
         // obligation's collateral for the ONE approved reserve is synthesized into
         // the same validated account shape (see obligationCTokenAccount; covered
         // end-to-end by the REC recorded-obligation fixtures).
+        let heldInKaminoAccount = false;
         if (cTokenAccounts.length === 0) {
           const fromObligation = obligationCTokenAccount(kaminoCollateralRaw, owner.toBase58());
-          if (fromObligation) cTokenAccounts.push(fromObligation);
+          if (fromObligation) { cTokenAccounts.push(fromObligation); heldInKaminoAccount = true; }
         }
         if (cTokenAccounts.length > 0) {
           const nowIso = new Date().toISOString();
@@ -666,7 +667,11 @@ export function useWalletPortfolio(): WalletPortfolio {
                 observedAt: nowIso,
                 nowMs: Date.now(),
               });
-              if (record.positionExists) merged = mergeKlendDirectPosition(merged, record);
+              if (record.positionExists) {
+                merged = mergeKlendDirectPosition(merged, record);
+                // Marks the one position an in-app withdrawal can reach (see WalletPosition.kaminoAccountHeld).
+                if (heldInKaminoAccount) merged = merged.map((p) => (p.candidateId === "kamino_usdc_lending" && p.existingPositionOnly === true ? { ...p, kaminoAccountHeld: true } : p));
+              }
             }
           }
         }
