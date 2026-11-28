@@ -284,6 +284,27 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
   return { ok: true, firstTimeSetup, receiptAmountRaw };
 }
 
+/** Solana's base fee for one signature. */
+export const SOLANA_BASE_FEE_LAMPORTS = 5_000n;
+
+/**
+ * The network fee this transaction will pay, read from its own compute-budget instructions:
+ * the base fee for its one signature, plus price × limit. null when it sets no limit — the fee is
+ * then not knowable from the bytes, and we do not guess.
+ */
+export function kaminoLendNetworkFeeLamports(instructions: LendInstruction[]): bigint | null {
+  let limit: bigint | null = null;
+  let price = 0n;
+  for (const ix of instructions) {
+    if (ix.programId !== COMPUTE_BUDGET_PROGRAM_ID) continue;
+    if (ix.data[0] === 2 && ix.data.length === 5) limit = BigInt(u32le(ix.data, 1) ?? 0);
+    if (ix.data[0] === 3 && ix.data.length === 9) price = u64le(ix.data, 1) ?? 0n;
+  }
+  if (limit == null) return null;
+  // Priority fee is micro-lamports per unit, rounded up to a whole lamport.
+  return SOLANA_BASE_FEE_LAMPORTS + (limit * price + 999_999n) / 1_000_000n;
+}
+
 /** Decode a compiled transaction into the normalized list. Table-loaded accounts come back as null. */
 export function decodeKaminoLendTransaction(unsignedTransactionBase64: string):
   | { ok: true; instructions: LendInstruction[]; feePayer: string; requiredSignatures: number; lookupTableAddresses: string[] }

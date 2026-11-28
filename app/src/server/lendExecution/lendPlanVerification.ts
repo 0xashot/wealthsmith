@@ -16,21 +16,11 @@
  */
 import type { VersionedTransaction } from "@solana/web3.js";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { LEND_MAX_SOL_COST_LAMPORTS, judgeLendEffect } from "../../suggestions/lendExecution/lendExecutionContracts";
+
+export { LEND_MAX_SOL_COST_LAMPORTS, LEND_DEPOSIT_ROUNDING_RAW, LEND_WITHDRAW_TOLERANCE_BPS } from "../../suggestions/lendExecution/lendExecutionContracts";
 
 export const LEND_PLAN_VERIFICATION_VERSION = "lend_plan_verification_1.0.0" as const;
-
-/** Ceilings on SOL leaving the wallet. Ordinary: fee + priority fee, and at most one token account's rent. */
-export const LEND_MAX_SOL_COST_LAMPORTS = {
-  ordinary: 3_000_000n,
-  /** First deposit: Kamino account rent. Measured 2026-11-28 on three real wallets: 0.02980412 SOL each. */
-  firstTimeSetup: 60_000_000n,
-} as const;
-
-/** A deposit may take this many raw units LESS than asked (rounding in the user's favour). Never more. */
-export const LEND_DEPOSIT_ROUNDING_RAW = 2n;
-
-/** A withdrawal may land this far from the amount asked for, in parts per 10,000 (10 = 0.1%). */
-export const LEND_WITHDRAW_TOLERANCE_BPS = 10n;
 
 export interface LendSimulationRpc {
   /** The wallet's SOL and its USDC account balance right now. A missing USDC account reads as 0. null = unreadable. */
@@ -68,19 +58,9 @@ export function judgeLendBalances(
   after: { lamports: bigint; tokenRaw: bigint },
 ): LendValueResult {
   const assetDeltaRaw = after.tokenRaw - before.tokenRaw;
-  if (params.kind === "deposit") {
-    const taken = -assetDeltaRaw;
-    if (taken > params.amountRaw || taken < params.amountRaw - LEND_DEPOSIT_ROUNDING_RAW) return { ok: false, reason: "asset_delta_mismatch", detail: assetDeltaRaw.toString() };
-  } else {
-    const band = (params.amountRaw * LEND_WITHDRAW_TOLERANCE_BPS) / 10_000n + 2n;
-    if (assetDeltaRaw < params.amountRaw - band || assetDeltaRaw > params.amountRaw + band) {
-      return { ok: false, reason: "asset_delta_mismatch", detail: assetDeltaRaw.toString() };
-    }
-  }
   const solCostLamports = before.lamports - after.lamports;
-  const ceiling = params.firstTimeSetup ? LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup : LEND_MAX_SOL_COST_LAMPORTS.ordinary;
-  // SOL may never arrive from a deposit or withdrawal of USDC either — a negative cost is as wrong as a large one.
-  if (solCostLamports < 0n || solCostLamports > ceiling) return { ok: false, reason: "sol_cost_too_high", detail: solCostLamports.toString() };
+  const failure = judgeLendEffect(params, assetDeltaRaw, solCostLamports);
+  if (failure != null) return { ok: false, reason: failure, detail: (failure === "sol_cost_too_high" ? solCostLamports : assetDeltaRaw).toString() };
   return { ok: true, assetDeltaRaw, solCostLamports };
 }
 

@@ -1,0 +1,83 @@
+/**
+ * lendExecutionClient — the browser's request for a Kamino deposit / withdraw plan.
+ *
+ * It sends an action, an amount and the wallet's public address. Nothing else: no market, no
+ * reserve, no URL — the server holds the one approved destination. What comes back is checked for
+ * shape here and for SUBSTANCE in lendPlanResolution before anything is shown as approvable.
+ */
+import { scanForForbiddenExecutionFields } from "../swapExecution/executionGuard";
+import type { LendExecutionPlan, LendExecutionRequest } from "./lendExecutionContracts";
+
+export type LendExecutionClientError =
+  | "disabled" | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position"
+  | "rejected_request" | "invalid_plan" | "forbidden_field_in_plan" | "aborted" | "http_error";
+
+export type LendExecutionClientResult =
+  | { ok: true; plan: LendExecutionPlan }
+  | { ok: false; error: LendExecutionClientError };
+
+export interface FetchLendExecutionPlanOptions {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  apiBase?: string;
+}
+
+/** Same base as the swap execution route — the two live on one server. Empty = same origin. */
+export function resolveLendApiBase(): string {
+  try {
+    const base = import.meta.env.VITE_SWAP_EXECUTE_API_BASE as string | undefined;
+    return typeof base === "string" ? base.replace(/\/$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+const isString = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+const isAmount = (v: unknown): v is string => typeof v === "string" && /^-?[0-9]+$/.test(v);
+
+/** Shape only. Every field the app reads must be present and of the right kind. */
+export function validateLendPlanShape(body: unknown): LendExecutionClientError | null {
+  if (body == null || typeof body !== "object") return "invalid_plan";
+  if (!scanForForbiddenExecutionFields(body).clean) return "forbidden_field_in_plan";
+  const p = body as Partial<LendExecutionPlan>;
+  const t = p.terms as Partial<LendExecutionPlan["terms"]> | undefined;
+  const v = p.verification as Partial<LendExecutionPlan["verification"]> | undefined;
+  if (!isString(p.planId) || !isString(p.actionId) || !isString(p.unsignedTransaction)) return "invalid_plan";
+  if (typeof p.lastValidBlockHeight !== "number" || !Number.isFinite(Date.parse(String(p.expiresAt)))) return "invalid_plan";
+  if (t == null || (t.kind !== "deposit" && t.kind !== "withdraw") || t.providerId !== "kamino" || !isString(t.assetMint)) return "invalid_plan";
+  if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean") return "invalid_plan";
+  if (!isAmount(t.solCostLamports) || !isAmount(t.networkFeeLamports) || !isAmount(t.accountRentLamports)) return "invalid_plan";
+  if (v == null || !isAmount(v.simulatedAssetDeltaRaw) || !isAmount(v.simulatedSolCostLamports)) return "invalid_plan";
+  return null;
+}
+
+export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts: FetchLendExecutionPlanOptions = {}): Promise<LendExecutionClientResult> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const base = opts.apiBase ?? resolveLendApiBase();
+  let res: Response;
+  try {
+    res = await fetchImpl(`${base}/api/lend-execute`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actionId: request.actionId, kind: request.kind, amountRaw: request.amountRaw, walletPublicKey: request.walletPublicKey }),
+      signal: opts.signal,
+    });
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") return { ok: false, error: "aborted" };
+    return { ok: false, error: "unavailable" };
+  }
+  if (res.status === 503 || res.status === 422) {
+    let reason: unknown = null;
+    try { reason = ((await res.json()) as { error?: unknown })?.error; } catch { reason = null; }
+    if (res.status === 503) return { ok: false, error: reason === "execution_disabled" ? "disabled" : "unavailable" };
+    if (reason === "insufficient_balance" || reason === "insufficient_sol" || reason === "no_position") return { ok: false, error: reason };
+    return { ok: false, error: "unavailable" };
+  }
+  if (res.status >= 400 && res.status < 500) return { ok: false, error: "rejected_request" };
+  if (!res.ok) return { ok: false, error: "http_error" };
+  let json: unknown;
+  try { json = await res.json(); } catch { return { ok: false, error: "invalid_plan" }; }
+  const failure = validateLendPlanShape(json);
+  if (failure) return { ok: false, error: failure };
+  return { ok: true, plan: json as LendExecutionPlan };
+}

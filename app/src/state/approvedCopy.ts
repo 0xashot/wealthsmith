@@ -1461,3 +1461,95 @@ export const SWAP_ENTRY_RECONNECTING = "Reconnecting wallet";
 export const SWAP_ENTRY_CHECK_AGAIN_LABEL = "Check Again";
 /** Read to assistive technology while that re-run is in flight; the button itself only spins. */
 export const SWAP_ENTRY_CHECKING_AGAIN = "Checking for updated quotes";
+
+/* ------------------------------------------------------------------ *
+ * Kamino deposit / withdraw — the in-app flow (2026-11-28).
+ *
+ * Same shape and voice as the swap confirm step: a review, an approval in the user's own wallet,
+ * and an ending that always says what happened to the money. The verb is always "deposit" or
+ * "withdraw" — never "invest", "earn now", "start earning" or "move funds".
+ * ------------------------------------------------------------------ */
+
+export type LendCopyKind = "deposit" | "withdraw";
+
+/** The card's button. Opens the review; it does not deposit. */
+export const LEND_CARD_REVIEW_LABEL = "Review Deposit";
+/** The review's primary button. Prepares the transaction and shows its exact terms. */
+export const lendContinueLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit" : "Withdraw");
+export const lendSubpageTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Review Deposit" : "Review Withdrawal");
+
+export const lendAmountLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "You deposit" : "You withdraw");
+export const lendVenueLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Into" : "From");
+export const LEND_VENUE_VALUE = "Kamino USDC lending";
+export const LEND_APY_LABEL = "Variable APY";
+export const LEND_NETWORK_FEE_LABEL = "Network fee";
+/** First deposit only. Approved by Ashot 2026-11-28. */
+export const LEND_SETUP_LABEL = "One-time Kamino account setup";
+export const LEND_SETUP_INFO_LABEL = "What is the one-time setup?";
+export const LEND_SETUP_INFO =
+  "The first time you deposit, Kamino opens a lending account for your wallet. Solana holds this SOL as rent for that account. It is charged once and is not a WealthSmith fee.";
+/** A token account opened by the transaction (rare: a withdrawal into a wallet with no USDC account). */
+export const LEND_ACCOUNT_RENT_LABEL = "Account rent";
+
+export const LEND_PREPARING = "Preparing transaction";
+export const LEND_AWAITING_WALLET = "Waiting for wallet";
+export const LEND_CONFIRMING = "Confirming";
+export const LEND_APPROVE_LABEL = "Approve";
+export const LEND_CANCEL_LABEL = "Cancel";
+export const LEND_CLOSE_LABEL = "Close";
+export const LEND_DONE_LABEL = "Done";
+export const LEND_RETRY_LABEL = "Try Again";
+export const LEND_VIEW_TRANSACTION = "View on Solscan";
+
+export const lendCompleteTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit Completed" : "Withdrawal Completed");
+export const lendCompleteLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "You deposited" : "You withdrew");
+export const lendCompleteNote = (kind: LendCopyKind): string =>
+  kind === "deposit" ? "Your USDC is now in Kamino’s USDC lending market." : "The USDC is back in your wallet.";
+
+const NOTHING_SENT = "No transaction was submitted, and your funds haven’t moved.";
+const noun = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit" : "Withdrawal");
+const lower = (kind: LendCopyKind): string => (kind === "deposit" ? "deposit" : "withdrawal");
+
+export type LendFailureCopyKey =
+  | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position" | "verification_failed"
+  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+
+/** Title + body for every way a deposit or withdrawal can end without completing. */
+export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey): { title: string; desc: string } {
+  switch (failure) {
+    case "unavailable":
+      return { title: `Couldn’t Prepare Your ${noun(kind)}`, desc: `We couldn’t prepare this ${lower(kind)} right now. ${NOTHING_SENT}` };
+    case "insufficient_balance":
+      return { title: "Not Enough USDC", desc: `Your wallet holds less USDC than this deposit. ${NOTHING_SENT}` };
+    case "insufficient_sol":
+      return {
+        title: "Not Enough SOL for Setup",
+        desc: `Your first Kamino deposit needs about 0.03 SOL to open your Kamino account, plus the network fee. Add SOL to your wallet and try again. ${NOTHING_SENT}`,
+      };
+    case "no_position":
+      return { title: "Nothing to Withdraw", desc: `We couldn’t find a Kamino USDC deposit for this wallet. ${NOTHING_SENT}` };
+    case "verification_failed":
+      return {
+        title: `We Couldn’t Verify This ${noun(kind)}`,
+        desc: `The transaction details didn’t match this ${lower(kind)}, so we stopped before requesting your approval. No transaction was submitted.`,
+      };
+    case "expired":
+      return { title: `Your ${noun(kind)} Review Expired`, desc: `The prepared transaction is only valid for a short time. ${NOTHING_SENT}` };
+    case "declined":
+      return { title: `${noun(kind)} Canceled`, desc: `The approval request was declined in your wallet. ${NOTHING_SENT}` };
+    case "submit_failed":
+      return { title: `Your ${noun(kind)} Wasn’t Sent`, desc: "No transaction was submitted. Your funds haven’t moved. Please try again." };
+    case "reverted":
+      return {
+        title: `Your ${noun(kind)} Failed`,
+        desc: kind === "deposit"
+          ? "Your USDC wasn’t deposited and is still in your wallet. A network fee was charged."
+          : "Your USDC wasn’t withdrawn and is still in Kamino. A network fee was charged.",
+      };
+    case "confirm_timeout":
+      return {
+        title: "Awaiting Confirmation",
+        desc: `Confirmation is taking longer than expected. Your ${lower(kind)} may still complete. Check its status before starting another ${lower(kind)}.`,
+      };
+  }
+}

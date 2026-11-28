@@ -15,7 +15,7 @@
 import { VersionedTransaction } from "@solana/web3.js";
 import { POSITION_IDENTITY } from "../../suggestions/klendDirectLendingPosition";
 import { associatedTokenAddress } from "../../suggestions/swapExecution/executionVerification";
-import { KAMINO_LEND_VERIFICATION_VERSION, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { KAMINO_LEND_VERIFICATION_VERSION, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
 import { buildKaminoLendTransaction, type KaminoLendBuildRpc } from "./kaminoLendClient";
 import { LEND_PLAN_VERIFICATION_VERSION, simulateAndVerifyLend, type LendSimulationRpc } from "./lendPlanVerification";
@@ -115,6 +115,12 @@ export function createLendExecuteHandler(deps: {
       return { status: 503, body: { error: "unavailable" } };
     }
 
+    // Split the SOL cost into the fee (read from the transaction itself) and the rent that is left.
+    // A fee we cannot read, or one larger than the whole cost, is a plan we do not understand.
+    const decoded = decodeKaminoLendTransaction(built.unsignedTransaction);
+    const networkFee = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
+    if (networkFee == null || networkFee > value.solCostLamports) return { status: 503, body: { error: "unavailable" } };
+
     const plan: LendExecutionPlan = {
       planId: (deps.planId ?? (() => `lend_${now()}`))(),
       actionId: b.actionId,
@@ -130,6 +136,8 @@ export function createLendExecuteHandler(deps: {
         amountTokens,
         firstTimeSetup: built.firstTimeSetup,
         solCostLamports: value.solCostLamports.toString(),
+        networkFeeLamports: networkFee.toString(),
+        accountRentLamports: (value.solCostLamports - networkFee).toString(),
       },
       verification: {
         simulatedAssetDeltaRaw: value.assetDeltaRaw.toString(),

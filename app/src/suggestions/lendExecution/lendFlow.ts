@@ -1,0 +1,140 @@
+/**
+ * lendFlow — the in-app Kamino deposit / withdraw flow as a PURE state machine, plus the app's own
+ * check of a plan before the wallet is asked to sign.
+ *
+ *   idle → preparing → ready → awaiting_wallet → confirming → confirmed
+ *                 ↘ failed      ↘ failed (expired)   ↘ failed        ↘ failed
+ *
+ * Rules the reducer enforces, whatever the UI does:
+ *   • a plan is approvable only after resolveLendPlan accepted it;
+ *   • a transaction is sent at most once per plan — "approve" is honoured only from `ready`;
+ *   • once a transaction is in flight nothing restarts the flow, and after a confirmation timeout
+ *     nothing ever does: it may still land, and a second deposit must be a fresh decision.
+ */
+import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
+import type { SubmitOutcome } from "../swapExecution/submitResolution";
+import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
+import { judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
+import type { LendExecutionClientResult } from "./lendExecutionClient";
+
+export type LendPhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "confirming" | "confirmed" | "failed";
+
+export type LendFailureKey =
+  | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position" | "verification_failed"
+  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+
+export interface LendFlowState {
+  phase: LendPhase;
+  plan: LendExecutionPlan | null;
+  failure: LendFailureKey | null;
+  signature: string | null;
+}
+
+export const LEND_FLOW_INITIAL: LendFlowState = { phase: "idle", plan: null, failure: null, signature: null };
+
+export type LendPlanResolution = { ok: true; plan: LendExecutionPlan } | { ok: false; failure: LendFailureKey };
+
+export interface LendPlanContext {
+  kind: LendActionKind;
+  amountRaw: string;
+  walletPublicKey: string;
+  nowMs: number;
+}
+
+/**
+ * THE APP'S OWN CHECK. The server already verified and simulated the plan; this assumes it may be
+ * wrong anyway. A plan is accepted only if it is for what was asked, its transaction passes the
+ * rule set on its own bytes, and every figure it states agrees with every other.
+ */
+export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlanContext): LendPlanResolution {
+  if (!result.ok) {
+    if (result.error === "insufficient_balance" || result.error === "insufficient_sol" || result.error === "no_position") return { ok: false, failure: result.error };
+    if (result.error === "invalid_plan" || result.error === "forbidden_field_in_plan") return { ok: false, failure: "verification_failed" };
+    return { ok: false, failure: "unavailable" };
+  }
+  const bad: LendPlanResolution = { ok: false, failure: "verification_failed" };
+  const plan = result.plan;
+  const t = plan.terms;
+  // 1. It is the plan that was asked for.
+  if (t.kind !== ctx.kind || t.amountRaw !== ctx.amountRaw || t.providerId !== "kamino" || t.assetMint !== POSITION_IDENTITY.liquidityMint) return bad;
+  // 2. It has not already expired.
+  if (!(Date.parse(plan.expiresAt) > ctx.nowMs)) return { ok: false, failure: "expired" };
+  // 3. Its transaction passes the rule set — one signer, one approved destination, the exact amount.
+  const structure = verifyKaminoLendTransaction(plan.unsignedTransaction, { kind: ctx.kind, walletPublicKey: ctx.walletPublicKey, amountRaw: ctx.amountRaw });
+  if (!structure.ok || structure.firstTimeSetup !== t.firstTimeSetup) return bad;
+  // 4. The figures it states are possible and agree with each other and with the transaction.
+  let amount: bigint, delta: bigint, solCost: bigint, fee: bigint, rent: bigint;
+  try {
+    amount = BigInt(t.amountRaw); delta = BigInt(plan.verification.simulatedAssetDeltaRaw);
+    solCost = BigInt(t.solCostLamports); fee = BigInt(t.networkFeeLamports); rent = BigInt(t.accountRentLamports);
+  } catch {
+    return bad;
+  }
+  if (plan.verification.simulatedSolCostLamports !== t.solCostLamports) return bad;
+  if (judgeLendEffect({ kind: ctx.kind, amountRaw: amount, firstTimeSetup: t.firstTimeSetup }, delta, solCost) != null) return bad;
+  const decoded = decodeKaminoLendTransaction(plan.unsignedTransaction);
+  const feeFromTransaction = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
+  if (feeFromTransaction == null || fee !== feeFromTransaction || rent < 0n || fee + rent !== solCost) return bad;
+  return { ok: true, plan };
+}
+
+export type LendFlowEvent =
+  | { type: "prepare" }
+  | { type: "plan"; resolution: LendPlanResolution }
+  | { type: "expire" }
+  | { type: "approve" }
+  | { type: "submitted"; outcome: SubmitOutcome }
+  | { type: "confirmation"; state: "confirmed" | "failed" }
+  | { type: "confirm_timeout" }
+  | { type: "reset" };
+
+/** May the flow be started again from this failure? Never once a transaction may still land. */
+export function lendOffersRetry(failure: LendFailureKey | null): boolean {
+  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted";
+}
+
+export function reduceLendFlow(state: LendFlowState, event: LendFlowEvent): LendFlowState {
+  switch (event.type) {
+    case "prepare":
+      if (state.phase === "idle" || (state.phase === "failed" && lendOffersRetry(state.failure))) return { phase: "preparing", plan: null, failure: null, signature: null };
+      return state;
+    case "plan":
+      if (state.phase !== "preparing") return state;
+      return event.resolution.ok
+        ? { phase: "ready", plan: event.resolution.plan, failure: null, signature: null }
+        : { phase: "failed", plan: null, failure: event.resolution.failure, signature: null };
+    case "expire":
+      // Only an unapproved plan expires here. After approval, whether it lands is the chain's to say.
+      return state.phase === "ready" ? { phase: "failed", plan: null, failure: "expired", signature: null } : state;
+    case "approve":
+      return state.phase === "ready" && state.plan != null ? { ...state, phase: "awaiting_wallet" } : state;
+    case "submitted":
+      if (state.phase !== "awaiting_wallet") return state;
+      if (event.outcome.kind === "submitted") return { ...state, phase: "confirming", signature: event.outcome.signature };
+      return { ...state, phase: "failed", failure: event.outcome.kind === "declined" ? "declined" : "submit_failed" };
+    case "confirmation":
+      if (state.phase !== "confirming") return state;
+      return event.state === "confirmed" ? { ...state, phase: "confirmed" } : { ...state, phase: "failed", failure: "reverted" };
+    case "confirm_timeout":
+      return state.phase === "confirming" ? { ...state, phase: "failed", failure: "confirm_timeout" } : state;
+    case "reset":
+      return state.phase === "awaiting_wallet" || state.phase === "confirming" ? state : LEND_FLOW_INITIAL;
+  }
+}
+
+/** Has anything been sent to the chain? Decides whether closing means "nothing happened". */
+export function lendReachedChain(state: LendFlowState): boolean {
+  return typeof state.signature === "string" && state.signature.length > 0;
+}
+
+/** "29804120" lamports → "0.0298" (4 significant decimals past the leading zeros, no trailing zeros). */
+export function formatSolFromLamports(lamports: string): string | null {
+  if (!/^[0-9]+$/.test(lamports)) return null;
+  const padded = lamports.padStart(10, "0");
+  const whole = padded.slice(0, padded.length - 9).replace(/^0+(?=\d)/, "");
+  const fraction = padded.slice(padded.length - 9);
+  const firstSignificant = fraction.search(/[1-9]/);
+  if (firstSignificant === -1) return whole;
+  const kept = fraction.slice(0, Math.min(9, Math.max(4, firstSignificant + 3))).replace(/0+$/, "");
+  return kept.length > 0 ? `${whole}.${kept}` : whole;
+}

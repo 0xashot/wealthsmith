@@ -30,8 +30,12 @@ export interface LendExecutionTerms {
   amountTokens: string;
   /** True when this transaction also opens the wallet's Kamino account (a first deposit). */
   firstTimeSetup: boolean;
-  /** All the SOL the simulation saw leave the wallet: the network fee and, on a first deposit, account rent. */
+  /** All the SOL the simulation saw leave the wallet: networkFeeLamports + accountRentLamports. */
   solCostLamports: string;
+  /** The network fee, read from the transaction's own compute budget. */
+  networkFeeLamports: string;
+  /** SOL locked as rent for accounts this transaction opens — the Kamino account on a first deposit. "0" otherwise, almost always. */
+  accountRentLamports: string;
 }
 
 export interface LendExecutionVerification {
@@ -60,4 +64,48 @@ export function rawToDecimalString(raw: string, decimals: number): string | null
   const whole = padded.slice(0, padded.length - decimals).replace(/^0+(?=\d)/, "");
   const fraction = decimals === 0 ? "" : padded.slice(padded.length - decimals).replace(/0+$/, "");
   return fraction.length > 0 ? `${whole}.${fraction}` : whole;
+}
+
+/* ------------------------------------------------------------------ *
+ * What a plan may DO — one judgement, used by the server on a simulation and by the app on the
+ * figures a plan states. Kept here so both sides hold the same numbers.
+ * ------------------------------------------------------------------ */
+
+/** Ceilings on SOL leaving the wallet. Ordinary: fee + priority fee, and at most one token account's rent. */
+export const LEND_MAX_SOL_COST_LAMPORTS = {
+  ordinary: 3_000_000n,
+  /** First deposit: Kamino account rent. Measured 2026-11-28 on three real wallets: 0.02980412 SOL each. */
+  firstTimeSetup: 60_000_000n,
+} as const;
+
+/** A deposit may take this many raw units LESS than asked (rounding in the user's favour). Never more. */
+export const LEND_DEPOSIT_ROUNDING_RAW = 2n;
+
+/** A withdrawal may land this far from the amount asked for, in parts per 10,000 (10 = 0.1%). */
+export const LEND_WITHDRAW_TOLERANCE_BPS = 10n;
+
+export type LendEffectFailure = "asset_delta_mismatch" | "sol_cost_too_high";
+
+/**
+ * PURE. `assetDeltaRaw` is the signed change of the wallet's USDC; `solCostLamports` the SOL that left it.
+ *   deposit  — takes the amount shown or up to LEND_DEPOSIT_ROUNDING_RAW less. Never more.
+ *   withdraw — arrives within LEND_WITHDRAW_TOLERANCE_BPS (+2 raw) of the amount asked for.
+ *   SOL      — between zero and the ceiling for this kind of transaction.
+ */
+export function judgeLendEffect(
+  params: { kind: "deposit" | "withdraw"; amountRaw: bigint; firstTimeSetup: boolean },
+  assetDeltaRaw: bigint,
+  solCostLamports: bigint,
+): LendEffectFailure | null {
+  if (params.kind === "deposit") {
+    const taken = -assetDeltaRaw;
+    if (taken > params.amountRaw || taken < params.amountRaw - LEND_DEPOSIT_ROUNDING_RAW) return "asset_delta_mismatch";
+  } else {
+    const band = (params.amountRaw * LEND_WITHDRAW_TOLERANCE_BPS) / 10_000n + 2n;
+    if (assetDeltaRaw < params.amountRaw - band || assetDeltaRaw > params.amountRaw + band) return "asset_delta_mismatch";
+  }
+  const ceiling = params.firstTimeSetup ? LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup : LEND_MAX_SOL_COST_LAMPORTS.ordinary;
+  // SOL may never ARRIVE from moving USDC either — a negative cost is as wrong as a large one.
+  if (solCostLamports < 0n || solCostLamports > ceiling) return "sol_cost_too_high";
+  return null;
 }

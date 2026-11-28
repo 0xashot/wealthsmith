@@ -41,6 +41,10 @@ import {
   REAL_KAMINO_WITHDRAW_EXISTING,
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
+import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
+import { LEND_FLOW_INITIAL, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
+import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
@@ -329,6 +333,110 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     rawToDecimalString("9007199254740993000000", 6) === "9007199254740993" && rawToDecimalString("12", 0) === "12" && rawToDecimalString("1.5", 6) === null &&
     KAMINO_LEND_ALLOWED_PROGRAM_IDS.length === 4 && !KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(SYSTEM_PROGRAM) && KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(POSITION_IDENTITY.klendProgram)
   )(), "exact amounts");
+
+  // ---- the app side: its own check of a plan, the flow, the client, the copy ----
+  const realPlan = async (source: RealKaminoInstructionSet, over: Partial<KaminoLendBuildRpc & LendSimulationRpc> = {}): Promise<LendExecutionPlan> => {
+    const res = await handlerWith(over, on, source).handler({ method: "POST", body: { actionId: "lend:1", kind: source.kind, amountRaw: source.amountRaw, walletPublicKey: source.wallet } });
+    if (res.status !== 200) throw new Error(`fixture plan not built: ${res.status}`);
+    return res.body;
+  };
+  const depositPlan = await realPlan(set);
+  const firstPlan = await realPlan(REAL_KAMINO_DEPOSIT_FIRST_TIME, { simulate: async () => ({ err: null, lamports: 1_000_000_000n - 29_804_120n, tokenRaw: 50_000_000n - 4_999_999n }) });
+  const withdrawPlan = await realPlan(REAL_KAMINO_WITHDRAW_EXISTING, { simulate: async () => ({ err: null, lamports: 1_000_000_000n - 15_000n, tokenRaw: 50_000_000n + 3_000_001n }) });
+  const ctxOf = (source: RealKaminoInstructionSet) => ({ kind: source.kind, amountRaw: source.amountRaw, walletPublicKey: source.wallet, nowMs: NOW });
+  const resolved = (plan: LendExecutionPlan, ctx = ctxOf(set)) => { const r = resolveLendPlan({ ok: true, plan }, ctx); return r.ok ? "ok" : r.failure; };
+  const terms = (plan: LendExecutionPlan, over: Partial<LendExecutionPlan["terms"]>): LendExecutionPlan => ({ ...plan, terms: { ...plan.terms, ...over } });
+
+  add("KL-17: the app accepts the server's real plans — a deposit, a first deposit with its setup cost split out, and a withdrawal", (() =>
+    resolved(depositPlan) === "ok" && depositPlan.terms.networkFeeLamports === "15000" && depositPlan.terms.accountRentLamports === "0" &&
+    resolved(firstPlan, ctxOf(REAL_KAMINO_DEPOSIT_FIRST_TIME)) === "ok" && firstPlan.terms.firstTimeSetup && firstPlan.terms.solCostLamports === "29804120" &&
+    firstPlan.terms.networkFeeLamports === "15000" && firstPlan.terms.accountRentLamports === "29789120" && firstPlan.verification.simulatedAssetDeltaRaw === "-4999999" &&
+    resolved(withdrawPlan, ctxOf(REAL_KAMINO_WITHDRAW_EXISTING)) === "ok" && withdrawPlan.verification.simulatedAssetDeltaRaw === "3000001"
+  )(), "three real plans");
+
+  add("KL-18: the app's own check stops a plan the server got wrong — different ask, different transaction, or figures that do not add up", (() => {
+    const c = ctxOf(set);
+    const moreTaken = { ...depositPlan, verification: { ...depositPlan.verification, simulatedAssetDeltaRaw: "-2500001" } };
+    const costMoved = { ...terms(depositPlan, { solCostLamports: "20000" }), verification: { ...depositPlan.verification, simulatedSolCostLamports: "20000" } };
+    return resolved(depositPlan, { ...c, amountRaw: "2600000" }) === "verification_failed" && // asked for another amount
+      resolved(depositPlan, { ...c, kind: "withdraw" }) === "verification_failed" &&
+      resolved(depositPlan, { ...c, walletPublicKey: OTHER_WALLET }) === "verification_failed" &&
+      resolved({ ...depositPlan, unsignedTransaction: withdrawPlan.unsignedTransaction }) === "verification_failed" && // another transaction under these terms
+      resolved({ ...depositPlan, unsignedTransaction: firstPlan.unsignedTransaction }) === "verification_failed" &&
+      resolved(terms(depositPlan, { firstTimeSetup: true })) === "verification_failed" && // claims a setup the transaction does not do
+      resolved(terms(firstPlan, { firstTimeSetup: false }), ctxOf(REAL_KAMINO_DEPOSIT_FIRST_TIME)) === "verification_failed" && // hides a setup it does do
+      resolved(moreTaken) === "verification_failed" && // would take more than shown
+      resolved(terms(depositPlan, { networkFeeLamports: "5000", accountRentLamports: "10000" })) === "verification_failed" && // fee is not what the transaction pays
+      resolved(terms(depositPlan, { accountRentLamports: "1" })) === "verification_failed" && // parts do not sum to the whole
+      resolved(costMoved) === "verification_failed" &&
+      resolved(terms(depositPlan, { assetMint: POSITION_IDENTITY.cTokenMint })) === "verification_failed" &&
+      resolved(depositPlan, { ...c, nowMs: NOW + 25_000 }) === "expired" && resolved(depositPlan, { ...c, nowMs: NOW + 24_999 }) === "ok";
+  })(), "independent re-check");
+
+  add("KL-19: the flow sends at most once per plan, never restarts while a transaction is in flight, and never after a confirmation timeout", (() => {
+    const run = (events: LendFlowEvent[], from: LendFlowState = LEND_FLOW_INITIAL) => events.reduce(reduceLendFlow, from);
+    const ok = { type: "plan", resolution: { ok: true, plan: depositPlan } } as const;
+    const sent = { type: "submitted", outcome: { kind: "submitted", signature: "sig" } } as const;
+    const happy = run([{ type: "prepare" }, ok, { type: "approve" }, sent, { type: "confirmation", state: "confirmed" }]);
+    const ready = run([{ type: "prepare" }, ok]);
+    const waiting = run([{ type: "prepare" }, ok, { type: "approve" }]);
+    const confirming = run([{ type: "prepare" }, ok, { type: "approve" }, sent]);
+    const timedOut = run([{ type: "confirm_timeout" }], confirming);
+    const declined = run([{ type: "submitted", outcome: { kind: "declined" } }], waiting);
+    const reverted = run([{ type: "confirmation", state: "failed" }], confirming);
+    const expired = run([{ type: "expire" }], ready);
+    return happy.phase === "confirmed" && happy.signature === "sig" && lendReachedChain(happy) && !lendReachedChain(ready) &&
+      run([{ type: "approve" }]).phase === "idle" && // nothing to approve without a verified plan
+      run([{ type: "approve" }], waiting) === waiting && run([{ type: "prepare" }], waiting) === waiting && run([{ type: "reset" }], waiting) === waiting && // one send per plan
+      run([{ type: "prepare" }], confirming) === confirming && run([{ type: "expire" }], confirming) === confirming && run([{ type: "reset" }], confirming) === confirming &&
+      run([{ type: "plan", resolution: { ok: false, failure: "insufficient_sol" } }], run([{ type: "prepare" }])).failure === "insufficient_sol" &&
+      run([ok], ready) === ready && // a late answer cannot replace the plan on screen
+      expired.failure === "expired" && run([{ type: "prepare" }], expired).phase === "preparing" &&
+      declined.failure === "declined" && run([{ type: "prepare" }], declined) === declined &&
+      reverted.failure === "reverted" && reverted.signature === "sig" && run([{ type: "prepare" }], reverted).phase === "preparing" &&
+      timedOut.failure === "confirm_timeout" && timedOut.signature === "sig" && run([{ type: "prepare" }], timedOut) === timedOut &&
+      run([{ type: "submitted", outcome: { kind: "failed", detail: "x" } }], waiting).failure === "submit_failed" &&
+      lendOffersRetry("unavailable") && lendOffersRetry("submit_failed") && !lendOffersRetry("confirm_timeout") && !lendOffersRetry("insufficient_sol") &&
+      !lendOffersRetry("verification_failed") && !lendOffersRetry("no_position") && !lendOffersRetry(null);
+  })(), "state machine");
+
+  add("KL-20: the browser sends an action, an amount and a wallet — and names the failures a user can fix", await (async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const answer = (status: number, json: unknown) => (async (url: unknown, init?: { body?: unknown }) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
+      return { status, ok: status >= 200 && status < 300, json: async () => json };
+    }) as unknown as typeof fetch;
+    const req = { actionId: "lend:1", kind: "deposit" as const, amountRaw: set.amountRaw, walletPublicKey: set.wallet };
+    const ask = async (status: number, json: unknown): Promise<string> => { const r: LendExecutionClientResult = await fetchLendExecutionPlan(req, { fetchImpl: answer(status, json), apiBase: "" }); return r.ok ? "ok" : r.error; };
+    const down = await fetchLendExecutionPlan(req, { fetchImpl: (async () => { throw new Error("offline"); }) as unknown as typeof fetch, apiBase: "" });
+    const out = [
+      await ask(200, depositPlan), await ask(503, { error: "execution_disabled" }), await ask(503, { error: "unavailable" }),
+      await ask(422, { error: "insufficient_balance" }), await ask(422, { error: "insufficient_sol" }), await ask(422, { error: "no_position" }), await ask(422, { error: "other" }),
+      await ask(400, { error: "invalid_amount" }), await ask(500, {}), await ask(200, { ...depositPlan, terms: { ...depositPlan.terms, amountRaw: 5 } }),
+      await ask(200, { ...depositPlan, secretKey: "x" }), await ask(200, "nope"),
+    ].join(" ");
+    return out === "ok disabled unavailable insufficient_balance insufficient_sol no_position unavailable rejected_request http_error invalid_plan forbidden_field_in_plan invalid_plan" &&
+      !down.ok && down.error === "unavailable" && calls[0].url === "/api/lend-execute" &&
+      Object.keys(calls[0].body).sort().join() === "actionId,amountRaw,kind,walletPublicKey" && validateLendPlanShape(firstPlan) === null && validateLendPlanShape(null) === "invalid_plan";
+  })(), "client");
+
+  add("KL-21: every ending has its own words for a deposit and for a withdrawal — plain, and without a promise", (() => {
+    const keys: LendFailureCopyKey[] = ["unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    const all: string[] = [LEND_CARD_REVIEW_LABEL];
+    for (const kind of ["deposit", "withdraw"] as const) {
+      all.push(lendContinueLabel(kind), lendSubpageTitle(kind), lendCompleteTitle(kind));
+      for (const key of keys) { const c = lendFailureCopy(kind, key); all.push(c.title, c.desc); }
+    }
+    const banned = /guarantee|risk-free|risk free|safe\b|earn now|start earning|invest|instant|protected/i;
+    const titles = new Set(keys.map((k) => lendFailureCopy("deposit", k).title));
+    return all.every((t) => t.length > 0 && !banned.test(t)) && titles.size === keys.length &&
+      LEND_CARD_REVIEW_LABEL === "Review Deposit" && lendContinueLabel("deposit") === "Deposit" && lendContinueLabel("withdraw") === "Withdraw" &&
+      lendFailureCopy("withdraw", "declined").title === "Withdrawal Canceled" && lendFailureCopy("deposit", "insufficient_sol").desc.includes("0.03 SOL") &&
+      // Nothing that did not reach the chain may say a fee was charged; a revert must.
+      lendFailureCopy("deposit", "reverted").desc.includes("network fee was charged") && !lendFailureCopy("deposit", "declined").desc.includes("fee") &&
+      formatSolFromLamports("29804120") === "0.0298" && formatSolFromLamports("15000") === "0.000015" && formatSolFromLamports("1000000000") === "1" &&
+      formatSolFromLamports("0") === "0" && formatSolFromLamports("2039280") === "0.00203" && formatSolFromLamports("x") === null;
+  })(), "copy");
 
   return checks;
 }
