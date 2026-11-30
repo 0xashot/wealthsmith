@@ -8,7 +8,6 @@
  */
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ButtonIcon from "../ButtonIcon";
-import InfoBanner from "../InfoBanner";
 import ModalActionsFooter from "../ModalActionsFooter";
 import { useScrollLock } from "../useScrollLock";
 import closeUrl from "../../../../assets/icons/ui/close.svg";
@@ -39,9 +38,6 @@ export interface LendReviewModel {
   /** "~6.42% variable APY", or null when no fresh APY is known. */
   apyText: string | null;
   keyFacts: readonly string[];
-  /** The risk disclosure, shown on the review — never moved behind a link. */
-  riskTitle: string;
-  riskDisclosure: string;
 }
 
 interface Props {
@@ -182,9 +178,6 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
         </div>
         {/* Hidden, not unmounted, behind the step — Back returns to exactly what was read. */}
         <div className={`review-modal__body${stepOpen ? " review-modal__body--behind-subpage" : ""}`}>
-          {/* First in the body, directly under the title — where every other review puts its banner.
-              The risk disclosure is read before the amount, not after it. */}
-          <InfoBanner title={review.riskTitle} description={review.riskDisclosure} />
           <section className="review-modal__section" aria-label="Recommendation">
             <p id={reasonId} className="modal__intro">{review.description}</p>
           </section>

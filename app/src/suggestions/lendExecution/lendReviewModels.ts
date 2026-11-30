@@ -21,11 +21,7 @@ export interface LendReviewModelData {
   availableRaw?: string;
   apyText: string | null;
   keyFacts: readonly string[];
-  riskTitle: string;
-  riskDisclosure: string;
 }
-
-export const LEND_REVIEW_RISK_TITLE = "What to know" as const;
 
 /** "~6.42%" — the approved fresh measured APY, prefixed "~". The row's label says it is variable. */
 export function lendApyText(measuredApyPct: number | null): string | null {
@@ -43,8 +39,6 @@ export function buildLendDepositReview(opts: { id: string; amountRaw: string; me
     amountRaw: opts.amountRaw,
     apyText: lendApyText(opts.measuredApyPct),
     keyFacts: DIRECT_USDC_LENDING_CARD_COPY.keyFacts,
-    riskTitle: LEND_REVIEW_RISK_TITLE,
-    riskDisclosure: DIRECT_USDC_LENDING_CARD_COPY.riskDisclosure,
   };
 }
 
@@ -52,7 +46,6 @@ export const LEND_WITHDRAW_REVIEW_COPY = {
   title: "Withdraw USDC from Kamino",
   description: "Withdraw USDC from your Kamino lending position back to your wallet.",
   keyFacts: ["No withdrawal fee", "Withdrawals depend on available market liquidity"],
-  note: "USDC you leave in Kamino keeps earning the variable rate.",
 } as const;
 
 export function buildLendWithdrawReview(opts: { id: string; amountRaw?: string; availableRaw?: string }): LendReviewModelData {
@@ -65,8 +58,6 @@ export function buildLendWithdrawReview(opts: { id: string; amountRaw?: string; 
     ...(opts.availableRaw != null ? { availableRaw: opts.availableRaw } : {}),
     apyText: null,
     keyFacts: LEND_WITHDRAW_REVIEW_COPY.keyFacts,
-    riskTitle: LEND_REVIEW_RISK_TITLE,
-    riskDisclosure: LEND_WITHDRAW_REVIEW_COPY.note,
   };
 }
 

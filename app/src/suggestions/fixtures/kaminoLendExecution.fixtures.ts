@@ -501,7 +501,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const railData = readFileSync(join(process.cwd(), "src/suggestions/useRailSuggestions.ts"), "utf8");
     const rail = readFileSync(join(process.cwd(), "src/components/RealWalletSuggestionsRail.tsx"), "utf8");
     return dep.kind === "deposit" && dep.title === DIRECT_USDC_LENDING_CARD_COPY.title && dep.description === DIRECT_USDC_LENDING_CARD_COPY.description &&
-      dep.keyFacts === DIRECT_USDC_LENDING_CARD_COPY.keyFacts && dep.riskDisclosure === DIRECT_USDC_LENDING_CARD_COPY.riskDisclosure && dep.riskDisclosure.length > 0 &&
+      dep.keyFacts === DIRECT_USDC_LENDING_CARD_COPY.keyFacts && !("riskDisclosure" in dep) && !("riskDisclosure" in wdr) &&
       dep.apyText === "~6.42%" && lendApyText(null) === null && lendApyText(0) === null &&
       wdr.kind === "withdraw" && wdr.apyText === null && wdr.amountRaw === "3000000" &&
       // The button says Review Deposit only when there is a review to open; otherwise the card is untouched.
@@ -512,8 +512,9 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
       // Whether a wallet is there is the review's own business: the rail neither reads the wallet nor tells the review.
       !/useWallet\(|walletConnected=/.test(rail) &&
-      // The "What to know" banner is the first thing in the review body, as in every other review.
-      /<div className=\{`review-modal__body\$\{stepOpen \? " review-modal__body--behind-subpage" : ""\}`\}>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<InfoBanner title=\{review\.riskTitle\} description=\{review\.riskDisclosure\} \/>/.test(readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8"));
+      // No "What to know" banner on either review (Ashot, 2026-11-30): the body opens on the description.
+      (() => { const modal = readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8");
+        return !/InfoBanner|What to know/.test(modal) && /<div className=\{`review-modal__body\$\{stepOpen \? " review-modal__body--behind-subpage" : ""\}`\}>\s*<section className="review-modal__section" aria-label="Recommendation">/.test(modal); })();
   })(), "rail wiring");
 
   add("KL-26: from Approve until the chain answers, the back control is shown DISABLED — never removed mid-flow, and never usable", (() => {

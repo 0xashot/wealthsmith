@@ -2315,3 +2315,10 @@ The same rule as Swap, with the same words. A page refresh closes the wallet's l
 - **Reconnect Wallet** takes its place only after reopening was tried and failed (declined in the wallet, or the wallet is on a different account). It tries again and does not carry on by itself.
 - **Connect Wallet** is offered only when no wallet is known here to reconnect to.
 - A withdrawal still asks for its amount first: Withdraw is unavailable until a valid amount is typed.
+
+## No "What to know" banner on the deposit / withdraw review (2026-11-30)
+
+Ashot, 2026-11-30: remove all "What to know" banners. Both were on the Kamino reviews and both are gone:
+
+- **Deposit review:** the banner carried the risk disclosure ("Your principal can be reduced after lending losses, and withdrawals can be delayed or temporarily paused."). This supersedes the 2026-11-28 decision that the risk disclosure stays on the review. The key facts are unchanged and still say "Withdrawals depend on available market liquidity". The approved card copy keeps its `riskDisclosure` text; the review no longer shows it.
+- **Withdraw review:** the banner said "USDC you leave in Kamino keeps earning the variable rate." Removed with its text.
