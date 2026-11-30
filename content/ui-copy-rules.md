@@ -2470,3 +2470,13 @@ Ashot: remove "Route comparison not available yet — Withdraw the USDC from Kam
 
 The review whose USDC sits in Kamino now has no swap-route section at all. It ends in the withdrawal; the route is compared on the next review, once the USDC is in the wallet. The wallet-sourced Rebalance review is unchanged and still shows its route.
 
+## The Safety Buffer is counted from Kamino first (2026-11-30)
+
+A product rule, decided by Ashot on 2026-11-30 ("yes, count the buffer from Kamino first").
+
+When a Rebalance works out how much wallet USDC may be swapped, the Safety Buffer is taken out of the vetted Kamino USDC position first. Only the part Kamino cannot cover is held back from the wallet.
+
+- **Why.** A Rebalance funded from Kamino tells the user to withdraw an amount and swap it. With the buffer held back from the wallet first, the follow-up swap was smaller than the withdrawal (withdraw $7,650, then "Swap $4,650"), and the buffer's worth of USDC sat idle in the wallet. Now the buffer stays in Kamino, earning yield, and the follow-up reads "Swap $7,650 of USDC to SOL".
+- **Scope.** Every wallet that holds both wallet USDC and a Kamino USDC position, not only right after a withdrawal: such a wallet may now be offered a larger swap than before.
+- **Unchanged.** A Kamino position that is not verified as withdrawable, or any other product, covers nothing. With no Kamino position the wallet holds back the whole buffer, as before. The two reservations never add up to more than the required buffer.
+

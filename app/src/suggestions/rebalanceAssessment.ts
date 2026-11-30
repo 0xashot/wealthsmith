@@ -433,8 +433,10 @@ export interface RebalanceUsdcSource {
 /**
  * Aggregate every DIRECT-WALLET canonical-USDC token account (exact mint + classic SPL Token Program,
  * no protocol receipt / candidate / borrow / lock / stale / unresolved-transferability) into ONE logical
- * source, then reserve the Safety Buffer: `verifiedExcess = max(0, Σ transferable − requiredBufferUsd)`.
- * Never counts protocol-held / Kamino / Steakhouse / jlUSDC / Token-2022-other-mint / recognized-only value.
+ * source, then reserve the Safety Buffer — counted from the vetted Kamino Direct position FIRST, and only
+ * the rest out of the wallet: `verifiedExcess = max(0, Σ transferable − (requiredBufferUsd − covered by Kamino))`.
+ * Never counts protocol-held / Kamino / Steakhouse / jlUSDC / Token-2022-other-mint / recognized-only value
+ * as a SOURCE here; the Kamino position only covers the buffer (and is the fallback source below).
  */
 export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredBufferUsd: number, generatedAt?: number): RebalanceUsdcSource {
   const ids: string[] = [];
@@ -454,8 +456,24 @@ export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredB
     if (seen.has(p.id)) { exclusionReasons.add("duplicate USDC row"); continue; }
     seen.add(p.id); ids.push(p.id); transferable += v;
   }
-  const reservedForSafetyBufferUsd = round2(Math.min(transferable, Math.max(0, requiredBufferUsd)));
-  const verifiedExcessValueUsd = round2(Math.max(0, transferable - Math.max(0, requiredBufferUsd)));
+  /**
+   * THE SAFETY BUFFER IS COUNTED FROM KAMINO FIRST (Ashot, 2026-11-30). The vetted Kamino Direct
+   * position counts toward the buffer; whatever of the buffer it covers is NOT held back from the
+   * wallet. Only the part Kamino cannot cover is reserved out of wallet USDC.
+   *
+   * Why: a Rebalance funded from Kamino tells the user to withdraw an amount and swap it. Reserving
+   * the buffer out of the wallet first meant the USDC they had just withdrawn was partly "the buffer"
+   * the moment it arrived — withdraw $7,650, then be offered a swap of $4,650 — while the buffer's
+   * worth of USDC still in Kamino was ignored. Counted from Kamino first, the buffer stays where it
+   * earns yield and the whole withdrawal is free to swap. The same dollars are still never both
+   * reserve and source: the two reservations always add up to the required buffer, never more.
+   */
+  const kamino = positions.find((p) => p.candidateId === "kamino_usdc_lending" && p.existingPositionOnly === true && p.withdrawalState === "fully_withdrawable" && num(p.liquidValueUsd) !== null && (num(p.liquidValueUsd) as number) > 0);
+  const requiredBuffer = Math.max(0, requiredBufferUsd);
+  const bufferCoveredByKaminoUsd = kamino ? Math.min(num(kamino.liquidValueUsd) as number, requiredBuffer) : 0;
+  const bufferLeftForWalletUsd = requiredBuffer - bufferCoveredByKaminoUsd;
+  const reservedForSafetyBufferUsd = round2(Math.min(transferable, bufferLeftForWalletUsd));
+  const verifiedExcessValueUsd = round2(Math.max(0, transferable - bufferLeftForWalletUsd));
   let selectionState: UsdcSourceSelectionState;
   if (ids.length === 0) selectionState = "unsupported";
   else if (verifiedExcessValueUsd <= 0) selectionState = "no_excess";
@@ -467,12 +485,11 @@ export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredB
    * always preferred (one step beats two); the vetted Kamino Direct position's
    * VERIFIED withdrawable value funds the Rebalance only when the wallet source
    * cannot be selected. The Safety Buffer is reserved out of the Kamino value
-   * exactly as it is out of wallet value (the buffer now COUNTS that position,
-   * so the same dollars are never both reserve and source). Mixed wallet+Kamino
-   * funding is deliberately not offered — one source, one honest instruction.
+   * first (see above — the buffer COUNTS that position, so the same dollars are
+   * never both reserve and source). Mixed wallet+Kamino funding is deliberately
+   * not offered — one source, one honest instruction.
    */
   if (selectionState !== "selected") {
-    const kamino = positions.find((p) => p.candidateId === "kamino_usdc_lending" && p.existingPositionOnly === true && p.withdrawalState === "fully_withdrawable" && num(p.liquidValueUsd) !== null && (num(p.liquidValueUsd) as number) > 0);
     if (kamino) {
       const kLiquid = num(kamino.liquidValueUsd) as number;
       const kReserved = round2(Math.min(kLiquid, Math.max(0, requiredBufferUsd)));

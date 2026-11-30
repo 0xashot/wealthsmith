@@ -816,7 +816,25 @@ export function runRebalanceProductionFixtureChecks(): FixtureCheck[] {
   add("RC-1: exact canonical USDC mint + classic SPL aggregated into one source", (() => { const s = rbSource([usdc(500, "u1"), usdc(400, "u2")], 100); return s.selectedSourcePositionIds.length === 2 && s.verifiedTransferableValueUsd === 900 && s.verifiedExcessValueUsd === 800 && s.selectionState === "selected"; })(), "aggregate");
   add("RC-2: symbol-only USDC lookalike (wrong mint / Token-2022) rejected", (() => { const s = rbSource([t22usdc(900)], 0); return s.verifiedTransferableValueUsd === 0 && s.selectionState === "unsupported"; })(), "lookalike");
   add("RC-3: only vetted Kamino stable → Kamino Direct fallback source (two-step, buffer reserved)", (() => { const s = rbSource([kaminoStable(900)], 100); return s.sourceType === "kamino_direct_usdc" && s.requiresPriorWithdrawal === true && s.selectionState === "selected" && s.verifiedExcessValueUsd === 800 && s.reservedForSafetyBufferUsd === 100 && s.selectedSourcePositionIds.length === 1 && s.selectedSourcePositionIds[0] === "kd"; })(), "kamino fallback");
-  add("RC-3b: direct-wallet USDC preferred over Kamino — single source, never mixed funding", (() => { const s = rbSource([usdc(500), kaminoStable(900)], 100); return s.sourceType === "direct_wallet_usdc" && s.requiresPriorWithdrawal === false && s.verifiedExcessValueUsd === 400 && s.selectedSourcePositionIds.length === 1 && s.selectedSourcePositionIds[0] === "usdc"; })(), "wallet first");
+  // Buffer counted from Kamino FIRST (Ashot, 2026-11-30): Kamino's 900 covers the 100 buffer, so all 500 in the wallet is free (was 400).
+  add("RC-3b: direct-wallet USDC preferred over Kamino — single source, never mixed funding", (() => { const s = rbSource([usdc(500), kaminoStable(900)], 100); return s.sourceType === "direct_wallet_usdc" && s.requiresPriorWithdrawal === false && s.verifiedExcessValueUsd === 500 && s.reservedForSafetyBufferUsd === 0 && s.selectedSourcePositionIds.length === 1 && s.selectedSourcePositionIds[0] === "usdc"; })(), "wallet first");
+  add("RC-3e: the Safety Buffer is counted from the vetted Kamino position FIRST — only what Kamino cannot cover is held back from the wallet", (() => {
+    // Kamino covers the whole buffer: nothing is held back from the wallet.
+    const full = rbSource([usdc(7650), kaminoStable(7846.52)], 3000);
+    // Kamino covers part of it: the wallet holds back only the rest (3000 − 1000 = 2000).
+    const part = rbSource([usdc(7650), kaminoStable(1000)], 3000);
+    // No Kamino position, or one that is not withdrawable-verified, or another product: the wallet holds back all of it, as before.
+    const none = rbSource([usdc(7650)], 3000);
+    const unverified = rbSource([usdc(7650), { ...kaminoStable(7846.52), withdrawalState: "unresolved" }], 3000);
+    const otherProduct = rbSource([usdc(7650), { ...kaminoStable(7846.52), id: "st", candidateId: "kamino_steakhouse_usdc" }], 3000);
+    // The two reservations never add up to more than the buffer, and a wallet with nothing spare still falls back to Kamino with ITS buffer held back.
+    const fallback = rbSource([usdc(20), kaminoStable(15496.52)], 3000);
+    return full.sourceType === "direct_wallet_usdc" && full.verifiedExcessValueUsd === 7650 && full.reservedForSafetyBufferUsd === 0 &&
+      part.verifiedExcessValueUsd === 5650 && part.reservedForSafetyBufferUsd === 2000 &&
+      none.verifiedExcessValueUsd === 4650 && none.reservedForSafetyBufferUsd === 3000 &&
+      unverified.verifiedExcessValueUsd === 4650 && otherProduct.verifiedExcessValueUsd === 4650 &&
+      fallback.sourceType === "kamino_direct_usdc" && fallback.verifiedExcessValueUsd === 12496.52 && fallback.reservedForSafetyBufferUsd === 3000;
+  })(), "kamino first");
   add("RC-3c: unvetted Kamino / Steakhouse-candidate stable still NEVER a source", (() => { const un = rbSource([{ ...kaminoStable(900), withdrawalState: "unresolved" }], 0); const st = rbSource([{ ...kaminoStable(900), id: "st", candidateId: "kamino_steakhouse_usdc" }], 0); return un.selectionState !== "selected" && un.verifiedTransferableValueUsd === 0 && st.selectionState !== "selected" && st.verifiedTransferableValueUsd === 0; })(), "still excluded");
   add("RC-3d: Kamino value at/below buffer or excess under $50 → not selected (buffer cap + minimum)", (() => { const atBuf = rbSource([kaminoStable(300)], 300); const tiny = rbSource([kaminoStable(340)], 300); return atBuf.selectionState !== "selected" && tiny.selectionState !== "selected"; })(), "kamino capped");
   add("RC-4: jlUSDC (unresolved value) never a source", (() => { const s = rbSource([jlusdc()], 0); return s.verifiedTransferableValueUsd === 0; })(), "jl excluded");
