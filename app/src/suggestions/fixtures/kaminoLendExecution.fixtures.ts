@@ -44,7 +44,7 @@ import {
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
-import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -409,7 +409,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       run([{ type: "plan", resolution: { ok: false, failure: "insufficient_sol" } }], run([{ type: "prepare" }])).failure === "insufficient_sol" &&
       run([ok], ready) === ready && // a late answer cannot replace the plan on screen
       expired.failure === "expired" && run([{ type: "prepare" }], expired).phase === "preparing" &&
-      declined.failure === "declined" && run([{ type: "prepare" }], declined) === declined &&
+      // Declined is not retried — but the user may go back to the review, which prepares fresh terms and sends nothing.
+      declined.failure === "declined" && !lendOffersRetry("declined") && lendOffersReview("declined") && run([{ type: "prepare" }], declined).phase === "preparing" && run([{ type: "prepare" }], declined).signature === null &&
       reverted.failure === "reverted" && reverted.signature === "sig" && run([{ type: "prepare" }], reverted).phase === "preparing" &&
       timedOut.failure === "confirm_timeout" && timedOut.signature === "sig" && run([{ type: "prepare" }], timedOut) === timedOut &&
       run([{ type: "submitted", outcome: { kind: "failed", detail: "x" } }], waiting).failure === "submit_failed" &&
@@ -725,6 +726,20 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     LEND_SETUP_LABEL === "One-time Kamino account setup" &&
     LEND_SETUP_INFO === "This SOL funds the creation of your Kamino lending account. It isn’t a WealthSmith fee."
   )(), "setup tooltip");
+
+  add("KL-35: declined in the wallet — Ashot's sentence, and Review Deposit back to the confirm step; no other ending gains it", (() => {
+    const sheet = readFileSync(join(process.cwd(), "src/components/lend/LendConfirmSheet.tsx"), "utf8");
+    const all: LendFailureCopyKey[] = ["unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    return lendFailureCopy("deposit", "declined").title === "Deposit Canceled" &&
+      lendFailureCopy("deposit", "declined").desc === "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted." &&
+      lendFailureCopy("withdraw", "declined").desc === lendFailureCopy("deposit", "declined").desc &&
+      // The button carries the name of the screen it returns to.
+      lendSubpageTitle("deposit") === "Review Deposit" && lendSubpageTitle("withdraw") === "Review Withdrawal" &&
+      /onRetry && lendOffersReview\(failure\) \? \([\s\S]{0,260}secondaryLabel=\{LEND_CLOSE_LABEL\} onSecondary=\{onCancel\} primary=\{\{ kind: "button", label: lendSubpageTitle\(kind\), onClick: onRetry \}\}/.test(sheet) &&
+      all.filter((f) => lendOffersReview(f)).join() === "declined" &&
+      // Still never restarted once something may land.
+      !lendOffersRetry("confirm_timeout") && !lendOffersReview("confirm_timeout");
+  })(), "declined");
 
   return checks;
 }

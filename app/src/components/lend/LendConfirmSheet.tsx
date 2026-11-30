@@ -15,7 +15,7 @@ import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
 import { resolveProtocolIcon, resolveTokenIcon } from "../../state/iconRegistry";
 import { formatFeeUsd, solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
-import { formatSolFromLamports, lamportsToUsd, lendOffersRetry, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import { formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendOffersReview, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
@@ -111,6 +111,10 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
         {onRetry && lendOffersRetry(failure) ? (
           <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onCancel} // A step that timed out is refreshed, not retried: nothing was attempted, the details just aged out.
             primary={{ kind: "button", label: failure === "expired" ? LEND_REFRESH_LABEL : LEND_RETRY_LABEL, onClick: onRetry }} />
+        ) : onRetry && lendOffersReview(failure) ? (
+          // Declined in the wallet: back to the review, under the review's own name. Close, not
+          // Cancel, beside it — the request was already canceled.
+          <ModalActionsFooter secondaryLabel={LEND_CLOSE_LABEL} onSecondary={onCancel} primary={{ kind: "button", label: lendSubpageTitle(kind), onClick: onRetry }} />
         ) : (
           <div className="review-modal__footer review-modal__footer--actions">
             <button type="button" className="review-modal__tertiary-action" onClick={onCancel}>{LEND_CLOSE_LABEL}</button>

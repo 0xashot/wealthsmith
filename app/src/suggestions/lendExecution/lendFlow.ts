@@ -99,10 +99,20 @@ export function lendOffersRetry(failure: LendFailureKey | null): boolean {
   return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted";
 }
 
+/**
+ * May the user go BACK TO THE REVIEW from this ending? Only from a request they declined in their own
+ * wallet: nothing failed and nothing was sent, so there is nothing to "try again" — but they may want
+ * to look at the terms once more and decide differently. It prepares fresh terms, exactly as the first
+ * time, and asks for nothing until Approve is pressed again.
+ */
+export function lendOffersReview(failure: LendFailureKey | null): boolean {
+  return failure === "declined";
+}
+
 export function reduceLendFlow(state: LendFlowState, event: LendFlowEvent): LendFlowState {
   switch (event.type) {
     case "prepare":
-      if (state.phase === "idle" || (state.phase === "failed" && lendOffersRetry(state.failure))) return { phase: "preparing", plan: null, failure: null, signature: null };
+      if (state.phase === "idle" || (state.phase === "failed" && (lendOffersRetry(state.failure) || lendOffersReview(state.failure)))) return { phase: "preparing", plan: null, failure: null, signature: null };
       return state;
     case "plan":
       if (state.phase !== "preparing") return state;

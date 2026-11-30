@@ -111,7 +111,7 @@ export const LEND_STATES: LendWalkthroughState[] = [
   { key: "completed", group: STEP, label: "Completed", note: "The amount that actually moved, not the amount asked.", tx: D, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
   { key: "completed-first", group: STEP, label: "Completed — first deposit", note: "Asked 5, took 4.999999: the protocol rounds in the user’s favour.", tx: F, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
 
-  { key: "declined", group: ENDS, label: "Declined in wallet", note: "Close only — Cancel would be cancelling a cancellation.", tx: D, walletConnected: true, preset: failed("declined") },
+  { key: "declined", group: ENDS, label: "Declined in wallet", note: "Review Deposit returns to the confirm step with fresh terms. Close beside it — Cancel would be cancelling a cancellation.", tx: D, walletConnected: true, preset: failed("declined") },
   { key: "expired", group: ENDS, label: "Expired", note: "Not approved within 25 seconds.", tx: D, walletConnected: true, preset: failed("expired") },
   { key: "unavailable", group: ENDS, label: "Couldn’t prepare", note: "Kamino or the server did not answer, or the transaction did not pass the server’s checks.", tx: D, walletConnected: true, preset: failed("unavailable") },
   { key: "no-usdc", group: ENDS, label: "Not enough USDC", note: "The wallet holds less than the deposit.", tx: D, walletConnected: true, preset: failed("insufficient_balance") },

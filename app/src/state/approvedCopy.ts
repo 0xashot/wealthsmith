@@ -1540,7 +1540,7 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey)
     case "expired":
       return { title: `Your ${noun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${lower(kind)} details to try again.` };
     case "declined":
-      return { title: `${noun(kind)} Canceled`, desc: `The approval request was declined in your wallet. ${NOTHING_SENT}` };
+      return { title: `${noun(kind)} Canceled`, desc: "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted." };
     case "submit_failed":
       return { title: `Your ${noun(kind)} Wasn’t Sent`, desc: "No transaction was submitted. Your funds haven’t moved. Please try again." };
     case "reverted":

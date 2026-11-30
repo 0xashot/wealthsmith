@@ -2403,3 +2403,16 @@ This SOL funds the creation of your Kamino lending account. It isn’t a WealthS
 
 Replaces the longer text that also said most of the SOL is returned on a full withdrawal. That fact is still shown where it happens: a withdrawal of everything has its own "Kamino account rent returned" line.
 
+## A deposit / withdrawal declined in the wallet (2026-11-30)
+
+Ashot's wording:
+
+```
+Title:      Deposit Canceled                (withdrawal: Withdrawal Canceled)
+Body:       Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted.
+Primary:    Review Deposit                  (withdrawal: Review Withdrawal)
+Secondary:  Close
+```
+
+Review Deposit returns to the confirm step of the same name, with freshly prepared terms; nothing is requested from the wallet until Approve is pressed again. It is not "Try Again": nothing failed.
+
