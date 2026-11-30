@@ -76,7 +76,8 @@ function rpcStub(accounts: Record<string, StakeChainAccount | null>, over: Parti
     getAccounts: async (addresses) => { asked.push(addresses); return addresses.map((a) => accounts[a] ?? null); },
     getRentExemptLamports: async () => RENT,
     getMinimumDelegationLamports: async () => BigInt(C.minimumDelegationLamports),
-    getEpoch: async () => ({ epoch: EPOCH, slotIndex: 108_000, slotsInEpoch: 432_000 }),
+    // 324,000 slots left at a measured 215 ms each. The builder passes the measured figure on; it holds no slot length of its own.
+    getEpoch: async () => ({ epoch: EPOCH, slotIndex: 108_000, slotsInEpoch: 432_000, epochEndsInSeconds: 69_660 }),
     simulate: async () => ({ err: null, accounts: null }),
     ...over,
   };
@@ -261,8 +262,11 @@ export async function runNativeStakeExecutionFixtureChecks(): Promise<FixtureChe
     const noValidator = await stake(rpcStub({}));
     const wrongValidator = await stake(rpcStub({ [NATIVE_STAKE_VOTE_ACCOUNT]: walletAccount(1n) }));
     const down = await stake(rpcStub(VOTE, { getEpoch: async () => { throw new Error("rpc"); } }));
+    // The pace could not be measured: the plan still goes out, with no time estimate — never an assumed one.
+    const unmeasured = await stake(rpcStub(VOTE, { getEpoch: async () => ({ epoch: EPOCH, slotIndex: 108_000, slotsInEpoch: 432_000, epochEndsInSeconds: null }) }));
     return stakeBuilt.stakeAccounts[0].address === (await seedAddress(0)) && stakeBuilt.amountLamports === AMOUNT && stakeBuilt.rentLamports === RENT && stakeBuilt.stakeAccounts[0].lamports === AMOUNT + RENT &&
-      stakeBuilt.epoch === EPOCH && stakeBuilt.epochEndsInSeconds === Math.round((432_000 - 108_000) * 0.4) &&
+      stakeBuilt.epoch === EPOCH && stakeBuilt.epochEndsInSeconds === 69_660 &&
+      unmeasured.kind === "built" && unmeasured.epochEndsInSeconds === null && unmeasured.epoch === EPOCH &&
       third.kind === "built" && third.stakeAccounts[0].address === (await seedAddress(2)) &&
       none.kind === "unavailable" &&
       small.kind === "refused" && small.reason === "below_minimum" && lowered.kind === "refused" && raised.kind === "refused" && raised.reason === "below_minimum" &&
@@ -409,7 +413,7 @@ export async function runNativeStakeExecutionFixtureChecks(): Promise<FixtureChe
     return p.planId === "stake_test" && p.actionId === "stake:1" && t.kind === "stake" && t.validatorName === "Jupiter" && t.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT &&
       t.amountLamports === AMOUNT.toString() && t.rentLamports === RENT.toString() && t.networkFeeLamports === FEE.toString() &&
       t.stakeAccounts.length === 1 && t.stakeAccounts[0].address === stakeAccount && t.stakeAccounts[0].lamports === (AMOUNT + RENT).toString() &&
-      t.epoch === EPOCH && t.epochEndsInSeconds === 129_600 && t.solPriceUsd === 71.4 &&
+      t.epoch === EPOCH && t.epochEndsInSeconds === 69_660 && t.solPriceUsd === 71.4 &&
       p.verification.simulatedWalletDeltaLamports === (-(AMOUNT + RENT + FEE)).toString() &&
       expectedWalletDeltaLamports(t) === -(AMOUNT + RENT + FEE) &&
       p.expiresAt === new Date(NOW + STAKE_PLAN_TTL_MS).toISOString() && STAKE_PLAN_TTL_MS === 40_000 && p.lastValidBlockHeight === 4321 &&

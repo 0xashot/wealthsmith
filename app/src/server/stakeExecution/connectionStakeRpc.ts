@@ -5,6 +5,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import type { NativeStakeBuildRpc, StakeChainAccount } from "./nativeStakeBuilder";
 import type { StakeSimulationRpc } from "./stakePlanVerification";
+import { measureEpochTiming } from "../../wallet/epochTiming";
 
 export function createConnectionStakeRpc(connection: Connection): NativeStakeBuildRpc & StakeSimulationRpc {
   return {
@@ -25,7 +26,19 @@ export function createConnectionStakeRpc(connection: Connection): NativeStakeBui
     },
     async getEpoch() {
       const info = await connection.getEpochInfo("confirmed");
-      return { epoch: info.epoch, slotIndex: info.slotIndex, slotsInEpoch: info.slotsInEpoch };
+      // How long the epoch has left comes from the MEASURED slot length. If it cannot be measured the
+      // plan still goes out — only the "in about N hours" line is left off. A failed measurement never
+      // blocks a transaction and is never replaced by an assumed slot length.
+      let epochEndsInSeconds: number | null = null;
+      try {
+        const timing = await measureEpochTiming({
+          getEpochInfo: async () => info,
+          getRecentPerformanceSamples: (limit) => connection.getRecentPerformanceSamples(limit),
+          getBlockTime: (slot) => connection.getBlockTime(slot),
+        });
+        epochEndsInSeconds = timing?.epochEndsInSeconds ?? null;
+      } catch { epochEndsInSeconds = null; }
+      return { epoch: info.epoch, slotIndex: info.slotIndex, slotsInEpoch: info.slotsInEpoch, epochEndsInSeconds };
     },
     async simulate({ transaction, addresses }) {
       const sim = await connection.simulateTransaction(transaction, {

@@ -60,8 +60,6 @@ export const NATIVE_STAKE_COMPUTE_UNIT_PRICE = 10_000;
 export const NATIVE_STAKE_COMPUTE_UNITS = { stake: 40_000, perUnstake: 15_000, perWithdraw: 18_000, base: 6_000 } as const;
 /** How many seeds we try before giving up on finding a free stake-account address. */
 export const NATIVE_STAKE_SEED_ATTEMPTS = 64;
-/** A slot takes about this long. Used only for the "about N hours" estimate — never for a decision. */
-export const SLOT_SECONDS_ESTIMATE = 0.4;
 
 export interface StakeChainAccount { lamports: bigint; owner: string; data: Uint8Array }
 
@@ -71,7 +69,12 @@ export interface NativeStakeBuildRpc {
   getAccounts(addresses: string[]): Promise<Array<StakeChainAccount | null>>;
   getRentExemptLamports(space: number): Promise<bigint>;
   getMinimumDelegationLamports(): Promise<bigint>;
-  getEpoch(): Promise<{ epoch: number; slotIndex: number; slotsInEpoch: number }>;
+  /**
+   * The current epoch, and how long it has left at the MEASURED pace (null when the pace could not be
+   * measured). Used only for the "in about N hours" line — never for a decision. No slot length is
+   * written in here: an assumed 0.4 s made this estimate nearly twice too long (wallet/epochTiming).
+   */
+  getEpoch(): Promise<{ epoch: number; slotIndex: number; slotsInEpoch: number; epochEndsInSeconds: number | null }>;
 }
 
 export type NativeStakeBuildRequest =
@@ -106,7 +109,7 @@ export type NativeStakeBuildResult =
       rentLamports: bigint;
       stakeAccounts: Array<{ address: string; lamports: bigint }>;
       epoch: number;
-      epochEndsInSeconds: number;
+      epochEndsInSeconds: number | null;
     }
   | { kind: "refused"; reason: NativeStakeRefusal }
   | { kind: "unavailable"; reason: string };
@@ -138,14 +141,15 @@ export async function buildNativeStakeTransaction(
   const walletAddress = wallet.toBase58();
   const stakeProgram = new PublicKey(STAKE_PROGRAM_ID);
 
-  let epochInfo: { epoch: number; slotIndex: number; slotsInEpoch: number };
+  let epochInfo: { epoch: number; slotIndex: number; slotsInEpoch: number; epochEndsInSeconds: number | null };
   let latest: { blockhash: string; lastValidBlockHeight: number };
   try {
     [epochInfo, latest] = await Promise.all([ctx.rpc.getEpoch(), ctx.rpc.getLatestBlockhash()]);
   } catch {
     return unavailable("rpc_unavailable");
   }
-  const epochEndsInSeconds = Math.max(0, Math.round((epochInfo.slotsInEpoch - epochInfo.slotIndex) * SLOT_SECONDS_ESTIMATE));
+  const epochEndsInSeconds = typeof epochInfo.epochEndsInSeconds === "number" && Number.isFinite(epochInfo.epochEndsInSeconds) && epochInfo.epochEndsInSeconds >= 0
+    ? Math.round(epochInfo.epochEndsInSeconds) : null;
   const currentEpoch = BigInt(epochInfo.epoch);
   const done = (
     action: StakeActionKind, instructions: TransactionInstruction[], expectation: StakeExpectation,

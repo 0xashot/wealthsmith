@@ -25,6 +25,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { getStakePoolAccount } from "@solana/spl-stake-pool";
 import { lstIdentityByMint } from "./lstUnderlyingNormalization";
+import { measureEpochTiming, type EpochTimingRpc } from "./epochTiming";
 
 /** Stake-pool programs that share the SPL StakePool account layout. */
 const STAKE_POOL_PROGRAMS = [
@@ -111,14 +112,11 @@ async function fetchStakePoolApys(
   const out = new Map<string, number>();
   if (mints.length === 0) return out;
 
-  let epochsPerYear = 182;
-  try {
-    const epochInfo = await connection.getEpochInfo();
-    const epochDays = (epochInfo.slotsInEpoch * 0.4) / 86400;
-    if (epochDays > 0) epochsPerYear = 365.25 / epochDays;
-  } catch {
-    // keep the ~182 fallback
-  }
+  // Epochs per year come from the MEASURED slot length (wallet/epochTiming). No fallback figure: with
+  // the pace unmeasured, a stake-pool token shows no APY rather than one built on an assumed epoch.
+  const timing = await measureEpochTiming(connection as unknown as EpochTimingRpc);
+  if (!timing) return out;
+  const epochsPerYear = timing.epochsPerYear;
 
   await Promise.all(
     mints.map(async (mint) => {

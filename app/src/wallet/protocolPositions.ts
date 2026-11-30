@@ -22,6 +22,7 @@
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { lookupMint, shortMint, type WalletPosition } from "./walletPosition";
+import { compoundedApyPct, measureEpochTiming, type EpochTimingRpc } from "./epochTiming";
 import {
   STAKE_PROGRAM_ID as STAKE_PROG,
   assessNativeStakeAccount,
@@ -154,15 +155,13 @@ async function computeStakeApy(
   entries: StakeEntry[]
 ): Promise<Map<string, number>> {
   const apyByPubkey = new Map<string, number>();
-  let epochInfo;
-  try {
-    epochInfo = await connection.getEpochInfo();
-  } catch {
-    return apyByPubkey; // APY is best-effort.
-  }
-  // Solana slot time ≈ 0.4s → epoch duration → epochs per year.
-  const epochDays = (epochInfo.slotsInEpoch * 0.4) / 86400;
-  const epochsPerYear = epochDays > 0 ? 365.25 / epochDays : 182;
+  // Epochs per year come from the MEASURED slot length — never a written-in one. An assumed 0.4 s slot
+  // reported a little over half the real yield once slots shortened (see wallet/epochTiming). When the
+  // pace cannot be measured there is no APY at all: the row shows "—", never a guess.
+  const timing = await measureEpochTiming(connection as unknown as EpochTimingRpc);
+  if (!timing) return apyByPubkey;
+  const epochInfo = { epoch: timing.epoch };
+  const epochsPerYear = timing.epochsPerYear;
 
   // One shared deadline across the whole lookback, so adding epochs can never
   // widen the outer time box this read has to live inside.
@@ -192,7 +191,10 @@ async function computeStakeApy(
       rewards.forEach((reward, i) => {
         const entry = batch[i];
         if (reward?.amount && entry.stakeLamports > 0) {
-          apyByPubkey.set(entry.pubkey, (reward.amount / entry.stakeLamports) * epochsPerYear * 100);
+          // Compounded: a stake's rewards are added to the stake and earn in the next epoch.
+          const apy = compoundedApyPct(reward.amount / entry.stakeLamports, epochsPerYear);
+          if (apy === undefined) { stillPending.push(entry); return; }
+          apyByPubkey.set(entry.pubkey, apy);
         } else {
           stillPending.push(entry);
         }
