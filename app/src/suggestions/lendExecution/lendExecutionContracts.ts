@@ -97,6 +97,23 @@ export const LEND_DEPOSIT_ROUNDING_RAW = 2n;
 /** A withdrawal may land this far from the amount asked for, in parts per 10,000 (10 = 0.1%). */
 export const LEND_WITHDRAW_TOLERANCE_BPS = 10n;
 
+/** 1 USDC. The least an in-app withdrawal takes — below it the network fee is a meaningful share. */
+export const LEND_WITHDRAW_MIN_RAW = 1_000_000n;
+
+/**
+ * PURE. The raw USDC an in-app withdrawal can take from a portfolio position — or null when it cannot
+ * reach the position at all. ONE rule, read by the app (the withdraw review) and by a server that
+ * shapes portfolio rows, so the two can never disagree about which row offers Withdraw.
+ *
+ * Reachable: the Kamino Direct USDC position, held in the wallet's Kamino account (not receipt tokens
+ * loose in the wallet), valued in USDC (an unvalued row's amount is receipt units), at least the minimum.
+ */
+export function kaminoWithdrawableRaw(p: { candidateId?: string | null; existingPositionOnly?: boolean; kaminoAccountHeld?: boolean; mint?: string | null; amount: string }): string | null {
+  if (p.candidateId !== "kamino_usdc_lending" || p.existingPositionOnly !== true || p.kaminoAccountHeld !== true) return null;
+  if (p.mint !== "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" || !/^[1-9][0-9]*$/.test(p.amount) || BigInt(p.amount) < LEND_WITHDRAW_MIN_RAW) return null;
+  return p.amount;
+}
+
 export type LendEffectFailure = "asset_delta_mismatch" | "sol_cost_too_high";
 
 /**

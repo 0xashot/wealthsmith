@@ -2306,3 +2306,12 @@ Ashot: a control that cannot be used right now is shown disabled, not removed; a
 - **The user chooses the amount.** The review asks for an amount in USDC with a **Max** shortcut and shows what is available. Withdraw is visibly unavailable until the amount is valid: at least 1 USDC, at most the position, up to 6 decimals.
 - **The whole position is "everything", not a number.** A position grows every block, so Max (or typing the full amount) asks to withdraw everything. Until the transaction is built the amount reads "All (about X USDC)"; the confirm step then states the exact figure, and that is what the user approves.
 - **Rent comes back on a full withdrawal.** Emptying the position closes the wallet's Kamino account; its rent returns (measured: 0.0242 SOL) and the confirm step shows it as "Kamino account rent returned".
+
+## The wallet link in a deposit / withdraw review (2026-11-30)
+
+The same rule as Swap, with the same words. A page refresh closes the wallet's live link while the session stays signed in, so:
+
+- **Deposit / Withdraw stays a working button.** Pressing it reopens the link, spinning in place, and carries on into the confirm step. It is not greyed and it is not replaced by Connect Wallet.
+- **Reconnect Wallet** takes its place only after reopening was tried and failed (declined in the wallet, or the wallet is on a different account). It tries again and does not carry on by itself.
+- **Connect Wallet** is offered only when no wallet is known here to reconnect to.
+- A withdrawal still asks for its amount first: Withdraw is unavailable until a valid amount is typed.

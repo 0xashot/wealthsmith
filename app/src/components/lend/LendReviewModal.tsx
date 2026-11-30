@@ -6,7 +6,7 @@
  * subpage (LendFlowSection), where the exact transaction terms are shown and approved in the
  * user's own wallet. WealthSmith never holds the funds and never signs.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ButtonIcon from "../ButtonIcon";
 import InfoBanner from "../InfoBanner";
 import ModalActionsFooter from "../ModalActionsFooter";
@@ -17,9 +17,12 @@ import LendFlowSection, { type LendFlowPreset, type LendProgress, type LendStepH
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { parseWithdrawAmount } from "../../suggestions/lendExecution/lendReviewModels";
+import { deriveLendEntry } from "../../suggestions/lendExecution/lendFlow";
+import { LendExecutionSeamContext } from "./lendExecutionSeam";
+import { useLendWallet } from "./useLendWallet";
 import {
   CONNECT_WALLET_LABEL, LEND_APY_LABEL, LEND_CANCEL_LABEL, LEND_WITHDRAW_AMOUNT_LABEL, LEND_WITHDRAW_AMOUNT_PLACEHOLDER, LEND_WITHDRAW_ERROR_INVALID,
-  LEND_WITHDRAW_ERROR_MINIMUM, LEND_WITHDRAW_MAX_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendContinueLabel, lendWithdrawAvailable, lendWithdrawErrorAbove,
+  LEND_WITHDRAW_ERROR_MINIMUM, LEND_WITHDRAW_MAX_LABEL, SWAP_CONFIRM_BACK_LABEL, SWAP_ENTRY_RECONNECT_LABEL, SWAP_ENTRY_RECONNECTING, lendAmountLabel, lendContinueLabel, lendWithdrawAvailable, lendWithdrawErrorAbove,
 } from "../../state/approvedCopy";
 
 /** Everything the review shows. Built by the engine side; this component formats nothing but the amount. */
@@ -44,8 +47,10 @@ export interface LendReviewModel {
 interface Props {
   review: LendReviewModel;
   onClose: () => void;
-  /** True when a wallet is connected. Without one the primary button offers Connect Wallet instead. */
-  walletConnected: boolean;
+  /**
+   * Opens the app's Connect Wallet dialog. Offered only when no wallet is known here to reconnect to;
+   * whether a wallet is there, and reopening its link, is this review's own business (useLendWallet).
+   */
   onConnectWallet?: () => void;
   onProgress?: (progress: LendProgress) => void;
   demo?: boolean;
@@ -58,7 +63,7 @@ function rawToPlain(raw: string): string {
   return formatUsdcTokens(raw).replace(/,/g, "");
 }
 
-export default function LendReviewModal({ review, onClose, walletConnected, onConnectWallet, onProgress, demo = false, preset }: Props) {
+export default function LendReviewModal({ review, onClose, onConnectWallet, onProgress, demo = false, preset }: Props) {
   useScrollLock();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -100,8 +105,56 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
     : LEND_WITHDRAW_ERROR_INVALID;
   const requestRaw = available != null ? (parsed?.ok ? parsed.amountRaw : null) : review.amountRaw;
   const amount = `${formatUsdcTokens(review.amountRaw)} USDC`;
-  // A demo has no wallet to connect and still needs to walk the step, so it always opens it.
-  const canOpenStep = walletConnected || demo;
+  /**
+   * THE WALLET LINK IS REOPENED BY THE PRESS THAT NEEDS IT — the same rule as Swap. After a page
+   * refresh the session is still signed in but the wallet's live link is gone. The button stays a
+   * working button: pressing it reopens the link, spinning in place, and then opens the step. If that
+   * does not produce a usable wallet the button becomes Reconnect Wallet, which tries again and does
+   * not carry on by itself.
+   */
+  const lendWallet = useLendWallet(useContext(LendExecutionSeamContext));
+  const walletReady = lendWallet.publicKey != null;
+  const [awaitingWallet, setAwaitingWallet] = useState<"continue" | "reconnect" | null>(null);
+  const [walletFailed, setWalletFailed] = useState(false);
+  const entry = deriveLendEntry({
+    demo,
+    walletReady,
+    canReconnect: lendWallet.link.canReconnect,
+    reconnectFailed: walletFailed,
+    canChooseWallet: onConnectWallet != null,
+    hasAmount: requestRaw != null,
+  });
+  const startReconnect = (then: "continue" | "reconnect") => {
+    if (!lendWallet.link.canReconnect || awaitingWallet != null) return;
+    setAwaitingWallet(then);
+    lendWallet.link.reconnect();
+  };
+  // How a reconnect ends. A LAYOUT effect, so the press that asked for it carries straight on.
+  const walletLinkStatus = lendWallet.link.status;
+  useLayoutEffect(() => {
+    if (awaitingWallet == null) return;
+    if (walletReady) {
+      const was = awaitingWallet;
+      setAwaitingWallet(null);
+      setWalletFailed(false);
+      // Only the pressed Deposit / Withdraw continues. Reconnect Wallet stops here and the button returns.
+      if (was === "continue") setStepOpen(true);
+      return;
+    }
+    // "connected" without a usable wallet is a wallet on a different account from the session's.
+    if (walletLinkStatus === "failed" || walletLinkStatus === "connected") {
+      setAwaitingWallet(null);
+      setWalletFailed(true);
+    }
+  }, [awaitingWallet, walletReady, walletLinkStatus]);
+  /** A primary button holding a wait in place: its label keeps the width, a spinner shows, and the wait is announced. */
+  const busyButton = (label: string) => (
+    <button type="button" className="review-modal__primary-action review-modal__primary-action--busy cta-hold" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+      <span className="cta-hold__label" aria-hidden="true">{label}</span>
+      <span className="swap-confirm__spinner cta-hold__spinner" aria-hidden="true" />
+      <span role="status" aria-live="polite" className="sr-only">{SWAP_ENTRY_RECONNECTING}</span>
+    </button>
+  );
 
   return (
     <div className="modal-scrim" onClick={onClose}>
@@ -199,7 +252,7 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
             preset={preset}
             demo={demo}
           />
-        ) : canOpenStep && requestRaw == null ? (
+        ) : entry === "needs_amount" ? (
           // No valid amount yet: the button is there, visibly unavailable — not missing.
           <div className="review-modal__footer review-modal__footer--actions">
             <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>
@@ -207,9 +260,29 @@ export default function LendReviewModal({ review, onClose, walletConnected, onCo
               <span>{lendContinueLabel(review.kind)}</span>
             </button>
           </div>
-        ) : canOpenStep ? (
+        ) : entry === "continue" ? (
           <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label: lendContinueLabel(review.kind), onClick: () => setStepOpen(true) }} />
-        ) : onConnectWallet ? (
+        ) : entry === "relink" ? (
+          // The same button, working: the press reopens the wallet link and carries on into the step.
+          <div className="review-modal__footer review-modal__footer--actions">
+            <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>
+            {awaitingWallet === "continue" ? busyButton(lendContinueLabel(review.kind)) : (
+              <button type="button" className="review-modal__primary-action" onClick={() => startReconnect("continue")}>
+                <span>{lendContinueLabel(review.kind)}</span>
+              </button>
+            )}
+          </div>
+        ) : entry === "reconnect" ? (
+          // Reopening was tried and did not work: the remedy takes the button's place.
+          <div className="review-modal__footer review-modal__footer--actions">
+            <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>
+            {awaitingWallet === "reconnect" ? busyButton(SWAP_ENTRY_RECONNECT_LABEL) : (
+              <button type="button" className="review-modal__primary-action" onClick={() => startReconnect("reconnect")}>
+                <span>{SWAP_ENTRY_RECONNECT_LABEL}</span>
+              </button>
+            )}
+          </div>
+        ) : entry === "connect_wallet" && onConnectWallet ? (
           <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label: CONNECT_WALLET_LABEL, onClick: onConnectWallet }} />
         ) : (
           <div className="review-modal__footer review-modal__footer--actions">

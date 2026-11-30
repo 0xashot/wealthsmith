@@ -68,6 +68,12 @@ export interface LendWalkthroughState {
   note: string;
   tx: WalkthroughLendTransaction;
   walletConnected: boolean;
+  /**
+   * With `walletConnected: false`: the session knows a wallet whose link can be reopened (what every page
+   * refresh leaves behind). "ok" — the first attempt opens it; "declined" — the first is refused, the
+   * second opens it. Absent — no wallet is known at all, and the review offers Connect Wallet.
+   */
+  relink?: "ok" | "declined";
   /** FROZEN: the confirm step's state. Absent with no `live` → the review itself. */
   preset?: (plan: LendExecutionPlan) => LendFlowPreset;
   /** Show the Portfolio's Yield Strategies table with a Kamino row; the review opens from its Withdraw button. */
@@ -86,7 +92,10 @@ const REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposi
 
 export const LEND_STATES: LendWalkthroughState[] = [
   { key: "review", group: REVIEW, label: "Review", note: "What opens from the card’s Review Deposit button. Deposit opens the confirm step.", tx: D, walletConnected: true },
-  { key: "review-no-wallet", group: REVIEW, label: "No wallet connected", note: "The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
+  { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
+  { key: "review-relink", group: REVIEW, label: "After a refresh", note: "Signed in, but the wallet link is gone — what every page refresh leaves behind. Deposit is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: D, walletConnected: false, relink: "ok", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "review-relink-declined", group: REVIEW, label: "Reconnect declined", note: "Same start, but the wallet declines the first request. Deposit is replaced by Reconnect Wallet; press it and the link opens, and Deposit returns.", tx: D, walletConnected: false, relink: "declined", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "w-relink", group: REVIEW, label: "Withdraw after a refresh", note: "The same for a withdrawal: Withdraw is unavailable until an amount is typed (try 3 or Max), then reopens the link and carries on.", tx: W, walletConnected: false, relink: "ok", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
 
   { key: "preparing", group: STEP, label: "Preparing", note: "The transaction is being built, checked and simulated.", tx: D, walletConnected: true, preset: at("preparing") },
   { key: "ready", group: STEP, label: "Ready to approve", note: "Exact terms. Approve asks the wallet.", tx: D, walletConnected: true, preset: at("ready") },
@@ -133,11 +142,26 @@ export function lendWalkthroughReview(state: LendWalkthroughState): LendReviewMo
     : buildLendWithdrawReview({ id: "lend-walkthrough", availableRaw: WALKTHROUGH_POSITION_RAW });
 }
 
-/** The four edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */
-export function lendWalkthroughSeam(state: LendWalkthroughState): LendExecutionSeam {
+/**
+ * The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers.
+ *
+ * `link` is the page's own record of the pretend wallet link: whether it has been reopened, how many
+ * attempts were made, and how to mark it open. It lives on the page because opening the link gives
+ * the review a NEW seam (one with a wallet address), and the count has to outlive that.
+ */
+export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked: boolean; attempts: { current: number }; onLinked: () => void }): LendExecutionSeam {
   let planCalls = 0;
   return {
-    walletPublicKey: state.walletConnected ? state.tx.wallet : null,
+    walletPublicKey: state.walletConnected || link?.linked === true ? state.tx.wallet : null,
+    reconnect: state.relink && link
+      ? async () => {
+          await wait(1100);
+          link.attempts.current += 1;
+          if (state.relink === "declined" && link.attempts.current === 1) return false;
+          link.onLinked();
+          return true;
+        }
+      : undefined,
     planFetcher: async (request): Promise<LendExecutionClientResult> => {
       await wait(900);
       planCalls += 1;

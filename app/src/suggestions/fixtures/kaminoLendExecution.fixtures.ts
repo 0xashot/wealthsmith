@@ -24,7 +24,7 @@ import {
   type LendInstruction,
   type LendStructuralResult,
 } from "../lendExecution/kaminoLendVerification";
-import { LEND_MAX_RENT_REFUND_LAMPORTS, judgeLendEffect, rawToDecimalString } from "../lendExecution/lendExecutionContracts";
+import { LEND_MAX_RENT_REFUND_LAMPORTS, LEND_WITHDRAW_MIN_RAW, judgeLendEffect, kaminoWithdrawableRaw, rawToDecimalString } from "../lendExecution/lendExecutionContracts";
 import {
   KAMINO_WITHDRAW_ALL_AMOUNT,
   KAMINO_LEND_COMPUTE_UNIT_PRICE,
@@ -44,7 +44,7 @@ import {
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
-import { LEND_FLOW_INITIAL, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -480,7 +480,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     return realSubmitter.join() === "components/lend/LendFlowSection.tsx" && serverLane.length === 0 &&
       /<LendExecutionSeamContext\.Provider value=\{lendSeam\}>\s*<LendReviewModal/.test(page) &&
       // The seam, when present, replaces the wallet's submitter outright — never a fallback to it.
-      flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = seam ? seam.walletPublicKey :");
+      flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = useLendWallet(seam).publicKey;") &&
+      readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8").includes("return { publicKey: seam ? seam.walletPublicKey : adapterKey, link };");
   })(), "boundaries");
 
   add("KL-24: the card's deposit amount is the engine's excess — whole cents, never more than the excess or the wallet, and nothing under 1 USDC", (() => {
@@ -508,8 +509,9 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /generatedAt: checkedAt,/.test(railData) &&
       // Still gated by everything that gated the card before: emitted by the runtime adapter AND allowed by completeness.
       /if \(dl\.emit && completeness\.gates\.directLending === "allowed"\) \{/.test(railData) &&
-      /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+walletConnected=\{lendWalletConnected\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
-      /const lendWalletConnected = lendSeam \? lendSeam\.walletPublicKey != null : walletConnected;/.test(rail) &&
+      /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
+      // Whether a wallet is there is the review's own business: the rail neither reads the wallet nor tells the review.
+      !/useWallet\(|walletConnected=/.test(rail) &&
       // The "What to know" banner is the first thing in the review body, as in every other review.
       /<div className=\{`review-modal__body\$\{stepOpen \? " review-modal__body--behind-subpage" : ""\}`\}>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<InfoBanner title=\{review\.riskTitle\} description=\{review\.riskDisclosure\} \/>/.test(readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8"));
   })(), "rail wiring");
@@ -595,6 +597,9 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       withdrawReviewForPosition({ ...row, existingPositionOnly: false }) === null &&
       withdrawReviewForPosition({ ...row, mint: POSITION_IDENTITY.cTokenMint }) === null && // not valued: the amount is receipt units, not USDC
       withdrawReviewForPosition({ ...row, amount: "999999" }) === null && withdrawReviewForPosition({ ...row, amount: "abc" }) === null &&
+      // ONE rule: the review opens exactly where the shared rule finds something to withdraw, for exactly that amount.
+      kaminoWithdrawableRaw(row) === row.amount && kaminoWithdrawableRaw({ ...row, kaminoAccountHeld: undefined }) === null && kaminoWithdrawableRaw({ ...row, amount: "999999" }) === null &&
+      LEND_WITHDRAW_MIN_RAW === 1_000_000n && /const availableRaw = kaminoWithdrawableRaw\(p\);/.test(readFileSync(join(process.cwd(), "src/suggestions/lendExecution/lendReviewModels.ts"), "utf8")) &&
       // Only a position found in the wallet's Kamino account is marked; one built from loose receipt tokens is not.
       /if \(fromObligation\) \{ cTokenAccounts\.push\(fromObligation\); heldInKaminoAccount = true; \}/.test(hook) &&
       /if \(heldInKaminoAccount\) merged = merged\.map\(\(p\) => \(p\.candidateId === "kamino_usdc_lending" && p\.existingPositionOnly === true \? \{ \.\.\.p, kaminoAccountHeld: true \} : p\)\);/.test(hook) &&
@@ -604,6 +609,44 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /const closeWithdraw = \(\) => \{\s*if \(withdrawSent\) requestWalletPortfolioRefresh\(\);/.test(portfolio) &&
       /onWithdraw=\{\(p\) => setWithdrawReview\(withdrawReviewForPosition\(p\)\)\}/.test(portfolio);
   })(), "withdraw entry");
+
+  add("KL-30: the review reopens the wallet link itself — a working button after a refresh, Reconnect Wallet only once that has failed, Connect Wallet only when no wallet is known", (() => {
+    const e = (over: Partial<Parameters<typeof deriveLendEntry>[0]>) => deriveLendEntry({ demo: false, walletReady: true, canReconnect: true, reconnectFailed: false, canChooseWallet: true, hasAmount: true, ...over });
+    const decisions =
+      e({}) === "continue" &&
+      e({ hasAmount: false }) === "needs_amount" &&
+      // After a refresh: signed in, link gone. The button WORKS — it is not greyed and it is not Connect Wallet.
+      e({ walletReady: false }) === "relink" &&
+      e({ walletReady: false, hasAmount: false }) === "needs_amount" && // a withdrawal still asks for its amount first
+      // Tried and refused: the remedy takes the button's place, with or without an amount.
+      e({ walletReady: false, reconnectFailed: true }) === "reconnect" && e({ walletReady: false, reconnectFailed: true, hasAmount: false }) === "reconnect" &&
+      // A wallet that came back clears the failure by being ready.
+      e({ walletReady: true, reconnectFailed: true }) === "continue" &&
+      // No wallet known here: choosing one is the app's dialog — or nothing, where the host has none.
+      e({ walletReady: false, canReconnect: false }) === "connect_wallet" && e({ walletReady: false, canReconnect: false, hasAmount: false }) === "connect_wallet" &&
+      e({ walletReady: false, canReconnect: false, canChooseWallet: false }) === "unavailable" &&
+      // A demo has no wallet and needs none.
+      e({ demo: true, walletReady: false, canReconnect: false, canChooseWallet: false }) === "continue";
+    const root = join(process.cwd(), "src");
+    const modal = readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8");
+    const hook = readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8");
+    const portfolio = readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8");
+    const wiring =
+      // The review asks ONE place about the wallet, and no host tells it.
+      /const lendWallet = useLendWallet\(useContext\(LendExecutionSeamContext\)\);/.test(modal) && !/walletConnected/.test(modal) && !/useWallet\(|walletConnected=/.test(portfolio) &&
+      // Only a pressed Deposit / Withdraw carries on into the step; Reconnect Wallet stops once the wallet is back.
+      /if \(was === "continue"\) setStepOpen\(true\);/.test(modal) &&
+      /if \(walletLinkStatus === "failed" \|\| walletLinkStatus === "connected"\) \{\s*setAwaitingWallet\(null\);\s*setWalletFailed\(true\);/.test(modal) &&
+      // One attempt at a time.
+      /if \(!lendWallet\.link\.canReconnect \|\| awaitingWallet != null\) return;/.test(modal) &&
+      // The wallet hook reads; it can neither sign nor send, and with a seam the real adapter is never asked to connect.
+      !/sendTransaction|signTransaction|from "[^"]*useWalletLendSubmitter"/.test(hook) && /const link = useWalletReconnect\(null, seam\);/.test(hook);
+    // The walkthrough can show it: a state whose link is reopened, one whose first attempt is declined, and one with no wallet known.
+    const states = LEND_STATES.filter((x) => !x.walletConnected);
+    const gallery = states.some((x) => x.relink === "ok" && x.tx.kind === "deposit") && states.some((x) => x.relink === "declined") && states.some((x) => x.relink == null) &&
+      states.some((x) => x.relink === "ok" && x.tx.kind === "withdraw");
+    return decisions && wiring && gallery;
+  })(), "wallet re-link");
 
   return checks;
 }

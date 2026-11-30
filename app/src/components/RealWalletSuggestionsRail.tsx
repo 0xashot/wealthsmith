@@ -13,7 +13,7 @@
  * exists (the Dashboard's Safety Buffer card); it never executes, signs, or
  * completes anything.
  */
-import { useContext, useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import SuggestionRail from "./SuggestionRail";
 import EmptyStateCard from "./EmptyStateCard";
 import SuggestionReviewModal from "./SuggestionReviewModal";
@@ -32,9 +32,7 @@ import { useDismissedSuggestions } from "../state/dismissedSuggestions";
 import type { SwapProgress } from "./swapExecution/SwapExecutionSection";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
-import { useWallet } from "@solana/wallet-adapter-react";
 import LendReviewModal from "./lend/LendReviewModal";
-import { LendExecutionSeamContext } from "./lend/lendExecutionSeam";
 import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
 import {
   REAL_WALLET_SUGGESTIONS_TITLE,
@@ -153,11 +151,6 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     }
     setOpened(null);
   };
-  // Whether a wallet is there to approve a deposit. A review surface answers through its seam; the
-  // app through the connected wallet. (`connected` is safe to read with no wallet provider mounted.)
-  const lendSeam = useContext(LendExecutionSeamContext);
-  const { connected: walletConnected } = useWallet();
-  const lendWalletConnected = lendSeam ? lendSeam.walletPublicKey != null : walletConnected;
   const onSwapProgress = (progress: SwapProgress) => {
     if (swapProgressRef.current !== "landed") swapProgressRef.current = progress;
   };
@@ -270,7 +263,6 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     // review closes, and the wallet is read again.
     <LendReviewModal
       review={opened.lendReview}
-      walletConnected={lendWalletConnected}
       onConnectWallet={leaveToConnectWallet}
       onProgress={onSwapProgress}
       onClose={close}

@@ -128,6 +128,42 @@ export function reduceLendFlow(state: LendFlowState, event: LendFlowEvent): Lend
   }
 }
 
+/**
+ * What the review's footer offers BEFORE the confirm step is open.
+ *
+ *   continue        — Deposit / Withdraw: opens the confirm step.
+ *   needs_amount    — the same button, visibly unavailable: a withdrawal with no valid amount yet.
+ *   relink          — the same button, working: the press reopens the wallet link and carries on.
+ *                     A page refresh closes the link while the session stays signed in, so a greyed
+ *                     button under a header naming the wallet would be true and useless.
+ *   reconnect       — Reconnect Wallet: reopening was tried and did not produce a usable wallet. It
+ *                     tries again and does NOT carry on into the step by itself.
+ *   connect_wallet  — no wallet is known here to reconnect to: the app's own Connect Wallet dialog.
+ *   unavailable     — nothing can be offered: Cancel alone.
+ */
+export type LendEntry = "continue" | "needs_amount" | "relink" | "reconnect" | "connect_wallet" | "unavailable";
+
+/** PURE. A demo has no wallet and needs none: it always reaches the step. */
+export function deriveLendEntry(input: {
+  demo: boolean;
+  /** A usable wallet link is open. */
+  walletReady: boolean;
+  /** A wallet is known for this session and installed here, so its link can be reopened. */
+  canReconnect: boolean;
+  /** Reopening was tried and did not produce a usable wallet. */
+  reconnectFailed: boolean;
+  /** The host can open the Connect Wallet dialog. */
+  canChooseWallet: boolean;
+  /** The amount is known: always for a deposit; for a withdrawal once a valid amount is typed. */
+  hasAmount: boolean;
+}): LendEntry {
+  const ready = input.demo || input.walletReady;
+  if (!ready && !input.canReconnect) return input.canChooseWallet ? "connect_wallet" : "unavailable";
+  if (!ready && input.reconnectFailed) return "reconnect";
+  if (!input.hasAmount) return "needs_amount";
+  return ready ? "continue" : "relink";
+}
+
 /** Has anything been sent to the chain? Decides whether closing means "nothing happened". */
 export function lendReachedChain(state: LendFlowState): boolean {
   return typeof state.signature === "string" && state.signature.length > 0;

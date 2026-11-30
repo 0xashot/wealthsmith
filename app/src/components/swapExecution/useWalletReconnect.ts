@@ -34,10 +34,11 @@ export interface WalletReconnect {
  * @param preferredWalletName The wallet this SESSION signed in with, when the host knows it.
  *   Null falls back to the adapter's own selected wallet.
  * @param seam The walkthrough's stand-ins. With one present the real adapter is never called.
+ *   Only its `reconnect` is read, so the deposit / withdraw seam fits as well as the swap one.
  */
 export function useWalletReconnect(
   preferredWalletName: string | null,
-  seam: SwapExecutionSeam | null,
+  seam: Pick<SwapExecutionSeam, "reconnect"> | null,
 ): WalletReconnect {
   const { wallets, wallet, select, connect, disconnect, connected, connecting } = useWallet();
   const [status, setStatus] = useState<WalletReconnectStatus>("idle");

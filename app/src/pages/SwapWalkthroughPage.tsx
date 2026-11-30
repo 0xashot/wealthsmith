@@ -164,7 +164,14 @@ export default function SwapWalkthroughPage() {
   // A Kamino deposit / withdraw state: its own modal over the page, on a seam of pretend edges.
   const lendKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lend");
   const lendState = LEND_STATES.find((x) => x.key === lendKey) ?? null;
-  const lendSeam = useMemo(() => (lendState ? lendWalkthroughSeam(lendState) : null), [lendState]);
+  // The pretend wallet link of a lend state: reopened by the review's own button, kept here so that
+  // opening it hands the review a new seam (one with a wallet) without losing the attempt count.
+  const [lendLinked, setLendLinked] = useState(false);
+  const lendLinkAttempts = useRef(0);
+  const lendSeam = useMemo(
+    () => (lendState ? lendWalkthroughSeam(lendState, { linked: lendLinked, attempts: lendLinkAttempts, onLinked: () => setLendLinked(true) }) : null),
+    [lendState, lendLinked],
+  );
   const lendPreset = useMemo(() => (lendState?.preset ? lendState.preset(walkthroughLendPlan(lendState.tx, Date.now())) : undefined), [lendState]);
   // The "Portfolio row" state starts on the table; its Withdraw button opens the review.
   const [lendOpen, setLendOpen] = useState(lendState?.row !== true);
@@ -438,7 +445,6 @@ export default function SwapWalkthroughPage() {
         <LendExecutionSeamContext.Provider value={lendSeam}>
           <LendReviewModal
             review={lendWalkthroughReview(lendState)}
-            walletConnected={lendState.walletConnected}
             onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
             onClose={() => setLendOpen(false)}
             onProgress={(progress) => setLendHostLog((log) => [...log, progress === "landed" ? "the deposit or withdrawal landed (on close: hide the card, re-read the wallet)" : "a transaction was sent"])}

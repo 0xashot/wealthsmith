@@ -16,6 +16,12 @@ export type LendPlanSubmitter = (plan: LendExecutionPlan) => Promise<SubmitOutco
 
 export interface LendExecutionSeam {
   walletPublicKey: string | null;
+  /**
+   * Reopen the (pretend) wallet link. Resolves true when it opened — after which the surface provides a
+   * seam WITH a wallet address — and false when the attempt was refused. Absent simulates a session
+   * with no wallet to reconnect to.
+   */
+  reconnect?: () => Promise<boolean>;
   submit: LendPlanSubmitter;
   planFetcher: typeof fetchLendExecutionPlan;
   confirmationFetcher: typeof fetchConfirmationState;

@@ -10,10 +10,10 @@
  * (resolveLendPlan), and hands that exact transaction to the wallet once, on an explicit Approve.
  */
 import { useContext, useEffect, useReducer, useRef } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
+import { useLendWallet } from "./useLendWallet";
 import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
 import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState } from "../../suggestions/lendExecution/lendFlow";
@@ -56,9 +56,9 @@ export interface LendFlowSectionProps {
 export default function LendFlowSection(props: LendFlowSectionProps) {
   const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
   const seam = useContext(LendExecutionSeamContext);
-  const wallet = useWallet();
   const walletSubmit = useWalletLendSubmitter();
-  const walletPublicKey = seam ? seam.walletPublicKey : wallet.publicKey?.toBase58() ?? null;
+  // The one wallet a plan may be built for — decided in one place, for the review and for this step.
+  const walletPublicKey = useLendWallet(seam).publicKey;
   const submit = seam ? seam.submit : walletSubmit;
   const planFetcher = seam?.planFetcher ?? fetchLendExecutionPlan;
   const confirmationFetcher = seam?.confirmationFetcher ?? fetchConfirmationState;

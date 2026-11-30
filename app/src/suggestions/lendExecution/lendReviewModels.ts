@@ -5,6 +5,7 @@
  */
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { LendActionKind } from "./kaminoLendVerification";
+import { LEND_WITHDRAW_MIN_RAW, kaminoWithdrawableRaw } from "./lendExecutionContracts";
 
 export interface LendReviewModelData {
   id: string;
@@ -90,7 +91,7 @@ export function depositAmountRawFromExcess(a: { excessUsd: number | null; wallet
 }
 
 /** The least a withdrawal may be: 1 USDC, the same floor the server holds. */
-export const LEND_WITHDRAW_MIN_RAW = 1_000_000n;
+export { LEND_WITHDRAW_MIN_RAW };
 
 export type WithdrawAmountResult =
   | { ok: true; /** USDC raw, or "all" when the amount is the whole position. */ amountRaw: string }
@@ -116,8 +117,6 @@ export function parseWithdrawAmount(input: string, availableRaw: string): Withdr
 
 /** The withdraw review for a portfolio position, or null when an in-app withdrawal cannot reach it. */
 export function withdrawReviewForPosition(p: { candidateId?: string | null; existingPositionOnly?: boolean; kaminoAccountHeld?: boolean; mint?: string | null; amount: string }): LendReviewModelData | null {
-  if (p.candidateId !== "kamino_usdc_lending" || p.existingPositionOnly !== true || p.kaminoAccountHeld !== true) return null;
-  // The row's amount is USDC only once the position is valued; an unvalued row shows receipt units.
-  if (p.mint !== "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" || !/^[1-9][0-9]*$/.test(p.amount) || BigInt(p.amount) < LEND_WITHDRAW_MIN_RAW) return null;
-  return buildLendWithdrawReview({ id: "kamino-withdraw", availableRaw: p.amount });
+  const availableRaw = kaminoWithdrawableRaw(p);
+  return availableRaw == null ? null : buildLendWithdrawReview({ id: "kamino-withdraw", availableRaw });
 }
