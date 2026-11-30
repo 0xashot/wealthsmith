@@ -46,7 +46,7 @@ import {
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
-import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
@@ -720,6 +720,11 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /try \{\s*const price = deps\.solUsdPrice \? await deps\.solUsdPrice\(\) : null;[\s\S]{0,200}\} catch \{\s*solPriceUsd = null;\s*\}/.test(handler);
     return arithmetic && shape && wiring;
   })(), "dollar equivalents");
+
+  add("KL-34: the setup cost's tooltip says what the SOL is for and that it is not ours — in Ashot's words", (() =>
+    LEND_SETUP_LABEL === "One-time Kamino account setup" &&
+    LEND_SETUP_INFO === "This SOL funds the creation of your Kamino lending account. It isn’t a WealthSmith fee."
+  )(), "setup tooltip");
 
   return checks;
 }

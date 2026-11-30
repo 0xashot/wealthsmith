@@ -2393,3 +2393,13 @@ Ashot: show a USD equivalent beside both SOL costs, as in swap and Trim.
 
 Ashot: show "~", not "≈". One mark for every approximate figure in the app: `~$4.47`, `~$0.02`. A sub-cent figure is still `<$0.01`. This covers the fee sentences of swap and Trim as well as the deposit / withdraw confirm step.
 
+## The tooltip on "One-time Kamino account setup" (2026-11-30)
+
+Ashot's wording:
+
+```
+This SOL funds the creation of your Kamino lending account. It isn’t a WealthSmith fee.
+```
+
+Replaces the longer text that also said most of the SOL is returned on a full withdrawal. That fact is still shown where it happens: a withdrawal of everything has its own "Kamino account rent returned" line.
+
