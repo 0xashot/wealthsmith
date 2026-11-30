@@ -55,6 +55,11 @@ interface Props {
   onManageOpen?: () => void;
   /** Step 17H.3 — the already-mounted completeness result (never recomputed here); drives per-row notes. */
   completeness?: PortfolioCompletenessResult | null;
+  /**
+   * In-app actions for a row, shown before its Manage link (today: Unstake / Withdraw on native stake
+   * with the approved validator). Each opens a review; none acts by itself.
+   */
+  rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
 }
 
 export default function EarningAssetsCard({
@@ -67,6 +72,7 @@ export default function EarningAssetsCard({
   subLabel = (p) => p.protocol,
   onManageOpen,
   completeness,
+  rowActions,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -213,6 +219,12 @@ export default function EarningAssetsCard({
                       )}
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
+                      {/* Opens a review inside the app. A real button, never a link: nothing is navigated to. */}
+                      {(rowActions?.(p) ?? []).map((action) => (
+                        <button key={action.label} type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label={action.accessibleName} onClick={(e) => { e.stopPropagation(); action.onClick(); }}>
+                          <span>{action.label}</span>
+                        </button>
+                      ))}
                       {manageUrl && (
                         <ManageHandoff
                           label="Manage"

@@ -223,6 +223,19 @@ export interface NativeStakeSummary {
   anyUnresolved: boolean;
   accountCount: number;
   stakeAccounts: string[];
+  /**
+   * Per stake account: its address, its whole balance (lamports) and what the wallet can do with it
+   * NOW — "unstake" (active or activating), "withdraw" (cooled down) or "none" (still cooling, locked,
+   * not fully controlled by this wallet, or not read freshly). Drives the Portfolio's in-app Unstake /
+   * Withdraw; the server re-reads every account before it builds anything.
+   */
+  accounts?: NativeStakeAccountSummary[];
+}
+
+export interface NativeStakeAccountSummary {
+  address: string;
+  lamports: string;
+  action: "unstake" | "withdraw" | "none";
 }
 
 /** SPL Token programs (constants — @solana/spl-token is not a dependency). */

@@ -4,7 +4,8 @@
  * NOTHING IS TYPED: a stake's amount is the suggestion's; an unstake lists the wallet's stake accounts
  * to tick, each unstaked whole; a withdrawal takes back every cooled-down account.
  */
-import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, NATIVE_STAKE_VALIDATOR_NAME, type StakeActionKind } from "./nativeStakeVerification";
+import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT, type StakeActionKind } from "./nativeStakeVerification";
+import type { WalletPosition } from "../../wallet/walletPosition";
 import { STAKE_UNSTAKE_REVIEW_TITLE, STAKE_WITHDRAW_INTRO, STAKE_WITHDRAW_REVIEW_TITLE, stakeUnstakeIntro } from "../../state/approvedCopy";
 
 export interface StakeReviewAccountData { address: string; lamports: string }
@@ -82,3 +83,21 @@ export function buildStakeWithdrawReview(opts: { id: string; accounts: readonly 
  * shown for it, and the wallet read it came from (so an acted-on card stays hidden until a new read).
  */
 export interface RailStakeAction { id: string; amountLamports: string; apyText: string | null; generatedAt: string }
+
+/**
+ * The in-app actions a Portfolio row offers: the reviews for Unstake and for Withdraw, each present
+ * only when the row is native stake with THE APPROVED VALIDATOR and holds an account that can take
+ * that action now. Stake with any other validator keeps its Manage link and nothing else — the
+ * confirm step names the validator, and it must be the true one.
+ */
+export function stakeRowReviews(position: WalletPosition): { unstake: StakeReviewModelData | null; withdraw: StakeReviewModelData | null } {
+  const none = { unstake: null, withdraw: null };
+  if (position.type !== "stake" || position.stake?.voteAccount !== NATIVE_STAKE_VOTE_ACCOUNT) return none;
+  const accounts = position.stake.accounts ?? [];
+  const solPriceUsd = typeof position.priceUsd === "number" && position.priceUsd > 0 ? position.priceUsd : null;
+  const pick = (action: "unstake" | "withdraw") => accounts.filter((a) => a.action === action).map((a) => ({ address: a.address, lamports: a.lamports }));
+  return {
+    unstake: buildUnstakeReview({ id: `unstake:${position.id}`, accounts: pick("unstake"), solPriceUsd }),
+    withdraw: buildStakeWithdrawReview({ id: `withdraw:${position.id}`, accounts: pick("withdraw"), solPriceUsd }),
+  };
+}

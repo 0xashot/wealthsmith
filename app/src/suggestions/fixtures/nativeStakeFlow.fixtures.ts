@@ -13,7 +13,10 @@ import {
   STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
   stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
 } from "../stakeExecution/stakeFlow";
-import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText } from "../stakeExecution/stakeReviewModels";
+import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews } from "../stakeExecution/stakeReviewModels";
+import { nativeStakeAccountAction } from "../../wallet/nativeStakePositionAssessment";
+import type { WalletPosition } from "../../wallet/walletPosition";
+import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
 import {
   stakeAccountShort, stakeCompleteNote, stakeCompleteTitle, stakeContinueLabel, stakeEpochValue, stakeFailureCopy, stakeSubpageTitle, stakeUnstakeIntro, stakeVenueValue,
@@ -157,6 +160,19 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       withdraw(() => {}) === "ok" &&
       withdraw((c) => { c.terms.stakeAccounts[0].lamports = bump(c.terms.stakeAccounts[0].lamports, -1n); }) === V &&
       withdraw((c) => { c.verification.simulatedWalletDeltaLamports = bump(c.verification.simulatedWalletDeltaLamports, -1n); }) === V &&
+      // A fee overstated by a lamport with the wallet's change adjusted to match: every figure agrees
+      // with every other — only reading the fee from the transaction itself catches it.
+      stake((c) => { c.terms.networkFeeLamports = bump(c.terms.networkFeeLamports, 1n); c.verification.simulatedWalletDeltaLamports = bump(c.verification.simulatedWalletDeltaLamports, -1n); }) === V &&
+      // An UNSTAKE transaction presented as a withdrawal of the same account, with self-consistent
+      // terms (the fee is even the transaction's own): only the rule set, run on the bytes, catches it.
+      (() => {
+        const u1 = plan(U1) as StakePlanShape;
+        const disguised = changed(u1, (c) => {
+          c.terms.kind = "withdraw";
+          c.verification.simulatedWalletDeltaLamports = (BigInt(c.terms.amountLamports) - BigInt(c.terms.networkFeeLamports)).toString();
+        });
+        return verdict(resolveStakePlan(ok(disguised), { kind: "withdraw", stakeAccounts: addresses(U1), walletPublicKey: WALLET, nowMs: NOW })) === V;
+      })() &&
       // What the server refuses is passed on by name; anything else is "couldn't prepare".
       verdict(resolveStakePlan({ ok: false, error: "below_minimum" }, stakeCtx)) === "below_minimum" &&
       verdict(resolveStakePlan({ ok: false, error: "cooling_down" }, withdrawCtx)) === "cooling_down" &&
@@ -320,6 +336,50 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
     return unique && reviews && served && combinations && !other.ok && other.error === "unavailable" && seam.walletPublicKey === WALLET &&
       stakeWalkthroughSeam(STAKE_STATES.find((x) => x.key === "review-no-wallet") as (typeof STAKE_STATES)[number]).walletPublicKey === null;
   })(), "gallery");
+
+  add("NSF-11: the Portfolio offers Unstake and Withdraw only on stake with the approved validator, only for accounts that can take that action now", (() => {
+    const base = { owned: true, controlState: "wallet_controls_both", lockupState: "unlocked", freshness: "fresh", lifecycleState: "active", totalLamports: 5_000_000_000 } as Parameters<typeof nativeStakeAccountAction>[0];
+    const act = (over: Partial<typeof base>) => nativeStakeAccountAction({ ...base, ...over });
+    const perAccount = act({}) === "unstake" && act({ lifecycleState: "activating" }) === "unstake" && act({ lifecycleState: "inactive" }) === "withdraw" &&
+      // Still cooling: nothing to do until the epoch ends.
+      act({ lifecycleState: "deactivating" }) === "none" && act({ lifecycleState: "unresolved" }) === "none" && act({ lifecycleState: "initialized_not_delegated" }) === "none" &&
+      act({ lifecycleState: "inactive", totalLamports: 0 }) === "none" &&
+      // Anything the wallet does not fully control, that is locked, or that was not read freshly: nothing is offered.
+      act({ controlState: "wallet_controls_withdrawal" }) === "none" && act({ controlState: "wallet_controls_staking_only" }) === "none" && act({ controlState: "unresolved" }) === "none" &&
+      act({ lockupState: "locked_by_epoch" }) === "none" && act({ lockupState: "custodian_override_required" }) === "none" && act({ lockupState: "unresolved" }) === "none" &&
+      act({ freshness: "stale" }) === "none" && act({ owned: false }) === "none";
+    const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;
+    const D = W.stakeAccounts[0];
+    const row = (vote: string | null, accounts: Array<{ address: string; lamports: string; action: "unstake" | "withdraw" | "none" }> | undefined, type = "stake") => ({
+      id: "stake-row", source: "wallet", type, symbol: "SOL", name: "Staked SOL", decimals: 9, priceUsd: 150, detection: "native_stake", protocol: "Jupiter",
+      stake: { voteAccount: vote, ...(accounts ? { accounts } : {}) },
+    }) as unknown as WalletPosition;
+    const mixed = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [
+      { ...A, action: "unstake" }, { ...B, action: "unstake" }, { ...C, action: "none" }, { ...D, action: "withdraw" },
+    ]));
+    const onlyStaked = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }]));
+    const cooling = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "none" }]));
+    const otherValidator = stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "unstake" }, { ...D, action: "withdraw" }]));
+    const noDetail = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, undefined));
+    const kaminoRow = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }], "protocol"));
+    const src = (f: string) => readFileSync(join(root, f), "utf8");
+    const card = src("components/EarningAssetsCard.tsx"), portfolio = src("components/RealWalletPortfolio.tsx");
+    return perAccount &&
+      // Exactly the accounts that can take each action; the rest are left alone.
+      (mixed.unstake?.accounts ?? []).map((a) => a.address).sort().join() === [A.address, B.address].sort().join() && mixed.unstake?.solPriceUsd === 150 &&
+      (mixed.withdraw?.accounts ?? []).map((a) => a.address).join() === D.address && mixed.withdraw?.kind === "withdraw" &&
+      onlyStaked.unstake != null && onlyStaked.withdraw === null &&
+      cooling.unstake === null && cooling.withdraw === null &&
+      // Another validator's stake, a row without per-account detail, or a row that is not native stake: Manage only.
+      otherValidator.unstake === null && otherValidator.withdraw === null && noDetail.unstake === null && noDetail.withdraw === null &&
+      kaminoRow.unstake === null && kaminoRow.withdraw === null &&
+      // The row's control is a real button that opens the review; closing after a transaction re-reads the wallet.
+      /<button key=\{action\.label\} type="button" className="portfolio-table__manage portfolio-table__manage--action"/.test(card) &&
+      /const reviews = stakeRowReviews\(p\);/.test(portfolio) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(portfolio) &&
+      /if \(stakeSentRef\.current\) \{ stakeSentRef\.current = false; requestWalletPortfolioRefresh\(\); \}/.test(portfolio) &&
+      // The Portfolio decides nothing about wallets and never reaches the submitter.
+      !/useWallet\(|useWalletStakeSubmitter|wallet-adapter/.test(portfolio + card);
+  })(), "portfolio actions");
 
   return checks;
 }

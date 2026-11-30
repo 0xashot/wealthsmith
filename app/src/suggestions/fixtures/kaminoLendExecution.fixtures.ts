@@ -624,7 +624,10 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /if \(fromObligation\) \{ cTokenAccounts\.push\(fromObligation\); heldInKaminoAccount = true; \}/.test(hook) &&
       /if \(heldInKaminoAccount\) merged = merged\.map\(\(p\) => \(p\.candidateId === "kamino_usdc_lending" && p\.existingPositionOnly === true \? \{ \.\.\.p, kaminoAccountHeld: true \} : p\)\);/.test(hook) &&
       // The Portfolio has no Withdraw of its own: with no amount to type, a suggestion is the only thing that names one.
-      !/Withdraw/.test(readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8")) && !/LendReviewModal|Withdraw/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8"));
+      // No KAMINO action on the Portfolio: neither file reaches the lend review, section or reviews.
+      // (Native stake has its own Unstake / Withdraw there — see NSF-11 — which a Kamino row never gets.)
+      !/LendReviewModal|LendExecutionSection|lendReviewModels|lendExecution/.test(readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8")) &&
+      !/LendReviewModal|LendExecutionSection|lendReviewModels|lendExecution/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8"));
     // Which position an in-app withdrawal can reach — ONE rule, shared with a server that shapes portfolio rows.
     const row = WALKTHROUGH_KAMINO_ROW;
     const reach = kaminoWithdrawableRaw(row) === row.amount &&

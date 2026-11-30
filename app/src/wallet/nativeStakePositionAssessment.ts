@@ -109,6 +109,19 @@ export interface NativeStakePositionResult {
   dedupeKey: string;
 }
 
+/**
+ * What this wallet can do with one stake account NOW, from the read. Conservative: anything not fully
+ * controlled by the wallet, locked, or not read freshly is "none" — the app offers nothing for it.
+ *   active / activating → "unstake";  inactive (cooled down) with a balance → "withdraw";
+ *   deactivating (still cooling), not delegated, unresolved → "none".
+ */
+export function nativeStakeAccountAction(r: Pick<NativeStakePositionResult, "controlState" | "lockupState" | "freshness" | "lifecycleState" | "totalLamports" | "owned">): "unstake" | "withdraw" | "none" {
+  if (!r.owned || r.controlState !== "wallet_controls_both" || r.lockupState !== "unlocked" || r.freshness !== "fresh") return "none";
+  if (r.lifecycleState === "active" || r.lifecycleState === "activating") return "unstake";
+  if (r.lifecycleState === "inactive" && r.totalLamports > 0) return "withdraw";
+  return "none";
+}
+
 /** Canonical economic-position dedupe key — bound to the STAKE ACCOUNT ADDRESS (never validator alone). */
 export function nativeStakeDedupeKey(stakeAccount: string): string {
   return `native-stake:${stakeAccount}`;
@@ -355,6 +368,7 @@ export function toNativeStakeWalletFields(g: NativeStakeGroup, solPriceUsd: numb
       anyUnresolved: g.anyUnresolved,
       accountCount: g.accounts.length,
       stakeAccounts: g.accounts.map((r) => r.stakeAccount),
+      accounts: g.accounts.map((r) => ({ address: r.stakeAccount, lamports: String(Math.trunc(r.totalLamports)), action: nativeStakeAccountAction(r) })),
     },
   };
 }
