@@ -35,12 +35,14 @@ export function createConnectionMarketDataRpc(connection: Connection): MarketDat
 }
 
 /** The Kamino USDC reads, from SOLANA_RPC_URL and Kamino's public API. null when the environment has no RPC. */
-export function createKaminoUsdcSourceFromEnv(env: (key: string) => string | undefined, fetchImpl: typeof fetch = fetch, now: () => number = Date.now): KaminoUsdcSource | null {
+export function createKaminoUsdcSourceFromEnv(env: (key: string) => string | undefined, fetchImpl?: typeof fetch, now: () => number = Date.now): KaminoUsdcSource | null {
   const url = env("SOLANA_RPC_URL");
   if (typeof url !== "string" || !/^https:\/\//.test(url)) return null;
   return {
     readState: () => readKaminoUsdcState(url, now),
-    publishedSupplyApyPct: () => fetchKaminoPublishedSupplyApyPct(fetchImpl),
+    // `fetch` is looked up when a request is made, not when this is built: a runtime without a global
+    // fetch can still construct the source (and simply gets no published figure, so no rate).
+    publishedSupplyApyPct: () => fetchKaminoPublishedSupplyApyPct(fetchImpl ?? fetch),
   };
 }
 

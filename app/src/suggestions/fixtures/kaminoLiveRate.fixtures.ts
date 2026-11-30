@@ -143,7 +143,8 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
     const dead = stream(BONK, "0", Array.from({ length: 20 }, () => "0"));
     const rows = (supplyApy: unknown, reserve: string = KLEND_DIRECT_USDC_IDENTITY.reserveAddress) => [{ reserve: "AWnKJ9dsiHcoDCThxE5E93ikDTAXkApoNwrKM2tp9KFJ", liquidityToken: "USDC", supplyApy: "0.1087" }, { reserve, liquidityToken: "USDC", supplyApy }];
     const asked: Array<{ url: string; method: string | undefined }> = [];
-    const respond = (status: number, body: unknown): typeof fetch => (async (url: unknown, init?: RequestInit) => { asked.push({ url: String(url), method: init?.method }); return { ok: status >= 200 && status < 300, status, json: async () => body } as Response; }) as typeof fetch;
+    // Typed without the browser's own request / response types: this suite also runs where they are not available.
+    const respond = (status: number, body: unknown): typeof fetch => (async (url: unknown, init?: { method?: string }) => { asked.push({ url: String(url), method: init?.method }); return { ok: status >= 200 && status < 300, status, json: async () => body }; }) as unknown as typeof fetch;
     const published = await fetchKaminoPublishedSupplyApyPct(respond(200, rows("0.041559244759160396")));
     const otherOnly = await fetchKaminoPublishedSupplyApyPct(respond(200, rows("0.0416", "6pazpY4icuXZ5sb2jMWAqdG4TtbUoY1SJ45237Fjht9h")));
     const percentNotRatio = await fetchKaminoPublishedSupplyApyPct(respond(200, rows("4.16")));

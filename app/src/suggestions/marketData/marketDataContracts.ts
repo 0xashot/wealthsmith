@@ -116,7 +116,7 @@ function readNativeStaking(v: unknown): NativeStakingFigure | null {
   if (!finite(commissionPct) || commissionPct < 0 || commissionPct > 100) return null;
   if (!finite(rewardEpoch) || rewardEpoch < 0 || !Number.isInteger(rewardEpoch)) return null;
   if (!isoTime(observedAt)) return null;
-  return { voteAccount, apyPct, commissionPct, rewardEpoch, observedAt };
+  return { voteAccount: NATIVE_STAKE_VOTE_ACCOUNT, apyPct, commissionPct, rewardEpoch, observedAt };
 }
 
 function readLiquidStaking(v: unknown, mint: string): LiquidStakingFigure | null {
