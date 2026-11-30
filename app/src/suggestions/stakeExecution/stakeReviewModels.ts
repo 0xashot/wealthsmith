@@ -36,12 +36,8 @@ export const STAKE_REVIEW_COPY = {
   withdrawFacts: ["No withdrawal fee"],
 } as const;
 
-/** SOL (a decimal number of whole SOL, as the engine states it) → lamports, rounded DOWN to four decimals. */
-export function stakeAmountLamportsFromSol(sol: number): string | null {
-  if (!Number.isFinite(sol) || !(sol > 0)) return null;
-  const tenThousandths = Math.floor(sol * 10_000 + 1e-6);
-  return tenThousandths > 0 ? (BigInt(tenThousandths) * 100_000n).toString() : null;
-}
+// The amount rule lives with the lane's contracts (the engine and the server both need it; neither needs screen copy).
+export { stakeAmountLamportsFromSol } from "./stakeExecutionContracts";
 
 export function buildStakeReview(opts: { id: string; amountLamports: string; apyPct?: number | null; solPriceUsd?: number | null }): StakeReviewModelData {
   return {

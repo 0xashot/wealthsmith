@@ -88,3 +88,10 @@ export function lamportsToSolString(lamports: string): string | null {
   const fraction = (v % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "");
   return fraction.length > 0 ? `${whole}.${fraction}` : whole;
 }
+
+/** SOL (a decimal number of whole SOL, as the engine states it) → lamports, rounded DOWN to four decimals. */
+export function stakeAmountLamportsFromSol(sol: number): string | null {
+  if (!Number.isFinite(sol) || !(sol > 0)) return null;
+  const tenThousandths = Math.floor(sol * 10_000 + 1e-6);
+  return tenThousandths > 0 ? (BigInt(tenThousandths) * 100_000n).toString() : null;
+}

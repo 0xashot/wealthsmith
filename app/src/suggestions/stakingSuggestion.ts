@@ -47,7 +47,7 @@ import {
 } from "./solNativeStakingExecutionApproval";
 import { STAKING_APY_SANITY_RANGE_PCT, epochLengthText } from "./marketData/marketDataContracts";
 import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT } from "./stakeExecution/nativeStakeVerification";
-import { stakeAmountLamportsFromSol } from "./stakeExecution/stakeReviewModels";
+import { stakeAmountLamportsFromSol } from "./stakeExecution/stakeExecutionContracts";
 
 /** Stable suggestion ID. */
 export const STAKING_SUGGESTION_ID = "staking_idle_sol";
