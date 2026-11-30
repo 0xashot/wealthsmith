@@ -2347,3 +2347,14 @@ Secondary:  Cancel
 
 Refresh fetches fresh details and returns to the confirm step. Every other ending that can be repeated keeps **Try Again**.
 
+## The Kamino lending card's title and description (2026-11-30)
+
+Ashot's wording. The card and the deposit review share it word for word:
+
+```
+Title:        Earn Yield on Excess USDC
+Description:  Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC.
+```
+
+Replaces "Earn yield on excess USDC" / "Supply excess USDC directly to Kamino’s SOL/BTC lending market."
+

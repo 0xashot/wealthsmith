@@ -21,8 +21,8 @@ export const DIRECT_USDC_LENDING_CARD_VERSION = "1.0.0" as const;
 
 export const DIRECT_USDC_LENDING_CARD_COPY = {
   eyebrow: "Yield strategy",
-  title: "Earn yield on excess USDC",
-  description: "Supply excess USDC directly to Kamino’s SOL/BTC lending market.",
+  title: "Earn Yield on Excess USDC",
+  description: "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC.",
   keyFacts: [
     "Direct USDC lending",
     "No management or performance fee",
