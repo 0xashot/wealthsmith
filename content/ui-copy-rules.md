@@ -2452,3 +2452,15 @@ Body:   You need about 0.03 SOL to set up your Kamino account, but only [balance
 - "about 0.03 SOL" is the measured one-time setup cost (0.0298 SOL), as before.
 - If the balance is not known: "You need about 0.03 SOL to set up your Kamino account. Add SOL to continue."
 
+## A deposit / withdrawal the app stopped (2026-11-30)
+
+Ashot's wording, replacing "We Couldn’t Verify This Deposit":
+
+```
+Title:  Deposit Stopped                     (withdrawal: Withdrawal Stopped)
+Body:   We couldn’t verify that the prepared transaction matched your deposit details, so we stopped before requesting wallet approval.
+Button: Close
+```
+
+Shown when the app's own check of the server's transaction fails. There is no Try Again: a transaction that does not match is not something a retry fixes.
+

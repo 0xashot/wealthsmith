@@ -804,5 +804,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     return server && flow && words && screen;
   })(), "not enough SOL");
 
+  add("KL-39: a plan the app's own check refused — \"Deposit Stopped\", in Ashot's words, and no way to push it through", (() =>
+    lendFailureCopy("deposit", "verification_failed").title === "Deposit Stopped" &&
+    lendFailureCopy("deposit", "verification_failed").desc === "We couldn’t verify that the prepared transaction matched your deposit details, so we stopped before requesting wallet approval." &&
+    lendFailureCopy("withdraw", "verification_failed").title === "Withdrawal Stopped" &&
+    lendFailureCopy("withdraw", "verification_failed").desc === "We couldn’t verify that the prepared transaction matched your withdrawal details, so we stopped before requesting wallet approval." &&
+    // Not something a retry fixes, and not something to review again: Close alone.
+    !lendOffersRetry("verification_failed") && !lendOffersReview("verification_failed")
+  )(), "stopped");
+
   return checks;
 }

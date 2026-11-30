@@ -1546,8 +1546,8 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
       return { title: "Nothing to Withdraw", desc: `We couldn’t find a Kamino USDC deposit for this wallet. ${NOTHING_SENT}` };
     case "verification_failed":
       return {
-        title: `We Couldn’t Verify This ${noun(kind)}`,
-        desc: `The transaction details didn’t match this ${lower(kind)}, so we stopped before requesting your approval. No transaction was submitted.`,
+        title: `${noun(kind)} Stopped`,
+        desc: `We couldn’t verify that the prepared transaction matched your ${lower(kind)} details, so we stopped before requesting wallet approval.`,
       };
     case "expired":
       return { title: `Your ${noun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${lower(kind)} details to try again.` };
