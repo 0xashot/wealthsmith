@@ -39,7 +39,7 @@
  * ------------------------------------------------------------------ */
 
 export const SLOT_DURATION_METHODOLOGY_ID = "solana_slot_duration_methodology_v1" as const;
-export const SLOT_DURATION_METHODOLOGY_VERSION = "1.0.0" as const;
+export const SLOT_DURATION_METHODOLOGY_VERSION = "1.1.0" as const;
 
 /** Nominal protocol constants. These describe the CURVE'S denomination, never a measurement. */
 export const NOMINAL_SLOTS_PER_SECOND = 2 as const;
@@ -66,12 +66,20 @@ export const VALIDATION_WINDOW_SLOTS = [2_500, 50_000] as const;
 export const WINDOW_AGREEMENT_TOLERANCE = 0.02 as const;
 
 /**
- * Justified sanity range. Solana's target block time is 400 ms. Sustained congestion/degradation
- * raises the realized average; it does not fall meaningfully below the protocol target. A result
- * outside [300, 800] indicates a measurement fault (bad block time, clock skew, wrong cluster),
- * not a real network condition. Out-of-range FAILS CLOSED — it is never clamped into range.
+ * Justified sanity range. The bound exists to catch a measurement fault (bad block time, clock skew,
+ * wrong cluster) — NOT to encode the network's target block time, which changes.
+ *
+ * v1.0.0 set the floor at 300 ms on the reasoning that the realized average "does not fall meaningfully
+ * below the protocol target" of 400 ms. The target itself then fell: on 2026-11-30 mainnet measured
+ * 214–215 ms per slot across windows of 10,000 to 2,000,000 slots (a full epoch lasted 25.6 hours).
+ * The 300 ms floor therefore refused the real network, and every reader built on this estimator —
+ * Kamino vault positions and the Kamino USDC lending rate — failed closed for a healthy chain.
+ *
+ * v1.1.0: floor 100 ms — about half the fastest pace observed, so a real network sits well inside the
+ * range while a reading several times off still fails. Ceiling unchanged. Out-of-range FAILS CLOSED —
+ * it is never clamped into range.
  */
-export const SANITY_RANGE_MS = { minMs: 300, maxMs: 800 } as const;
+export const SANITY_RANGE_MS = { minMs: 100, maxMs: 800 } as const;
 
 /**
  * Measurement TTL: 15 minutes. Justified from the rate's expected variability — slot duration is

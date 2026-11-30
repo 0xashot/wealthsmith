@@ -617,7 +617,24 @@ export function runMeasuredSlotDurationApyFixtureChecks(): FixtureCheck[] {
   add("SD-36: every window records full provenance", (good.validations ?? []).every((v) => v.startSlot > 0 && v.endSlot > v.startSlot && v.startBlockTime > 0 && v.elapsedMs > 0 && v.averageSlotDurationMs > 0), "2 validations complete");
   add("SD-37: windows agree well inside tolerance", (good.windowAgreement ?? []).every((a) => a.withinTolerance && a.relativeDifference < 0.005), "~0.12% / ~0.17%");
   add("SD-38: TTL is justified from rate variability, not arbitrary", MEASUREMENT_TTL_MS === 15 * 60 * 1000 && /Justified from the rate's expected variability/i.test(estimatorSrc), "15min justified");
-  add("SD-39: sanity range is justified", SANITY_RANGE_MS.minMs === 300 && SANITY_RANGE_MS.maxMs === 800 && /target block time is 400\s?ms/i.test(estimatorSrc), "[300,800] justified");
+  add("SD-39: sanity range is justified — it catches a measurement fault and does not encode the network's target", SANITY_RANGE_MS.minMs === 100 && SANITY_RANGE_MS.maxMs === 800 && /NOT to encode the network's target block time/.test(estimatorSrc) && /never clamped/i.test(estimatorSrc), "[100,800] justified");
+  {
+    // Mainnet, 2026-11-30: 215 ms per slot. Three windows ending at the same slot, block times in whole seconds.
+    const END2 = 475_837_849, T2 = 1_796_058_000;
+    const at215 = {
+      primaryWindow: { windowSlots: 10000, startSlot: END2 - 10_000, endSlot: END2, startBlockTime: T2 - 2_150, endBlockTime: T2 },
+      validationWindows: [
+        { windowSlots: 2500, startSlot: END2 - 2_500, endSlot: END2, startBlockTime: T2 - 538, endBlockTime: T2 },
+        { windowSlots: 50000, startSlot: END2 - 50_000, endSlot: END2, startBlockTime: T2 - 10_750, endBlockTime: T2 },
+      ],
+    };
+    const fast = measureSlotDuration({ cluster: "mainnet-beta", rpcSource: "configured_rpc", observedAt: "2026-11-30T17:00:00.000Z", nowMs: Date.parse("2026-11-30T17:00:30.000Z"), ...at215 });
+    // Five times too fast is still a fault, and still not clamped.
+    const absurd = measureSlotDuration({ cluster: "mainnet-beta", rpcSource: "configured_rpc", observedAt: "2026-11-30T17:00:00.000Z", nowMs: Date.parse("2026-11-30T17:00:30.000Z"), ...at215, primaryWindow: { ...at215.primaryWindow, startBlockTime: T2 - 430 } });
+    add("SD-39b: today's 215 ms network is measured and accepted — the old 300 ms floor refused it — while an absurd pace still fails closed",
+      fast.ok === true && fast.measuredSlotDurationMs === 215 && absurd.ok === false && absurd.failure === "outside_sanity_range" && absurd.measuredSlotDurationMs === undefined,
+      "215 ms accepted; 43 ms refused");
+  }
 
   // --- Mechanism evidence ---
   add("SD-40: the slotAdjustmentFactor mechanism is verified from SDK source", SLOT_ADJUSTMENT_MECHANISM.verified === true && SLOT_ADJUSTMENT_MECHANISM.verifiedFrom.some((v) => /reserve\.js:777-779/.test(v)), "4 source refs");
