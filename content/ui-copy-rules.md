@@ -2334,3 +2334,16 @@ Ashot, 2026-11-30: "we don't need an input where user will write how much he wan
 - **When the app cannot reach the position** (receipt tokens loose in the wallet rather than in the wallet's Kamino account), the review keeps the "Withdraw on Kamino" link.
 - **The Portfolio row** keeps its Manage link. It has no Withdraw button: with no amount to type, only a suggestion names one.
 
+## A deposit / withdraw step that timed out (2026-11-30)
+
+Ashot's wording, replacing "Your Deposit Review Expired":
+
+```
+Title:      Your Deposit Timed Out          (withdrawal: Your Withdrawal Timed Out)
+Body:       Your funds haven’t moved. The transaction expired before it was submitted. Refresh your deposit details to try again.
+Primary:    Refresh
+Secondary:  Cancel
+```
+
+Refresh fetches fresh details and returns to the confirm step. Every other ending that can be repeated keeps **Try Again**.
+

@@ -9,7 +9,7 @@
  * WHAT IT NEVER DOES: build, alter or re-sign a transaction. It asks for a plan, checks it
  * (resolveLendPlan), and hands that exact transaction to the wallet once, on an explicit Approve.
  */
-import { useContext, useEffect, useReducer, useRef } from "react";
+import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
@@ -62,7 +62,9 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   const submit = seam ? seam.submit : walletSubmit;
   const planFetcher = seam?.planFetcher ?? fetchLendExecutionPlan;
   const confirmationFetcher = seam?.confirmationFetcher ?? fetchConfirmationState;
-  const frozen = preset != null;
+  // A review surface opens the step frozen at one state. Its Refresh / Try Again is still the real
+  // button: pressing it thaws the step, which then runs on the surface's pretend edges.
+  const [frozen, setFrozen] = useState(preset != null);
 
   const [state, dispatch] = useReducer(reduceLendFlow, preset ?? LEND_FLOW_INITIAL);
 
@@ -168,7 +170,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       onApprove={onApprove}
       // Before anything is sent, Cancel returns to the review. After, the only way out is closing.
       onCancel={lendReachedChain(state) || state.phase === "failed" ? onClose : onBack}
-      onRetry={frozen ? undefined : () => dispatch({ type: "prepare" })}
+      onRetry={() => { setFrozen(false); dispatch({ type: "prepare" }); }}
       onDone={onClose}
       demo={demo}
     />

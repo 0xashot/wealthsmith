@@ -46,7 +46,7 @@ import {
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
-import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
@@ -671,6 +671,22 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       states.some((x) => x.relink === "ok" && x.tx.kind === "withdraw");
     return decisions && wiring && gallery;
   })(), "wallet re-link");
+
+  add("KL-31: a step that timed out says so in Ashot's words, and offers Refresh beside Cancel — every other retry stays Try Again", (() => {
+    const dep = lendFailureCopy("deposit", "expired");
+    const wd = lendFailureCopy("withdraw", "expired");
+    const sheet = readFileSync(join(process.cwd(), "src/components/lend/LendConfirmSheet.tsx"), "utf8");
+    const flow = readFileSync(join(process.cwd(), "src/components/lend/LendFlowSection.tsx"), "utf8");
+    return dep.title === "Your Deposit Timed Out" &&
+      dep.desc === "Your funds haven’t moved. The transaction expired before it was submitted. Refresh your deposit details to try again." &&
+      wd.title === "Your Withdrawal Timed Out" &&
+      wd.desc === "Your funds haven’t moved. The transaction expired before it was submitted. Refresh your withdrawal details to try again." &&
+      LEND_REFRESH_LABEL === "Refresh" && lendOffersRetry("expired") &&
+      // Refresh is the primary button, Cancel the secondary — for this ending only.
+      /secondaryLabel=\{LEND_CANCEL_LABEL\} onSecondary=\{onCancel\}[\s\S]{0,220}label: failure === "expired" \? LEND_REFRESH_LABEL : LEND_RETRY_LABEL, onClick: onRetry/.test(sheet) &&
+      // The button is always the real one — a review surface thaws its frozen step when it is pressed.
+      /onRetry=\{\(\) => \{ setFrozen\(false\); dispatch\(\{ type: "prepare" \}\); \}\}/.test(flow);
+  })(), "timed out");
 
   return checks;
 }

@@ -1501,6 +1501,8 @@ export const LEND_CANCEL_LABEL = "Cancel";
 export const LEND_CLOSE_LABEL = "Close";
 export const LEND_DONE_LABEL = "Done";
 export const LEND_RETRY_LABEL = "Try Again";
+/** The primary button of a step that timed out: it fetches fresh details, it does not repeat anything. */
+export const LEND_REFRESH_LABEL = "Refresh";
 export const LEND_VIEW_TRANSACTION = "View on Solscan";
 
 export const lendCompleteTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit Completed" : "Withdrawal Completed");
@@ -1536,7 +1538,7 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey)
         desc: `The transaction details didn’t match this ${lower(kind)}, so we stopped before requesting your approval. No transaction was submitted.`,
       };
     case "expired":
-      return { title: `Your ${noun(kind)} Review Expired`, desc: `The prepared transaction is only valid for a short time. ${NOTHING_SENT}` };
+      return { title: `Your ${noun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${lower(kind)} details to try again.` };
     case "declined":
       return { title: `${noun(kind)} Canceled`, desc: `The approval request was declined in your wallet. ${NOTHING_SENT}` };
     case "submit_failed":

@@ -18,7 +18,7 @@ import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/le
 import { formatSolFromLamports, lendOffersRetry, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import {
-  LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL,
+  LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
   LEND_CONFIRMING, LEND_DONE_LABEL, LEND_RENT_RETURNED_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
   LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, SWAP_CONFIRM_DEMO_DISABLED, lendAmountLabel, lendCompleteLabel,
   lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel,
@@ -109,7 +109,8 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
           </p>
         )}
         {onRetry && lendOffersRetry(failure) ? (
-          <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onCancel} primary={{ kind: "button", label: LEND_RETRY_LABEL, onClick: onRetry }} />
+          <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onCancel} // A step that timed out is refreshed, not retried: nothing was attempted, the details just aged out.
+            primary={{ kind: "button", label: failure === "expired" ? LEND_REFRESH_LABEL : LEND_RETRY_LABEL, onClick: onRetry }} />
         ) : (
           <div className="review-modal__footer review-modal__footer--actions">
             <button type="button" className="review-modal__tertiary-action" onClick={onCancel}>{LEND_CLOSE_LABEL}</button>

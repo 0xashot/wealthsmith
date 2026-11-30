@@ -2,7 +2,8 @@
  * Every state of a Kamino deposit / withdrawal, each opened directly (`/swap-walkthrough?lend=…`).
  *
  * Two kinds of state:
- *   • FROZEN — the confirm step opened at one state. Nothing runs.
+ *   • FROZEN — the confirm step opened at one state. Nothing runs until a Refresh / Try Again is pressed;
+ *              then it carries on with the pretend server and wallet, as the app would with real ones.
  *   • LIVE   — the real flow in motion against a pretend server and a pretend wallet. The pretend
  *              server hands back a REAL unsigned transaction (lendWalkthroughTransactions), so the
  *              app's own check genuinely runs; the pretend wallet never signs.
@@ -169,7 +170,7 @@ export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked
     planFetcher: async (request): Promise<LendExecutionClientResult> => {
       await wait(900);
       planCalls += 1;
-      const answer = state.live?.plan ?? "unavailable";
+      const answer = state.live?.plan ?? "ok";
       // A scripted outage happens once, so Try Again can be seen working.
       if (answer !== "ok" && planCalls === 1) return { ok: false, error: answer };
       // The pretend server answers what was ASKED, from the real withdrawals it has (3 USDC, the
@@ -180,7 +181,8 @@ export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked
     },
     submit: async (): Promise<SubmitOutcome> => {
       await wait(1400);
-      if (state.live?.wallet === "approve") return { kind: "submitted", signature: PRETEND_SIGNATURE };
+      // A state with no script of its own carries on happily: the pretend wallet approves.
+      if ((state.live?.wallet ?? "approve") === "approve") return { kind: "submitted", signature: PRETEND_SIGNATURE };
       return state.live?.wallet === "decline" ? { kind: "declined" } : { kind: "failed", detail: "walkthrough" };
     },
     confirmationFetcher: async () => {
