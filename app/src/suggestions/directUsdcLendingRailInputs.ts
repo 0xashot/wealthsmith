@@ -25,8 +25,16 @@ export function deriveDirectLendingExcessUsd(args: {
   bufferCountedUsdcUsd: number;  // canonical USDC currently counted toward the Safety Buffer
   pricesFresh: boolean;
   checkedAt: string;
+  /**
+   * The user's recognized risk profile. The capital policy cannot size anything without it — it blocks
+   * with "user_risk_profile_missing" — so with none there is no excess and no card. Until 2026-12-01 the
+   * rail never passed it, which meant this always returned null and the deposit card could not be
+   * produced for any wallet (only the owner test card ever showed it).
+   */
+  userRiskProfileId?: string | null;
 }): number | null {
   if (args.buffer == null || !args.pricesFresh) return null; // unresolved buffer/price → no excess
+  if (!args.userRiskProfileId) return null; // no recognized risk profile → the policy sizes nothing
   const positionSet = buildYieldStrategyPositionSet({ ownerAddress: PROD_OWNER, checkedAt: args.checkedAt, positions: [] });
   const snapshot = buildYieldStrategyEligibleCapitalSnapshot({
     ownerAddress: PROD_OWNER,
@@ -39,7 +47,10 @@ export function deriveDirectLendingExcessUsd(args: {
     directWalletLiquiditySnapshot: { directLiquidUsdcUsd: args.canonicalUsdcUsd, available: args.pricesFresh },
     positionSet,
     checkedAt: args.checkedAt,
+    userRiskProfileId: args.userRiskProfileId,
   });
+  // A blocked snapshot sizes nothing, whatever its raw figures say.
+  if (snapshot.status === "blocked") return null;
   const excess = snapshot.excessYieldEligibleCapitalUsd;
   return typeof excess === "number" && excess > 0 ? excess : null;
 }

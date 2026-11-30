@@ -20,9 +20,13 @@ import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports } from "../su
 import type { LendFailureKey } from "../suggestions/lendExecution/lendFlow";
 import { buildLendDepositReview, buildLendWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
-import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_ALL, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
+import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_CARD, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_ALL, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
 import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
-import type { RailSuggestions } from "../suggestions/useRailSuggestions";
+import { deriveRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
+import { freshSnapshotOrNull, klendMarketHookStateFrom } from "../suggestions/useKlendDirectUsdcMarketSnapshot";
+import type { KlendRealizedRate } from "../suggestions/klendDirectUsdcMarketData";
+import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
+import { WALKTHROUGH_KAMINO_MARKET_READ, WALKTHROUGH_KAMINO_MARKET_READ_SLOT } from "./kaminoWalkthroughMarketRead";
 
 /** Measured on real wallets 2026-11-28: the rent a first deposit locks. */
 const FIRST_TIME_RENT_LAMPORTS = 29_789_120n;
@@ -87,6 +91,15 @@ export interface LendWalkthroughState {
   rail?: boolean;
   /** LIVE: what the pretend server, wallet and chain answer. */
   live?: { plan: "ok" | LendExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
+  /**
+   * Show the suggestions rail of a wallet with USDC above its Safety Buffer, built by the REAL pipeline
+   * from what our server would have sent about the Kamino reserve:
+   *   "fresh"          a current read whose measured rate agrees with Kamino's published one → the card;
+   *   "no_measurement" the server has just started (one read is not a measurement) → no card;
+   *   "disagree"       measured and published differ by more than 10% → no card;
+   *   "stale"          the read is more than two minutes old → no card.
+   */
+  card?: "fresh" | "no_measurement" | "disagree" | "stale";
 }
 
 const failed = (failure: LendFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
@@ -94,10 +107,16 @@ const failed = (failure: LendFailureKey, signature: string | null = null, availa
 const at = (phase: LendFlowPreset["phase"], signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
   ({ phase, plan: phase === "preparing" ? null : plan, failure: null, signature });
 
+const C = WALKTHROUGH_LEND_DEPOSIT_CARD;
 const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W = WALKTHROUGH_LEND_WITHDRAW, A = WALKTHROUGH_LEND_WITHDRAW_ALL, R = WALKTHROUGH_LEND_WITHDRAW_REBALANCE;
-const REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", RB = "Withdraw: from the Rebalance suggestion", WD = "Withdraw: confirm step", LIVE = "Live (pretend wallet)";
+const CARD = "Deposit: the card and its live rate", REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", RB = "Withdraw: from the Rebalance suggestion", WD = "Withdraw: confirm step", LIVE = "Live (pretend wallet)";
 
 export const LEND_STATES: LendWalkthroughState[] = [
+  { key: "card", group: CARD, label: "Card → review → Deposit", note: "A wallet with $3,500 USDC and a $3,000 Safety Buffer. The card is the engine’s own: $500 above the buffer, at the rate our server MEASURED on chain (4.17%), which agrees with Kamino’s published rate. Its review ends in Deposit for exactly that amount. Press Deposit, then Approve — the pretend wallet approves.", tx: C, walletConnected: true, rail: true, card: "fresh", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is NO Kamino card — no stale or published-only number stands in.", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
+  { key: "card-disagree", group: CARD, label: "Rates disagree", note: "The rate measured on chain and the rate Kamino publishes differ by more than 10% (here 10.00% against 4.17% — what Kamino’s SDK reported on 2026-11-30). Neither is trusted: no card.", tx: C, walletConnected: true, rail: true, card: "disagree" },
+  { key: "card-stale", group: CARD, label: "Read too old", note: "The last read of the reserve is three minutes old (the window is two). No card until a fresh read arrives.", tx: C, walletConnected: true, rail: true, card: "stale" },
+
   { key: "review", group: REVIEW, label: "Review", note: "What opens from the card’s Review Deposit button. Deposit opens the confirm step.", tx: D, walletConnected: true },
   { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
   { key: "review-relink", group: REVIEW, label: "After a refresh", note: "Signed in, but the wallet link is gone — what every page refresh leaves behind. Deposit is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: D, walletConnected: false, relink: "ok", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
@@ -228,3 +247,33 @@ export const WALKTHROUGH_KAMINO_ROW: WalletPosition = {
   existingPositionOnly: true,
   kaminoAccountHeld: true,
 };
+
+/** The id of the engine's own Kamino deposit card. */
+export const KAMINO_DEPOSIT_CARD_ID = "direct-lending-production";
+
+/**
+ * The rail of a wallet with USDC above its Safety Buffer — built by the REAL pipeline, on the real-wallet
+ * path, from the market-data document our server would have sent. The document goes through the SAME
+ * function the app's hook uses (klendMarketHookStateFrom → freshSnapshotOrNull), so whether the card
+ * appears is the app's decision, not the gallery's. `nowMs` is the server's clock.
+ */
+export function buildKaminoCardWalkthroughRail(kind: NonNullable<LendWalkthroughState["card"]>, nowMs: number): RailSuggestions {
+  const measured: KlendRealizedRate = { supplyApyPct: 4.17, publishedSupplyApyPct: 4.17, windowSeconds: 240, fromSlot: WALKTHROUGH_KAMINO_MARKET_READ_SLOT - 1100, toSlot: WALKTHROUGH_KAMINO_MARKET_READ_SLOT };
+  const realizedRate: KlendRealizedRate | null =
+    kind === "no_measurement" ? null : kind === "disagree" ? { ...measured, supplyApyPct: 10.0 } : measured;
+  const observedAt = new Date(nowMs - (kind === "stale" ? 180_000 : 20_000)).toISOString();
+  const kaminoUsdcLending = { ...WALKTHROUGH_KAMINO_MARKET_READ, observedAt, realizedRate };
+  const hook = klendMarketHookStateFrom(
+    { data: { schemaVersion: 1, generatedAt: new Date(nowMs).toISOString(), network: null, nativeStaking: null, liquidStaking: { jitosol: null }, kaminoUsdcLending }, serverNowMs: nowMs, version: 1 },
+    true,
+  );
+  const snapshot = freshSnapshotOrNull(hook);
+  const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "3500000000", uiAmount: 3500, decimals: 6, priceUsd: 1, valueUsd: 3500, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  const data = deriveRailSuggestions({
+    positions: [sol, usdc], pricedAsOf: nowMs, goal: DEMO_GOAL, dataMode: "real_wallet",
+    ...(snapshot ? { klendMarketSnapshot: snapshot } : {}),
+    liveMarket: DEMO_LIVE_MARKET_FIGURES,
+  });
+  return { ...data, loading: false };
+}

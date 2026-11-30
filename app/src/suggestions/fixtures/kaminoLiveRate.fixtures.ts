@@ -32,6 +32,10 @@ import { MARKET_DATA_POLL_MS, createMarketDataStore, serverTimeNow } from "../ma
 import { freshSnapshotOrNull, klendMarketHookStateFrom } from "../useKlendDirectUsdcMarketSnapshot";
 import { SANITY_RANGE_MS, SLOT_ESTIMATOR_REFUSES_CURRENT_NETWORK_ON_PURPOSE } from "../solanaSlotDurationEstimator";
 import { REAL_KAMINO_USDC_RAW_READ as RAW, REAL_KAMINO_USDC_SAMPLE as S } from "./realKaminoUsdcRead";
+import { KAMINO_DEPOSIT_CARD_ID, buildKaminoCardWalkthroughRail } from "../../pages/lendWalkthroughFixtures";
+import { WALKTHROUGH_LEND_DEPOSIT_CARD } from "../../pages/lendWalkthroughTransactions";
+import { WALKTHROUGH_KAMINO_MARKET_READ, WALKTHROUGH_KAMINO_MARKET_READ_SLOT } from "../../pages/kaminoWalkthroughMarketRead";
+import { deriveDirectLendingExcessUsd } from "../directUsdcLendingRailInputs";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const near = (a: number | null | undefined, b: number, tolerance: number): boolean => typeof a === "number" && Math.abs(a - b) <= tolerance;
@@ -336,6 +340,28 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       /The Kamino API is never a\s+\* production authority/.test(builder) && /The published figure is the CHECK/.test(builder) &&
       SANITY_RANGE_MS.minMs === 300 && SLOT_ESTIMATOR_REFUSES_CURRENT_NETWORK_ON_PURPOSE === true;
   })(), "no model, no browser read");
+
+  add("KLR-8: the REAL pipeline produces the Kamino deposit card — for the amount above the Safety Buffer, at the measured rate — and only then", (() => {
+    const now = Date.parse("2026-12-01T09:00:00.000Z");
+    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale") => buildKaminoCardWalkthroughRail(kind, now);
+    const fresh = rail("fresh");
+    const card = fresh.cards.find((c) => c.id === KAMINO_DEPOSIT_CARD_ID);
+    const review = fresh.lendReviewById?.[KAMINO_DEPOSIT_CARD_ID];
+    const has = (r: ReturnType<typeof rail>) => r.cards.some((c) => c.id === KAMINO_DEPOSIT_CARD_ID);
+    const buffer = { targetUsd: 3000, stableUsd: 3500, fullyFunded: true } as Parameters<typeof deriveDirectLendingExcessUsd>[0]["buffer"];
+    const excess = (userRiskProfileId: string | null | undefined) => deriveDirectLendingExcessUsd({ buffer, canonicalUsdcUsd: 3500, bufferCountedUsdcUsd: 3500, pricesFresh: true, checkedAt: new Date(now).toISOString(), userRiskProfileId });
+    return card != null && card.title === "Earn Yield on Excess USDC" && card.apy?.display === "~4.17% variable APY" && card.cta.label === "Review Deposit" &&
+      // $3,500 USDC over a $3,000 buffer: the card and its review name $500, and the gallery's real transaction is for exactly that.
+      review?.kind === "deposit" && review.amountRaw === "500000000" && review.apyText === "~4.17%" && WALKTHROUGH_LEND_DEPOSIT_CARD.amountRaw === review.amountRaw &&
+      // No measurement yet, measured and published disagree, or the read is too old: no card — whatever else is true.
+      !has(rail("no_measurement")) && !has(rail("disagree")) && !has(rail("stale")) &&
+      // THE AMOUNT NEEDS THE USER'S RISK PROFILE. Until 2026-12-01 the rail never passed it, the capital policy
+      // answered "user_risk_profile_missing", and this card could not be produced for any wallet.
+      excess("medium") === 500 && excess(null) === null && excess(undefined) === null && excess("") === null &&
+      /userRiskProfileId: derivedSuitability\.userRiskProfileId/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8")) &&
+      // The gallery's copy of the captured read is the tests' capture, field for field.
+      JSON.stringify(WALKTHROUGH_KAMINO_MARKET_READ) === JSON.stringify(RAW) && WALKTHROUGH_KAMINO_MARKET_READ_SLOT === S.slot;
+  })(), "the card, from the real pipeline");
 
   return checks;
 }

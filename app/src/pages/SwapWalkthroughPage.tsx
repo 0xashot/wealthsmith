@@ -54,7 +54,7 @@ import {
 } from "./swapLiveSimulation";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
-import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
 import { STAKE_STATES, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
@@ -181,7 +181,12 @@ export default function SwapWalkthroughPage() {
   // The "Portfolio row" state starts on the table; its Withdraw button opens the review.
   const [lendOpen, setLendOpen] = useState(true);
   // A Rebalance-withdrawal state: the rail of a wallet whose USDC sits in Kamino, built by the real pipeline.
-  const kaminoRail = useMemo(() => (lendState?.rail ? buildKaminoRebalanceWalkthroughRail() : null), [lendState]);
+  const kaminoRail = useMemo(
+    () => (lendState?.card ? buildKaminoCardWalkthroughRail(lendState.card, Date.now()) : lendState?.rail ? buildKaminoRebalanceWalkthroughRail() : null),
+    [lendState],
+  );
+  // A card state opens the deposit card's review — when the pipeline produced the card at all.
+  const kaminoCardInRail = kaminoRail?.cards.some((c) => c.id === KAMINO_DEPOSIT_CARD_ID) === true;
   // What the modal reports to the page behind it. The app shows NOTHING at these moments — it hides
   // the card and re-reads the wallet when the modal closes — so here they are a note, never a toast.
   const [lendHostLog, setLendHostLog] = useState<string[]>([]);
@@ -500,7 +505,7 @@ export default function SwapWalkthroughPage() {
             <RealWalletSuggestionsRail
               rail={kaminoRail}
               railLabel="Suggestions"
-              autoOpenId={REBALANCE_SUGGESTION_ID}
+              autoOpenId={lendState.card ? (kaminoCardInRail ? KAMINO_DEPOSIT_CARD_ID : undefined) : REBALANCE_SUGGESTION_ID}
               onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
             />
             {eventsPanel}

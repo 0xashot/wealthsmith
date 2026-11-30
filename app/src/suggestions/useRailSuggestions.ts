@@ -595,12 +595,14 @@ export function deriveRailSuggestions(args: {
       }
     }
     const checkedAt = pricedAsOf != null ? new Date(pricedAsOf).toISOString() : new Date().toISOString();
+    // Suitability via the EXISTING rule (fail-closed; no invented questionnaire). Derived first: the
+    // capital policy below needs the user's recognized risk profile to size anything.
+    const derivedSuitability = deriveDirectLendingSuitability(goal);
+    const suitability = directLendingSuitability ?? derivedSuitability;
     // Deterministic excess via the EXISTING 16F builder (component override wins if supplied).
     const excessUsd = directLendingExcessUsd !== undefined
       ? directLendingExcessUsd
-      : deriveDirectLendingExcessUsd({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt });
-    // Suitability via the EXISTING rule (fail-closed; no invented questionnaire).
-    const suitability = directLendingSuitability ?? deriveDirectLendingSuitability(goal);
+      : deriveDirectLendingExcessUsd({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
     const market: KlendDirectUsdcMarketSnapshot | undefined = klendMarketSnapshot;
     const capacityCovers = market != null && excessUsd != null ? capacityCoversAmount(market, excessUsd) : false;
     const marketInput = market ? toRuntimeMarketInput(market) : undefined;
