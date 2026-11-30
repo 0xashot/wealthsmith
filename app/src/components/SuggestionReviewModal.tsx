@@ -40,6 +40,9 @@ import SwapExecutionSection, { type SwapProgress } from "./swapExecution/SwapExe
 import InfoBanner from "./InfoBanner";
 import AssetIdentity from "./AssetIdentity";
 import ModalActionsFooter from "./ModalActionsFooter";
+import LendExecutionSection from "./lend/LendExecutionSection";
+import type { LendProgress } from "./lend/LendFlowSection";
+import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
   /** The engine review details (existing suggestion families). Optional when `contributionReview` is set. */
@@ -88,6 +91,15 @@ interface Props {
   onSwapQuoteGaveUp?: () => void;
   /** Opens the app's Connect Wallet dialog from the swap footer. See SwapExecutionSection. */
   onConnectWallet?: () => void;
+  /**
+   * An in-app Kamino action this review ends in — today, the withdrawal a Rebalance needs first when
+   * its USDC sits in Kamino. Given, the review's footer is that action (Cancel beside Withdraw → the
+   * confirm step, for exactly this amount) INSTEAD of the link out to the protocol. The amount is the
+   * suggestion's; nothing is typed.
+   */
+  lendAction?: { id: string; kind: LendActionKind; amountRaw: string; approxAllRaw?: string } | null;
+  /** That action left the wallet / landed on-chain. Reported like a swap's progress. */
+  onLendProgress?: (progress: LendProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
   onSwapProgress?: (progress: SwapProgress) => void;
   /** Review surfaces only — opens a multi-token Trim at a given step. See TrimFlowSection. */
@@ -142,7 +154,7 @@ function formatCalcValue(v: number, unit?: string): string {
   return `${num1(v)}${unit ? ` ${unit}` : ""}`;
 }
 
-export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, trimPreset, demo, demoOutcome }: Props) {
+export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, trimPreset, demo, demoOutcome }: Props) {
   useScrollLock();
   // Mobile: token amounts in the modal tables are shown whole (no decimals).
   const isMobile = useIsMobileViewport();
@@ -923,7 +935,22 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             the primary button opens the protocol's own page in a new tab (no in-app transaction/signature). */}
         {/* A review that can offer a swap has ONE footer, and it is the Swap footer below. A static
             protocol link is for reviews with no swap of their own (staking, lending, a withdrawal). */}
-        {details.externalLink && !swapLeg && (
+        {/* An in-app Kamino action takes the link's place: same footer position, and its confirm step
+            uses this review's header (title and back control) exactly as the swap step does. */}
+        {lendAction && !swapLeg && (
+          <LendExecutionSection
+            kind={lendAction.kind}
+            actionId={lendAction.id}
+            amountRaw={lendAction.amountRaw}
+            approxAllRaw={lendAction.approxAllRaw}
+            onClose={onClose}
+            onConnectWallet={onConnectWallet}
+            onProgress={onLendProgress}
+            onStepChange={setSwapStep}
+            demo={demo}
+          />
+        )}
+        {details.externalLink && !swapLeg && !lendAction && (
           <ModalActionsFooter
             secondaryLabel={details.externalLink.secondaryLabel ?? "Cancel"}
             onSecondary={onClose}

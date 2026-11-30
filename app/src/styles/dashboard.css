@@ -5822,23 +5822,6 @@ td.vetting-scores-table__date {
   outline: none;
   box-shadow: var(--shadow-control-focus);
 }
-/* Withdraw amount: the field with its Max shortcut on the same line. Uses the shared field styles. */
-.lend-amount {
-  margin-bottom: var(--spacing-stack-gap-md);
-}
-.lend-amount__row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-inline-gap-md);
-}
-.lend-amount__row .goal-input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.lend-amount__max {
-  flex: 0 0 auto;
-}
-
 /* Shown but unusable: a step that cannot be left right now (the wallet or the chain is answering). */
 .review-modal__back:disabled {
   color: var(--color-text-disabled);

@@ -56,7 +56,8 @@ import { deriveStableYieldPlanSuggestion } from "./stableYieldProductInput";
 import { evaluateDirectLendingForRail, type RuntimeSuppressionReason } from "./directUsdcLendingRuntimeAdapter";
 import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount, type KlendDirectUsdcMarketSnapshot } from "./klendDirectUsdcMarketData";
 import { deriveDirectLendingExcessUsd, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
-import { buildLendDepositReview, depositAmountRawFromExcess, type RailLendReview } from "./lendExecution/lendReviewModels";
+import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
+import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL } from "../state/approvedCopy";
 import type { StableYieldReviewPresentation } from "./yieldStrategyPlanPresentationTypes";
 import { CANONICAL_CONTRIBUTION_PRICE_SOURCE_ID } from "./contributionPricePolicy";
@@ -551,6 +552,20 @@ export function deriveRailSuggestions(args: {
   // (real-wallet-only path). Appended last → never Top Pick, never reorders other suggestions.
   let directLendingSuppression: RuntimeSuppressionReason | null = null;
   const lendReviewById: Record<string, RailLendReview> = {};
+  // A REBALANCE WHOSE USDC SITS IN KAMINO STARTS WITH A WITHDRAWAL. Where an in-app withdrawal can
+  // reach that position, the Rebalance review's own button withdraws EXACTLY the amount the card
+  // names — the user is never asked to type it. Otherwise the review keeps its hand-off to Kamino.
+  // Once the withdrawal lands and the wallet is read again, the same card is the ordinary USDC → SOL swap.
+  if (rebalanceCard != null && usdcSource.requiresPriorWithdrawal === true) {
+    const kamino = positions.find((p) => p.id === usdcSource.selectedSourcePositionIds[0]);
+    const withdrawal = kamino ? withdrawAmountRawFromSuggestion({ suggestedUsd: rebalanceCard.amount?.valueUsd ?? null, positionRaw: kaminoWithdrawableRaw(kamino) }) : null;
+    if (withdrawal != null) {
+      lendReviewById[rebalanceCard.id] = {
+        ...buildLendWithdrawReview({ id: rebalanceCard.id, ...withdrawal }),
+        generatedAt: pricedAsOf != null ? new Date(pricedAsOf).toISOString() : new Date().toISOString(),
+      };
+    }
+  }
   if (dataMode === "real_wallet") {
     // Exact-mint canonical USDC only (16H-S.4): aggregate direct wallet balances of the exact mint —
     // never symbol matches, never cTokens/vault shares/bridged/receipt tokens.

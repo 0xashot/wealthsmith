@@ -19,7 +19,9 @@ import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports } from "../su
 import type { LendFailureKey } from "../suggestions/lendExecution/lendFlow";
 import { buildLendDepositReview, buildLendWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
-import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_ALL, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
+import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_ALL, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
+import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
+import type { RailSuggestions } from "../suggestions/useRailSuggestions";
 
 /** Measured on real wallets 2026-11-28: the rent a first deposit locks. */
 const FIRST_TIME_RENT_LAMPORTS = 29_789_120n;
@@ -76,8 +78,11 @@ export interface LendWalkthroughState {
   relink?: "ok" | "declined";
   /** FROZEN: the confirm step's state. Absent with no `live` → the review itself. */
   preset?: (plan: LendExecutionPlan) => LendFlowPreset;
-  /** Show the Portfolio's Yield Strategies table with a Kamino row; the review opens from its Withdraw button. */
-  row?: boolean;
+  /**
+   * Show the suggestions rail of a wallet whose USDC sits in Kamino, with its Rebalance review open: the
+   * withdrawal is that review's own footer, for exactly the amount the card names.
+   */
+  rail?: boolean;
   /** LIVE: what the pretend server, wallet and chain answer. */
   live?: { plan: "ok" | LendExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
 }
@@ -87,15 +92,14 @@ const failed = (failure: LendFailureKey, signature: string | null = null) => (pl
 const at = (phase: LendFlowPreset["phase"], signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
   ({ phase, plan: phase === "preparing" ? null : plan, failure: null, signature });
 
-const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W = WALKTHROUGH_LEND_WITHDRAW, A = WALKTHROUGH_LEND_WITHDRAW_ALL;
-const REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", WD = "Withdraw", LIVE = "Live (pretend wallet)";
+const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W = WALKTHROUGH_LEND_WITHDRAW, A = WALKTHROUGH_LEND_WITHDRAW_ALL, R = WALKTHROUGH_LEND_WITHDRAW_REBALANCE;
+const REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", RB = "Withdraw: from the Rebalance suggestion", WD = "Withdraw: confirm step", LIVE = "Live (pretend wallet)";
 
 export const LEND_STATES: LendWalkthroughState[] = [
   { key: "review", group: REVIEW, label: "Review", note: "What opens from the card’s Review Deposit button. Deposit opens the confirm step.", tx: D, walletConnected: true },
   { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
   { key: "review-relink", group: REVIEW, label: "After a refresh", note: "Signed in, but the wallet link is gone — what every page refresh leaves behind. Deposit is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: D, walletConnected: false, relink: "ok", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
   { key: "review-relink-declined", group: REVIEW, label: "Reconnect declined", note: "Same start, but the wallet declines the first request. Deposit is replaced by Reconnect Wallet; press it and the link opens, and Deposit returns.", tx: D, walletConnected: false, relink: "declined", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
-  { key: "w-relink", group: REVIEW, label: "Withdraw after a refresh", note: "The same for a withdrawal: Withdraw is unavailable until an amount is typed (try 3 or Max), then reopens the link and carries on.", tx: W, walletConnected: false, relink: "ok", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
 
   { key: "preparing", group: STEP, label: "Preparing", note: "The transaction is being built, checked and simulated.", tx: D, walletConnected: true, preset: at("preparing") },
   { key: "ready", group: STEP, label: "Ready to approve", note: "Exact terms. Approve asks the wallet.", tx: D, walletConnected: true, preset: at("ready") },
@@ -115,10 +119,12 @@ export const LEND_STATES: LendWalkthroughState[] = [
   { key: "failed", group: ENDS, label: "Failed on chain", note: "The chain ran it and rejected it. The link is the only way to see what happened.", tx: D, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
   { key: "timeout", group: ENDS, label: "Awaiting confirmation", note: "We stopped watching; it may still land. No Try Again — a second deposit must be a fresh decision.", tx: D, walletConnected: true, preset: failed("confirm_timeout", PRETEND_SIGNATURE) },
 
-  { key: "w-row", group: WD, label: "Portfolio row", note: "The Kamino USDC lending row on the Portfolio: Withdraw takes the place of Manage and opens the review here. Type 3 or press Max to carry on with the pretend wallet.", tx: W, walletConnected: true, row: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
-  { key: "w-review", group: WD, label: "Review — choose an amount", note: "Opened from the Withdraw button on the Kamino row of the Portfolio. Type an amount or press Max; Withdraw is unavailable until the amount is valid. (To go on from here, use the live states below.)", tx: W, walletConnected: true },
+  { key: "rb-withdraw", group: RB, label: "Rebalance: withdraw from Kamino", note: "A wallet whose USDC sits in Kamino. The Rebalance card names the amount; its review ends in Withdraw, which opens the confirm step for exactly that amount — nothing is typed. Press Withdraw, then Approve.", tx: R, walletConnected: true, rail: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "rb-withdraw-relink", group: RB, label: "Rebalance: after a refresh", note: "The same, signed in but with the wallet link gone. Withdraw is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: R, walletConnected: false, relink: "ok", rail: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "rb-withdraw-decline", group: RB, label: "Rebalance: declined in wallet", note: "The pretend wallet declines the withdrawal.", tx: R, walletConnected: true, rail: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+
   { key: "w-ready", group: WD, label: "Ready to approve", note: "No APY row on a withdrawal.", tx: W, walletConnected: true, preset: at("ready") },
-  { key: "w-ready-all", group: WD, label: "Ready — everything", note: "Max: the exact amount is the one the simulation saw arrive. Emptying the position closes the Kamino account, so its rent comes back.", tx: A, walletConnected: true, preset: at("ready") },
+  { key: "w-ready-all", group: WD, label: "Ready — everything", note: "A withdrawal of the whole position: the exact amount is the one the simulation saw arrive. Emptying the position closes the Kamino account, so its rent comes back.", tx: A, walletConnected: true, preset: at("ready") },
   { key: "w-completed-all", group: WD, label: "Completed — everything", note: "", tx: A, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
   { key: "w-completed", group: WD, label: "Completed", note: "Asked 3, received 3.000001: interest accrued between the quote and the transaction.", tx: W, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
   { key: "w-nothing", group: WD, label: "Nothing to withdraw", note: "No Kamino deposit found for this wallet.", tx: W, walletConnected: true, preset: failed("no_position") },
@@ -130,16 +136,14 @@ export const LEND_STATES: LendWalkthroughState[] = [
   { key: "live-decline", group: LIVE, label: "Decline in wallet", note: "The pretend wallet declines.", tx: D, walletConnected: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
   { key: "live-revert", group: LIVE, label: "Fails on chain", note: "The pretend chain rejects it.", tx: D, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "failed" } },
   { key: "live-down", group: LIVE, label: "Server unavailable, then Try Again", note: "The first request fails; Try Again succeeds.", tx: D, walletConnected: true, live: { plan: "unavailable", wallet: "approve", chain: "confirmed" } },
-  { key: "live-withdraw", group: LIVE, label: "Withdraw 3 USDC, start to finish", note: "Type 3, press Withdraw, then Approve. The pretend server only has transactions for 3 USDC and for Max — any other valid amount gets “couldn’t prepare”.", tx: W, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
-  { key: "live-withdraw-all", group: LIVE, label: "Withdraw everything, start to finish", note: "Press Max, then Withdraw, then Approve.", tx: A, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "live-withdraw", group: LIVE, label: "Withdraw 3 USDC, start to finish", note: "Press Withdraw, then Approve.", tx: W, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "live-withdraw-all", group: LIVE, label: "Withdraw everything, start to finish", note: "Press Withdraw, then Approve. The amount shown is approximate until the transaction is prepared.", tx: A, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
 ];
 
 export function lendWalkthroughReview(state: LendWalkthroughState): LendReviewModelData {
   if (state.tx.kind === "deposit") return buildLendDepositReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw, measuredApyPct: 6.42 });
-  // A frozen confirm-step state shows a fixed withdrawal; the review and the live runs ask for the amount, as the app does.
-  return state.preset
-    ? buildLendWithdrawReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw === "all" ? WALKTHROUGH_POSITION_RAW : state.tx.amountRaw })
-    : buildLendWithdrawReview({ id: "lend-walkthrough", availableRaw: WALKTHROUGH_POSITION_RAW });
+  // A withdrawal's amount is given, as in the app — "all" with the position's value as its approximation.
+  return buildLendWithdrawReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw, ...(state.tx.amountRaw === "all" ? { approxAllRaw: WALKTHROUGH_POSITION_RAW } : {}) });
 }
 
 /**
@@ -168,9 +172,9 @@ export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked
       const answer = state.live?.plan ?? "unavailable";
       // A scripted outage happens once, so Try Again can be seen working.
       if (answer !== "ok" && planCalls === 1) return { ok: false, error: answer };
-      // A withdrawal is sized by the user: the pretend server answers what was ASKED, from the two
-      // real transactions it has (3 USDC, and everything). Anything else it cannot prepare.
-      const tx = state.tx.kind === "deposit" ? state.tx : request.amountRaw === "all" ? WALKTHROUGH_LEND_WITHDRAW_ALL : request.amountRaw === WALKTHROUGH_LEND_WITHDRAW.amountRaw ? WALKTHROUGH_LEND_WITHDRAW : null;
+      // The pretend server answers what was ASKED, from the real withdrawals it has (3 USDC, the
+      // Rebalance's 7,650 USDC, and everything). Anything else it cannot prepare.
+      const tx = state.tx.kind === "deposit" ? state.tx : [WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, WALKTHROUGH_LEND_WITHDRAW_ALL].find((t) => t.amountRaw === request.amountRaw) ?? null;
       if (tx == null) return { ok: false, error: "unavailable" };
       return { ok: true, plan: walkthroughLendPlan(tx, Date.now()) };
     },
@@ -187,7 +191,19 @@ export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked
   };
 }
 
-/** The Kamino USDC lending row as the Portfolio holds it for a position in the wallet's Kamino account. */
+/**
+ * The rail of a wallet whose stables all sit in Kamino — built by the REAL pipeline, so the Rebalance
+ * card, its amount ("Withdraw $7,650 from Kamino and swap it to SOL") and the withdrawal it carries are
+ * what the engine produces, not a mock-up. WALKTHROUGH_LEND_WITHDRAW_REBALANCE is the real unsigned
+ * Kamino transaction for exactly that amount.
+ */
+export function buildKaminoRebalanceWalkthroughRail(opts: { kaminoAccountHeld?: boolean } = {}): RailSuggestions {
+  const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(Math.round((6000 / 150) * 1e9)), uiAmount: 6000 / 150, decimals: 9, priceUsd: 150, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  const kamino = { ...WALKTHROUGH_KAMINO_ROW, kaminoAccountHeld: opts.kaminoAccountHeld ?? true, withdrawalState: "fully_withdrawable", liquidValueUsd: 15496.52, recognizedValueUsd: 15496.52, dedupeKey: "klend:walkthrough" } as unknown as WalletPosition;
+  return buildDemoContributionRail(DEMO_GOAL, [sol, kamino]);
+}
+
+/** The Kamino USDC lending position as the portfolio holds it when it sits in the wallet's Kamino account. */
 export const WALKTHROUGH_KAMINO_ROW: WalletPosition = {
   id: "klend-direct-walkthrough",
   source: "kamino",

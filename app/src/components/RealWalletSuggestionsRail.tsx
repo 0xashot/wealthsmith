@@ -258,7 +258,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
     : undefined;
 
-  const reviewModal = opened?.lendReview ? (
+  // A card that carries a Kamino action and NO review of its own (the deposit card) opens the lend
+  // review. One that has its own review (a Rebalance whose USDC must first be withdrawn) keeps that
+  // review, and the withdrawal becomes its footer.
+  const reviewModal = opened?.lendReview && !opened.details ? (
     // A deposit that landed is reported exactly like a swap that landed: the card goes when the
     // review closes, and the wallet is read again.
     <LendReviewModal
@@ -289,6 +292,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   ) : detailsForModal ? (
     <SuggestionReviewModal
       details={detailsForModal}
+      lendAction={opened?.lendReview}
+      onLendProgress={onSwapProgress}
       swapAction={opened?.swapAction}
       swapQuoteIsDca={selectedCard?.type === "dca_buy"}
       swapQuoteFetcher={opened?.swapQuoteFetcher}

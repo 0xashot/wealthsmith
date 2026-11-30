@@ -2322,3 +2322,15 @@ Ashot, 2026-11-30: remove all "What to know" banners. Both were on the Kamino re
 
 - **Deposit review:** the banner carried the risk disclosure ("Your principal can be reduced after lending losses, and withdrawals can be delayed or temporarily paused."). This supersedes the 2026-11-28 decision that the risk disclosure stays on the review. The key facts are unchanged and still say "Withdrawals depend on available market liquidity". The approved card copy keeps its `riskDisclosure` text; the review no longer shows it.
 - **Withdraw review:** the banner said "USDC you leave in Kamino keeps earning the variable rate." Removed with its text.
+
+## The Kamino withdrawal comes from the suggestion, for the amount it names (2026-11-30)
+
+Ashot, 2026-11-30: "we don't need an input where user will write how much he wants to withdraw". This replaces "Kamino withdraw from the Portfolio" above.
+
+- **Where it starts.** The Rebalance suggestion, when the USDC it moves sits in Kamino ("Withdraw $6,820 from Kamino and swap it to SOL"). Its own review keeps everything it showed and ends in **Cancel / Withdraw** instead of the "Withdraw on Kamino" link out. Withdraw opens the confirm step in that same review.
+- **The amount is the suggestion's.** Exactly the whole-dollar figure the card and the review show, in USDC. Nothing is typed, and there is no Max.
+- **Everything, when a remainder would be stranded.** If taking the amount would leave less than 1 USDC in the position, the whole position is withdrawn; the confirm step shows the exact figure the simulation saw arrive, and the Kamino account rent coming back.
+- **Then the swap.** Once the withdrawal lands and the wallet is read again, the same card is the ordinary "Swap ... of USDC to SOL".
+- **When the app cannot reach the position** (receipt tokens loose in the wallet rather than in the wallet's Kamino account), the review keeps the "Withdraw on Kamino" link.
+- **The Portfolio row** keeps its Manage link. It has no Withdraw button: with no amount to type, only a suggestion names one.
+

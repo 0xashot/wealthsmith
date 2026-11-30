@@ -2479,7 +2479,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // that renders null is still an element.
     const fromProp = /const swapLeg: SwapActionContext \| null =\s*swapAction && !details\?\.hideSwapRoute && swapAction\.status === "ready" && swapAction\.legs\.length === 1/.test(modal);
     const owns = /const executionSection = swapLeg \? \(/.test(modal) && /action=\{swapLeg\}/.test(modal);
-    const staticLinkYields = /\{details\.externalLink && !swapLeg && \(/.test(modal);
+    const staticLinkYields = /\{details\.externalLink && !swapLeg && !lendAction && \(/.test(modal) && /\{lendAction && !swapLeg && \(/.test(modal);
     return fromProp && owns && staticLinkYields;
   })(), "one owner");
   add("SWXE-15: there is NO link out to a swap provider anywhere in the review", (() => {

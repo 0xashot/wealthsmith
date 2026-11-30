@@ -49,8 +49,10 @@ import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts"
 import { LEND_CARD_REVIEW_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { LEND_STATES, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
-import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, lendApyText, parseWithdrawAmount, withdrawReviewForPosition } from "../lendExecution/lendReviewModels";
+import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
+import { WALKTHROUGH_LEND_WITHDRAW_REBALANCE } from "../../pages/lendWalkthroughTransactions";
+import { REBALANCE_SUGGESTION_ID } from "../rebalanceSuggestion";
+import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, lendApyText, withdrawAmountRawFromSuggestion } from "../lendExecution/lendReviewModels";
 import { WALKTHROUGH_KAMINO_ROW } from "../../pages/lendWalkthroughFixtures";
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { FixtureCheck } from "./fixtureCheck";
@@ -509,7 +511,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /generatedAt: checkedAt,/.test(railData) &&
       // Still gated by everything that gated the card before: emitted by the runtime adapter AND allowed by completeness.
       /if \(dl\.emit && completeness\.gates\.directLending === "allowed"\) \{/.test(railData) &&
-      /const reviewModal = opened\?\.lendReview \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
+      /const reviewModal = opened\?\.lendReview && !opened\.details \? \(/.test(rail) && /<LendReviewModal\s+review=\{opened\.lendReview\}\s+onConnectWallet=\{leaveToConnectWallet\}\s+onProgress=\{onSwapProgress\}\s+onClose=\{close\}/.test(rail) &&
       // Whether a wallet is there is the review's own business: the rail neither reads the wallet nor tells the review.
       !/useWallet\(|walletConnected=/.test(rail) &&
       // No "What to know" banner on either review (Ashot, 2026-11-30): the body opens on the description.
@@ -522,7 +524,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const modal = readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8");
     const css = readFileSync(join(process.cwd(), "src/styles/dashboard.css"), "utf8");
     return /state\.phase === "awaiting_wallet" \|\| state\.phase === "confirming" \? "disabled"\s*: state\.phase === "confirmed" \|\| lendReachedChain\(state\) \? "hidden"\s*: "available";/.test(flow) &&
-      /\{header\.back !== "hidden" && \(\s*<button type="button" className="review-modal__back" onClick=\{back\} disabled=\{header\.back === "disabled"\}/.test(modal) &&
+      /onStepChange\(\{ active: true, title: header\.title, onBack: header\.back === "hidden" \? undefined : back, backDisabled: header\.back === "disabled" \}\);/.test(readFileSync(join(process.cwd(), "src/components/lend/LendExecutionSection.tsx"), "utf8")) &&
+      /\{step!\.onBack && \(\s*<button type="button" className="review-modal__back" onClick=\{step!\.onBack\} disabled=\{step!\.backDisabled === true\}/.test(modal) &&
       /\.review-modal__back:disabled \{\s*color: var\(--color-text-disabled\);\s*cursor: not-allowed;\s*\}/.test(css);
   })(), "back control");
 
@@ -574,62 +577,82 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     return structural && builder && route && app;
   })(), "withdraw all");
 
-  add("KL-28: a withdrawal amount is parsed exactly — and the whole position is a withdrawal of EVERYTHING, never its number", (() => {
-    const AVAILABLE = "15496523861";
-    const p = (text: string) => { const r = parseWithdrawAmount(text, AVAILABLE); return r.ok ? r.amountRaw : r.error; };
-    return p("3") === "3000000" && p("3.5") === "3500000" && p(" 1,250.25 ") === "1250250000" && p("1.000001") === "1000001" && p(".5") === "below_minimum" && p("5.") === "5000000" &&
-      p("15496.523861") === "all" && p("15,496.523861") === "all" && p("15496.52386") === "15496523860" && // one raw unit under the position is still a stated amount
-      p("15496.523862") === "above_available" && p("20000") === "above_available" &&
-      p("0.999999") === "below_minimum" && p("1") === "1000000" && p("0") === "below_minimum" &&
-      p("") === "empty" && p("   ") === "empty" && p("abc") === "invalid" && p("1.1234567") === "invalid" && p("-5") === "invalid" && p("1e3") === "invalid" && p(".") === "invalid" && p("1.2.3") === "invalid" &&
-      // No floating point: a figure a double cannot hold exactly comes through intact.
-      (() => { const r = parseWithdrawAmount("9007199254.740993", "99999999999999999"); return r.ok && r.amountRaw === "9007199254740993"; })();
-  })(), "amount parsing");
+  add("KL-28: the withdrawal a suggestion names IS the request — the whole-dollar figure shown, never typed; the whole position when taking it would strand under 1 USDC", (() => {
+    const POSITION = "15496523861";
+    const w = (suggestedUsd: number | null, positionRaw: string | null = POSITION) => {
+      const r = withdrawAmountRawFromSuggestion({ suggestedUsd, positionRaw });
+      return r == null ? "none" : r.amountRaw + (r.approxAllRaw ? `~${r.approxAllRaw}` : "");
+    };
+    const lendUi = readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8") + readFileSync(join(process.cwd(), "src/components/lend/LendExecutionSection.tsx"), "utf8");
+    return w(7650) === "7650000000" && w(7650.37) === "7650000000" && w(7649.5) === "7650000000" && w(50) === "50000000" &&
+      // What would be left is under 1 USDC, or the figure rounds past the position: everything, with the position as its approximation.
+      w(15496) === `all~${POSITION}` && w(15496.52) === `all~${POSITION}` && w(15497) === `all~${POSITION}` && w(20000) === `all~${POSITION}` &&
+      w(15495) === "15495000000" && // 1.52 USDC would remain: a stated amount
+      // Nothing an in-app withdrawal can reach, or no amount: no in-app withdrawal at all.
+      w(7650, null) === "none" && w(null) === "none" && w(0) === "none" && w(0.4) === "none" && w(NaN) === "none" && w(7650, "abc") === "none" &&
+      // No field and no parser: there is nowhere to type an amount.
+      !/<input|parseWithdrawAmount|lend-amount/.test(lendUi) && !/lend-amount/.test(readFileSync(join(process.cwd(), "src/styles/dashboard.css"), "utf8"));
+  })(), "suggested withdrawal");
 
-  add("KL-29: Withdraw appears only on the position an in-app withdrawal can reach — and takes the place of Manage on that row alone", (() => {
-    const row = WALKTHROUGH_KAMINO_ROW;
-    const review = withdrawReviewForPosition(row);
-    const table = readFileSync(join(process.cwd(), "src/components/EarningAssetsCard.tsx"), "utf8");
-    const portfolio = readFileSync(join(process.cwd(), "src/components/RealWalletPortfolio.tsx"), "utf8");
-    const hook = readFileSync(join(process.cwd(), "src/wallet/useWalletPortfolio.ts"), "utf8");
-    return review != null && review.kind === "withdraw" && review.availableRaw === row.amount && review.amountRaw === "" &&
-      withdrawReviewForPosition({ ...row, kaminoAccountHeld: undefined }) === null && // receipt tokens loose in the wallet
-      withdrawReviewForPosition({ ...row, candidateId: "kamino_steakhouse_usdc" }) === null && // another product
-      withdrawReviewForPosition({ ...row, existingPositionOnly: false }) === null &&
-      withdrawReviewForPosition({ ...row, mint: POSITION_IDENTITY.cTokenMint }) === null && // not valued: the amount is receipt units, not USDC
-      withdrawReviewForPosition({ ...row, amount: "999999" }) === null && withdrawReviewForPosition({ ...row, amount: "abc" }) === null &&
-      // ONE rule: the review opens exactly where the shared rule finds something to withdraw, for exactly that amount.
-      kaminoWithdrawableRaw(row) === row.amount && kaminoWithdrawableRaw({ ...row, kaminoAccountHeld: undefined }) === null && kaminoWithdrawableRaw({ ...row, amount: "999999" }) === null &&
-      LEND_WITHDRAW_MIN_RAW === 1_000_000n && /const availableRaw = kaminoWithdrawableRaw\(p\);/.test(readFileSync(join(process.cwd(), "src/suggestions/lendExecution/lendReviewModels.ts"), "utf8")) &&
-      // Only a position found in the wallet's Kamino account is marked; one built from loose receipt tokens is not.
+  add("KL-29: a Rebalance whose USDC sits in Kamino carries its withdrawal — exactly the card's amount, as its own review's footer in place of the link out; the Portfolio row keeps Manage", (() => {
+    const rail = buildKaminoRebalanceWalkthroughRail();
+    const card = rail.cards.find((c) => c.id === REBALANCE_SUGGESTION_ID);
+    const lend = rail.lendReviewById?.[REBALANCE_SUGGESTION_ID];
+    const details = rail.reviewDetailsById[REBALANCE_SUGGESTION_ID];
+    const pipeline = card != null && card.impact_text === "Withdraw $7,650 from Kamino and swap it to SOL" &&
+      lend != null && lend.kind === "withdraw" && lend.id === REBALANCE_SUGGESTION_ID && lend.amountRaw === "7650000000" && typeof lend.generatedAt === "string" &&
+      // The gallery's real transaction withdraws exactly this amount, and the Rebalance keeps its own review.
+      lend.amountRaw === WALKTHROUGH_LEND_WITHDRAW_REBALANCE.amountRaw && details != null && details.externalLink?.ctaLabel === "Withdraw on Kamino";
+    // A position an in-app withdrawal cannot reach (receipt tokens loose in the wallet): the card is the same, the link out stays.
+    const loose = buildKaminoRebalanceWalkthroughRail({ kaminoAccountHeld: false });
+    const fallback = loose.cards.some((c) => c.id === REBALANCE_SUGGESTION_ID) && loose.lendReviewById?.[REBALANCE_SUGGESTION_ID] == null;
+    const root = join(process.cwd(), "src");
+    const modal = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");
+    const railSrc = readFileSync(join(root, "components/RealWalletSuggestionsRail.tsx"), "utf8");
+    const data = readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8");
+    const hook = readFileSync(join(root, "wallet/useWalletPortfolio.ts"), "utf8");
+    const wiring =
+      // The withdrawal takes the link's place in the SAME review, and its step uses that review's header.
+      /\{lendAction && !swapLeg && \(\s*<LendExecutionSection\s+kind=\{lendAction\.kind\}\s+actionId=\{lendAction\.id\}\s+amountRaw=\{lendAction\.amountRaw\}/.test(modal) &&
+      /\{details\.externalLink && !swapLeg && !lendAction && \(/.test(modal) &&
+      /lendAction=\{opened\?\.lendReview\}\s+onLendProgress=\{onSwapProgress\}/.test(railSrc) &&
+      // The amount is the card's own figure, taken from the position an in-app withdrawal can reach.
+      /withdrawAmountRawFromSuggestion\(\{ suggestedUsd: rebalanceCard\.amount\?\.valueUsd \?\? null, positionRaw: kaminoWithdrawableRaw\(kamino\) \}\)/.test(data) &&
+      // Only a position found in the wallet's Kamino account is marked reachable; one built from loose receipt tokens is not.
       /if \(fromObligation\) \{ cTokenAccounts\.push\(fromObligation\); heldInKaminoAccount = true; \}/.test(hook) &&
       /if \(heldInKaminoAccount\) merged = merged\.map\(\(p\) => \(p\.candidateId === "kamino_usdc_lending" && p\.existingPositionOnly === true \? \{ \.\.\.p, kaminoAccountHeld: true \} : p\)\);/.test(hook) &&
-      /const withdraw = onWithdraw && withdrawReviewForPosition\(p\) != null \? \(\) => onWithdraw\(p\) : null;/.test(table) &&
-      /\{withdraw \? \([\s\S]{0,200}<button type="button" className="portfolio-table__manage" onClick=\{withdraw\}[\s\S]{0,200}\) : manageUrl && \(\s*<ManageHandoff/.test(table) &&
-      // The portfolio re-reads the wallet when a review that SENT something closes — and only then.
-      /const closeWithdraw = \(\) => \{\s*if \(withdrawSent\) requestWalletPortfolioRefresh\(\);/.test(portfolio) &&
-      /onWithdraw=\{\(p\) => setWithdrawReview\(withdrawReviewForPosition\(p\)\)\}/.test(portfolio);
-  })(), "withdraw entry");
+      // The Portfolio has no Withdraw of its own: with no amount to type, a suggestion is the only thing that names one.
+      !/Withdraw/.test(readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8")) && !/LendReviewModal|Withdraw/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8"));
+    // Which position an in-app withdrawal can reach — ONE rule, shared with a server that shapes portfolio rows.
+    const row = WALKTHROUGH_KAMINO_ROW;
+    const reach = kaminoWithdrawableRaw(row) === row.amount &&
+      kaminoWithdrawableRaw({ ...row, kaminoAccountHeld: undefined }) === null && // receipt tokens loose in the wallet
+      kaminoWithdrawableRaw({ ...row, candidateId: "kamino_steakhouse_usdc" }) === null && // another product
+      kaminoWithdrawableRaw({ ...row, existingPositionOnly: false }) === null &&
+      kaminoWithdrawableRaw({ ...row, mint: POSITION_IDENTITY.cTokenMint }) === null && // not valued: the amount is receipt units, not USDC
+      kaminoWithdrawableRaw({ ...row, amount: "999999" }) === null && kaminoWithdrawableRaw({ ...row, amount: "abc" }) === null &&
+      LEND_WITHDRAW_MIN_RAW === 1_000_000n;
+    return pipeline && fallback && wiring && reach;
+  })(), "withdraw from the suggestion");
 
   add("KL-30: the review reopens the wallet link itself — a working button after a refresh, Reconnect Wallet only once that has failed, Connect Wallet only when no wallet is known", (() => {
-    const e = (over: Partial<Parameters<typeof deriveLendEntry>[0]>) => deriveLendEntry({ demo: false, walletReady: true, canReconnect: true, reconnectFailed: false, canChooseWallet: true, hasAmount: true, ...over });
+    const e = (over: Partial<Parameters<typeof deriveLendEntry>[0]>) => deriveLendEntry({ demo: false, walletReady: true, canReconnect: true, reconnectFailed: false, canChooseWallet: true, ...over });
     const decisions =
       e({}) === "continue" &&
-      e({ hasAmount: false }) === "needs_amount" &&
       // After a refresh: signed in, link gone. The button WORKS — it is not greyed and it is not Connect Wallet.
       e({ walletReady: false }) === "relink" &&
-      e({ walletReady: false, hasAmount: false }) === "needs_amount" && // a withdrawal still asks for its amount first
-      // Tried and refused: the remedy takes the button's place, with or without an amount.
-      e({ walletReady: false, reconnectFailed: true }) === "reconnect" && e({ walletReady: false, reconnectFailed: true, hasAmount: false }) === "reconnect" &&
+      // Tried and refused: the remedy takes the button's place.
+      e({ walletReady: false, reconnectFailed: true }) === "reconnect" &&
       // A wallet that came back clears the failure by being ready.
       e({ walletReady: true, reconnectFailed: true }) === "continue" &&
       // No wallet known here: choosing one is the app's dialog — or nothing, where the host has none.
-      e({ walletReady: false, canReconnect: false }) === "connect_wallet" && e({ walletReady: false, canReconnect: false, hasAmount: false }) === "connect_wallet" &&
+      e({ walletReady: false, canReconnect: false }) === "connect_wallet" &&
       e({ walletReady: false, canReconnect: false, canChooseWallet: false }) === "unavailable" &&
       // A demo has no wallet and needs none.
       e({ demo: true, walletReady: false, canReconnect: false, canChooseWallet: false }) === "continue";
     const root = join(process.cwd(), "src");
-    const modal = readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8");
+    // The footer and the step are ONE component, used by the deposit review and by the Rebalance review alike.
+    const modal = readFileSync(join(root, "components/lend/LendExecutionSection.tsx"), "utf8");
     const hook = readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8");
     const portfolio = readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8");
     const wiring =

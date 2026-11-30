@@ -52,9 +52,8 @@ import {
 } from "./swapLiveSimulation";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
-import { LEND_STATES, WALKTHROUGH_KAMINO_ROW, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
-import EarningAssetsCard from "../components/EarningAssetsCard";
-import { PORT_YIELD_CAPTION, PORT_YIELD_TITLE } from "../state/approvedCopy";
+import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
 import GlobalNav from "../components/GlobalNav";
 import PageHeader from "../components/PageHeader";
 import DashboardBody from "../components/DashboardBody";
@@ -174,7 +173,9 @@ export default function SwapWalkthroughPage() {
   );
   const lendPreset = useMemo(() => (lendState?.preset ? lendState.preset(walkthroughLendPlan(lendState.tx, Date.now())) : undefined), [lendState]);
   // The "Portfolio row" state starts on the table; its Withdraw button opens the review.
-  const [lendOpen, setLendOpen] = useState(lendState?.row !== true);
+  const [lendOpen, setLendOpen] = useState(true);
+  // A Rebalance-withdrawal state: the rail of a wallet whose USDC sits in Kamino, built by the real pipeline.
+  const kaminoRail = useMemo(() => (lendState?.rail ? buildKaminoRebalanceWalkthroughRail() : null), [lendState]);
   // What the modal reports to the page behind it. The app shows NOTHING at these moments — it hides
   // the card and re-reads the wallet when the modal closes — so here they are a note, never a toast.
   const [lendHostLog, setLendHostLog] = useState<string[]>([]);
@@ -379,16 +380,6 @@ export default function SwapWalkthroughPage() {
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
               : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}</p>}
-          {lendState?.row && (
-            <EarningAssetsCard
-              title={PORT_YIELD_TITLE}
-              caption={PORT_YIELD_CAPTION}
-              valueHeader="Value"
-              positions={[WALKTHROUGH_KAMINO_ROW]}
-              completeness={null}
-              onWithdraw={() => setLendOpen(true)}
-            />
-          )}
           <p className="modal__intro">
             Pipeline produced <strong>{rail.cards.length}</strong> card(s) and{" "}
             <strong>{swapActions}</strong> swap action(s).
@@ -397,7 +388,18 @@ export default function SwapWalkthroughPage() {
         </header>}
       </main>
       <aside className="dashboard-page__rail">
-        {simParts && seam ? (
+        {lendState?.rail && kaminoRail && lendSeam ? (
+          // The Rebalance review, opened by itself, with the withdrawal as its footer. The LIVE branch
+          // (no `demo`): the lend seam is what keeps it away from a real wallet and a real route.
+          <LendExecutionSeamContext.Provider value={lendSeam}>
+            <RealWalletSuggestionsRail
+              rail={kaminoRail}
+              railLabel="Suggestions"
+              autoOpenId={REBALANCE_SUGGESTION_ID}
+              onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            />
+          </LendExecutionSeamContext.Provider>
+        ) : simParts && seam ? (
           // LIVE branch, stand-in edges. `demo` is NOT passed: this is the path a connected
           // wallet takes, and the seam is what keeps it away from a real one.
           <SwapExecutionSeamContext.Provider value={seam}>
@@ -441,7 +443,7 @@ export default function SwapWalkthroughPage() {
           />
         )}
       </aside>
-      {lendState && lendSeam && lendOpen && (
+      {lendState && !lendState.rail && lendSeam && lendOpen && (
         <LendExecutionSeamContext.Provider value={lendSeam}>
           <LendReviewModal
             review={lendWalkthroughReview(lendState)}

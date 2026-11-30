@@ -5,20 +5,17 @@
  */
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { LendActionKind } from "./kaminoLendVerification";
-import { LEND_WITHDRAW_MIN_RAW, kaminoWithdrawableRaw } from "./lendExecutionContracts";
+import { LEND_WITHDRAW_MIN_RAW } from "./lendExecutionContracts";
 
 export interface LendReviewModelData {
   id: string;
   kind: LendActionKind;
   title: string;
   description: string;
-  /** USDC raw. For a withdrawal the user sets the amount themselves (see availableRaw); then this is "". */
+  /** USDC raw — or "all" for a withdrawal of the whole position. Always given; never typed. */
   amountRaw: string;
-  /**
-   * Withdraw only: the position's current value in raw USDC. Present → the review asks for an amount,
-   * up to this, with a Max shortcut that withdraws everything.
-   */
-  availableRaw?: string;
+  /** With `amountRaw: "all"`: the position's value in raw USDC, shown as an approximation. */
+  approxAllRaw?: string;
   apyText: string | null;
   keyFacts: readonly string[];
 }
@@ -48,14 +45,14 @@ export const LEND_WITHDRAW_REVIEW_COPY = {
   keyFacts: ["No withdrawal fee", "Withdrawals depend on available market liquidity"],
 } as const;
 
-export function buildLendWithdrawReview(opts: { id: string; amountRaw?: string; availableRaw?: string }): LendReviewModelData {
+export function buildLendWithdrawReview(opts: { id: string; amountRaw: string; approxAllRaw?: string }): LendReviewModelData {
   return {
     id: opts.id,
     kind: "withdraw",
     title: LEND_WITHDRAW_REVIEW_COPY.title,
     description: LEND_WITHDRAW_REVIEW_COPY.description,
-    amountRaw: opts.amountRaw ?? "",
-    ...(opts.availableRaw != null ? { availableRaw: opts.availableRaw } : {}),
+    amountRaw: opts.amountRaw,
+    ...(opts.approxAllRaw != null ? { approxAllRaw: opts.approxAllRaw } : {}),
     apyText: null,
     keyFacts: LEND_WITHDRAW_REVIEW_COPY.keyFacts,
   };
@@ -81,33 +78,22 @@ export function depositAmountRawFromExcess(a: { excessUsd: number | null; wallet
   return raw >= 1_000_000n ? raw.toString() : null;
 }
 
-/** The least a withdrawal may be: 1 USDC, the same floor the server holds. */
-export { LEND_WITHDRAW_MIN_RAW };
-
-export type WithdrawAmountResult =
-  | { ok: true; /** USDC raw, or "all" when the amount is the whole position. */ amountRaw: string }
-  | { ok: false; error: "empty" | "invalid" | "below_minimum" | "above_available" };
-
 /**
- * What the user typed, as a withdrawal request. Exact decimal parsing — no floating point. An
- * amount equal to the whole position IS a withdrawal of everything ("all"): asking for the exact
- * balance as a number would miss by the interest that accrues before the transaction runs.
+ * The withdrawal a suggestion asks for, as a request: EXACTLY the whole-dollar figure the suggestion
+ * shows ("Withdraw $6,820 from Kamino" → 6,820 USDC). The user is never asked to type it.
+ *
+ * `positionRaw` is what an in-app withdrawal can take from the position (kaminoWithdrawableRaw); null
+ * when it cannot reach it — then there is no in-app withdrawal and the suggestion keeps its hand-off.
+ * When taking the amount would leave less than the 1 USDC minimum behind (or the figure rounds up past
+ * the position), the request is the whole position ("all"): asking for an exact balance as a number
+ * would miss by the interest that accrues before the transaction runs, and strand the remainder.
  */
-export function parseWithdrawAmount(input: string, availableRaw: string): WithdrawAmountResult {
-  const text = input.trim().replace(/,/g, "");
-  if (text.length === 0) return { ok: false, error: "empty" };
-  if (!/^[0-9]*\.?[0-9]*$/.test(text) || text === "." || !/^[0-9]+$/.test(availableRaw)) return { ok: false, error: "invalid" };
-  const [whole = "", fraction = ""] = text.split(".");
-  if (fraction.length > 6) return { ok: false, error: "invalid" };
-  const raw = BigInt((whole === "" ? "0" : whole) + fraction.padEnd(6, "0"));
-  const available = BigInt(availableRaw);
-  if (raw > available) return { ok: false, error: "above_available" };
-  if (raw < LEND_WITHDRAW_MIN_RAW) return { ok: false, error: "below_minimum" };
-  return { ok: true, amountRaw: raw === available ? "all" : raw.toString() };
-}
-
-/** The withdraw review for a portfolio position, or null when an in-app withdrawal cannot reach it. */
-export function withdrawReviewForPosition(p: { candidateId?: string | null; existingPositionOnly?: boolean; kaminoAccountHeld?: boolean; mint?: string | null; amount: string }): LendReviewModelData | null {
-  const availableRaw = kaminoWithdrawableRaw(p);
-  return availableRaw == null ? null : buildLendWithdrawReview({ id: "kamino-withdraw", availableRaw });
+export function withdrawAmountRawFromSuggestion(a: { suggestedUsd: number | null; positionRaw: string | null }): { amountRaw: string; approxAllRaw?: string } | null {
+  if (a.suggestedUsd == null || !Number.isFinite(a.suggestedUsd) || a.positionRaw == null || !/^[1-9][0-9]*$/.test(a.positionRaw)) return null;
+  const wholeUsdc = Math.round(a.suggestedUsd);
+  if (!(wholeUsdc >= 1)) return null;
+  const raw = BigInt(wholeUsdc) * 1_000_000n;
+  const position = BigInt(a.positionRaw);
+  if (position - raw < LEND_WITHDRAW_MIN_RAW) return { amountRaw: "all", approxAllRaw: a.positionRaw };
+  return { amountRaw: raw.toString() };
 }

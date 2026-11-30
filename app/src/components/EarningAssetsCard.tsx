@@ -13,8 +13,6 @@
  * position's sourced destination or the approved protocol app page — no URL, no
  * button (never invented).
  */
-import { withdrawReviewForPosition } from "../suggestions/lendExecution/lendReviewModels";
-import { LEND_WITHDRAW_ROW_LABEL } from "../state/approvedCopy";
 import { useId } from "react";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
@@ -57,12 +55,6 @@ interface Props {
   onManageOpen?: () => void;
   /** Step 17H.3 — the already-mounted completeness result (never recomputed here); drives per-row notes. */
   completeness?: PortfolioCompletenessResult | null;
-  /**
-   * In-app withdrawal. Given, a row an in-app withdrawal can reach (today: Kamino USDC lending held in
-   * the wallet's Kamino account) shows Withdraw in place of the Manage handoff, and opens the review
-   * here instead of sending the user to the protocol. Every other row is unchanged.
-   */
-  onWithdraw?: (p: WalletPosition) => void;
 }
 
 export default function EarningAssetsCard({
@@ -75,7 +67,6 @@ export default function EarningAssetsCard({
   subLabel = (p) => p.protocol,
   onManageOpen,
   completeness,
-  onWithdraw,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -158,9 +149,7 @@ export default function EarningAssetsCard({
                 // Mobile: the row itself opens the protocol page (the Manage
                 // column is hidden). Taps on an inner link/button (e.g. the
                 // asset's explorer link) keep their own behavior.
-                const withdraw = onWithdraw && withdrawReviewForPosition(p) != null ? () => onWithdraw(p) : null;
-                const tappable = isMobile && (!!manageUrl || withdraw != null);
-                const rowName = `${primary}${sub ? ` (${sub})` : ""}`;
+                const tappable = isMobile && !!manageUrl;
                 return (
                   <tr
                     key={p.id}
@@ -168,15 +157,14 @@ export default function EarningAssetsCard({
                     // Keyboard access: the Manage column is hidden on mobile, so the row itself
                     // must be reachable and activatable (Enter/Space) — not pointer-only.
                     tabIndex={tappable ? 0 : undefined}
-                    role={tappable ? (withdraw ? "button" : "link") : undefined}
-                    aria-label={tappable ? (withdraw ? `${LEND_WITHDRAW_ROW_LABEL} ${rowName}` : `Manage ${rowName} in a new tab`) : undefined}
+                    role={tappable ? "link" : undefined}
+                    aria-label={tappable ? `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab` : undefined}
                     onKeyDown={
                       tappable
                         ? (e) => {
                             if (e.key !== "Enter" && e.key !== " ") return;
                             if ((e.target as HTMLElement).closest("a,button")) return;
                             e.preventDefault();
-                            if (withdraw) { withdraw(); return; }
                             window.open(manageUrl, "_blank", "noopener,noreferrer");
                             onManageOpen?.();
                           }
@@ -186,7 +174,6 @@ export default function EarningAssetsCard({
                       tappable
                         ? (e) => {
                             if ((e.target as HTMLElement).closest("a,button")) return;
-                            if (withdraw) { withdraw(); return; }
                             window.open(manageUrl, "_blank", "noopener,noreferrer");
                             onManageOpen?.();
                           }
@@ -226,12 +213,7 @@ export default function EarningAssetsCard({
                       )}
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
-                      {withdraw ? (
-                        // Same control as Manage, without the external-link mark: this one stays in the app.
-                        <button type="button" className="portfolio-table__manage" onClick={withdraw} aria-label={`${LEND_WITHDRAW_ROW_LABEL} ${rowName}`}>
-                          {LEND_WITHDRAW_ROW_LABEL}
-                        </button>
-                      ) : manageUrl && (
+                      {manageUrl && (
                         <ManageHandoff
                           label="Manage"
                           href={manageUrl}
