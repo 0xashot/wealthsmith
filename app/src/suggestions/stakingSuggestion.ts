@@ -39,6 +39,15 @@ import { buildJupsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingJup
 import { buildBsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingBsolReadOnlyApproval";
 import { buildNativeStakingReviewCandidateDisplay } from "./solNativeStakingBaselineReadOnlyApproval";
 import type { ProtocolSelection, ReviewSafetyNote, ReviewMetric, SuggestionReviewDetails } from "./engineTypes";
+import {
+  NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
+  NATIVE_STAKING_MIN_SUGGESTION_SOL,
+  NATIVE_STAKING_RECORDED_APY,
+  isNativeStakingExecutionSuggestionEnabled,
+  nativeStakingApyPct,
+} from "./solNativeStakingExecutionApproval";
+import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT } from "./stakeExecution/nativeStakeVerification";
+import { stakeAmountLamportsFromSol } from "./stakeExecution/stakeReviewModels";
 
 /** Stable suggestion ID. */
 export const STAKING_SUGGESTION_ID = "staking_idle_sol";
@@ -90,6 +99,13 @@ export function deriveStakingSuggestion(
   const eligibleValueUsd = eligibleSol * solPrice;
   if (eligibleValueUsd < MIN_STAKING_SUGGESTION_USD) return null;
 
+  // NATIVE STAKING IS THE SUGGESTION (solNativeStakingExecutionApproval). Solana's minimum for one
+  // stake is 1 SOL, and below it there is no staking card at all — not this one, not a fallback.
+  const nativeEnabled = isNativeStakingExecutionSuggestionEnabled();
+  if (nativeEnabled && eligibleSol < NATIVE_STAKING_MIN_SUGGESTION_SOL) return null;
+  // The exact amount a stake would be built for: the eligible SOL, to four decimals, rounded DOWN.
+  const nativeStakeLamports = nativeEnabled ? stakeAmountLamportsFromSol(eligibleSol) : null;
+
   const guardrails: SuggestionGuardrail[] = [
     { code: "pricing_available", status: "passed" },
     { code: "buffer_protection", status: "passed" },
@@ -124,8 +140,56 @@ export function deriveStakingSuggestion(
   let apyIncomeChip: string | undefined;
   let focusedStakingMetrics: ReviewMetric[] | undefined;
   const eligibleSolText = Number(eligibleSol.toFixed(4)).toLocaleString("en-US", { maximumFractionDigits: 4 });
+  // What the card and the review state as the amount. For a native stake it is read back from the
+  // exact lamports, so the card, the review and the transaction can never disagree.
+  let stakeSolText = eligibleSolText;
+  let stakeExecution: EngineSuggestion["stakeExecution"];
+  let focusedAlternatives: SuggestionReviewDetails["focusedAlternatives"] | undefined;
 
-  if (isJitoSolBetaReadOnlyEnabled()) {
+  if (nativeStakeLamports != null) {
+    const stakeSol = Number(BigInt(nativeStakeLamports)) / 1_000_000_000;
+    const stakeValueUsd = stakeSol * solPrice;
+    stakeSolText = stakeSol.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    // A live APY from stake the wallet already holds with this validator, else the recorded one.
+    const held = inputs.positions.find((p) => p.type === "stake" && p.stake?.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT);
+    const apyPct = nativeStakingApyPct(held?.apy);
+    const apyText = apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    const annualIncomeUsd = stakeValueUsd * (apyPct / 100);
+    const stakeUsdText = `$${Math.round(stakeValueUsd).toLocaleString("en-US")}`;
+    protocolSelection = selectedProtocolSelection({
+      protocolId: NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
+      protocolName: NATIVE_STAKE_VALIDATOR_NAME,
+      strategyType: "staking",
+      evaluatedAt: new Date(generatedAt).toISOString(),
+      dataSources: [NATIVE_STAKING_RECORDED_APY.sourceName],
+    });
+    descriptionOverride = SUGGESTION_STAKING_SELECTED_DETAIL
+      .replace("{amount}", stakeSolText)
+      .replace("{protocol}", `${NATIVE_STAKE_VALIDATOR_NAME}’s validator`)
+      .replace("{apy}", apyText)
+      .replace("{reserve}", String(SOL_FEE_RESERVE));
+    apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
+    focusedStakingMetrics = [
+      { label: "Stake", value: `${stakeSolText} SOL`, kind: "count", subValue: stakeUsdText },
+      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", subValue: `${NATIVE_STAKING_RECORDED_APY.commissionPct}% commission` },
+      { label: "Estimated APY", value: `${apyText}%`, kind: "count" },
+      { label: "Estimated yearly rewards", value: `~$${Math.round(annualIncomeUsd).toLocaleString("en-US")}`, kind: "count" },
+      { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: "A new stake starts earning when the current epoch ends, within about 2 days." },
+      { label: "Unstake", value: "~2 days", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." },
+    ];
+    // Jito stays in the review as another way to stake — a link out, never the suggestion.
+    const jito = getJitoSolBetaMarketData();
+    focusedAlternatives = [{
+      name: "Jito",
+      note: `Liquid staking (${JITOSOL_BETA_LST_SYMBOL}) · ~${jito.apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}% APY`,
+      link: { label: "Open Jito", url: getJitoSolExternalStakingLink().url },
+    }];
+    safetyNotesOverride = [
+      { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
+      { kind: "informational", text: "You approve the stake in your own wallet." },
+    ];
+    stakeExecution = { amountLamports: nativeStakeLamports, apyPct };
+  } else if (isJitoSolBetaReadOnlyEnabled()) {
     const betaSelection = selectJitoSolReadOnlyBeta({
       assetSymbol: "SOL",
       eligibleAmountSol: eligibleSol,
@@ -210,6 +274,7 @@ export function deriveStakingSuggestion(
     ...(routeEvaluationDisplay ? { routeEvaluationDisplay } : {}),
     ...(externalLink ? { externalLink } : {}),
     ...(otherProtocolsToReview ? { otherProtocolsToReview } : {}),
+    ...(focusedAlternatives ? { focusedAlternatives } : {}),
     // 24J — a selected protocol with sourced APY drives the focused modal (description + a self-explanatory card set,
     // no ancillary sections). The full metric/protocol/route data stays on the object; the focused layout just hides it.
     ...(focusedStakingMetrics ? { focusedLayout: true } : {}),
@@ -254,7 +319,8 @@ export function deriveStakingSuggestion(
     },
     // Card action line: the token amount to stake (e.g. "Stake 12.4 SOL"), matching the JUP staking card.
     // The `amount`/USD value still drive the Review modal's Key metrics.
-    impactTextOverride: `Stake ${Number(eligibleSol.toFixed(4)).toLocaleString("en-US", { maximumFractionDigits: 4 })} SOL`,
+    impactTextOverride: `Stake ${stakeSolText} SOL`,
+    ...(stakeExecution ? { stakeExecution } : {}),
     // Token side of the review (no protocol chosen — that's a later step).
     from: { symbol: "SOL", bucket: "crypto" },
 

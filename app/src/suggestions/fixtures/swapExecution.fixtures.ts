@@ -2952,16 +2952,16 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
   })(), "wired through");
   add("SWTR-19: closing a review whose swap landed hides that suggestion and re-reads the wallet; one that was only sent re-reads without hiding", (() => {
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
-    const onClose = /if \(opened != null && progress != null\) \{[\s\S]{0,200}if \(progress === "landed"\) \{\s*const stamp = actionStampOf\(opened\.swapAction, opened\.lendReview\);\s*setActed\(\(prev\) => \(\{ \.\.\.prev, \[opened\.id\]: stamp \}\)\);\s*\}[\s\S]{0,200}requestWalletPortfolioRefresh\(\);\s*\}\s*setOpened\(null\);/.test(rail);
+    const onClose = /if \(opened != null && progress != null\) \{[\s\S]{0,200}if \(progress === "landed"\) \{\s*const stamp = actionStampOf\(opened\.swapAction, opened\.lendReview, opened\.stakeAction\);\s*setActed\(\(prev\) => \(\{ \.\.\.prev, \[opened\.id\]: stamp \}\)\);\s*\}[\s\S]{0,200}requestWalletPortfolioRefresh\(\);\s*\}\s*setOpened\(null\);/.test(rail);
     // Nothing sent → nothing hidden and no re-read: a declined or failed swap leaves the card.
     const onlyAfterSwap = /const progress = swapProgressRef\.current;\s*swapProgressRef\.current = null;/.test(rail);
     return onClose && onlyAfterSwap;
   })(), "hide + refresh on close");
   add("SWTR-20: the suggestion stays hidden only while the rail is still built from the read the swap was made from", (() => {
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
-    const filter = /rail\.cards\.filter\(\(c\) => acted\[c\.id\] == null \|\| actionStampOf\(rail\.swapActionById\?\.\[c\.id\], rail\.lendReviewById\?\.\[c\.id\]\) !== acted\[c\.id\]\)/.test(rail) &&
-      // A card's action is its swap or its Kamino deposit; both are stamped with the read they came from.
-      /return portfolioStampOf\(swapAction\) \|\| \(lendReview\?\.generatedAt \?\? ""\);/.test(rail);
+    const filter = /rail\.cards\.filter\(\(c\) => acted\[c\.id\] == null \|\| actionStampOf\(rail\.swapActionById\?\.\[c\.id\], rail\.lendReviewById\?\.\[c\.id\], rail\.stakeActionById\?\.\[c\.id\]\) !== acted\[c\.id\]\)/.test(rail) &&
+      // A card's action is its swap, its Kamino deposit or its native stake; each is stamped with the read it came from.
+      /return portfolioStampOf\(swapAction\) \|\| \(lendReview\?\.generatedAt \?\? stakeAction\?\.generatedAt \?\? ""\);/.test(rail);
     const stamp = /swapAction\?\.status === "ready" \? swapAction\.legs\.map\(\(l\) => l\.generatedAt\)\.join\("\|"\) : ""/.test(rail);
     // The stamp is the time of the portfolio read, not of a price tick.
     const fromRead = /generatedAt: new Date\(pricedAsOf \?\? Date\.now\(\)\)\.toISOString\(\)/.test(readSrc("src/suggestions/useRailSuggestions.ts"));

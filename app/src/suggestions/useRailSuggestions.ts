@@ -58,6 +58,7 @@ import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount,
 import { deriveDirectLendingExcessUsd, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
+import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
 import { LEND_CARD_REVIEW_LABEL } from "../state/approvedCopy";
 import type { StableYieldReviewPresentation } from "./yieldStrategyPlanPresentationTypes";
 import { CANONICAL_CONTRIBUTION_PRICE_SOURCE_ID } from "./contributionPricePolicy";
@@ -102,6 +103,12 @@ export interface RailSuggestionsData {
    * don't derive it.
    */
   lendReviewById?: Record<string, RailLendReview>;
+  /**
+   * The in-app native stake per card (today: the SOL staking card when it suggests the approved
+   * validator). A card with an entry keeps its own review, which then ends in Stake — for exactly this
+   * amount — instead of a link out. Absent for callers that don't derive it.
+   */
+  stakeActionById?: Record<string, RailStakeAction>;
   notice?: string;
   /** True when the engine produced at least one card. */
   available: boolean;
@@ -623,8 +630,13 @@ export function deriveRailSuggestions(args: {
   // Engine-owned review details, keyed by the SAME stable suggestion id the
   // cards use, so the rail can open the Review modal without re-running anything.
   const reviewDetailsById: Record<string, SuggestionReviewDetails> = {};
+  const stakeActionById: Record<string, RailStakeAction> = {};
   for (const s of engineResult.suggestions) {
     if (s.reviewDetails) reviewDetailsById[s.id] = s.reviewDetails;
+    // A suggestion the engine marked as an in-app native stake carries its exact amount to the review's footer.
+    if (s.stakeExecution && /^[1-9][0-9]*$/.test(s.stakeExecution.amountLamports)) {
+      stakeActionById[s.id] = { id: s.id, amountLamports: s.stakeExecution.amountLamports, apyText: stakeApyText(s.stakeExecution.apyPct), generatedAt: new Date(pricedAsOf ?? Date.now()).toISOString() };
+    }
   }
   // Step 22F (slice 5) — the dashboard allocation summary consumes the SAME shared canonical target as Rebalance/DCA
   // (real-wallet only). Percentages appear only for a usable target (full/degraded); every non-usable state
@@ -666,6 +678,7 @@ export function deriveRailSuggestions(args: {
     stableYieldReviewById: stableYield.reviewById,
     swapActionById,
     lendReviewById,
+    stakeActionById,
     notice: warningsToNotice(engineResult.warnings),
     available: cards.length > 0,
     directLendingSuppression,

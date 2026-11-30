@@ -55,7 +55,8 @@ import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
-import { STAKE_STATES, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
+import { STAKE_STATES, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
+import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
 import GlobalNav from "../components/GlobalNav";
 import PageHeader from "../components/PageHeader";
@@ -194,6 +195,8 @@ export default function SwapWalkthroughPage() {
   );
   const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
   const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
+  // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
+  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail() : null), [stakeState]);
   const [stakeOpen, setStakeOpen] = useState(true);
   const [stakeHostLog, setStakeHostLog] = useState<string[]>([]);
 
@@ -443,7 +446,21 @@ export default function SwapWalkthroughPage() {
         </header>}
       </main>
       <aside className="dashboard-page__rail">
-        {lendState?.rail && kaminoRail && lendSeam ? (
+        {stakeState?.rail && stakeRail && stakeSeam ? (
+          // The staking card's own review, opened by itself, with the stake as its footer. The LIVE
+          // branch (no `demo`): the stake seam is what keeps it away from a real wallet and a real route.
+          <StakeExecutionSeamContext.Provider value={stakeSeam}>
+           <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+            <RealWalletSuggestionsRail
+              rail={stakeRail}
+              railLabel="Suggestions"
+              autoOpenId={STAKING_SUGGESTION_ID}
+              onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            />
+            {eventsPanel}
+           </SwapFlowEventsContext.Provider>
+          </StakeExecutionSeamContext.Provider>
+        ) : lendState?.rail && kaminoRail && lendSeam ? (
           // The Rebalance review, opened by itself, with the withdrawal as its footer. The LIVE branch
           // (no `demo`): the lend seam is what keeps it away from a real wallet and a real route.
           <LendExecutionSeamContext.Provider value={lendSeam}>
@@ -510,7 +527,7 @@ export default function SwapWalkthroughPage() {
          </SwapFlowEventsContext.Provider>
         </LendExecutionSeamContext.Provider>
       )}
-      {stakeState && stakeSeam && stakeReview && stakeOpen && (
+      {stakeState && !stakeState.rail && stakeSeam && stakeReview && stakeOpen && (
         <StakeExecutionSeamContext.Provider value={stakeSeam}>
          <SwapFlowEventsContext.Provider value={recordFlowEvent}>
           <StakeReviewModal

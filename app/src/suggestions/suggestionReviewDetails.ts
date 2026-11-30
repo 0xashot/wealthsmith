@@ -268,6 +268,7 @@ export function buildReviewDetails(args: {
   externalLink?: SuggestionReviewDetails["externalLink"];
   /** Optional read-only "Other protocols to review" alternatives (Step 14L). */
   otherProtocolsToReview?: SuggestionReviewDetails["otherProtocolsToReview"];
+  focusedAlternatives?: SuggestionReviewDetails["focusedAlternatives"];
   /** Step 19C — extra review-only limitations appended after the standard ones (e.g. Trim transferability). */
   additionalLimitations?: SuggestionReviewDetails["limitations"];
   /** Step 24A.x — Position Optimization "Position details" modal layout (hides Key metrics + Guardrails). */
@@ -317,5 +318,6 @@ export function buildReviewDetails(args: {
     ...(args.routeEvaluationDisplay ? { routeEvaluation: args.routeEvaluationDisplay } : {}),
     ...(args.externalLink ? { externalLink: args.externalLink } : {}),
     ...(args.otherProtocolsToReview ? { otherProtocolsToReview: args.otherProtocolsToReview } : {}),
+    ...(args.focusedAlternatives && args.focusedAlternatives.length > 0 ? { focusedAlternatives: args.focusedAlternatives } : {}),
   };
 }

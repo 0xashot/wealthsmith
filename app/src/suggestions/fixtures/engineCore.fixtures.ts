@@ -1218,14 +1218,20 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
     const d = rd("staking");
     const labels = metricLabels("staking");
     const stake = d?.metrics.find((m) => m.label === "Stake");
-    const fee = d?.metrics.find((m) => m.label === "Direct Unstake Fee");
+    const unstake = d?.metrics.find((m) => m.label === "Unstake");
+    const validator = d?.metrics.find((m) => m.label === "Validator");
+    // Since 2026-11-30 the staking suggestion is native staking with Jupiter's validator: nothing is
+    // "received" (no token), the validator and its commission are named, and both timings are stated.
     const ok =
-      ["Stake", "Receive", "Current APY", "Estimated yearly rewards", "Direct Unstake", "Direct Unstake Fee"].every((l) => labels.includes(l)) &&
+      labels.join(",") === "Stake,Validator,Estimated APY,Estimated yearly rewards,Starts earning,Unstake" &&
       typeof stake?.subValue === "string" && stake!.subValue!.startsWith("$") &&
-      fee?.tooltip === "Applied to the unstaked amount" &&
+      validator?.value === "Jupiter" && validator?.subValue === "5% commission" &&
+      unstake?.value === "~2 days" && unstake?.tooltip === "Unstaking takes until the current epoch ends. There is no unstaking fee." &&
+      d?.summary.title === "Stake SOL on Jupiter" && d?.externalLink === undefined &&
+      (d?.focusedAlternatives ?? []).map((a) => a.name).join() === "Jito" &&
       d?.focusedLayout === true &&
       (d?.guardrailSummary.checked ?? []).includes("Protocol selection");
-    add("10A-D: staking modal → focused card set (Stake/Receive/APY/yearly rewards/unstake+fee), focusedLayout, protocol data preserved", ok, `labels=${labels.join(",")}`);
+    add("10A-D: staking modal → focused card set (Stake/Validator/APY/yearly rewards/starts earning/unstake), focusedLayout, Jito as the other option", ok, `labels=${labels.join(",")}`);
   }
   // 10A-E. Stable Yield details: liquid stable value, buffer-support note, protocol not evaluated.
   {
@@ -1702,8 +1708,8 @@ export function runTestingPageFixtureChecks(): FixtureCheck[] {
     const aligned = allocationFixture(15000, 62, 2);
     const run = runSuggestionEngine(inputsFor({ safetyBuffer: funded, allocation: aligned, positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
     const staking = run.suggestions.find((s) => s.category === "staking");
-    const ok = staking?.protocolSelection?.status === "selected" && staking?.protocolSelection?.selectedProtocolName === "Jito" && !JSON.stringify(run).includes(TESTING_PREVIEW_NOT_LIVE);
-    add("13H-AG: real wallet behavior remains unchanged", ok, `status=${staking?.protocolSelection?.status}`);
+    const ok = staking?.protocolSelection?.status === "selected" && staking?.protocolSelection?.selectedProtocolName === "Jupiter" && !JSON.stringify(run).includes(TESTING_PREVIEW_NOT_LIVE);
+    add("13H-AG: real wallet behavior is the live one (native staking with Jupiter), never the testing preview", ok, `status=${staking?.protocolSelection?.status}`);
   }
 
   // 13H-AH. No transaction/signature/swap path in any testing fixture.

@@ -547,6 +547,12 @@ export interface SuggestionReviewDetails {
    */
   otherProtocolsToReview?: ProtocolReviewCandidateDisplay[];
   /**
+   * Other ways to do the same thing, for a FOCUSED review (which hides the full "Other protocols to
+   * review" section): one line each, with a link out to the protocol's own page. Never selected,
+   * never executed here — e.g. Jito beside the in-app native stake.
+   */
+  focusedAlternatives?: Array<{ name: string; note: string; link: { label: string; url: string } }>;
+  /**
    * Optional READ-ONLY dynamic "Top protocol to review right now" (Step 14Y). A display of the
    * current Step 14W comparison leader — never an activation, never changes selectedProtocolId,
    * never the suggestion-engine Top Pick. Rendered only when the display gate is available; may
@@ -760,6 +766,12 @@ export interface EngineSuggestion {
    * Buffer."). Never freeform LLM text, never invented — the `amount`/`amount.label` still drive the Review modal.
    */
   impactTextOverride?: string;
+  /**
+   * Present only when this suggestion can be carried out in-app as a native SOL stake with the one
+   * approved validator: the exact amount (lamports) and the APY shown for it. The rail turns it into
+   * the review's Stake footer; nothing here builds or sends a transaction.
+   */
+  stakeExecution?: { amountLamports: string; apyPct: number | null };
   /**
    * True when the card asks the user to NOTICE something rather than to DO
    * something. `action_kind: "review_only"` does not capture this — every family

@@ -28,7 +28,7 @@ export function stakeApyText(apyPct: number | null | undefined): string | null {
 }
 
 export const STAKE_REVIEW_COPY = {
-  title: `Stake SOL with ${NATIVE_STAKE_VALIDATOR_NAME}`,
+  title: `Stake SOL on ${NATIVE_STAKE_VALIDATOR_NAME}`,
   description: `Stake SOL natively with ${NATIVE_STAKE_VALIDATOR_NAME}’s validator. Your SOL stays in a stake account that only your wallet controls.`,
   stakeFacts: ["Starts earning when the current epoch ends", "Unstaking takes until the end of an epoch — up to about 2 days"],
   unstakeFacts: ["No unstaking fee", "Unstaked SOL is withdrawn to your wallet in a second step"],
@@ -76,3 +76,9 @@ export function buildStakeWithdrawReview(opts: { id: string; accounts: readonly 
     accounts, apyText: null, solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.withdrawFacts,
   };
 }
+
+/**
+ * What the rail carries for a card whose review ends in an in-app stake: the exact amount, the APY
+ * shown for it, and the wallet read it came from (so an acted-on card stays hidden until a new read).
+ */
+export interface RailStakeAction { id: string; amountLamports: string; apyText: string | null; generatedAt: string }

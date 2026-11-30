@@ -19,6 +19,9 @@ import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT, decodeNativeSta
 import type { StakeFailureKey } from "../suggestions/stakeExecution/stakeFlow";
 import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
+import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
+import type { RailSuggestions } from "../suggestions/useRailSuggestions";
+import type { WalletPosition } from "../wallet/walletPosition";
 import {
   WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS, WALKTHROUGH_STAKES, WALKTHROUGH_STAKE_WALLET, WALKTHROUGH_STAKE_WITHDRAW, WALKTHROUGH_UNSTAKES,
   WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, type WalkthroughStakeTransaction,
@@ -64,6 +67,11 @@ export interface StakeWalkthroughState {
   walletConnected: boolean;
   /** As for Kamino: "ok" — the first attempt reopens the link; "declined" — the first is refused. Absent — no wallet known. */
   relink?: "ok" | "declined";
+  /**
+   * Show the suggestions rail of a wallet with idle SOL, with the staking card's own review open: the
+   * stake is that review's footer, for exactly the amount the card names.
+   */
+  rail?: boolean;
   /** FROZEN: the confirm step's state. Absent → the review itself. */
   preset?: (plan: StakeExecutionPlan) => StakeFlowPreset;
   /** LIVE: what the pretend server, wallet and chain answer. */
@@ -79,10 +87,17 @@ const S = WALKTHROUGH_STAKES[0];
 const byAccounts = (n: number) => WALKTHROUGH_UNSTAKES.find((t) => sameSet(t.stakeAccounts.map((a) => a.address), WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.slice(0, n).map((a) => a.address))) as WalkthroughStakeTransaction;
 const U1 = byAccounts(1), U3 = byAccounts(3);
 const W = WALKTHROUGH_STAKE_WITHDRAW;
-const REVIEW = "Stake: review", STEP = "Stake: confirm step", ENDS = "Stake: endings", UN = "Unstake", WD = "Withdraw", LIVE = "Live (pretend wallet)";
+const CARD = "Stake: from the suggestion card", REVIEW = "Stake: review", STEP = "Stake: confirm step", ENDS = "Stake: endings", UN = "Unstake", WD = "Withdraw", LIVE = "Live (pretend wallet)";
 const OK = { plan: "ok", wallet: "approve", chain: "confirmed" } as const;
 
+/** The stake the rail's card names: 60 SOL in the wallet, less the 0.1 SOL kept for wallet activity. */
+const R = WALKTHROUGH_STAKES.find((t) => t.amountLamports === "59900000000") as WalkthroughStakeTransaction;
+
 export const STAKE_STATES: StakeWalkthroughState[] = [
+  { key: "card", group: CARD, label: "Card → review → Stake", note: "A wallet with 60 idle SOL and a funded Safety Buffer. The card is the engine’s own; its review ends in Stake for exactly the amount it names, and lists Jito as another option with a link out. Press Stake, then Approve.", tx: R, walletConnected: true, rail: true, live: OK },
+  { key: "card-relink", group: CARD, label: "Card: after a refresh", note: "The same, signed in but with the wallet link gone. Stake is a normal button: pressing it reopens the link and carries on.", tx: R, walletConnected: false, relink: "ok", rail: true, live: OK },
+  { key: "card-decline", group: CARD, label: "Card: declined in wallet", note: "The pretend wallet declines the stake.", tx: R, walletConnected: true, rail: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+
   { key: "review", group: REVIEW, label: "Review", note: "The stake’s review, ending in Stake. In the app this footer sits under the suggestion’s own review.", tx: S, walletConnected: true },
   { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Stake.", tx: S, walletConnected: false },
   { key: "review-relink", group: REVIEW, label: "After a refresh", note: "Signed in, but the wallet link is gone. Stake is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: S, walletConnected: false, relink: "ok", live: OK },
@@ -138,6 +153,16 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
     return buildUnstakeReview({ id, accounts, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
   }
   return buildStakeWithdrawReview({ id, accounts: WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
+}
+
+/**
+ * The rail of a wallet with idle SOL and a funded Safety Buffer — built by the REAL pipeline, so the
+ * staking card, its amount and the stake it carries are what the engine produces, not a mock-up.
+ */
+export function buildStakeWalkthroughRail(): RailSuggestions {
+  const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc]);
 }
 
 /** The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */
