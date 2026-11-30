@@ -1547,7 +1547,7 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
     case "verification_failed":
       return {
         title: `${noun(kind)} Stopped`,
-        desc: `We couldn’t verify that the prepared transaction matched your ${lower(kind)} details, so we stopped before requesting wallet approval.`,
+        desc: `We couldn’t verify that the prepared transaction matched your ${lower(kind)} details, so we stopped before requesting wallet approval. Your funds haven’t moved.`,
       };
     case "expired":
       return { title: `Your ${noun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${lower(kind)} details to try again.` };

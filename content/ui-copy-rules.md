@@ -2458,7 +2458,7 @@ Ashot's wording, replacing "We Couldn’t Verify This Deposit":
 
 ```
 Title:  Deposit Stopped                     (withdrawal: Withdrawal Stopped)
-Body:   We couldn’t verify that the prepared transaction matched your deposit details, so we stopped before requesting wallet approval.
+Body:   We couldn’t verify that the prepared transaction matched your deposit details, so we stopped before requesting wallet approval. Your funds haven’t moved.
 Button: Close
 ```
 
