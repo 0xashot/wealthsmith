@@ -87,7 +87,12 @@ export const MOBY_MINT = "Cy1GS2FqefgaMbi45UunrUzin1rfEmTUYnomddzBpump";
  * walkthrough supplies its own pretend quotes.
  */
 export function buildTrimWalkthroughRail(tokens: "three" | "one" | "listed" | "frozen"): RailSuggestions {
-  const positions = tokens === "one"
+  return buildDemoContributionRail(DEMO_GOAL, trimWalkthroughPositions(tokens));
+}
+
+/** The sample wallet behind a Trim walkthrough rail — also what its dashboard view (`&dash=1`) draws. */
+export function trimWalkthroughPositions(tokens: "three" | "one" | "listed" | "frozen"): WalletPosition[] {
+  return tokens === "one"
     ? [sol(8000 / 150), usdc(5748), tail("e2e-bonk", "BONK", BONK_MINT, 2000 / 0.00003, 0.00003)]
     : tokens === "listed"
       // Two meme coins OUTSIDE the approved list that Jupiter has verified and tagged meme, beside
@@ -117,7 +122,6 @@ export function buildTrimWalkthroughRail(tokens: "three" | "one" | "listed" | "f
         tail("e2e-wif", "WIF", WIF_MINT, 800 / 3, 3),
         tail("e2e-moby", "MOBY", MOBY_MINT, 300 / 0.002, 0.002),
       ];
-  return buildDemoContributionRail(DEMO_GOAL, positions);
 }
 
 /**

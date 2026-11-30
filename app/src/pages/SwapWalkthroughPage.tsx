@@ -34,7 +34,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
 import ToastHost, { type ToastData } from "../components/ToastHost";
-import { END_TO_END_SCENARIOS, buildTrimWalkthroughRail, BONK_MINT, WIF_MINT, MOBY_MINT, PENGU_MINT, FARTCOIN_MINT } from "./endToEndTestingFixtures";
+import { END_TO_END_SCENARIOS, buildTrimWalkthroughRail, trimWalkthroughPositions, BONK_MINT, WIF_MINT, MOBY_MINT, PENGU_MINT, FARTCOIN_MINT } from "./endToEndTestingFixtures";
 import type { TrimFlowPreset } from "../components/trim/TrimFlowSection";
 import type { TrimResult } from "../suggestions/swapExecution/trimFlow";
 import { DEMO_OUTCOMES, DEMO_SIGNATURE } from "../suggestions/swapExecution/demoOutcomes";
@@ -55,6 +55,12 @@ import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { LEND_STATES, WALKTHROUGH_KAMINO_ROW, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import EarningAssetsCard from "../components/EarningAssetsCard";
 import { PORT_YIELD_CAPTION, PORT_YIELD_TITLE } from "../state/approvedCopy";
+import GlobalNav from "../components/GlobalNav";
+import PageHeader from "../components/PageHeader";
+import DashboardBody from "../components/DashboardBody";
+import { dashboardState } from "../state/dashboardState";
+import { DEMO_GOAL, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
+import { demoWalletPositions, DEMO_NET_CONTRIBUTIONS_USD } from "../state/demoWalletPositions";
 
 /** The live-simulation variants. Each runs the real (non-demo) flow against stand-ins. */
 const SIMULATIONS = [
@@ -144,7 +150,11 @@ export default function SwapWalkthroughPage() {
 
   // RECORDING VIEW (`&clean=1`): the same flows with none of this page's own text, test navigation or
   // debug lists on screen — only the suggestions rail and the review. For screen recordings.
-  const clean = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("clean");
+  // DASHBOARD VIEW (`&dash=1`): the recording view INSIDE the connected dashboard's own chrome — the
+  // real nav and the real four cards, drawn from the same sample wallet the rail was built from — so
+  // a still of a flow has the dashboard behind it. Sample data throughout; the nav's buttons do nothing.
+  const dash = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("dash");
+  const clean = dash || (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("clean"));
   const simKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sim");
   const simulation = SIMULATIONS.find((x) => x.key === simKey) ?? null;
 
@@ -230,6 +240,50 @@ export default function SwapWalkthroughPage() {
     return <p className="modal__intro">The e2e-crypto-heavy scenario is missing — it was renamed or removed.</p>;
   }
   const swapActions = Object.keys(rail.swapActionById ?? {}).length;
+
+  if (dash && simParts && seam) {
+    const s = dashboardState;
+    return (
+      <div className="app-shell">
+        <GlobalNav
+          mode="connected"
+          nav={s.global_nav}
+          wallet={s.wallet}
+          navLabel={s.accessibility.global_nav_label}
+          walletPillLabel={s.accessibility.wallet_pill_label}
+          askSmithAiLabel={s.global_nav.right_actions.ask_smith_ai.accessibility_label}
+          askAvailable
+          activePage="dashboard"
+          onRefreshPortfolio={() => {}}
+        />
+        <div className="dashboard">
+          <main className="dashboard__main">
+            <PageHeader header={{ ...s.page_header, description: undefined }} />
+            <DashboardBody
+              goal={DEMO_GOAL}
+              demo={{
+                positions: isTrimSim ? trimWalkthroughPositions(trimRailKind) : demoWalletPositions,
+                pricedAsOf: DEMO_PRICED_AS_OF,
+                // Below the sample wallet's value, so the still does not read as a loss.
+                netContributionsUsd: isTrimSim ? 14_000 : DEMO_NET_CONTRIBUTIONS_USD,
+                targetSummary: simParts.rail.targetSummary,
+              }}
+            />
+          </main>
+          <SwapExecutionSeamContext.Provider value={seam}>
+            <RealWalletSuggestionsRail
+              rail={simParts.rail}
+              railLabel={s.accessibility.right_rail_label}
+              autoOpenId={trimState != null ? trimCardId : undefined}
+              trimPreset={trimState?.preset}
+              onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
+            />
+          </SwapExecutionSeamContext.Provider>
+        </div>
+        <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+      </div>
+    );
+  }
 
   return (
     <div className="dashboard-page">
