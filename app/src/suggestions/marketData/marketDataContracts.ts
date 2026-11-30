@@ -10,16 +10,26 @@
  * The server never sends a "fresh" flag the app would have to trust, and a server that stopped
  * refreshing cannot keep an old number alive: it ages out here.
  *
- * WHAT IS IN IT TODAY (stage 1 — staking):
- *   network       how long a slot and an epoch last now (measured; wallet/epochTiming)
- *   nativeStaking the approved validator's realized staking rate and its commission
- *   liquidStaking JitoSOL's realized rate (shown as another way to stake)
- * Later stages add the Kamino USDC lending rate, the staking comparison and the vault rate — each as
- * one more nullable section, so an old app and a new server (or the reverse) keep working.
+ * WHAT IS IN IT TODAY:
+ *   network           how long a slot and an epoch last now (measured; wallet/epochTiming)
+ *   nativeStaking     the approved validator's realized staking rate and its commission
+ *   liquidStaking     JitoSOL's realized rate (shown as another way to stake)
+ *   kaminoUsdcLending the Kamino USDC reserve: its state, the rate it actually paid (measured on chain)
+ *                     and Kamino's published figure it is checked against — as the raw read the app's
+ *                     own capacity / availability / rate modules consume. It is dated by those modules
+ *                     (2 to 5 minute windows), not by the windows below.
+ * Later stages add the staking comparison and the vault rate — each as one more nullable section, so an
+ * old app and a new server (or the reverse) keep working.
+ *
+ * WHOSE CLOCK. `generatedAt` is the SERVER's time when the document was sent. The app dates every figure
+ * against that (plus the time since it arrived), never against the user's own clock — see
+ * marketDataStore. A wrong clock on the user's machine can therefore neither keep an old figure alive
+ * nor hide a fresh one.
  *
  * Pure: no fetch, no clock of its own, no RPC.
  */
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
+import type { KlendDirectUsdcRawRead, KlendRealizedRate } from "../klendDirectUsdcMarketData";
 
 export const MARKET_DATA_SCHEMA_VERSION = 1 as const;
 export const MARKET_DATA_PATH = "/api/market-data";
@@ -58,6 +68,8 @@ export interface MarketData {
   network: NetworkTimingFigure | null;
   nativeStaking: NativeStakingFigure | null;
   liquidStaking: { jitosol: LiquidStakingFigure | null };
+  /** One raw read of the Kamino USDC reserve, or null. Judged by klendDirectUsdcMarketData, not here. */
+  kaminoUsdcLending: KlendDirectUsdcRawRead | null;
 }
 
 /**
@@ -113,6 +125,69 @@ function readLiquidStaking(v: unknown, mint: string): LiquidStakingFigure | null
   return { mint, apyPct: v.apyPct, observedAt: v.observedAt };
 }
 
+const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 80;
+const digits = (v: unknown): v is string => typeof v === "string" && /^[0-9]{1,60}$/.test(v);
+const optDigits = (v: unknown): v is string | undefined => v === undefined || digits(v);
+const bool = (v: unknown): v is boolean => typeof v === "boolean";
+const numOrNull = (v: unknown): v is number | null => v === null || finite(v);
+
+function readRealizedRate(v: unknown): KlendRealizedRate | null | undefined {
+  if (v === null) return null;
+  if (!isObject(v)) return undefined;
+  const { supplyApyPct, publishedSupplyApyPct, windowSeconds, fromSlot, toSlot } = v;
+  if (![supplyApyPct, publishedSupplyApyPct, windowSeconds, fromSlot, toSlot].every(finite)) return undefined;
+  return { supplyApyPct: supplyApyPct as number, publishedSupplyApyPct: publishedSupplyApyPct as number, windowSeconds: windowSeconds as number, fromSlot: fromSlot as number, toSlot: toSlot as number };
+}
+
+/**
+ * The Kamino USDC raw read, checked FIELD BY FIELD and rebuilt from only the fields the app's modules
+ * read — nothing extra is carried through. Whether the read is the right reserve, fresh, and whether its
+ * measured rate agrees with the published one is decided by klendDirectUsdcMarketData; this only refuses
+ * a document that is not shaped like a read at all. A read whose rate part is malformed is refused whole
+ * rather than passed on as "a read with no rate field" — that would send it down the retired SDK path.
+ */
+export function readKaminoUsdcRawRead(v: unknown): KlendDirectUsdcRawRead | null {
+  if (!isObject(v)) return null;
+  const { identity: id, apy, slotDuration: sd, capacity: cap, availability: av } = v;
+  if (!isObject(id) || !isObject(apy) || !isObject(sd) || !isObject(cap) || !isObject(av)) return null;
+  if (![id.marketAddress, id.reserveAddress, id.liquidityMint, id.cTokenMint, id.klendProgramId, id.cluster].every(str)) return null;
+  const ratios = [apy.utilizationRatio, apy.supplyAprRatio, apy.supplyApyRatio, apy.borrowAprRatio, apy.borrowApyRatio, apy.protocolTakeRatePct, apy.referralFeeBps, apy.rewardApyPct];
+  if (!ratios.every(finite) || ![apy.rateCurveWellFormed, apy.supplierFarmBound, apy.rewardStreamsResolved].every(bool)) return null;
+  if (!numOrNull(sd.measuredMs) || !numOrNull(sd.observationSlot) || !bool(sd.windowsAgree)) return null;
+  if (!optDigits(cap.depositLimitRaw) || !optDigits(cap.totalSupplySf) || !optDigits(cap.totalAvailableAmountRaw) || !optDigits(cap.borrowedAmountSf)) return null;
+  const gates = [av.reserveStatus, av.reserveVersion, av.reserveEmergencyMode, av.blockCtokenUsage, av.marketEmergencyMode, av.marketPermissionedOps];
+  if (!gates.every(finite) || !str(av.marketPermissioningAuthority)) return null;
+  if (!(v.reserveSourceSlot === undefined || finite(v.reserveSourceSlot)) || !(v.marketSourceSlot === undefined || finite(v.marketSourceSlot))) return null;
+  if (!(v.observedAt === null || isoTime(v.observedAt)) || !finite(v.assetDecimals)) return null;
+  const realizedRate = readRealizedRate(v.realizedRate);
+  if (realizedRate === undefined) return null;
+  return {
+    identity: { marketAddress: id.marketAddress as string, reserveAddress: id.reserveAddress as string, liquidityMint: id.liquidityMint as string, cTokenMint: id.cTokenMint as string, klendProgramId: id.klendProgramId as string, cluster: id.cluster as string },
+    apy: {
+      utilizationRatio: apy.utilizationRatio as number, supplyAprRatio: apy.supplyAprRatio as number, supplyApyRatio: apy.supplyApyRatio as number,
+      borrowAprRatio: apy.borrowAprRatio as number, borrowApyRatio: apy.borrowApyRatio as number,
+      protocolTakeRatePct: apy.protocolTakeRatePct as number, referralFeeBps: apy.referralFeeBps as number, rateCurveWellFormed: apy.rateCurveWellFormed as boolean,
+      supplierFarmBound: apy.supplierFarmBound as boolean, rewardStreamsResolved: apy.rewardStreamsResolved as boolean, rewardApyPct: apy.rewardApyPct as number,
+    },
+    slotDuration: { measuredMs: sd.measuredMs as number | null, observationSlot: sd.observationSlot as number | null, windowsAgree: sd.windowsAgree as boolean },
+    capacity: {
+      depositLimitRaw: cap.depositLimitRaw as string | undefined, totalSupplySf: cap.totalSupplySf as string | undefined,
+      ...(cap.totalAvailableAmountRaw !== undefined ? { totalAvailableAmountRaw: cap.totalAvailableAmountRaw as string } : {}),
+      ...(cap.borrowedAmountSf !== undefined ? { borrowedAmountSf: cap.borrowedAmountSf as string } : {}),
+    },
+    availability: {
+      reserveStatus: av.reserveStatus as number, reserveVersion: av.reserveVersion as number, reserveEmergencyMode: av.reserveEmergencyMode as number, blockCtokenUsage: av.blockCtokenUsage as number,
+      marketEmergencyMode: av.marketEmergencyMode as number, marketPermissioningAuthority: av.marketPermissioningAuthority as string, marketPermissionedOps: av.marketPermissionedOps as number,
+    },
+    reserveSourceSlot: v.reserveSourceSlot as number | undefined,
+    marketSourceSlot: v.marketSourceSlot as number | undefined,
+    observedAt: v.observedAt as string | null,
+    assetDecimals: v.assetDecimals as number,
+    // ALWAYS present on a read that came from the server: the realized method, or no rate.
+    realizedRate,
+  };
+}
+
 /**
  * Read what the server sent. Each section stands alone: a missing or malformed one becomes `null` and
  * the others are kept. Only a response that is not this document at all returns `null` overall.
@@ -128,6 +203,7 @@ export function parseMarketData(raw: unknown): MarketData | null {
     network: readNetwork(raw.network),
     nativeStaking: readNativeStaking(raw.nativeStaking),
     liquidStaking: { jitosol: readLiquidStaking(liquid.jitosol, JITOSOL_MINT) },
+    kaminoUsdcLending: readKaminoUsdcRawRead(raw.kaminoUsdcLending),
   };
 }
 

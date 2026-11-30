@@ -6,7 +6,8 @@
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { fetchLstApys } from "../../wallet/lstApy";
-import type { MarketDataRpc } from "./marketDataService";
+import type { KaminoUsdcSource, MarketDataRpc } from "./marketDataService";
+import { fetchKaminoPublishedSupplyApyPct, readKaminoUsdcState } from "./kaminoUsdcReserveRead";
 
 export function createConnectionMarketDataRpc(connection: Connection): MarketDataRpc {
   return {
@@ -30,6 +31,16 @@ export function createConnectionMarketDataRpc(connection: Connection): MarketDat
       const apy = apys.get(mint);
       return typeof apy === "number" ? apy : null;
     },
+  };
+}
+
+/** The Kamino USDC reads, from SOLANA_RPC_URL and Kamino's public API. null when the environment has no RPC. */
+export function createKaminoUsdcSourceFromEnv(env: (key: string) => string | undefined, fetchImpl: typeof fetch = fetch, now: () => number = Date.now): KaminoUsdcSource | null {
+  const url = env("SOLANA_RPC_URL");
+  if (typeof url !== "string" || !/^https:\/\//.test(url)) return null;
+  return {
+    readState: () => readKaminoUsdcState(url, now),
+    publishedSupplyApyPct: () => fetchKaminoPublishedSupplyApyPct(fetchImpl),
   };
 }
 

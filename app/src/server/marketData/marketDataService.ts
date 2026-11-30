@@ -20,8 +20,19 @@
  *   liquidStaking  wallet/lstApy — the stake pool's last-epoch exchange-rate growth, the Portfolio's
  *                  own reader, so a card and a held position can never disagree.
  *
+ *   kaminoUsdcLending  kaminoUsdcReserveRead — the reserve's state plus the rate it ACTUALLY paid,
+ *                  measured between two reads a few minutes apart, with Kamino's published figure
+ *                  beside it as the check. Sampled every minute. It has NO last-known-good: the app's
+ *                  windows for it are 2 to 5 minutes, so a read that fails simply leaves the section
+ *                  empty until the next one succeeds. After a start there is no rate for the first
+ *                  three minutes (one sample is not a measurement); `startBackground` keeps it warm.
+ *
  * WHAT IS NEVER DONE. No figure is invented, defaulted or carried from a constant. A failed read keeps
  * the previous reading WITH ITS ORIGINAL TIME, so it ages out in the app instead of looking new.
+ *
+ * THE DOCUMENT'S CLOCK. `generatedAt` is the server's time at the moment the document is sent. The app
+ * dates every figure against it, so a user's wrong clock cannot make an old figure look fresh — or a
+ * fresh one look old, which with 2-minute windows would hide the card.
  */
 import { compoundedApyPct, measureEpochTiming, type EpochTiming, type EpochTimingRpc } from "../../wallet/epochTiming";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../../suggestions/stakeExecution/nativeStakeVerification";
@@ -29,6 +40,19 @@ import {
   JITOSOL_MINT, MARKET_DATA_SCHEMA_VERSION, STAKING_APY_SANITY_RANGE_PCT,
   type LiquidStakingFigure, type MarketData, type NativeStakingFigure, type NetworkTimingFigure,
 } from "../../suggestions/marketData/marketDataContracts";
+import type { KlendDirectUsdcRawRead } from "../../suggestions/klendDirectUsdcMarketData";
+import {
+  KAMINO_SAMPLE_INTERVAL_MS, keepSamples, pickBaselineSample, realizedRatesBetween, withRealizedRate,
+  type KaminoReserveSample, type KaminoUsdcStateRead,
+} from "./kaminoUsdcReserveRead";
+
+/** The two reads behind the Kamino USDC section. Backed by the real chain and Kamino's API in connectionMarketDataRpc. */
+export interface KaminoUsdcSource {
+  /** One read of the reserve, its market and its supplier farm; null when it cannot be read. */
+  readState(): Promise<KaminoUsdcStateRead | null>;
+  /** Kamino's own published supply APY for the reserve, in percent; null when unavailable. */
+  publishedSupplyApyPct(): Promise<number | null>;
+}
 
 /** The chain reads this needs. Backed by a real connection in connectionMarketDataRpc. */
 export interface MarketDataRpc extends EpochTimingRpc {
@@ -110,17 +134,31 @@ export async function readJitoSolStaking(rpc: MarketDataRpc, nowMs: number): Pro
 export interface MarketDataService {
   /** The current readings. null only when nothing could be read yet (or there is no RPC). */
   get(): Promise<MarketData | null>;
+  /**
+   * Keep sampling on a timer whether or not anyone is asking, so the Kamino rate (which needs two reads
+   * three minutes apart) is ready when the first person opens the app. Returns the function that stops it.
+   */
+  startBackground(): () => void;
 }
 
-export function createMarketDataService(deps: { rpc: MarketDataRpc | null; now?: () => number; refreshMs?: number; readTimeoutMs?: number }): MarketDataService {
+export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamino?: KaminoUsdcSource | null; now?: () => number; refreshMs?: number; readTimeoutMs?: number; kaminoIntervalMs?: number }): MarketDataService {
   const now = deps.now ?? Date.now;
   const refreshMs = deps.refreshMs ?? MARKET_DATA_REFRESH_MS;
   const readTimeoutMs = deps.readTimeoutMs ?? MARKET_DATA_READ_TIMEOUT_MS;
   const rpc = deps.rpc;
   const memo: CommissionMemo = { commissionPct: null, changedInEpoch: null };
-  let snapshot: MarketData | null = null;
+  type StakingReadings = Pick<MarketData, "network" | "nativeStaking" | "liquidStaking">;
+  let snapshot: StakingReadings | null = null;
   let lastAttemptAt = Number.NEGATIVE_INFINITY;
   let inFlight: Promise<void> | null = null;
+
+  // Kamino USDC: its own, faster cadence, and no last-known-good.
+  const kamino = deps.kamino ?? null;
+  const kaminoIntervalMs = deps.kaminoIntervalMs ?? KAMINO_SAMPLE_INTERVAL_MS;
+  let kaminoSamples: KaminoReserveSample[] = [];
+  let kaminoRaw: KlendDirectUsdcRawRead | null = null;
+  let kaminoAttemptAt = Number.NEGATIVE_INFINITY;
+  let kaminoInFlight: Promise<void> | null = null;
 
   const safely = async <T>(work: () => Promise<T | null>): Promise<T | null> => {
     try { return await timeBoxed(work(), readTimeoutMs); } catch { return null; }
@@ -139,30 +177,63 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; now?:
     ]);
     // A read that failed keeps the previous reading — with the time IT was read, never restamped.
     snapshot = {
-      schemaVersion: MARKET_DATA_SCHEMA_VERSION,
-      generatedAt: new Date(now()).toISOString(),
       network: network ?? previous?.network ?? null,
       nativeStaking: nativeStaking ?? previous?.nativeStaking ?? null,
       liquidStaking: { jitosol: jitosol ?? previous?.liquidStaking.jitosol ?? null },
     };
   };
 
+  const sampleKamino = async (source: KaminoUsdcSource): Promise<void> => {
+    const read = await safely(() => source.readState());
+    // A failed read leaves NOTHING: this section is only ever a fresh read. The samples are kept, so one
+    // missed minute does not restart the three-minute wait.
+    if (!read) { kaminoRaw = null; return; }
+    const baseline = pickBaselineSample(kaminoSamples, read.sample);
+    const measured = baseline ? realizedRatesBetween(baseline, read.sample) : null;
+    // The published figure is asked for only when there is a measurement to check against it.
+    const published = measured ? await safely(() => source.publishedSupplyApyPct()) : null;
+    kaminoRaw = withRealizedRate(read.raw, measured, published);
+    kaminoSamples = keepSamples(kaminoSamples, read.sample);
+  };
+
+  const get = async (): Promise<MarketData | null> => {
+    if (!rpc) return null;
+    if (now() - lastAttemptAt >= refreshMs && !inFlight) {
+      lastAttemptAt = now();
+      inFlight = refresh(rpc).catch(() => undefined).finally(() => { inFlight = null; });
+    }
+    if (kamino && now() - kaminoAttemptAt >= kaminoIntervalMs && !kaminoInFlight) {
+      kaminoAttemptAt = now();
+      kaminoInFlight = sampleKamino(kamino).catch(() => { kaminoRaw = null; }).finally(() => { kaminoInFlight = null; });
+    }
+    // The first request waits for the first reading; every later one is answered from memory. Nobody
+    // waits for the Kamino sample: it has no rate until its second read anyway.
+    if (!snapshot && inFlight) await inFlight;
+    if (!snapshot) return null;
+    return {
+      schemaVersion: MARKET_DATA_SCHEMA_VERSION,
+      // The server's clock NOW — what the app dates every figure against.
+      generatedAt: new Date(now()).toISOString(),
+      ...snapshot,
+      kaminoUsdcLending: kaminoRaw,
+    };
+  };
+
   return {
-    async get() {
-      if (!rpc) return null;
-      if (now() - lastAttemptAt >= refreshMs && !inFlight) {
-        lastAttemptAt = now();
-        inFlight = refresh(rpc).catch(() => undefined).finally(() => { inFlight = null; });
-      }
-      // The first request waits for the first reading; every later one is answered from memory.
-      if (!snapshot && inFlight) await inFlight;
-      return snapshot;
+    get,
+    startBackground() {
+      // Ticks several times per interval: a tick only starts a read that is DUE, so this costs nothing,
+      // and a timer that fires a few milliseconds early cannot make a sample wait a whole extra interval.
+      const timer = setInterval(() => { void get().catch(() => undefined); }, Math.max(1_000, Math.floor(Math.min(refreshMs, kaminoIntervalMs) / 6)));
+      (timer as { unref?: () => void }).unref?.();
+      void get().catch(() => undefined);
+      return () => clearInterval(timer);
     },
   };
 }
 
 /** GET /api/market-data. 200 with the readings, or 503 when there is nothing to give yet. */
-export function createMarketDataHandler(service: MarketDataService): () => Promise<{ status: 200; body: MarketData } | { status: 503; body: { error: "unavailable" } }> {
+export function createMarketDataHandler(service: Pick<MarketDataService, "get">): () => Promise<{ status: 200; body: MarketData } | { status: 503; body: { error: "unavailable" } }> {
   return async () => {
     let data: MarketData | null = null;
     try { data = await service.get(); } catch { data = null; }

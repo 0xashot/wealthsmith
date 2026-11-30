@@ -196,6 +196,8 @@ export async function runLiveMarketDataFixtureChecks(): Promise<FixtureCheck[]> 
     const rpc = rpcStub();
     const service = createMarketDataService({ rpc, now: () => clock });
     const first = await service.get();
+    /** The readings and the times they were read — everything but the document's own clock. */
+    const same = (a: MarketData | null, b: MarketData | null) => a !== null && b !== null && JSON.stringify({ ...a, generatedAt: "" }) === JSON.stringify({ ...b, generatedAt: "" });
     const readsAfterFirst = { ...rpc.calls };
     clock += 60_000;
     const second = await service.get();
@@ -235,9 +237,13 @@ export async function runLiveMarketDataFixtureChecks(): Promise<FixtureCheck[]> 
       near(first.network?.slotMs, 215.05, 0.01) && near((first.network?.epochSeconds ?? 0) / 3600, 25.8, 0.05) && first.network?.epoch === 1101 &&
       parseMarketData(JSON.parse(JSON.stringify(first))) !== null &&
       // Inside the interval nothing is read again.
-      second === first && JSON.stringify(readsAfterSecond) === JSON.stringify(readsAfterFirst) && MARKET_DATA_REFRESH_MS === 5 * 60_000 &&
+      // Same readings, same reading times — only the document's own clock (the server's time when sent) moves.
+      second !== null && same(second, first) && second.generatedAt === iso(NOW + 60_000) && first.generatedAt === iso(NOW) &&
+      JSON.stringify(readsAfterSecond) === JSON.stringify(readsAfterFirst) && MARKET_DATA_REFRESH_MS === 5 * 60_000 &&
       // Past it: answered immediately with what we had, re-read behind.
-      third === first && fourth !== null && fourth !== first && fourth.generatedAt === iso(clock) && (rpc.calls.getValidator ?? 0) === 2 &&
+      third !== null && same(third, first) && fourth !== null && !same(fourth, first) && fourth.nativeStaking?.observedAt === iso(clock) && fourth.generatedAt === iso(clock) && (rpc.calls.getValidator ?? 0) === 2 &&
+      // No Kamino source was supplied to this service: that section is simply empty.
+      first.kaminoUsdcLending === null &&
       // Failure: figures kept, original times kept — so the APP ages them out (40 hours > the 36-hour window).
       ok !== null && afterFailure !== null && afterFailure.generatedAt === iso(failClock) &&
       afterFailure.nativeStaking?.observedAt === iso(NOW) && afterFailure.network?.observedAt === iso(NOW) && afterFailure.liquidStaking.jitosol?.observedAt === iso(NOW) &&
@@ -268,9 +274,11 @@ export async function runLiveMarketDataFixtureChecks(): Promise<FixtureCheck[]> 
       unavailable === null && garbage === null && offline === null && badJson === null &&
       // The browser asks no protocol, analytics provider or chain for a rate, and stores nothing.
       !/https?:\/\//.test(client) && !/https?:\/\//.test(hook) && !/localStorage|sessionStorage|indexedDB/.test(client + hook) &&
-      // The hook re-checks age on every tick and returns nothing when switched off.
-      /setState\(\(prev\) => \(\{ data: next \?\? prev\.data, checkedAt: Date\.now\(\) \}\)\)/.test(hook) &&
-      /enabled && state\.data \? liveMarketFigures\(state\.data, state\.checkedAt\) : NO_LIVE_MARKET_FIGURES/.test(hook)
+      // The hook reads the shared store, dates figures in SERVER time, and subscribes to nothing when switched off.
+      /state\.data \? liveMarketFigures\(state\.data, state\.serverNowMs\) : NO_LIVE_MARKET_FIGURES/.test(hook) &&
+      /enabled \? marketDataStore\.subscribe : subscribeToNothing/.test(hook) && !/Date\.now\(\)/.test(hook) &&
+      // A failed poll keeps what we had while the clock moves on, so it ages out rather than lingering.
+      /data: next \?\? state\.data,/.test(code("suggestions/marketData/marketDataStore.ts"))
     ), "client");
   }
 

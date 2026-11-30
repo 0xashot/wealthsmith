@@ -25,7 +25,7 @@ import { createLendExecuteHandler } from "../lendExecution/lendExecutionHandler"
 import { createLendRpcFromEnv } from "../lendExecution/connectionLendRpc";
 import { createStakeExecuteHandler } from "../stakeExecution/stakeExecutionHandler";
 import { createMarketDataHandler, createMarketDataService } from "../marketData/marketDataService";
-import { createMarketDataRpcFromEnv } from "../marketData/connectionMarketDataRpc";
+import { createKaminoUsdcSourceFromEnv, createMarketDataRpcFromEnv } from "../marketData/connectionMarketDataRpc";
 import { createStakeRpcFromEnv } from "../stakeExecution/connectionStakeRpc";
 import { createConfirmationChecker } from "./confirmationStatus";
 import { createJupiterPriceSource } from "../swapQuote/jupiterPriceSource";
@@ -131,7 +131,11 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   const stakeHandler = createStakeExecuteHandler({ env, rpc: createStakeRpcFromEnv(env), now: opts.now, solUsdPrice });
   // LIVE MARKET FIGURES (staking rates, commission, epoch length). A read of public data: no wallet, no
   // transaction and so no kill switch. Read at most every few minutes and answered from memory.
-  const marketDataHandler = createMarketDataHandler(createMarketDataService({ rpc: createMarketDataRpcFromEnv(env), now: opts.now }));
+  const marketData = createMarketDataService({ rpc: createMarketDataRpcFromEnv(env), kamino: createKaminoUsdcSourceFromEnv(env, opts.fetchImpl, opts.now), now: opts.now });
+  const marketDataHandler = createMarketDataHandler(marketData);
+  // Keep sampling between requests, so the Kamino rate (two reads three minutes apart) is ready for the
+  // first visitor. Skipped under a supplied clock — that is a test driving time by hand.
+  if (!opts.now) marketData.startBackground();
   const checkConfirmation = createConfirmationChecker({ env, solUsdPrice });
   const limiter = new SwapRateLimiter();
 
@@ -170,12 +174,13 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       return;
     }
 
-    // Market figures: a READ, so GET, before the POST-only gate. The same for every caller, so it may be
-    // held briefly by the browser; the app judges each figure's age itself from the time it carries.
+    // Market figures: a READ, so GET, before the POST-only gate. Answered from memory; the app judges
+    // each figure's age itself, against the server time the document carries.
     if (req.method === "GET" && req.url?.startsWith("/api/market-data")) {
       void (async () => {
         const result = await marketDataHandler();
-        send(result.status, result.body, result.status === 200 ? { "cache-control": "public, max-age=60" } : {});
+        // Never cached: the document carries the server's clock, and the app dates every figure against it.
+        send(result.status, result.body);
       })();
       return;
     }

@@ -31,6 +31,9 @@ for (const { entry, out, label } of ENTRIES) {
     loader: { ".ts": "ts", ".tsx": "tsx" },
     resolveExtensions: [".ts", ".tsx", ".mjs", ".js"],
     logLevel: "error",
+    // The Kamino SDKs stay OUT of the bundle and are loaded from node_modules when first needed: one of
+    // their dependencies opens a .wasm file next to itself, which a single-file bundle does not carry.
+    external: ["@kamino-finance/klend-sdk", "@kamino-finance/farms-sdk"],
     // ESM output that still needs require() for a couple of transitive CJS deps — and __filename /
     // __dirname, which a native-bindings loader (pulled in by the stake-pool reader) reads at load time.
     banner: { js: "import{createRequire as ___cr}from'module';import{fileURLToPath as ___fu}from'url';const require=___cr(import.meta.url);const __filename=___fu(import.meta.url);const __dirname=___fu(new URL('.',import.meta.url));" },
