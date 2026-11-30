@@ -42,6 +42,10 @@ export default defineConfig({
     proxy: {
       "/api/swap-quote": { target: process.env.SWAP_QUOTE_DEV_TARGET ?? "http://localhost:8787", changeOrigin: true },
       "/api/swap-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
+      // The lending, staking and live-market-figures routes live on the same local process.
+      "/api/lend-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
+      "/api/stake-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
+      "/api/market-data": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
     },
   },
 });

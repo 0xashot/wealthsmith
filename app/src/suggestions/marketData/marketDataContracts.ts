@@ -1,0 +1,187 @@
+/**
+ * marketDataContracts — the ONE shape live market figures travel in, from our server to the app.
+ *
+ * THE RULE (Ashot, 2026-11-30): every market figure the app shows is live. No rate is written into the
+ * code and none is read from a file somebody refreshes by hand. A figure is READ by the server, carries
+ * when it was read, and is LEFT OUT when it cannot be read or has grown too old. There is no fallback
+ * number: an absent figure is `null`, and whatever needed it is not shown.
+ *
+ * WHO DECIDES FRESHNESS. The app does — from `observedAt` and the windows below, against its own clock.
+ * The server never sends a "fresh" flag the app would have to trust, and a server that stopped
+ * refreshing cannot keep an old number alive: it ages out here.
+ *
+ * WHAT IS IN IT TODAY (stage 1 — staking):
+ *   network       how long a slot and an epoch last now (measured; wallet/epochTiming)
+ *   nativeStaking the approved validator's realized staking rate and its commission
+ *   liquidStaking JitoSOL's realized rate (shown as another way to stake)
+ * Later stages add the Kamino USDC lending rate, the staking comparison and the vault rate — each as
+ * one more nullable section, so an old app and a new server (or the reverse) keep working.
+ *
+ * Pure: no fetch, no clock of its own, no RPC.
+ */
+import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
+
+export const MARKET_DATA_SCHEMA_VERSION = 1 as const;
+export const MARKET_DATA_PATH = "/api/market-data";
+export const JITOSOL_MINT = "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn";
+
+/** How long one epoch and one slot last, measured from the chain. */
+export interface NetworkTimingFigure {
+  slotMs: number;
+  epoch: number;
+  /** How long one whole epoch lasts at the measured pace. */
+  epochSeconds: number;
+  observedAt: string;
+}
+
+/** The approved validator: what its stakers earned, as a yearly rate, and what it keeps. */
+export interface NativeStakingFigure {
+  voteAccount: string;
+  /** Realized: the last completed epoch's reward to stakers, compounded over a year at the measured pace. */
+  apyPct: number;
+  commissionPct: number;
+  /** The completed epoch the reward was read from. */
+  rewardEpoch: number;
+  observedAt: string;
+}
+
+/** A liquid staking token's realized rate, read from its stake pool. */
+export interface LiquidStakingFigure {
+  mint: string;
+  apyPct: number;
+  observedAt: string;
+}
+
+export interface MarketData {
+  schemaVersion: typeof MARKET_DATA_SCHEMA_VERSION;
+  generatedAt: string;
+  network: NetworkTimingFigure | null;
+  nativeStaking: NativeStakingFigure | null;
+  liquidStaking: { jitosol: LiquidStakingFigure | null };
+}
+
+/**
+ * How old a figure may be and still be shown.
+ *
+ * - A staking rate is one reading per epoch (about a day), so it cannot change faster than that; 36 hours
+ *   lets one refresh cycle fail without the card vanishing, and no more.
+ * - The slot length moves slowly (windows from 10,000 to 2,000,000 slots agreed within 0.5% on
+ *   2026-11-30) and only feeds "about N" wording, so 6 hours.
+ */
+export const MARKET_DATA_MAX_AGE_MS = {
+  network: 6 * 60 * 60 * 1000,
+  nativeStaking: 36 * 60 * 60 * 1000,
+  liquidStaking: 36 * 60 * 60 * 1000,
+} as const;
+/** A reading stamped further in the future than this is a broken clock, not a fresh figure. */
+export const MARKET_DATA_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** A staking rate outside this is a fault in the reading, never a real rate: left out, not clamped. */
+export const STAKING_APY_SANITY_RANGE_PCT = { min: 0.5, max: 20 } as const;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isoTime = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
+const saneApy = (v: unknown): v is number => finite(v) && v >= STAKING_APY_SANITY_RANGE_PCT.min && v <= STAKING_APY_SANITY_RANGE_PCT.max;
+
+function readNetwork(v: unknown): NetworkTimingFigure | null {
+  if (!isObject(v)) return null;
+  const { slotMs, epoch, epochSeconds, observedAt } = v;
+  if (!finite(slotMs) || slotMs < 50 || slotMs > 2_000) return null;
+  if (!finite(epoch) || epoch < 0 || !Number.isInteger(epoch)) return null;
+  // An epoch between an hour and a week: anything else is a fault in the reading.
+  if (!finite(epochSeconds) || epochSeconds < 3_600 || epochSeconds > 7 * 86_400) return null;
+  if (!isoTime(observedAt)) return null;
+  return { slotMs, epoch, epochSeconds, observedAt };
+}
+
+function readNativeStaking(v: unknown): NativeStakingFigure | null {
+  if (!isObject(v)) return null;
+  const { voteAccount, apyPct, commissionPct, rewardEpoch, observedAt } = v;
+  // The figure is for the ONE approved validator. A rate for any other is not this card's rate.
+  if (voteAccount !== NATIVE_STAKE_VOTE_ACCOUNT) return null;
+  if (!saneApy(apyPct)) return null;
+  if (!finite(commissionPct) || commissionPct < 0 || commissionPct > 100) return null;
+  if (!finite(rewardEpoch) || rewardEpoch < 0 || !Number.isInteger(rewardEpoch)) return null;
+  if (!isoTime(observedAt)) return null;
+  return { voteAccount, apyPct, commissionPct, rewardEpoch, observedAt };
+}
+
+function readLiquidStaking(v: unknown, mint: string): LiquidStakingFigure | null {
+  if (!isObject(v)) return null;
+  if (v.mint !== mint || !saneApy(v.apyPct) || !isoTime(v.observedAt)) return null;
+  return { mint, apyPct: v.apyPct, observedAt: v.observedAt };
+}
+
+/**
+ * Read what the server sent. Each section stands alone: a missing or malformed one becomes `null` and
+ * the others are kept. Only a response that is not this document at all returns `null` overall.
+ */
+export function parseMarketData(raw: unknown): MarketData | null {
+  if (!isObject(raw)) return null;
+  if (raw.schemaVersion !== MARKET_DATA_SCHEMA_VERSION) return null;
+  if (!isoTime(raw.generatedAt)) return null;
+  const liquid = isObject(raw.liquidStaking) ? raw.liquidStaking : {};
+  return {
+    schemaVersion: MARKET_DATA_SCHEMA_VERSION,
+    generatedAt: raw.generatedAt,
+    network: readNetwork(raw.network),
+    nativeStaking: readNativeStaking(raw.nativeStaking),
+    liquidStaking: { jitosol: readLiquidStaking(liquid.jitosol, JITOSOL_MINT) },
+  };
+}
+
+/** Is a reading stamped `observedAt` still inside its window at `nowMs`? */
+export function withinMarketDataWindow(observedAt: string, maxAgeMs: number, nowMs: number): boolean {
+  const at = Date.parse(observedAt);
+  if (!Number.isFinite(at) || !Number.isFinite(nowMs)) return false;
+  const age = nowMs - at;
+  return age <= maxAgeMs && age >= -MARKET_DATA_MAX_CLOCK_SKEW_MS;
+}
+
+/** The figure if it may still be shown at `nowMs`, otherwise null. These are the only doors to a figure. */
+export function liveNetworkTiming(data: MarketData | null | undefined, nowMs: number): NetworkTimingFigure | null {
+  const f = data?.network ?? null;
+  return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.network, nowMs) ? f : null;
+}
+export function liveNativeStaking(data: MarketData | null | undefined, nowMs: number): NativeStakingFigure | null {
+  const f = data?.nativeStaking ?? null;
+  return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.nativeStaking, nowMs) ? f : null;
+}
+export function liveJitoSolStaking(data: MarketData | null | undefined, nowMs: number): LiquidStakingFigure | null {
+  const f = data?.liquidStaking.jitosol ?? null;
+  return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.liquidStaking, nowMs) ? f : null;
+}
+
+/**
+ * The figures that may be shown RIGHT NOW — each already checked against its age window at `checkedAt`.
+ * This is what the suggestion engine receives: it never sees a figure it would have to date itself, and
+ * it has no clock of its own (its `generatedAt` is the time prices were applied, not the time now).
+ */
+export interface LiveMarketFigures {
+  network: NetworkTimingFigure | null;
+  nativeStaking: NativeStakingFigure | null;
+  jitoSol: LiquidStakingFigure | null;
+}
+
+export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null };
+
+export function liveMarketFigures(data: MarketData | null | undefined, checkedAtMs: number): LiveMarketFigures {
+  return {
+    network: liveNetworkTiming(data, checkedAtMs),
+    nativeStaking: liveNativeStaking(data, checkedAtMs),
+    jitoSol: liveJitoSolStaking(data, checkedAtMs),
+  };
+}
+
+/**
+ * "about 1 day", "about 14 hours", "about 1.5 days" — how long an epoch lasts, in words a person plans
+ * by. Always "about": it is a measurement of a pace that drifts. null when unknown.
+ */
+export function epochLengthText(epochSeconds: number | null | undefined): string | null {
+  if (!finite(epochSeconds) || epochSeconds <= 0) return null;
+  const hours = epochSeconds / 3600;
+  if (hours < 20) { const h = Math.max(1, Math.round(hours)); return `about ${h} ${h === 1 ? "hour" : "hours"}`; }
+  const days = Math.round((hours / 24) * 2) / 2;
+  return `about ${days} ${days === 1 ? "day" : "days"}`;
+}

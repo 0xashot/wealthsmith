@@ -13,7 +13,7 @@ import {
   STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
   stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
 } from "../stakeExecution/stakeFlow";
-import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews } from "../stakeExecution/stakeReviewModels";
+import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
 import { nativeStakeAccountAction } from "../../wallet/nativeStakePositionAssessment";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
@@ -261,9 +261,12 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       kinds.map(stakeContinueLabel).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
       kinds.map(stakeCompleteTitle).join() === "Stake Complete,Unstake Started,Withdrawal Complete" &&
       stakeCompleteNote("stake", "Jupiter", "about 35 hours") === "Your SOL is staked with Jupiter’s validator. It starts earning in about 35 hours." &&
-      stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw within about 2 days." &&
+      stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw when the current epoch ends." &&
+      // No duration is written in anywhere: without a measured one, the copy names the event only.
+      stakeCompleteNote("stake", "Jupiter", null) === "Your SOL is staked with Jupiter’s validator. It starts earning when the current epoch ends." &&
+      !/\d\s*days?\b/.test(stakeUnstakeIntro(1) + stakeUnstakeIntro(3) + STAKE_REVIEW_COPY.stakeFacts.join(" ")) &&
       stakeVenueValue("stake", "Jupiter") === "Jupiter validator" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
-      stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "Within about 2 days" &&
+      stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "When the current epoch ends" &&
       /nothing|This unstakes your full stake/.test(stakeUnstakeIntro(1)) && /Choose which stake/.test(stakeUnstakeIntro(3)) &&
       stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
   })(), "copy");

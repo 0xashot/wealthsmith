@@ -59,6 +59,9 @@ import { deriveDirectLendingExcessUsd, deriveDirectLendingSuitability } from "./
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
+import type { LiveMarketFigures } from "./marketData/marketDataContracts";
+import { useMarketData } from "./marketData/useMarketData";
+import { DEMO_LIVE_MARKET_FIGURES } from "./marketData/demoMarketFigures";
 import { LEND_CARD_REVIEW_LABEL } from "../state/approvedCopy";
 import type { StableYieldReviewPresentation } from "./yieldStrategyPlanPresentationTypes";
 import { CANONICAL_CONTRIBUTION_PRICE_SOURCE_ID } from "./contributionPricePolicy";
@@ -282,6 +285,12 @@ export function deriveRailSuggestions(args: {
   marketConditionsCacheInput?: unknown | null;
   marketConditionsCacheState?: MarketConditionsCacheState;
   targetGeneratedAt?: number;
+  /**
+   * Live market figures (staking rates, commission, epoch length), read by our server and already
+   * checked for age by the hook that loaded them. The pure rail never fetches. Real-wallet with none
+   * supplied → no card that needs a rate. Demo with none supplied uses Demo's own sample figures.
+   */
+  liveMarket?: LiveMarketFigures | null;
 }): RailSuggestionsData {
   const { positions, pricedAsOf, goal, klendMarketSnapshot, directLendingExcessUsd, directLendingSuitability } = args;
   const dataMode = args.dataMode ?? "real_wallet";
@@ -524,6 +533,7 @@ export function deriveRailSuggestions(args: {
       value: { totalUsd: value.totalUsd, anyUnpriced: value.anyUnpriced },
       safetyBuffer: buffer,
       allocation: allocationInput,
+      liveMarket: args.liveMarket ?? (dataMode === "demo_fixture" ? DEMO_LIVE_MARKET_FIGURES : null),
     }),
     pricedAsOf ?? 0,
     contributionCandidate,
@@ -714,6 +724,9 @@ export function useRailSuggestions(args: {
   // never calls CoinMarketCap and holds no key). The parsed artifact + state feed the pure rail, which derives the
   // ONE shared target context. Nothing consumes it yet, so no user-facing behavior changes.
   const marketCache = useMarketConditionsCache();
+  // Live market figures from our server (staking rates, commission, epoch length). Only figures still
+  // inside their age window come back; with none, the cards that need one are simply not produced.
+  const liveMarket = useMarketData();
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
   // read it yet — nothing consumes the canonical target in Slice 2, so it is intentionally not lifted to the page.
   const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
@@ -725,6 +738,7 @@ export function useRailSuggestions(args: {
     marketConditionsCacheInput: marketCache.cacheInput,
     marketConditionsCacheState: marketCache.cacheState,
     targetGeneratedAt: pricedAsOf ?? undefined,
+    liveMarket,
   });
 
   const signature = JSON.stringify({

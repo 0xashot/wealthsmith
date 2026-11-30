@@ -86,6 +86,7 @@ import type { SavedGoal } from "../../types/goal";
 import type { EngineSuggestion } from "../engineTypes";
 
 import { buildSuggestionEngineInputs } from "../engineInputAdapter";
+import { DEMO_LIVE_MARKET_FIGURES } from "../marketData/demoMarketFigures";
 
 import { runSuggestionEngine as runSuggestionEngineRaw } from "../engine";
 
@@ -767,6 +768,10 @@ export function inputsFor({
     value: { totalUsd, anyUnpriced },
     safetyBuffer,
     allocation,
+    // The engine holds no market figure of its own: a staking card exists only when a live rate is
+    // supplied. The harness supplies sample figures the way the server supplies real ones; the suites
+    // that check "no live rate → no card" pass their own (nativeStakeSuggestion.fixtures, LMD-*).
+    liveMarket: DEMO_LIVE_MARKET_FIGURES,
   });
 }
 

@@ -42,10 +42,10 @@ import type { ProtocolSelection, ReviewSafetyNote, ReviewMetric, SuggestionRevie
 import {
   NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
   NATIVE_STAKING_MIN_SUGGESTION_SOL,
-  NATIVE_STAKING_RECORDED_APY,
+  NATIVE_STAKING_RATE_SOURCE_NAME,
   isNativeStakingExecutionSuggestionEnabled,
-  nativeStakingApyPct,
 } from "./solNativeStakingExecutionApproval";
+import { STAKING_APY_SANITY_RANGE_PCT, epochLengthText } from "./marketData/marketDataContracts";
 import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT } from "./stakeExecution/nativeStakeVerification";
 import { stakeAmountLamportsFromSol } from "./stakeExecution/stakeReviewModels";
 
@@ -150,9 +150,18 @@ export function deriveStakingSuggestion(
     const stakeSol = Number(BigInt(nativeStakeLamports)) / 1_000_000_000;
     const stakeValueUsd = stakeSol * solPrice;
     stakeSolText = stakeSol.toLocaleString("en-US", { maximumFractionDigits: 4 });
-    // A live APY from stake the wallet already holds with this validator, else the recorded one.
+    // LIVE FIGURES ONLY. The rate is the validator's realized rate as our server read it from the chain.
+    // A wallet that already holds stake with this validator carries the same reading on that position,
+    // which stands in when the server's is absent. With neither there is NO staking card — never a
+    // recorded or assumed rate.
+    const live = inputs.liveMarket ?? null;
     const held = inputs.positions.find((p) => p.type === "stake" && p.stake?.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT);
-    const apyPct = nativeStakingApyPct(held?.apy);
+    const heldApyPct = typeof held?.apy === "number" && Number.isFinite(held.apy) && held.apy >= STAKING_APY_SANITY_RANGE_PCT.min && held.apy <= STAKING_APY_SANITY_RANGE_PCT.max ? held.apy : null;
+    const apyPct = live?.nativeStaking?.apyPct ?? heldApyPct;
+    if (apyPct == null) return null;
+    const commissionPct = live?.nativeStaking?.commissionPct ?? null;
+    // "about 1 day" — how long an epoch lasts now, measured. Unknown → the wording carries no duration.
+    const epochAbout = epochLengthText(live?.network?.epochSeconds);
     const apyText = apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 });
     const annualIncomeUsd = stakeValueUsd * (apyPct / 100);
     const stakeUsdText = `$${Math.round(stakeValueUsd).toLocaleString("en-US")}`;
@@ -161,7 +170,7 @@ export function deriveStakingSuggestion(
       protocolName: NATIVE_STAKE_VALIDATOR_NAME,
       strategyType: "staking",
       evaluatedAt: new Date(generatedAt).toISOString(),
-      dataSources: [NATIVE_STAKING_RECORDED_APY.sourceName],
+      dataSources: [NATIVE_STAKING_RATE_SOURCE_NAME],
     });
     descriptionOverride = SUGGESTION_STAKING_SELECTED_DETAIL
       .replace("{amount}", stakeSolText)
@@ -171,17 +180,18 @@ export function deriveStakingSuggestion(
     apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
     focusedStakingMetrics = [
       { label: "Stake", value: `${stakeSolText} SOL`, kind: "count", subValue: stakeUsdText },
-      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", subValue: `${NATIVE_STAKING_RECORDED_APY.commissionPct}% commission` },
+      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: `${commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })}% commission` } : {}) },
       { label: "Estimated APY", value: `${apyText}%`, kind: "count" },
       { label: "Estimated yearly rewards", value: `~$${Math.round(annualIncomeUsd).toLocaleString("en-US")}`, kind: "count" },
-      { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: "A new stake starts earning when the current epoch ends, within about 2 days." },
-      { label: "Unstake", value: "~2 days", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." },
+      { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." },
+      { label: "Unstake", value: epochAbout ? epochAbout.replace(/^about /, "~") : "Next epoch", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." },
     ];
-    // Jito stays in the review as another way to stake — a link out, never the suggestion.
-    const jito = getJitoSolBetaMarketData();
+    // Jito stays in the review as another way to stake — a link out, never the suggestion. Its rate is
+    // shown only when it is live; otherwise the line carries no rate.
+    const jitoApyPct = live?.jitoSol?.apyPct ?? null;
     focusedAlternatives = [{
       name: "Jito",
-      note: `Liquid staking (${JITOSOL_BETA_LST_SYMBOL}) · ~${jito.apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}% APY`,
+      note: `Liquid staking (${JITOSOL_BETA_LST_SYMBOL})${jitoApyPct != null ? ` · ~${jitoApyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}% APY` : ""}`,
       link: { label: "Open Jito", url: getJitoSolExternalStakingLink().url },
     }];
     safetyNotesOverride = [
@@ -230,8 +240,12 @@ export function deriveStakingSuggestion(
       ];
       // Estimated income from the selected protocol's sourced market data (real numbers; never a promised return).
       // Drives the card body, the "+$X/year (Y% APY)" chip, and the focused modal card set.
+      // ROLLBACK PATH (the Jito read-only recommendation, off while native staking is the suggestion).
+      // Its rate is the live JitoSOL reading whenever one is supplied; the figures in
+      // getJitoSolBetaMarketData are the recorded ones this path was approved with and must be replaced
+      // by live readings before this path is ever switched back on.
       const md = getJitoSolBetaMarketData();
-      const jitoApyPct = md.apyPct;
+      const jitoApyPct = inputs.liveMarket?.jitoSol?.apyPct ?? md.apyPct;
       const apyText = jitoApyPct.toLocaleString("en-US", { maximumFractionDigits: 2 });
       const annualIncomeUsd = eligibleValueUsd * (jitoApyPct / 100);
       const stakeUsdText = `$${Math.round(eligibleValueUsd).toLocaleString("en-US")}`;

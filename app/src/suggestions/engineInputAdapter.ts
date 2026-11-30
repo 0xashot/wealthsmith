@@ -17,6 +17,7 @@
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SafetyBuffer, ValueBreakdown } from "../wallet/walletSummary";
 import type { SavedGoal } from "../types/goal";
+import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import type {
   SuggestionEngineInputs,
   SafetyBufferInputs,
@@ -39,6 +40,8 @@ export interface EngineAdapterArgs {
   safetyBuffer: SafetyBuffer | null;
   /** Bucket-level allocation snapshot when already available (later steps). */
   allocation?: AllocationInputs | null;
+  /** Live market figures, already checked for age (see SuggestionEngineInputs.liveMarket). */
+  liveMarket?: LiveMarketFigures | null;
 }
 
 /** Empty string / undefined → null (SavedGoal option IDs are non-empty strings). */
@@ -52,7 +55,7 @@ function usdOrNull(v: number | null | undefined): number | null {
 }
 
 export function buildSuggestionEngineInputs(args: EngineAdapterArgs): SuggestionEngineInputs {
-  const { positions, pricedAsOf, savedGoal, value, safetyBuffer, allocation } = args;
+  const { positions, pricedAsOf, savedGoal, value, safetyBuffer, allocation, liveMarket } = args;
 
   const riskTolerance = idOrNull(savedGoal?.risk_tolerance);
   const monthlyExpenses = usdOrNull(savedGoal?.expenses_monthly);
@@ -77,6 +80,7 @@ export function buildSuggestionEngineInputs(args: EngineAdapterArgs): Suggestion
     },
     safetyBuffer: safetyBufferInputs,
     allocation: allocation ?? null,
+    ...(liveMarket ? { liveMarket } : {}),
     goal: {
       riskTolerance,
       monthlyExpenses,

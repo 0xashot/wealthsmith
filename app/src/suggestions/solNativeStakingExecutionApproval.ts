@@ -35,18 +35,14 @@ export const NATIVE_STAKING_EXECUTION_PROTOCOL_ID = "jupiter_native_stake" as co
 export const NATIVE_STAKING_MIN_SUGGESTION_SOL = Number(NATIVE_STAKE_MIN_DELEGATION_LAMPORTS) / 1_000_000_000;
 
 /**
- * The validator's APY as RECORDED, with its source and date — the same standing as the recorded
- * JitoSOL figure it replaces on the card. It is an estimate of a variable rate and is always shown as
- * one. A wallet that already holds stake with this validator carries a live figure on that position,
- * which is preferred when present.
+ * THE VALIDATOR'S RATE IS LIVE. This file holds no APY and no commission. Both are read from the chain
+ * by our server (server/marketData) — what the validator's stakers earned in the last completed epoch,
+ * compounded over a year at the measured pace — and reach the card through the engine's `liveMarket`
+ * input. When there is no live reading there is no staking card. A recorded figure stood here for a few
+ * hours on 2026-11-30 (4.82%, from Stakewiz); Ashot's rule the same day: "we need live market data for
+ * everything".
  */
-export const NATIVE_STAKING_RECORDED_APY = {
-  apyPct: 4.82,
-  commissionPct: 5,
-  sourceName: "Stakewiz — Jupiter validator (apy_estimate)",
-  sourceUrl: `https://api.stakewiz.com/validator/${NATIVE_STAKE_VOTE_ACCOUNT}`,
-  recordedAt: "2026-11-30",
-} as const;
+export const NATIVE_STAKING_RATE_SOURCE_NAME = "Solana mainnet — rewards paid to the validator’s stakers (read by WealthSmith)";
 
 export const NATIVE_STAKING_EXECUTION_APPROVAL = {
   protocolId: NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
@@ -92,12 +88,3 @@ export function withNativeStakingSuggestion<T>(enabled: boolean, run: () => T): 
   return out;
 }
 
-/**
- * The APY to show for the validator: a live figure from a position the wallet already holds with it
- * (when it is a sane positive rate), otherwise the recorded one.
- */
-export function nativeStakingApyPct(livePositionApyPct?: number | null): number {
-  return typeof livePositionApyPct === "number" && Number.isFinite(livePositionApyPct) && livePositionApyPct > 0 && livePositionApyPct < 20
-    ? livePositionApyPct
-    : NATIVE_STAKING_RECORDED_APY.apyPct;
-}

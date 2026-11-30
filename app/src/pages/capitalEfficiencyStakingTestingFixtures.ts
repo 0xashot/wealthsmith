@@ -16,6 +16,7 @@ import { deriveStakingSuggestion } from "../suggestions/stakingSuggestion";
 import { deriveJupStakingSuggestion } from "../suggestions/jupStakingSuggestion";
 import { JUP_MINT } from "../suggestions/productAssetOwnership";
 import type { EngineSuggestion } from "../suggestions/engineTypes";
+import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
 
 const GEN = 1_700_000_000_000;
 
@@ -70,6 +71,9 @@ function inputs(positions: WalletPosition[], totalUsd: number) {
     pricedAsOf: GEN,
     value: { totalUsd, anyUnpriced: false },
     safetyBuffer: fundedBuffer(),
+    // A review surface, never a connected wallet: sample market figures, like Demo. A real wallet's
+    // figures come only from useMarketData.
+    liveMarket: DEMO_LIVE_MARKET_FIGURES,
   });
 }
 

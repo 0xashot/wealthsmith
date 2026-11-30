@@ -19,6 +19,7 @@
  */
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SafetyBuffer } from "../wallet/walletSummary";
+import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 
 /**
  * Safety Buffer inputs — ALREADY DERIVED before the engine runs, by the
@@ -106,4 +107,11 @@ export interface SuggestionEngineInputs {
   goal: GoalInputs;
 
   dataQuality: EngineDataQuality;
+
+  /**
+   * Live market figures (staking rates, commission, epoch length) already checked for age by whoever
+   * supplied them. Absent or null → no live figure: a card that needs one is not produced. The engine
+   * holds no rate of its own to fall back on.
+   */
+  liveMarket?: LiveMarketFigures | null;
 }

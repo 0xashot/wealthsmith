@@ -1606,8 +1606,8 @@ export const STAKE_APY_LABEL = "Estimated APY";
 export const STAKE_STARTS_EARNING_LABEL = "Starts earning";
 /** When an unstake finishes cooling down: at the end of the current epoch. */
 export const STAKE_READY_TO_WITHDRAW_LABEL = "Ready to withdraw";
-/** `about` is "about 35 hours" / "less than an hour"; without an estimate, the longest it can take. */
-export const stakeEpochValue = (about: string | null): string => (about ? `In ${about}` : "Within about 2 days");
+/** `about` is "about 13 hours" / "less than an hour", measured. Without a measurement the line names the event and no duration. */
+export const stakeEpochValue = (about: string | null): string => (about ? `In ${about}` : "When the current epoch ends");
 export const STAKE_ACCOUNTS_LABEL = "Stake accounts";
 /** The stake account's rent-exempt reserve: locked on top of the stake, returned on withdrawal. */
 export const STAKE_RENT_LABEL = "Stake account rent";
@@ -1618,8 +1618,8 @@ export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana
 export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake Complete" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
 export const stakeCompleteLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You staked" : kind === "unstake" ? "You’re unstaking" : "You withdrew");
 export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about: string | null): string {
-  if (kind === "stake") return `Your SOL is staked with ${validator}’s validator. It starts earning ${about ? `in ${about}` : "within about 2 days"}.`;
-  if (kind === "unstake") return `Your SOL will be ready to withdraw ${about ? `in ${about}` : "within about 2 days"}.`;
+  if (kind === "stake") return `Your SOL is staked with ${validator}’s validator. It starts earning ${about ? `in ${about}` : "when the current epoch ends"}.`;
+  if (kind === "unstake") return `Your SOL will be ready to withdraw ${about ? `in ${about}` : "when the current epoch ends"}.`;
   return "The SOL is back in your wallet.";
 }
 
@@ -1693,8 +1693,8 @@ export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";
 /** `count` — how many stake accounts can be unstaked. With one there is nothing to choose. */
 export const stakeUnstakeIntro = (count: number): string =>
   count === 1
-    ? "This unstakes your full stake. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw — within about 2 days."
-    : "Choose which stake to unstake. Each one is unstaked in full. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw — within about 2 days.";
+    ? "This unstakes your full stake. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw."
+    : "Choose which stake to unstake. Each one is unstaked in full. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw.";
 export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
 export const STAKE_SELECT_LEGEND = "Stake to unstake";
 /** One transaction holds at most this many; the rest can be unstaked right after. */

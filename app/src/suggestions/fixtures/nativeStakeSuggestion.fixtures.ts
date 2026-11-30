@@ -6,7 +6,8 @@
  *   2. no staking card below Solana's 1 SOL minimum — and no fallback to another protocol;
  *   3. the rail hands the review an in-app stake for exactly the card's amount, in place of a link out;
  *   4. Jito stays in the review as another option, with a link out, and is never the suggestion;
- *   5. rollback: switched off, the suggestion is the Jito read-only recommendation, untouched.
+ *   5. rollback: switched off, the suggestion is the Jito read-only recommendation, untouched;
+ *   6. every market figure on it is LIVE — and with no live rate there is no staking card.
  *
  * The suites written while the suggestion was Jito run against the rollback setting (see `jitoEra` in
  * suggestionEngine.fixtures.ts); this is the live one.
@@ -15,10 +16,11 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { deriveStakingSuggestion, STAKING_SUGGESTION_ID } from "../stakingSuggestion";
 import {
-  NATIVE_STAKING_EXECUTION_APPROVAL, NATIVE_STAKING_MIN_SUGGESTION_SOL, NATIVE_STAKING_RECORDED_APY, SOL_NATIVE_STAKING_EXECUTION_ENABLES_TRANSACTIONS,
+  NATIVE_STAKING_EXECUTION_APPROVAL, NATIVE_STAKING_MIN_SUGGESTION_SOL, NATIVE_STAKING_RATE_SOURCE_NAME, SOL_NATIVE_STAKING_EXECUTION_ENABLES_TRANSACTIONS,
   SOL_NATIVE_STAKING_EXECUTION_REPLACES_JITO_AS_SUGGESTION, SOL_NATIVE_STAKING_EXECUTION_REQUIRES_USER_WALLET_SIGNATURE, SOL_NATIVE_STAKING_EXECUTION_SHIPS_UNSTAKE_WITH_STAKE,
-  SOL_NATIVE_STAKING_EXECUTION_SUGGESTION_ENABLED, isNativeStakingExecutionSuggestionEnabled, nativeStakingApyPct, withNativeStakingSuggestion,
+  SOL_NATIVE_STAKING_EXECUTION_SUGGESTION_ENABLED, isNativeStakingExecutionSuggestionEnabled, withNativeStakingSuggestion,
 } from "../solNativeStakingExecutionApproval";
+import { JITOSOL_MINT, type LiveMarketFigures } from "../marketData/marketDataContracts";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { JUPITER_NATIVE_STAKE_VOTE_ACCOUNT } from "../nativeValidatorMarketData";
 import { buildDemoContributionRail, DEMO_GOAL } from "../demoContributionScenario";
@@ -29,8 +31,16 @@ import type { FixtureCheck } from "./fixtureCheck";
 
 const funded = bufferFixture(5000, 1000, 3);
 const aligned = allocationFixture(15000, 62, 2);
-const stakingFor = (sol: number, extra: WalletPosition[] = []) =>
-  deriveStakingSuggestion(inputsFor({ safetyBuffer: funded, allocation: aligned, positions: [solPosition(sol), ...extra] }), FIXTURE_GENERATED_AT);
+/** Live figures as the server read them on 2026-11-30 — already checked for age by whoever supplies them. */
+const AT = "2026-11-30T17:00:00.000Z";
+const LIVE: LiveMarketFigures = {
+  network: { slotMs: 214.6, epoch: 1101, epochSeconds: 92_700, observedAt: AT },
+  nativeStaking: { voteAccount: NATIVE_STAKE_VOTE_ACCOUNT, apyPct: 4.82, commissionPct: 5, rewardEpoch: 1100, observedAt: AT },
+  jitoSol: { mint: JITOSOL_MINT, apyPct: 4.93, observedAt: AT },
+};
+const NOTHING_LIVE: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null };
+const stakingFor = (sol: number, extra: WalletPosition[] = [], liveMarket: LiveMarketFigures | null = LIVE) =>
+  deriveStakingSuggestion({ ...inputsFor({ safetyBuffer: funded, allocation: aligned, positions: [solPosition(sol), ...extra] }), liveMarket }, FIXTURE_GENERATED_AT);
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
   const path = join(dir, name);
   return statSync(path).isDirectory() ? walk(path) : /\.(ts|tsx)$/.test(name) ? [path] : [];
@@ -50,8 +60,9 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     // One validator everywhere: the one the wallet read recognises is the one a stake is built for.
     NATIVE_STAKING_EXECUTION_APPROVAL.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT && NATIVE_STAKE_VOTE_ACCOUNT === JUPITER_NATIVE_STAKE_VOTE_ACCOUNT &&
     NATIVE_STAKING_MIN_SUGGESTION_SOL === 1 &&
-    // The APY is a recorded figure with its source and date — never a bare number.
-    NATIVE_STAKING_RECORDED_APY.apyPct > 0 && NATIVE_STAKING_RECORDED_APY.sourceUrl.includes(NATIVE_STAKE_VOTE_ACCOUNT) && /^\d{4}-\d{2}-\d{2}$/.test(NATIVE_STAKING_RECORDED_APY.recordedAt)
+    // The decision records WHO and WHAT — it holds no rate and no commission. Those are read live.
+    NATIVE_STAKING_RATE_SOURCE_NAME.length > 0 &&
+    !/apyPct|commissionPct|RECORDED/.test(readFileSync(join(root, "suggestions/solNativeStakingExecutionApproval.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
   )(), "decision");
 
   add("NSS-2: idle SOL → “Stake SOL on Jupiter”, with the exact amount, the estimated APY and both timings — and nothing is “received”", (() => {
@@ -62,13 +73,18 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     return s != null && s.id === STAKING_SUGGESTION_ID && s.protocolSelection?.status === "selected" &&
       s.protocolSelection.selectedProtocolId === "jupiter_native_stake" && s.protocolSelection.selectedProtocolName === "Jupiter" && s.protocolSelection.selectedLstSymbol === undefined &&
       // 10 SOL less the 0.1 SOL kept for wallet activity.
-      s.stakeExecution?.amountLamports === "9900000000" && s.stakeExecution.apyPct === NATIVE_STAKING_RECORDED_APY.apyPct &&
+      s.stakeExecution?.amountLamports === "9900000000" && s.stakeExecution.apyPct === 4.82 &&
       s.impactTextOverride === "Stake 9.9 SOL" &&
       s.descriptionOverride === "You have 9.9 SOL available to stake. Stake it through Jupiter’s validator to earn an estimated 4.82% APY, while keeping 0.1 SOL available for wallet activity." &&
       /^\+\$\d[\d,]*\/year \(4\.82% APY\)$/.test(s.apyIncomeChip ?? "") &&
       card?.title === "Stake SOL on Jupiter" && card.description === s.descriptionOverride && card.cta.executes_transaction === false &&
       d?.summary.title === "Stake SOL on Jupiter" && labels === "Stake,Validator,Estimated APY,Estimated yearly rewards,Starts earning,Unstake" &&
       d.focusedLayout === true && d.externalLink === undefined && !/Receive|JitoSOL/.test(labels) &&
+      // Commission and the epoch's length are the live readings, in words.
+      d.metrics.find((m) => m.label === "Validator")?.subValue === "5% commission" &&
+      d.metrics.find((m) => m.label === "Unstake")?.value === "~1 day" &&
+      d.metrics.find((m) => m.label === "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 1 day." &&
+      d.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL) · ~4.93% APY" &&
       // What it says about custody is still true with transactions on: the user's own wallet approves.
       (d.safetyNotes ?? []).map((n) => n.text).join(" | ") === "WealthSmith does not move funds for you. | You approve the stake in your own wallet.";
   })(), "live suggestion");
@@ -90,19 +106,45 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     return below === null && justBelow === null && rollback != null && rollback.protocolSelection?.selectedProtocolName === "Jito";
   })(), "minimum");
 
-  add("NSS-5: a live APY from stake the wallet already holds with the validator is preferred; anything implausible falls back to the recorded figure", (() => {
+  add("NSS-5: the rate, the commission and the epoch's length are LIVE — with no live rate there is no staking card, and no figure is ever written in", (() => {
     const heldStake = (apy: number | undefined, vote = NATIVE_STAKE_VOTE_ACCOUNT) => ({
       id: "stake-held", source: "wallet", type: "stake", symbol: "SOL", name: "Staked SOL", decimals: 9, amount: "5000000000", uiAmount: 5, priceUsd: 75, valueUsd: 375,
       detection: "native_stake", protocol: "Jupiter", ...(apy != null ? { apy } : {}), stake: { voteAccount: vote },
     }) as unknown as WalletPosition;
-    const apyOf = (extra: WalletPosition[]) => stakingFor(10, extra)?.stakeExecution?.apyPct;
-    return nativeStakingApyPct(5.11) === 5.11 && nativeStakingApyPct(null) === 4.82 && nativeStakingApyPct(0) === 4.82 && nativeStakingApyPct(250) === 4.82 && nativeStakingApyPct(Number.NaN) === 4.82 &&
-      apyOf([heldStake(5.11)]) === 5.11 && apyOf([heldStake(undefined)]) === 4.82 &&
-      // Stake with ANOTHER validator says nothing about this one.
-      apyOf([heldStake(9.9, "Vote111111111111111111111111111111111111111")]) === 4.82 &&
+    const metric = (x: ReturnType<typeof stakingFor>, label: string) => x?.reviewDetails?.metrics.find((m) => m.label === label);
+    // Whatever the server read is what the card says — another day, another rate.
+    const other = stakingFor(10, [], { ...LIVE, nativeStaking: { ...LIVE.nativeStaking!, apyPct: 5.37, commissionPct: 7.5 }, network: { ...LIVE.network!, epochSeconds: 172_800 }, jitoSol: { ...LIVE.jitoSol!, apyPct: 6.02 } });
+    // Nothing live at all, and no stake held with the validator: no card. Same when nothing is supplied.
+    const none = stakingFor(10, [], NOTHING_LIVE);
+    const unsupplied = stakingFor(10, [], null);
+    // No server reading, but the wallet holds stake with THIS validator: that position's live reading stands in.
+    const fromHeld = stakingFor(10, [heldStake(5.11)], NOTHING_LIVE);
+    // The server's reading wins over the position's when both exist.
+    const both = stakingFor(10, [heldStake(5.11)]);
+    // A held position with no reading, an implausible one, or stake with ANOTHER validator: says nothing here.
+    const heldNoApy = stakingFor(10, [heldStake(undefined)], NOTHING_LIVE);
+    const heldAbsurd = stakingFor(10, [heldStake(250)], NOTHING_LIVE);
+    const heldZero = stakingFor(10, [heldStake(0)], NOTHING_LIVE);
+    const heldElsewhere = stakingFor(10, [heldStake(9.9, "Vote111111111111111111111111111111111111111")], NOTHING_LIVE);
+    // A rate but no commission, no epoch length and no Jito rate: the card is shown, and those lines simply carry no figure.
+    const rateOnly = stakingFor(10, [heldStake(5.11)], NOTHING_LIVE);
+    const card = readFileSync(join(root, "suggestions/stakingSuggestion.ts"), "utf8");
+    const nativeBranch = card.slice(card.indexOf("if (nativeStakeLamports != null) {"), card.indexOf("} else if (isJitoSolBetaReadOnlyEnabled())"));
+    return other?.stakeExecution?.apyPct === 5.37 && /\(5\.37% APY\)$/.test(other.apyIncomeChip ?? "") &&
+      (other.descriptionOverride ?? "").includes("an estimated 5.37% APY") &&
+      metric(other, "Validator")?.subValue === "7.5% commission" && metric(other, "Unstake")?.value === "~2 days" &&
+      metric(other, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 2 days." &&
+      other.reviewDetails?.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL) · ~6.02% APY" &&
+      none === null && unsupplied === null && heldNoApy === null && heldAbsurd === null && heldZero === null && heldElsewhere === null &&
+      fromHeld?.stakeExecution?.apyPct === 5.11 && both?.stakeExecution?.apyPct === 4.82 &&
+      metric(rateOnly, "Validator")?.subValue === undefined && metric(rateOnly, "Unstake")?.value === "Next epoch" &&
+      metric(rateOnly, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends." &&
+      rateOnly?.reviewDetails?.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL)" &&
       // Staked SOL is never counted as idle: the amount is still the liquid SOL less the reserve.
-      stakingFor(10, [heldStake(5.11)])?.stakeExecution?.amountLamports === "9900000000";
-  })(), "apy");
+      both?.stakeExecution?.amountLamports === "9900000000" &&
+      // The native branch contains no percentage, no "N days" and no recorded-figure lookup of its own.
+      !/\d+(\.\d+)?\s*%|\d\s*(days?|hours?)|getJitoSolBetaMarketData|RECORDED/.test(nativeBranch.replace(/\/\/.*$/gm, ""));
+  })(), "live figures");
 
   add("NSS-6: the rail hands the review an in-app stake for exactly the card's amount — in place of a link out — and Jito stays as another option", (() => {
     const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;

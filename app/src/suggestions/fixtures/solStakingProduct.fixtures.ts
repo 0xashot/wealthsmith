@@ -333,8 +333,10 @@ export function runStakingFixtureChecks(): FixtureCheck[] {
     add(
       "9B-J: staking card maps safely (copy, amount, review-only, non-transactional)",
       card?.title === "Stake SOL on Jito" &&
-        card?.description === "You have 9.9 SOL available to stake. Stake it through Jito to earn an estimated 5.36% APY, while keeping 0.1 SOL available for wallet activity." &&
-        /^\+\$[\d,]+\/year \(5\.36% APY\)$/.test(card?.apyIncomeChip ?? "") &&
+        // The rollback card's rate is the LIVE JitoSOL reading whenever one is supplied (4.93% from the harness) —
+        // not the 5.36% recorded when that card was approved.
+        card?.description === "You have 9.9 SOL available to stake. Stake it through Jito to earn an estimated 4.93% APY, while keeping 0.1 SOL available for wallet activity." &&
+        /^\+\$[\d,]+\/year \(4\.93% APY\)$/.test(card?.apyIncomeChip ?? "") &&
         /^Stake [\d.,]+ SOL$/.test(card?.impact_text ?? "") && !/\$\d/.test(card?.impact_text ?? "") &&
         card?.cta.label === "Review" &&
         card?.cta.executes_transaction === false &&
