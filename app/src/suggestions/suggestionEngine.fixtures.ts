@@ -7,6 +7,7 @@ import { runJupiterApiFixtureChecks } from "./fixtures/jupiterApi.fixtures";
 import { runRaydiumExecutionFixtureChecks } from "./fixtures/raydiumExecution.fixtures";
 import { runKaminoLendExecutionFixtureChecks } from "./fixtures/kaminoLendExecution.fixtures";
 import { runNativeStakeExecutionFixtureChecks } from "./fixtures/nativeStakeExecution.fixtures";
+import { runNativeStakeFlowFixtureChecks } from "./fixtures/nativeStakeFlow.fixtures";
 import { runSwapExecutionVerificationFixtureChecks } from "./fixtures/swapExecutionVerification.fixtures";
 import { runSwapQuoteServerFixtureChecks, runSwapQuoteServerGuardChecks } from "../server/swapQuote/swapQuoteServerFixtures";
 import { runContributionFinalizationFixtureChecks, runDcaCopy23CFixtureChecks, runInternalTestingRouteFixtureChecks, runPositionOptimizationAssessmentFixtureChecks, runRebalanceCanonicalMountFixtureChecks, runSlice7BRebalanceMigrationFixtureChecks, runStep22GCloseoutFixtureChecks, runTrimAssessmentFixtureChecks } from "./fixtures/assessmentMounts.fixtures";
@@ -68,6 +69,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runRaydiumExecutionFixtureChecks()),
     ...(await runKaminoLendExecutionFixtureChecks()),
     ...(await runNativeStakeExecutionFixtureChecks()),
+    ...(await runNativeStakeFlowFixtureChecks()),
     ...(await runSwapExecutionVerificationFixtureChecks()),
     ...runSwapQuoteUiFixtureChecks(),
     ...runRailSwapActionFixtureChecks(),

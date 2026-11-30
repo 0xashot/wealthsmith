@@ -27,8 +27,11 @@ export interface LendWallet {
   link: WalletReconnect;
 }
 
-/** @param seam A review surface's stand-ins. With one present the real adapter is never asked to connect. */
-export function useLendWallet(seam: LendExecutionSeam | null): LendWallet {
+/**
+ * @param seam A review surface's stand-ins. With one present the real adapter is never asked to connect.
+ *   Only its wallet address and `reconnect` are read, so the staking seam fits as well as the lend one.
+ */
+export function useLendWallet(seam: Pick<LendExecutionSeam, "walletPublicKey" | "reconnect"> | null): LendWallet {
   const { publicKey, connected } = useWallet();
   const link = useWalletReconnect(null, seam);
   const adapterKey = connected ? publicKey?.toBase58() ?? null : null;

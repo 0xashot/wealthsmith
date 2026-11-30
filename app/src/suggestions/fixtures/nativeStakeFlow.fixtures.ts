@@ -1,0 +1,325 @@
+/**
+ * In-app native SOL staking — the APP side: the browser's request, the app's own check of a plan, the
+ * confirm step's state machine, its analytics events, its copy, and the walls around the wallet.
+ *
+ * The plans checked here carry REAL unsigned transactions (pages/stakeWalkthroughTransactions, compiled
+ * offline by the real server builder), so the app's check runs on genuine bytes.
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fetchStakeExecutionPlan, validateStakePlanShape, type StakeExecutionClientResult } from "../stakeExecution/stakeExecutionClient";
+import type { StakeExecutionPlan } from "../stakeExecution/stakeExecutionContracts";
+import {
+  STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
+  stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
+} from "../stakeExecution/stakeFlow";
+import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText } from "../stakeExecution/stakeReviewModels";
+import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
+import {
+  stakeAccountShort, stakeCompleteNote, stakeCompleteTitle, stakeContinueLabel, stakeEpochValue, stakeFailureCopy, stakeSubpageTitle, stakeUnstakeIntro, stakeVenueValue,
+  type StakeFailureCopyKey,
+} from "../../state/approvedCopy";
+import { STAKE_STATES, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "../../pages/stakeWalkthroughFixtures";
+import {
+  WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS, WALKTHROUGH_STAKES, WALKTHROUGH_STAKE_WALLET, WALKTHROUGH_STAKE_WITHDRAW, WALKTHROUGH_UNSTAKES,
+} from "../../pages/stakeWalkthroughTransactions";
+import type { FixtureCheck } from "./fixtureCheck";
+
+const NOW = Date.parse("2026-11-30T12:00:00.000Z");
+const WALLET = WALKTHROUGH_STAKE_WALLET;
+const S = WALKTHROUGH_STAKES[0];
+const U2 = WALKTHROUGH_UNSTAKES.find((t) => t.stakeAccounts.length === 2) as (typeof WALKTHROUGH_UNSTAKES)[number];
+const U1 = WALKTHROUGH_UNSTAKES.find((t) => t.stakeAccounts.length === 1) as (typeof WALKTHROUGH_UNSTAKES)[number];
+const W = WALKTHROUGH_STAKE_WITHDRAW;
+const plan = (tx: typeof S): StakeExecutionPlan => walkthroughStakePlan(tx, NOW);
+const ok = (p: StakeExecutionPlan): StakeExecutionClientResult => ({ ok: true, plan: p });
+const addresses = (tx: typeof S) => tx.stakeAccounts.map((a) => a.address);
+const stakeCtx: StakePlanContext = { kind: "stake", amountLamports: S.amountLamports, walletPublicKey: WALLET, nowMs: NOW };
+const unstakeCtx = (tx: typeof S): StakePlanContext => ({ kind: "unstake", stakeAccounts: addresses(tx), walletPublicKey: WALLET, nowMs: NOW });
+const withdrawCtx: StakePlanContext = { kind: "withdraw", stakeAccounts: addresses(W), walletPublicKey: WALLET, nowMs: NOW };
+const verdict = (r: ReturnType<typeof resolveStakePlan>) => (r.ok ? "ok" : r.failure);
+/** A deep copy with one thing changed. */
+function changed(p: StakePlanShape, change: (copy: StakePlanShape) => void): StakeExecutionPlan {
+  const copy = JSON.parse(JSON.stringify(p)) as StakePlanShape;
+  change(copy);
+  return copy as StakeExecutionPlan;
+}
+type StakePlanShape = StakeExecutionPlan & Record<string, unknown>;
+const bump = (v: string, by: bigint) => (BigInt(v) + by).toString();
+
+const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? walk(path) : /\.(ts|tsx)$/.test(name) ? [path] : [];
+});
+
+export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]> {
+  const checks: FixtureCheck[] = [];
+  const add = (name: string, pass: boolean, detail: string) => checks.push({ name, pass, detail });
+  const root = join(process.cwd(), "src");
+
+  add("NSF-1: a plan's shape is checked before anything reads it — and a plan carrying a signer, a key or a signature is refused", (() => {
+    const good = plan(S) as StakePlanShape;
+    const bad = (change: (copy: StakePlanShape) => void) => validateStakePlanShape(changed(good, change));
+    return validateStakePlanShape(good) === null && validateStakePlanShape(plan(U2)) === null && validateStakePlanShape(plan(W)) === null &&
+      validateStakePlanShape(null) === "invalid_plan" && validateStakePlanShape("x") === "invalid_plan" &&
+      bad((c) => { c.unsignedTransaction = ""; }) === "invalid_plan" &&
+      bad((c) => { (c.terms as unknown as Record<string, unknown>).kind = "delegate"; }) === "invalid_plan" &&
+      bad((c) => { c.terms.amountLamports = "1.5"; }) === "invalid_plan" &&
+      bad((c) => { c.terms.rentLamports = "-1"; }) === "invalid_plan" &&
+      bad((c) => { c.terms.stakeAccounts = []; }) === "invalid_plan" &&
+      bad((c) => { c.terms.stakeAccounts[0].lamports = "many"; }) === "invalid_plan" &&
+      bad((c) => { (c.terms as unknown as Record<string, unknown>).epoch = "1101"; }) === "invalid_plan" &&
+      bad((c) => { c.terms.epochEndsInSeconds = -5; }) === "invalid_plan" &&
+      bad((c) => { c.terms.solPriceUsd = -1; }) === "invalid_plan" &&
+      bad((c) => { c.verification.simulatedWalletDeltaLamports = "about -12"; }) === "invalid_plan" &&
+      bad((c) => { c.expiresAt = "soon"; }) === "invalid_plan" &&
+      // No price is fine — it is display only.
+      bad((c) => { c.terms.solPriceUsd = null; }) === null &&
+      bad((c) => { c.signature = "abc"; }) === "forbidden_field_in_plan" &&
+      bad((c) => { (c.terms as unknown as Record<string, unknown>).secretKey = "abc"; }) === "forbidden_field_in_plan";
+  })(), "plan shape");
+
+  add("NSF-2: the browser asks with an action, a wallet and an amount or accounts — never a validator or an authority — and every answer is classified", await (async () => {
+    const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const respond = (status: number, body: unknown) => (async (url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+      return new Response(JSON.stringify(body), { status });
+    }) as typeof fetch;
+    const stakeRequest = { actionId: "a1", kind: "stake" as const, walletPublicKey: WALLET, amountLamports: S.amountLamports };
+    const unstakeRequest = { actionId: "a2", kind: "unstake" as const, walletPublicKey: WALLET, stakeAccounts: addresses(U2) };
+    const ask = async (status: number, body: unknown) => { const r = await fetchStakeExecutionPlan(stakeRequest, { fetchImpl: respond(status, body), apiBase: "https://x.test" }); return r.ok ? "ok" : `${r.error}${r.availableRaw != null ? `:${r.availableRaw}` : ""}`; };
+    const good = await fetchStakeExecutionPlan(stakeRequest, { fetchImpl: respond(200, plan(S)), apiBase: "https://x.test" });
+    await fetchStakeExecutionPlan(unstakeRequest, { fetchImpl: respond(200, plan(U2)), apiBase: "" });
+    const keys = (i: number) => Object.keys(sent[i].body).sort().join(",");
+    const thrown = await fetchStakeExecutionPlan(stakeRequest, { fetchImpl: (async () => { throw new Error("network"); }) as typeof fetch, apiBase: "" });
+    const aborted = await fetchStakeExecutionPlan(stakeRequest, { fetchImpl: (async () => { const e = new Error("aborted"); e.name = "AbortError"; throw e; }) as typeof fetch, apiBase: "" });
+    return good.ok && sent[0].url === "https://x.test/api/stake-execute" && sent[1].url === "/api/stake-execute" &&
+      keys(0) === "actionId,amountLamports,kind,walletPublicKey" && keys(1) === "actionId,kind,stakeAccounts,walletPublicKey" &&
+      (await ask(503, { error: "execution_disabled" })) === "disabled" && (await ask(503, { error: "unavailable" })) === "unavailable" &&
+      (await ask(422, { error: "insufficient_sol", availableRaw: "363412345" })) === "insufficient_sol:363412345" &&
+      // Only plain digits are ever kept from the server's figure.
+      (await ask(422, { error: "insufficient_sol", availableRaw: "<b>1</b>" })) === "insufficient_sol" &&
+      (await ask(422, { error: "below_minimum" })) === "below_minimum" && (await ask(422, { error: "already_unstaking" })) === "already_unstaking" &&
+      (await ask(422, { error: "cooling_down" })) === "cooling_down" && (await ask(422, { error: "locked" })) === "locked" &&
+      (await ask(422, { error: "not_your_stake_account" })) === "not_your_stake_account" && (await ask(422, { error: "something_new" })) === "unavailable" &&
+      (await ask(400, { error: "destination_not_selectable" })) === "rejected_request" && (await ask(500, {})) === "http_error" &&
+      (await ask(200, { planId: "x" })) === "invalid_plan" && (await ask(200, { ...plan(S), signer: "x" })) === "forbidden_field_in_plan" &&
+      !thrown.ok && thrown.error === "unavailable" && !aborted.ok && aborted.error === "aborted";
+  })(), "client");
+
+  add("NSF-3: the app's own check accepts a real stake, a real unstake and a real withdrawal — to the lamport", (() =>
+    verdict(resolveStakePlan(ok(plan(S)), stakeCtx)) === "ok" &&
+    verdict(resolveStakePlan(ok(plan(U1)), unstakeCtx(U1))) === "ok" &&
+    verdict(resolveStakePlan(ok(plan(U2)), unstakeCtx(U2))) === "ok" &&
+    // The accounts may be listed in any order; they must be the same set.
+    verdict(resolveStakePlan(ok(plan(U2)), { ...unstakeCtx(U2), stakeAccounts: [...addresses(U2)].reverse() } as StakePlanContext)) === "ok" &&
+    verdict(resolveStakePlan(ok(plan(W)), withdrawCtx)) === "ok"
+  )(), "accepts real plans");
+
+  add("NSF-4: the app's own check refuses a plan that is not exactly what was asked, whatever the server says", (() => {
+    const s = plan(S) as StakePlanShape, u = plan(U2) as StakePlanShape, w = plan(W) as StakePlanShape;
+    const stake = (change: (c: StakePlanShape) => void, ctx: StakePlanContext = stakeCtx) => verdict(resolveStakePlan(ok(changed(s, change)), ctx));
+    const unstake = (change: (c: StakePlanShape) => void, ctx: StakePlanContext = unstakeCtx(U2)) => verdict(resolveStakePlan(ok(changed(u, change)), ctx));
+    const withdraw = (change: (c: StakePlanShape) => void) => verdict(resolveStakePlan(ok(changed(w, change)), withdrawCtx));
+    const V = "verification_failed";
+    return stake(() => {}) === "ok" &&
+      // Not the action, the validator or the amount that was asked for.
+      stake(() => {}, { ...stakeCtx, amountLamports: bump(S.amountLamports, 1n) } as StakePlanContext) === V &&
+      stake((c) => { c.terms.voteAccount = WALLET; }) === V &&
+      verdict(resolveStakePlan(ok(plan(S)), withdrawCtx)) === V && verdict(resolveStakePlan(ok(plan(W)), stakeCtx)) === V &&
+      // Built for another wallet.
+      stake(() => {}, { ...stakeCtx, walletPublicKey: W.stakeAccounts[0].address } as StakePlanContext) === V &&
+      // Out of date.
+      stake((c) => { c.expiresAt = new Date(NOW).toISOString(); }) === "expired" &&
+      // A figure that does not agree with the transaction, or with the other figures — one lamport is enough.
+      stake((c) => { c.terms.amountLamports = bump(S.amountLamports, 1n); }, { ...stakeCtx, amountLamports: bump(S.amountLamports, 1n) } as StakePlanContext) === V &&
+      stake((c) => { c.terms.rentLamports = bump(S.rentLamports, 1n); }) === V &&
+      stake((c) => { c.terms.rentLamports = "0"; }) === V &&
+      stake((c) => { c.terms.networkFeeLamports = bump(c.terms.networkFeeLamports, 1n); }) === V &&
+      stake((c) => { c.verification.simulatedWalletDeltaLamports = bump(c.verification.simulatedWalletDeltaLamports, -1n); }) === V &&
+      stake((c) => { c.terms.stakeAccounts[0].lamports = bump(c.terms.stakeAccounts[0].lamports, 1n); }) === V &&
+      // The new stake account is the one the TRANSACTION creates, not one the plan merely names.
+      stake((c) => { c.terms.stakeAccounts[0].address = U1.stakeAccounts[0].address; }) === V &&
+      // Someone else's transaction under honest-looking terms.
+      stake((c) => { c.unsignedTransaction = w.unsignedTransaction; }) === V &&
+      stake((c) => { c.unsignedTransaction = "AAAA"; }) === V &&
+      // Unstake: not the accounts that were ticked — one more, one fewer, or another.
+      unstake(() => {}) === "ok" &&
+      unstake(() => {}, unstakeCtx(U1)) === V &&
+      unstake(() => {}, { kind: "unstake", stakeAccounts: [...addresses(U2), W.stakeAccounts[0].address], walletPublicKey: WALLET, nowMs: NOW }) === V &&
+      unstake((c) => { c.terms.stakeAccounts[1].address = W.stakeAccounts[0].address; }) === V &&
+      unstake((c) => { c.terms.amountLamports = bump(c.terms.amountLamports, 1n); }) === V &&
+      unstake((c) => { c.terms.rentLamports = "1"; }) === V &&
+      unstake((c) => { c.unsignedTransaction = (plan(U1) as StakePlanShape).unsignedTransaction; }) === V &&
+      // An unstake whose simulation moved SOL out of the wallet beyond the fee.
+      unstake((c) => { c.verification.simulatedWalletDeltaLamports = bump(c.verification.simulatedWalletDeltaLamports, -1n); }) === V &&
+      // Withdraw: less arrives than stated.
+      withdraw(() => {}) === "ok" &&
+      withdraw((c) => { c.terms.stakeAccounts[0].lamports = bump(c.terms.stakeAccounts[0].lamports, -1n); }) === V &&
+      withdraw((c) => { c.verification.simulatedWalletDeltaLamports = bump(c.verification.simulatedWalletDeltaLamports, -1n); }) === V &&
+      // What the server refuses is passed on by name; anything else is "couldn't prepare".
+      verdict(resolveStakePlan({ ok: false, error: "below_minimum" }, stakeCtx)) === "below_minimum" &&
+      verdict(resolveStakePlan({ ok: false, error: "cooling_down" }, withdrawCtx)) === "cooling_down" &&
+      verdict(resolveStakePlan({ ok: false, error: "invalid_plan" }, stakeCtx)) === V &&
+      verdict(resolveStakePlan({ ok: false, error: "forbidden_field_in_plan" }, stakeCtx)) === V &&
+      verdict(resolveStakePlan({ ok: false, error: "disabled" }, stakeCtx)) === "unavailable" &&
+      (() => { const r = resolveStakePlan({ ok: false, error: "insufficient_sol", availableRaw: "42" }, stakeCtx); return !r.ok && r.failure === "insufficient_sol" && r.availableRaw === "42"; })();
+  })(), "refuses mismatched plans");
+
+  add("NSF-5: the confirm step — one approval per plan, no retry once a transaction may land, and a decline returns to the review", (() => {
+    const run = (events: StakeFlowEvent[], from: StakeFlowState = STAKE_FLOW_INITIAL) => events.reduce(reduceStakeFlow, from);
+    const p = plan(S);
+    const planOk: StakeFlowEvent = { type: "plan", resolution: { ok: true, plan: p } };
+    const sent: StakeFlowEvent = { type: "submitted", outcome: { kind: "submitted", signature: "sig" } };
+    const ready = run([{ type: "prepare" }, planOk]);
+    const confirming = run([{ type: "approve" }, sent], ready);
+    const declined = run([{ type: "approve" }, { type: "submitted", outcome: { kind: "declined" } }], ready);
+    const timedOut = run([{ type: "confirm_timeout" }], confirming);
+    const reverted = run([{ type: "confirmation", state: "failed" }], confirming);
+    const short = run([{ type: "prepare" }, { type: "plan", resolution: { ok: false, failure: "insufficient_sol", availableRaw: "42" } }]);
+    const retryable: StakeFailureKey[] = ["unavailable", "expired", "submit_failed", "reverted"];
+    const all: StakeFailureKey[] = ["unavailable", "insufficient_sol", "below_minimum", "already_unstaking", "cooling_down", "locked", "not_your_stake_account", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    return ready.phase === "ready" && ready.plan === p &&
+      // Approve does nothing without a ready plan; a second approve does nothing.
+      run([{ type: "approve" }]).phase === "idle" && run([{ type: "approve" }, { type: "approve" }], ready).phase === "awaiting_wallet" &&
+      confirming.phase === "confirming" && confirming.signature === "sig" && stakeReachedChain(confirming) && !stakeReachedChain(ready) &&
+      run([{ type: "confirmation", state: "confirmed" }], confirming).phase === "confirmed" &&
+      // Only an unapproved plan expires.
+      run([{ type: "expire" }], ready).failure === "expired" && run([{ type: "expire" }], confirming).phase === "confirming" &&
+      // Nothing can restart or reset the step while the wallet or the chain is answering.
+      run([{ type: "prepare" }], confirming) === confirming && run([{ type: "reset" }], confirming) === confirming &&
+      // A timeout may still land: it keeps its signature and offers no way to start another.
+      timedOut.failure === "confirm_timeout" && timedOut.signature === "sig" && run([{ type: "prepare" }], timedOut) === timedOut &&
+      reverted.failure === "reverted" && run([{ type: "prepare" }], reverted).phase === "preparing" &&
+      declined.failure === "declined" && stakeOffersReview("declined") && !stakeOffersRetry("declined") && run([{ type: "prepare" }], declined).phase === "preparing" &&
+      short.failure === "insufficient_sol" && short.availableRaw === "42" && run([{ type: "prepare" }], short) === short &&
+      all.every((f) => stakeOffersRetry(f) === retryable.includes(f)) && all.filter(stakeOffersReview).join() === "declined";
+  })(), "state machine");
+
+  add("NSF-6: analytics — a closed set of events that never carries an amount, an address or a signature", (() => {
+    const base: StakeTransitionContext = { kind: "stake", failure: null, accounts: 1, sinceApprovalMs: 2500, alreadyOpened: false, alreadyReady: false };
+    const ev = (a: StakePhase, b: StakePhase, over: Partial<StakeTransitionContext> = {}) => JSON.stringify(stakeEventForTransition(a, b, { ...base, ...over }));
+    const kinds: StakeActionKind[] = ["stake", "unstake", "withdraw"];
+    const phases: StakePhase[] = ["idle", "preparing", "ready", "awaiting_wallet", "confirming", "confirmed", "failed"];
+    const failures: Array<StakeFailureKey | null> = [null, "unavailable", "insufficient_sol", "below_minimum", "already_unstaking", "cooling_down", "locked", "not_your_stake_account", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    const events: StakeEvent[] = [];
+    for (const kind of kinds) for (const a of phases) for (const b of phases) for (const failure of failures) {
+      const e = stakeEventForTransition(a, b, { ...base, kind, failure, accounts: 3 });
+      if (e) events.push(e);
+    }
+    const names = new Set(events.map((e) => e.name));
+    const allNames = ["stake_confirm_opened", "stake_terms_ready", "stake_approved", "stake_submitted", "stake_confirmed", "stake_declined", "stake_confirm_timeout", "stake_not_offered", "stake_failed"];
+    const allowedKeys = new Set(["name", "kind", "accounts", "reason", "durationMs"]);
+    const closed = events.every((e) => Object.keys(e).every((k) => allowedKeys.has(k)));
+    // Every value is one of our own words or a small number — nothing a wallet, an account or a transaction could be recognised by.
+    const clean = events.every((e) => Object.values(e).every((v) => (typeof v === "number" && v >= 0 && v < 1e7) || (typeof v === "string" && /^[a-z_]{3,30}$/.test(v))));
+    const seam = readFileSync(join(root, "components/swapExecution/swapFlowEvents.ts"), "utf8");
+    return ev("idle", "preparing") === '{"name":"stake_confirm_opened","kind":"stake"}' &&
+      ev("preparing", "ready", { kind: "unstake", accounts: 3 }) === '{"name":"stake_terms_ready","kind":"unstake","accounts":3}' &&
+      ev("awaiting_wallet", "confirming") === '{"name":"stake_submitted","kind":"stake"}' &&
+      ev("confirming", "confirmed") === '{"name":"stake_confirmed","kind":"stake","durationMs":2500}' &&
+      ev("awaiting_wallet", "failed", { failure: "declined" }) === '{"name":"stake_declined","kind":"stake"}' &&
+      ev("confirming", "failed", { failure: "reverted" }) === '{"name":"stake_failed","kind":"stake","reason":"reverted"}' &&
+      ev("preparing", "failed", { failure: "below_minimum" }) === '{"name":"stake_not_offered","kind":"stake","reason":"below_minimum"}' &&
+      // A retry is not a second arrival; no phase change is no event.
+      ev("failed", "preparing", { alreadyOpened: true }) === "null" && ev("preparing", "ready", { alreadyReady: true }) === "null" && ev("ready", "ready") === "null" &&
+      closed && clean && allNames.every((n) => names.has(n as StakeEvent["name"])) && names.size === allNames.length &&
+      /\| StakeEvent;/.test(seam);
+  })(), "events");
+
+  add("NSF-7: copy — every ending says what happened to the SOL, an unstake is “Started” not “Complete”, and labels follow the app’s conventions", (() => {
+    const kinds: StakeActionKind[] = ["stake", "unstake", "withdraw"];
+    const keys: StakeFailureCopyKey[] = ["unavailable", "insufficient_sol", "below_minimum", "already_unstaking", "cooling_down", "locked", "not_your_stake_account", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    const every = kinds.flatMap((k) => keys.map((f) => stakeFailureCopy(k, f, { amountText: "12.4 SOL", availableText: "0.3634 SOL" })));
+    const titleCase = (t: string) => t.split(" ").every((w) => /^[A-Z“”‘’]/.test(w) || ["for", "the", "to", "in", "of", "a"].includes(w));
+    const nothingMoved: StakeFailureCopyKey[] = ["unavailable", "below_minimum", "already_unstaking", "cooling_down", "locked", "not_your_stake_account", "verification_failed", "expired", "declined", "submit_failed"];
+    return every.every((c) => c.title.length > 0 && c.desc.length > 0 && !/[≈]|undefined|null/.test(c.title + c.desc) && titleCase(c.title)) &&
+      kinds.every((k) => nothingMoved.every((f) => /funds haven’t moved/.test(stakeFailureCopy(k, f).desc))) &&
+      // A revert names where the SOL is; a timeout never says nothing moved.
+      /still in your wallet/.test(stakeFailureCopy("stake", "reverted").desc) && /still staked/.test(stakeFailureCopy("unstake", "reverted").desc) &&
+      kinds.every((k) => !/haven’t moved/.test(stakeFailureCopy(k, "confirm_timeout").desc)) &&
+      stakeFailureCopy("stake", "insufficient_sol", { amountText: "12.4 SOL", availableText: "0.3634 SOL" }).desc === "You’re trying to stake 12.4 SOL, but only 0.3634 SOL is available in your wallet. Add SOL to continue." &&
+      // Without figures the sentence says the same and guesses nothing.
+      !/\d/.test(stakeFailureCopy("stake", "insufficient_sol").desc) &&
+      stakeFailureCopy("stake", "declined").title === "Stake Canceled" && stakeFailureCopy("withdraw", "expired").title === "Your Withdrawal Timed Out" &&
+      kinds.map(stakeContinueLabel).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
+      kinds.map(stakeCompleteTitle).join() === "Stake Complete,Unstake Started,Withdrawal Complete" &&
+      stakeCompleteNote("stake", "Jupiter", "about 35 hours") === "Your SOL is staked with Jupiter’s validator. It starts earning in about 35 hours." &&
+      stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw within about 2 days." &&
+      stakeVenueValue("stake", "Jupiter") === "Jupiter validator" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
+      stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "Within about 2 days" &&
+      /nothing|This unstakes your full stake/.test(stakeUnstakeIntro(1)) && /Choose which stake/.test(stakeUnstakeIntro(3)) &&
+      stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
+  })(), "copy");
+
+  add("NSF-8: only the flow container can reach the wallet — and no review has a field to type an amount in", (() => {
+    const files = walk(root);
+    const rel = (f: string) => f.slice(root.length + 1);
+    const importing = (re: RegExp) => files.filter((f) => re.test(readFileSync(f, "utf8"))).map(rel).sort();
+    const src = (p: string) => readFileSync(join(root, p), "utf8");
+    const flow = src("components/stake/StakeFlowSection.tsx");
+    const stakeUi = ["components/stake/StakeReviewModal.tsx", "components/stake/StakeExecutionSection.tsx", "components/stake/StakeConfirmSheet.tsx", "components/stake/StakeFlowSection.tsx"].map(src).join("\n");
+    return importing(/import[^;]*from "[^"]*useWalletStakeSubmitter"/).join() === "components/stake/StakeFlowSection.tsx" &&
+      // The review surface provides a seam, and with a seam the real submitter is never the one used.
+      /const submit = seam \? seam\.submit : walletSubmit;/.test(flow) && /const planFetcher = seam\?\.planFetcher \?\? fetchStakeExecutionPlan;/.test(flow) &&
+      /StakeExecutionSeamContext\.Provider value=\{stakeSeam\}/.test(src("pages/SwapWalkthroughPage.tsx")) &&
+      !/useWalletStakeSubmitter|wallet-adapter/.test(src("pages/stakeWalkthroughFixtures.ts")) &&
+      // Demo Mode and a frozen state never approve; an aged-out plan is not sent; one press, one request.
+      /if \(frozen \|\| demo \|\| sendingRef\.current \|\| state\.phase !== "ready" \|\| state\.plan == null \|\| submit == null\) return;/.test(flow) &&
+      /if \(!\(Date\.parse\(state\.plan\.expiresAt\) > Date\.now\(\)\)\) \{ dispatch\(\{ type: "expire" \}\); return; \}/.test(flow) &&
+      // The only inputs anywhere in the staking UI are the checkboxes that pick whole stake accounts.
+      (stakeUi.match(/<input\b/g) ?? []).length === 1 && /<input id=\{id\} type="checkbox"/.test(stakeUi) && !/<textarea|contentEditable|type="(text|number)"/.test(stakeUi) &&
+      // The app's staking code never builds or changes a transaction, and never names a validator in a request.
+      !/TransactionMessage|compileToV0Message|\.sign\(|partialSign/.test(stakeUi + src("suggestions/stakeExecution/stakeExecutionClient.ts") + src("suggestions/stakeExecution/stakeFlow.ts")) &&
+      !/voteAccount|validator/i.test(src("suggestions/stakeExecution/stakeExecutionClient.ts").split("export async function fetchStakeExecutionPlan")[1].split("let res")[0].replace(/\/\/.*$/gm, ""));
+  })(), "walls");
+
+  add("NSF-9: amounts shown are never more than is there, timing is always “about”, and the reviews list whole stake accounts", (() => {
+    const a = (n: string, lamports: string) => ({ address: n, lamports });
+    const A1 = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS[0].address, A2 = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS[1].address, A3 = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS[2].address;
+    const un = buildUnstakeReview({ id: "u", accounts: [a(A1, "5"), a(A2, "9000000000"), a(A3, "7000000000"), a("not an address", "5"), a(W.stakeAccounts[0].address, "0")], solPriceUsd: 150 });
+    const many = Array.from({ length: 12 }, (_, i) => a(A1.slice(0, -2) + String.fromCharCode(65 + i) + "x", String(1_000_000_000 + i)));
+    const wd = buildStakeWithdrawReview({ id: "w", accounts: many });
+    const st = buildStakeReview({ id: "s", amountLamports: "12400000000", apyPct: 4.8249, solPriceUsd: 150 });
+    return formatSolAmount("5611876316") === "5.6118" && formatSolAmount("12400000000") === "12.4" && formatSolAmount("1234567999999999") === "1,234,567.9999" &&
+      formatSolAmount("99999") === "0.000099999" && formatSolAmount("0") === "0" && formatSolAmount("1e9") === null && formatSolAmount("-5") === null &&
+      epochEndsInText(126_000) === "about 35 hours" && epochEndsInText(3_600) === "about 1 hour" && epochEndsInText(1_200) === "less than an hour" &&
+      epochEndsInText(172_800) === "about 2 days" && epochEndsInText(150_000) === "about 1.5 days" && epochEndsInText(null) === null && epochEndsInText(-1) === null && epochEndsInText(Number.NaN) === null &&
+      stakeAmountLamportsFromSol(12.4) === "12400000000" && stakeAmountLamportsFromSol(1.23456789) === "1234500000" && stakeAmountLamportsFromSol(0.00001) === null &&
+      stakeAmountLamportsFromSol(0) === null && stakeAmountLamportsFromSol(Number.NaN) === null && stakeAmountLamportsFromSol(-3) === null &&
+      stakeApyText(4.8249) === "~4.82%" && stakeApyText(0) === null && stakeApyText(null) === null &&
+      // Largest first; anything that is not a real account with a balance is left out.
+      un != null && un.kind === "unstake" && (un.accounts ?? []).map((x) => x.lamports).join() === "9000000000,7000000000,5" && un.apyText === null &&
+      buildUnstakeReview({ id: "u", accounts: [] }) === null && buildStakeWithdrawReview({ id: "w", accounts: [a("x", "1")] }) === null &&
+      // A withdrawal takes back everything one transaction can hold.
+      wd != null && (wd.accounts ?? []).length === NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION && (wd.accounts ?? [])[0].lamports === "1000000011" &&
+      st.kind === "stake" && st.amountLamports === "12400000000" && st.apyText === "~4.82%";
+  })(), "display and reviews");
+
+  add("NSF-10: every gallery state opens, and what its pretend server hands back passes the app's own check", await (async () => {
+    const keys = STAKE_STATES.map((x) => x.key);
+    const unique = new Set(keys).size === keys.length;
+    const reviews = STAKE_STATES.every((x) => { const r = stakeWalkthroughReview(x); return r.kind === x.tx.kind && r.title.length > 0 && (r.kind === "stake" ? r.amountLamports === x.tx.amountLamports : (r.accounts ?? []).length > 0); });
+    let served = true;
+    for (const x of STAKE_STATES.filter((y) => y.live?.plan === "ok" || y.preset != null)) {
+      const seam = stakeWalkthroughSeam({ ...x, live: { plan: "ok", wallet: "approve", chain: "confirmed" } });
+      const request = x.tx.kind === "stake"
+        ? { actionId: "g", kind: "stake" as const, walletPublicKey: WALLET, amountLamports: x.tx.amountLamports }
+        : { actionId: "g", kind: x.tx.kind, walletPublicKey: WALLET, stakeAccounts: addresses(x.tx) };
+      const result = await seam.planFetcher(request);
+      const ctx: StakePlanContext = x.tx.kind === "stake"
+        ? { kind: "stake", amountLamports: x.tx.amountLamports, walletPublicKey: WALLET, nowMs: Date.now() }
+        : { kind: x.tx.kind, stakeAccounts: addresses(x.tx), walletPublicKey: WALLET, nowMs: Date.now() };
+      if (verdict(resolveStakePlan(result, ctx)) !== "ok") served = false;
+    }
+    // Whatever is ticked in the three-account picker can be prepared: one transaction per combination.
+    const combinations = WALKTHROUGH_UNSTAKES.length === 2 ** WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.length - 1;
+    // The pretend server cannot prepare what it was not asked for from its list.
+    const seam = stakeWalkthroughSeam(STAKE_STATES[0]);
+    const other = await seam.planFetcher({ actionId: "g", kind: "stake", walletPublicKey: WALLET, amountLamports: "777" });
+    return unique && reviews && served && combinations && !other.ok && other.error === "unavailable" && seam.walletPublicKey === WALLET &&
+      stakeWalkthroughSeam(STAKE_STATES.find((x) => x.key === "review-no-wallet") as (typeof STAKE_STATES)[number]).walletPublicKey === null;
+  })(), "gallery");
+
+  return checks;
+}

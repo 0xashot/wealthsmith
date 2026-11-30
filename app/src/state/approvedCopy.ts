@@ -1577,3 +1577,127 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
  * replaces it with the exact figure the simulation saw arrive as soon as the transaction is prepared.
  */
 export const lendWithdrawAllText = (tokens: string): string => `${tokens} USDC`;
+
+/* ------------------------------------------------------------------ *
+ * Native SOL staking — stake / unstake / withdraw, in-app (2026-11-30).
+ *
+ * The same shape and voice as the Kamino flow, and it reuses that flow's generic labels (Approve,
+ * Cancel, Close, Done, Try Again, Refresh, Preparing Transaction, Waiting for Wallet, Confirming,
+ * Network fee, View on Solscan). The verbs are always "stake", "unstake" and "withdraw".
+ *
+ * Unstaking is two steps on Solana and the copy never hides that: Unstake starts a cooldown that ends
+ * with the current epoch; Withdraw then returns the SOL to the wallet.
+ * ------------------------------------------------------------------ */
+
+export type StakeCopyKind = "stake" | "unstake" | "withdraw";
+
+const stakeNoun = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake" : kind === "unstake" ? "Unstake" : "Withdrawal");
+const stakeLower = (kind: StakeCopyKind): string => stakeNoun(kind).toLowerCase();
+
+/** The review's primary button. Prepares the transaction and shows its exact terms. */
+export const stakeContinueLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake" : kind === "unstake" ? "Unstake" : "Withdraw");
+export const stakeSubpageTitle = (kind: StakeCopyKind): string => `Review ${stakeNoun(kind)}`;
+export const stakeAmountLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You stake" : kind === "unstake" ? "You unstake" : "You withdraw");
+export const stakeVenueLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "With" : kind === "unstake" ? "From" : "To");
+/** `validator` is the plan's own name for the one approved validator ("Jupiter"). */
+export const stakeVenueValue = (kind: StakeCopyKind, validator: string): string => (kind === "withdraw" ? "Your wallet" : `${validator} validator`);
+export const STAKE_APY_LABEL = "Estimated APY";
+/** When a new stake begins earning: at the end of the current epoch. */
+export const STAKE_STARTS_EARNING_LABEL = "Starts earning";
+/** When an unstake finishes cooling down: at the end of the current epoch. */
+export const STAKE_READY_TO_WITHDRAW_LABEL = "Ready to withdraw";
+/** `about` is "about 35 hours" / "less than an hour"; without an estimate, the longest it can take. */
+export const stakeEpochValue = (about: string | null): string => (about ? `In ${about}` : "Within about 2 days");
+export const STAKE_ACCOUNTS_LABEL = "Stake accounts";
+/** The stake account's rent-exempt reserve: locked on top of the stake, returned on withdrawal. */
+export const STAKE_RENT_LABEL = "Stake account rent";
+export const STAKE_RENT_INFO_LABEL = "What is stake account rent?";
+export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana. It’s returned when you withdraw your stake. It isn’t a WealthSmith fee.";
+
+/** An unstake is not finished when its transaction lands — the SOL is still cooling down — so it is "Started", never "Complete". */
+export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake Complete" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
+export const stakeCompleteLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You staked" : kind === "unstake" ? "You’re unstaking" : "You withdrew");
+export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about: string | null): string {
+  if (kind === "stake") return `Your SOL is staked with ${validator}’s validator. It starts earning ${about ? `in ${about}` : "within about 2 days"}.`;
+  if (kind === "unstake") return `Your SOL will be ready to withdraw ${about ? `in ${about}` : "within about 2 days"}.`;
+  return "The SOL is back in your wallet.";
+}
+
+export type StakeFailureCopyKey =
+  | "unavailable" | "insufficient_sol" | "below_minimum" | "already_unstaking" | "cooling_down" | "locked" | "not_your_stake_account"
+  | "verification_failed" | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+
+/**
+ * Title + body for every way a stake, unstake or withdrawal can end without completing.
+ * `figures` — for "Not Enough SOL": the amount asked for and the wallet's balance, each already
+ * formatted with its unit ("1.5 SOL", "0.3634 SOL"). A figure is never guessed.
+ */
+export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyKey, figures?: { amountText?: string | null; availableText?: string | null }): { title: string; desc: string } {
+  switch (failure) {
+    case "unavailable":
+      return { title: `Couldn’t Prepare Your ${stakeNoun(kind)}`, desc: "Your funds haven’t moved. No transaction was submitted. Please try again." };
+    case "insufficient_sol":
+      if (kind === "stake") {
+        return {
+          title: "Not Enough SOL",
+          desc: figures?.amountText && figures.availableText
+            ? `You’re trying to stake ${figures.amountText}, but only ${figures.availableText} is available in your wallet. Add SOL to continue.`
+            : "You’re trying to stake more SOL than is available in your wallet. Add SOL to continue.",
+        };
+      }
+      return {
+        title: "Not Enough SOL",
+        desc: figures?.availableText
+          ? `You need a small amount of SOL for the network fee, but only ${figures.availableText} is available in your wallet. Add SOL to continue.`
+          : "You need a small amount of SOL for the network fee. Add SOL to continue.",
+      };
+    case "below_minimum":
+      return { title: "Below the Minimum Stake", desc: "Solana requires at least 1 SOL per stake. Your funds haven’t moved." };
+    case "already_unstaking":
+      return { title: "Already Unstaking", desc: "This stake is already unstaking. Your funds haven’t moved." };
+    case "cooling_down":
+      return { title: "Not Ready to Withdraw Yet", desc: "This stake is still cooling down. It can be withdrawn once the current epoch ends. Your funds haven’t moved." };
+    case "locked":
+      return { title: "Stake Is Locked", desc: "This stake has a lockup that hasn’t ended, so it can’t be changed here. Your funds haven’t moved." };
+    case "not_your_stake_account":
+      return { title: "Couldn’t Find This Stake", desc: "We couldn’t find this stake for your wallet. It may have changed since this page loaded. Your funds haven’t moved." };
+    case "verification_failed":
+      return {
+        title: `${stakeNoun(kind)} Stopped`,
+        desc: `We couldn’t verify that the prepared transaction matched your ${stakeLower(kind)} details, so we stopped before requesting wallet approval. Your funds haven’t moved.`,
+      };
+    case "expired":
+      return { title: `Your ${stakeNoun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${stakeLower(kind)} details to try again.` };
+    case "declined":
+      return { title: `${stakeNoun(kind)} Canceled`, desc: "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted." };
+    case "submit_failed":
+      return { title: `Your ${stakeNoun(kind)} Wasn’t Sent`, desc: "No transaction was submitted. Your funds haven’t moved. Please try again." };
+    case "reverted":
+      return {
+        title: `Your ${stakeNoun(kind)} Failed`,
+        desc: kind === "stake" ? "Your SOL wasn’t staked and is still in your wallet. A network fee was charged."
+          : kind === "unstake" ? "Your SOL is still staked. A network fee was charged."
+          : "Your SOL wasn’t withdrawn and is still in its stake account. A network fee was charged.",
+      };
+    case "confirm_timeout":
+      return {
+        title: "Awaiting Confirmation",
+        desc: `Confirmation is taking longer than expected. Your ${stakeLower(kind)} may still complete. Check its status before starting another ${stakeLower(kind)}.`,
+      };
+  }
+}
+
+/* The Portfolio's Unstake / Withdraw reviews. A stake account is always acted on whole — no amount is typed. */
+export const STAKE_UNSTAKE_REVIEW_TITLE = "Unstake SOL";
+export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";
+/** `count` — how many stake accounts can be unstaked. With one there is nothing to choose. */
+export const stakeUnstakeIntro = (count: number): string =>
+  count === 1
+    ? "This unstakes your full stake. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw — within about 2 days."
+    : "Choose which stake to unstake. Each one is unstaked in full. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw — within about 2 days.";
+export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
+export const STAKE_SELECT_LEGEND = "Stake to unstake";
+/** One transaction holds at most this many; the rest can be unstaked right after. */
+export const stakeSelectLimitNote = (max: number): string => `You can unstake up to ${max} at a time.`;
+/** "2Qx9…emEK" — enough of a stake account's address to tell two apart. */
+export const stakeAccountShort = (address: string): string => (address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address);

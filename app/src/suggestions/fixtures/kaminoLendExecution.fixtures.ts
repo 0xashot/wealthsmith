@@ -616,7 +616,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const wiring =
       // The withdrawal takes the link's place in the SAME review, and its step uses that review's header.
       /\{lendAction && !swapLeg && \(\s*<LendExecutionSection\s+kind=\{lendAction\.kind\}\s+actionId=\{lendAction\.id\}\s+amountRaw=\{lendAction\.amountRaw\}/.test(modal) &&
-      /\{details\.externalLink && !swapLeg && !lendAction && \(/.test(modal) &&
+      /\{details\.externalLink && !swapLeg && !lendAction && !stakeAction && \(/.test(modal) &&
       /lendAction=\{opened\?\.lendReview\}\s+onLendProgress=\{onSwapProgress\}/.test(railSrc) &&
       // The amount is the card's own figure, taken from the position an in-app withdrawal can reach.
       /withdrawAmountRawFromSuggestion\(\{ suggestedUsd: rebalanceCard\.amount\?\.valueUsd \?\? null, positionRaw: kaminoWithdrawableRaw\(kamino\) \}\)/.test(data) &&
@@ -887,7 +887,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const seam = readFileSync(join(root, "components/swapExecution/swapFlowEvents.ts"), "utf8");
     const wiring = !/posthog|analytics\/analytics/i.test(strip(flow)) && !/posthog|analytics\/analytics/i.test(strip(eventsSrc)) &&
       /const emit = useContext\(SwapFlowEventsContext\);/.test(flow) && /if \(event && emit\) emit\(event\);/.test(flow) &&
-      /export type SwapFlowEvent = SwapExecutionEvent \| TrimEvent \| LendEvent;/.test(seam) &&
+      /export type SwapFlowEvent = SwapExecutionEvent \| TrimEvent \| LendEvent( \| [A-Za-z]+Event)*;/.test(seam) &&
       // The event is built from the plan's own flag and the flow's own state — never from an amount.
       /firstTimeSetup: state\.plan\?\.terms\.firstTimeSetup === true,/.test(flow) && !/amountRaw|signature|walletPublicKey/.test(flow.slice(flow.indexOf("const event = lendEventForTransition"), flow.indexOf("if (event && emit) emit(event);")));
     return closed && clean && noSecret && all.every((n) => names.has(n as LendEvent["name"])) && names.size === all.length && wiring;

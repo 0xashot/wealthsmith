@@ -1,5 +1,5 @@
 /**
- * swapFlowEvents — where the in-app action flows (swap, Trim, Kamino deposit / withdraw) send their analytics events.
+ * swapFlowEvents — where the in-app action flows (swap, Trim, Kamino deposit / withdraw, native SOL staking) send their analytics events.
  *
  * The flows never import an analytics transport (fixture SWXE-7): they emit to whatever the
  * host app provides here. A host with analytics provides one function at its root; a host with
@@ -8,14 +8,15 @@
  * no trace in analytics.
  *
  * Every event is one of ours, with a closed set of fields: see `swapExecutionEvents`,
- * `trimEvents` and `lendEvents` for what may and may not be in them.
+ * `trimEvents`, `lendEvents` and `stakeFlow` for what may and may not be in them.
  */
 import { createContext } from "react";
 import type { SwapExecutionEvent } from "../../suggestions/swapExecution/swapExecutionEvents";
 import type { TrimEvent } from "../../suggestions/swapExecution/trimEvents";
 import type { LendEvent } from "../../suggestions/lendExecution/lendEvents";
+import type { StakeEvent } from "../../suggestions/stakeExecution/stakeFlow";
 
-export type SwapFlowEvent = SwapExecutionEvent | TrimEvent | LendEvent;
+export type SwapFlowEvent = SwapExecutionEvent | TrimEvent | LendEvent | StakeEvent;
 export type SwapFlowEmitter = (event: SwapFlowEvent) => void;
 
 export const SwapFlowEventsContext = createContext<SwapFlowEmitter | null>(null);

@@ -1,0 +1,183 @@
+/**
+ * Every state of a native SOL stake, unstake and withdrawal, each opened directly
+ * (`/swap-walkthrough?stake=…`).
+ *
+ * Two kinds of state, as for Kamino:
+ *   • FROZEN — the confirm step opened at one state. Nothing runs until a Refresh / Try Again is pressed;
+ *              then it carries on with the pretend server and wallet, as the app would with real ones.
+ *   • LIVE   — the real flow in motion against a pretend server and a pretend wallet. The pretend
+ *              server hands back a REAL unsigned transaction (stakeWalkthroughTransactions), so the
+ *              app's own check genuinely runs; the pretend wallet never signs.
+ *
+ * Nothing here can reach a real wallet or a real route: the seam replaces all four edges.
+ */
+import type { StakeExecutionSeam } from "../components/stake/stakeExecutionSeam";
+import type { StakeFlowPreset } from "../components/stake/StakeFlowSection";
+import type { StakeExecutionClientError, StakeExecutionClientResult } from "../suggestions/stakeExecution/stakeExecutionClient";
+import { expectedWalletDeltaLamports, type StakeExecutionPlan } from "../suggestions/stakeExecution/stakeExecutionContracts";
+import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT, decodeNativeStakeTransaction, nativeStakeNetworkFeeLamports } from "../suggestions/stakeExecution/nativeStakeVerification";
+import type { StakeFailureKey } from "../suggestions/stakeExecution/stakeFlow";
+import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
+import {
+  WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS, WALKTHROUGH_STAKES, WALKTHROUGH_STAKE_WALLET, WALKTHROUGH_STAKE_WITHDRAW, WALKTHROUGH_UNSTAKES,
+  WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, type WalkthroughStakeTransaction,
+} from "./stakeWalkthroughTransactions";
+
+const PRETEND_SIGNATURE = "5pretendSignatureWalkthroughOnly1111111111111111111111111111111111111111111111111111111";
+const SOL_PRICE_USD = 150;
+/** Jupiter's validator, as measured 2026-11-30 (Stakewiz). */
+const APY_PCT = 4.82;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** A plan as the server would return it for this transaction, expiring 40s from `nowMs`. */
+export function walkthroughStakePlan(tx: WalkthroughStakeTransaction, nowMs: number): StakeExecutionPlan {
+  const decoded = decodeNativeStakeTransaction(tx.unsignedTransaction);
+  const fee = (decoded.ok ? nativeStakeNetworkFeeLamports(decoded.instructions) : null) ?? 5_000n;
+  const terms: StakeExecutionPlan["terms"] = {
+    kind: tx.kind, validatorName: NATIVE_STAKE_VALIDATOR_NAME, voteAccount: NATIVE_STAKE_VOTE_ACCOUNT,
+    amountLamports: tx.amountLamports, rentLamports: tx.rentLamports, stakeAccounts: tx.stakeAccounts,
+    networkFeeLamports: fee.toString(), epoch: tx.epoch, epochEndsInSeconds: tx.epochEndsInSeconds, solPriceUsd: SOL_PRICE_USD,
+  };
+  return {
+    planId: "stake_walkthrough",
+    actionId: "stake-walkthrough",
+    unsignedTransaction: tx.unsignedTransaction,
+    terms,
+    verification: { simulatedWalletDeltaLamports: (expectedWalletDeltaLamports(terms) ?? 0n).toString(), checkedAt: new Date(nowMs).toISOString(), methodologyVersion: "walkthrough" },
+    lastValidBlockHeight: 1,
+    builtAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + 40_000).toISOString(),
+  };
+}
+
+export interface StakeWalkthroughState {
+  key: string;
+  group: string;
+  label: string;
+  note: string;
+  /** The transaction a frozen state shows, and what a review is built from. */
+  tx: WalkthroughStakeTransaction;
+  /** unstake reviews: how many of the wallet's stake accounts the review lists (default: all three). */
+  listed?: number;
+  walletConnected: boolean;
+  /** As for Kamino: "ok" — the first attempt reopens the link; "declined" — the first is refused. Absent — no wallet known. */
+  relink?: "ok" | "declined";
+  /** FROZEN: the confirm step's state. Absent → the review itself. */
+  preset?: (plan: StakeExecutionPlan) => StakeFlowPreset;
+  /** LIVE: what the pretend server, wallet and chain answer. */
+  live?: { plan: "ok" | StakeExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
+}
+
+const failed = (failure: StakeFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: StakeExecutionPlan): StakeFlowPreset =>
+  ({ phase: "failed", plan: signature ? plan : null, failure, signature, ...(availableRaw != null ? { availableRaw } : {}) });
+const at = (phase: StakeFlowPreset["phase"], signature: string | null = null) => (plan: StakeExecutionPlan): StakeFlowPreset =>
+  ({ phase, plan: phase === "preparing" ? null : plan, failure: null, signature });
+
+const S = WALKTHROUGH_STAKES[0];
+const byAccounts = (n: number) => WALKTHROUGH_UNSTAKES.find((t) => sameSet(t.stakeAccounts.map((a) => a.address), WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.slice(0, n).map((a) => a.address))) as WalkthroughStakeTransaction;
+const U1 = byAccounts(1), U3 = byAccounts(3);
+const W = WALKTHROUGH_STAKE_WITHDRAW;
+const REVIEW = "Stake: review", STEP = "Stake: confirm step", ENDS = "Stake: endings", UN = "Unstake", WD = "Withdraw", LIVE = "Live (pretend wallet)";
+const OK = { plan: "ok", wallet: "approve", chain: "confirmed" } as const;
+
+export const STAKE_STATES: StakeWalkthroughState[] = [
+  { key: "review", group: REVIEW, label: "Review", note: "The stake’s review, ending in Stake. In the app this footer sits under the suggestion’s own review.", tx: S, walletConnected: true },
+  { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Stake.", tx: S, walletConnected: false },
+  { key: "review-relink", group: REVIEW, label: "After a refresh", note: "Signed in, but the wallet link is gone. Stake is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: S, walletConnected: false, relink: "ok", live: OK },
+  { key: "review-relink-declined", group: REVIEW, label: "Reconnect declined", note: "The wallet declines the first request. Stake is replaced by Reconnect Wallet; press it and the link opens, and Stake returns.", tx: S, walletConnected: false, relink: "declined", live: OK },
+
+  { key: "preparing", group: STEP, label: "Preparing", note: "The transaction is being built, checked and simulated.", tx: S, walletConnected: true, preset: at("preparing") },
+  { key: "ready", group: STEP, label: "Ready to approve", note: "Exact terms. The stake account’s rent has its own line: it is not a fee, and it comes back on withdrawal.", tx: S, walletConnected: true, preset: at("ready") },
+  { key: "wallet", group: STEP, label: "Waiting for Wallet", note: "The wallet has been asked. Cancel is gone: nothing here can cancel it.", tx: S, walletConnected: true, preset: at("awaiting_wallet") },
+  { key: "confirming", group: STEP, label: "Confirming", note: "Sent. Waiting for the chain.", tx: S, walletConnected: true, preset: at("confirming", PRETEND_SIGNATURE) },
+  { key: "completed", group: STEP, label: "Complete", note: "Staked. It says when the stake starts earning.", tx: S, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+
+  { key: "declined", group: ENDS, label: "Declined in wallet", note: "Review Stake returns to the confirm step with fresh terms. Close beside it.", tx: S, walletConnected: true, preset: failed("declined") },
+  { key: "expired", group: ENDS, label: "Timed out", note: "Not approved within 40 seconds.", tx: S, walletConnected: true, preset: failed("expired") },
+  { key: "unavailable", group: ENDS, label: "Couldn’t prepare", note: "The server did not answer, or the transaction did not pass the server’s checks.", tx: S, walletConnected: true, preset: failed("unavailable") },
+  { key: "no-sol", group: ENDS, label: "Not enough SOL", note: "The wallet cannot cover the stake, its rent and the fee: the sentence states the amount asked for and the SOL found (here 0.363412345 SOL, shown to four decimals, rounded down).", tx: S, walletConnected: true, preset: failed("insufficient_sol", null, "363412345") },
+  { key: "below-min", group: ENDS, label: "Below the minimum", note: "Solana’s minimum for one stake is 1 SOL. The card is not offered below it, so this is a backstop.", tx: S, walletConnected: true, preset: failed("below_minimum") },
+  { key: "not-verified", group: ENDS, label: "Couldn’t verify", note: "The app’s own check refused the plan. The wallet was never asked.", tx: S, walletConnected: true, preset: failed("verification_failed") },
+  { key: "not-sent", group: ENDS, label: "Wasn’t sent", note: "The wallet errored before sending.", tx: S, walletConnected: true, preset: failed("submit_failed") },
+  { key: "failed", group: ENDS, label: "Failed on chain", note: "The chain ran it and rejected it. The link is the only way to see what happened.", tx: S, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
+  { key: "timeout", group: ENDS, label: "Awaiting confirmation", note: "We stopped watching; it may still land. No Try Again — a second stake must be a fresh decision.", tx: S, walletConnected: true, preset: failed("confirm_timeout", PRETEND_SIGNATURE) },
+
+  { key: "u-review", group: UN, label: "Review — choose stake", note: "A wallet with three stake accounts. Nothing is ticked to begin with and Unstake waits, greyed; tick any, then Unstake, then Approve. Each is unstaked in full — no amount is typed.", tx: U3, walletConnected: true, live: OK },
+  { key: "u-review-one", group: UN, label: "Review — one stake", note: "A wallet with a single stake account: there is nothing to choose, so it is simply stated.", tx: U1, listed: 1, walletConnected: true, live: OK },
+  { key: "u-ready", group: UN, label: "Ready to approve", note: "One stake account. It says when the SOL will be ready to withdraw.", tx: U1, listed: 1, walletConnected: true, preset: at("ready") },
+  { key: "u-ready-three", group: UN, label: "Ready — three accounts", note: "Three stake accounts in one transaction: the total, and how many.", tx: U3, walletConnected: true, preset: at("ready") },
+  { key: "u-completed", group: UN, label: "Unstake started", note: "Titled “Started”, not “Complete”: the SOL is still cooling down and has to be withdrawn afterwards.", tx: U3, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+  { key: "u-already", group: UN, label: "Already unstaking", note: "The stake was unstaked elsewhere since the page loaded.", tx: U1, listed: 1, walletConnected: true, preset: failed("already_unstaking") },
+  { key: "u-locked", group: UN, label: "Stake is locked", note: "A stake account with a lockup still in force.", tx: U1, listed: 1, walletConnected: true, preset: failed("locked") },
+  { key: "u-not-found", group: UN, label: "Couldn’t find this stake", note: "The account is gone, or this wallet cannot withdraw it.", tx: U1, listed: 1, walletConnected: true, preset: failed("not_your_stake_account") },
+  { key: "u-no-sol", group: UN, label: "Not enough SOL for the fee", note: "A wallet with no SOL left for the network fee.", tx: U1, listed: 1, walletConnected: true, preset: failed("insufficient_sol", null, "1200") },
+  { key: "u-declined", group: UN, label: "Declined in wallet", note: "", tx: U1, listed: 1, walletConnected: true, preset: failed("declined") },
+  { key: "u-failed", group: UN, label: "Failed on chain", note: "", tx: U1, listed: 1, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
+
+  { key: "w-review", group: WD, label: "Review", note: "A cooled-down stake account. Withdraw returns all of it to the wallet. Press Withdraw, then Approve.", tx: W, walletConnected: true, live: OK },
+  { key: "w-ready", group: WD, label: "Ready to approve", note: "The amount is the account’s whole balance — its stake and its rent together.", tx: W, walletConnected: true, preset: at("ready") },
+  { key: "w-completed", group: WD, label: "Complete", note: "", tx: W, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
+  { key: "w-cooling", group: WD, label: "Not ready yet", note: "The stake is still cooling down — the epoch has not ended.", tx: W, walletConnected: true, preset: failed("cooling_down") },
+  { key: "w-failed", group: WD, label: "Failed on chain", note: "", tx: W, walletConnected: true, preset: failed("reverted", PRETEND_SIGNATURE) },
+
+  { key: "live", group: LIVE, label: "Stake, start to finish", note: "Press Stake, then Approve. The pretend wallet approves; the pretend chain confirms.", tx: S, walletConnected: true, live: OK },
+  { key: "live-decline", group: LIVE, label: "Decline in wallet", note: "The pretend wallet declines.", tx: S, walletConnected: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+  { key: "live-revert", group: LIVE, label: "Fails on chain", note: "The pretend chain rejects it.", tx: S, walletConnected: true, live: { plan: "ok", wallet: "approve", chain: "failed" } },
+  { key: "live-down", group: LIVE, label: "Server unavailable, then Try Again", note: "The first request fails; Try Again succeeds.", tx: S, walletConnected: true, live: { plan: "unavailable", wallet: "approve", chain: "confirmed" } },
+  { key: "live-no-sol", group: LIVE, label: "Not enough SOL", note: "The pretend server refuses: the wallet holds 0.3634 SOL.", tx: S, walletConnected: true, live: { plan: "insufficient_sol", wallet: "approve", chain: "confirmed" } },
+];
+
+export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeReviewModelData {
+  const id = "stake-walkthrough";
+  if (state.tx.kind === "stake") return buildStakeReview({ id, amountLamports: state.tx.amountLamports, apyPct: APY_PCT, solPriceUsd: SOL_PRICE_USD });
+  if (state.tx.kind === "unstake") {
+    // A frozen state lists exactly the accounts its transaction names; a review lists the wallet's.
+    const accounts = state.preset ? state.tx.stakeAccounts : WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.slice(0, state.listed ?? WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.length);
+    return buildUnstakeReview({ id, accounts, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
+  }
+  return buildStakeWithdrawReview({ id, accounts: WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
+}
+
+/** The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */
+export function stakeWalkthroughSeam(state: StakeWalkthroughState, link?: { linked: boolean; attempts: { current: number }; onLinked: () => void }): StakeExecutionSeam {
+  let planCalls = 0;
+  return {
+    walletPublicKey: state.walletConnected || link?.linked === true ? WALKTHROUGH_STAKE_WALLET : null,
+    reconnect: state.relink && link
+      ? async () => {
+          await wait(1100);
+          link.attempts.current += 1;
+          if (state.relink === "declined" && link.attempts.current === 1) return false;
+          link.onLinked();
+          return true;
+        }
+      : undefined,
+    planFetcher: async (request): Promise<StakeExecutionClientResult> => {
+      await wait(900);
+      planCalls += 1;
+      const answer = state.live?.plan ?? "ok";
+      // A scripted refusal the user must fix stays; a scripted outage happens once, so Try Again can be seen working.
+      if (answer === "insufficient_sol") return { ok: false, error: answer, availableRaw: "363412345" };
+      if (answer !== "ok" && planCalls === 1) return { ok: false, error: answer };
+      // The pretend server answers what was ASKED, from the real transactions it has. Anything else it cannot prepare.
+      const tx = request.kind === "stake" ? WALKTHROUGH_STAKES.find((t) => t.amountLamports === request.amountLamports) ?? null
+        : request.kind === "unstake" ? WALKTHROUGH_UNSTAKES.find((t) => sameSet(t.stakeAccounts.map((a) => a.address), request.stakeAccounts)) ?? null
+        : sameSet(W.stakeAccounts.map((a) => a.address), request.stakeAccounts) ? W : null;
+      if (tx == null) return { ok: false, error: "unavailable" };
+      return { ok: true, plan: walkthroughStakePlan(tx, Date.now()) };
+    },
+    submit: async (): Promise<SubmitOutcome> => {
+      await wait(1400);
+      // A state with no script of its own carries on happily: the pretend wallet approves.
+      if ((state.live?.wallet ?? "approve") === "approve") return { kind: "submitted", signature: PRETEND_SIGNATURE };
+      return state.live?.wallet === "decline" ? { kind: "declined" } : { kind: "failed", detail: "walkthrough" };
+    },
+    confirmationFetcher: async () => {
+      await wait(1200);
+      if (state.live?.chain === "never") return { ok: true, state: "pending" };
+      return { ok: true, state: state.live?.chain === "failed" ? "failed" : "confirmed" };
+    },
+  };
+}

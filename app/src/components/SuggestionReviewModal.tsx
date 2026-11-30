@@ -42,6 +42,8 @@ import AssetIdentity from "./AssetIdentity";
 import ModalActionsFooter from "./ModalActionsFooter";
 import LendExecutionSection from "./lend/LendExecutionSection";
 import type { LendProgress } from "./lend/LendFlowSection";
+import StakeExecutionSection from "./stake/StakeExecutionSection";
+import type { StakeProgress } from "./stake/StakeFlowSection";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -100,6 +102,14 @@ interface Props {
   lendAction?: { id: string; kind: LendActionKind; amountRaw: string; approxAllRaw?: string } | null;
   /** That action left the wallet / landed on-chain. Reported like a swap's progress. */
   onLendProgress?: (progress: LendProgress) => void;
+  /**
+   * An in-app native-staking action this review ends in: staking the suggestion's SOL with the one
+   * approved validator. Given, the review's footer is that action (Cancel beside Stake → the confirm
+   * step, for exactly this amount) INSTEAD of a link out to a protocol. Nothing is typed.
+   */
+  stakeAction?: { id: string; amountLamports: string; apyText?: string | null } | null;
+  /** That stake left the wallet / landed on-chain. Reported like a swap's progress. */
+  onStakeProgress?: (progress: StakeProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
   onSwapProgress?: (progress: SwapProgress) => void;
   /** Review surfaces only — opens a multi-token Trim at a given step. See TrimFlowSection. */
@@ -154,7 +164,7 @@ function formatCalcValue(v: number, unit?: string): string {
   return `${num1(v)}${unit ? ` ${unit}` : ""}`;
 }
 
-export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, trimPreset, demo, demoOutcome }: Props) {
+export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome }: Props) {
   useScrollLock();
   // Mobile: token amounts in the modal tables are shown whole (no decimals).
   const isMobile = useIsMobileViewport();
@@ -950,7 +960,20 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             demo={demo}
           />
         )}
-        {details.externalLink && !swapLeg && !lendAction && (
+        {/* The same for an in-app stake: Cancel beside Stake, and the confirm step under this review's header. */}
+        {stakeAction && !swapLeg && !lendAction && (
+          <StakeExecutionSection
+            action={{ kind: "stake", amountLamports: stakeAction.amountLamports }}
+            actionId={stakeAction.id}
+            apyText={stakeAction.apyText}
+            onClose={onClose}
+            onConnectWallet={onConnectWallet}
+            onProgress={onStakeProgress}
+            onStepChange={setSwapStep}
+            demo={demo}
+          />
+        )}
+        {details.externalLink && !swapLeg && !lendAction && !stakeAction && (
           <ModalActionsFooter
             secondaryLabel={details.externalLink.secondaryLabel ?? "Cancel"}
             onSecondary={onClose}

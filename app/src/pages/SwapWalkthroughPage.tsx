@@ -53,6 +53,9 @@ import {
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import StakeReviewModal from "../components/stake/StakeReviewModal";
+import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
+import { STAKE_STATES, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
 import GlobalNav from "../components/GlobalNav";
 import PageHeader from "../components/PageHeader";
@@ -179,6 +182,20 @@ export default function SwapWalkthroughPage() {
   // What the modal reports to the page behind it. The app shows NOTHING at these moments — it hides
   // the card and re-reads the wallet when the modal closes — so here they are a note, never a toast.
   const [lendHostLog, setLendHostLog] = useState<string[]>([]);
+
+  // A native-staking state (stake / unstake / withdraw): its own modal over the page, on a seam of pretend edges.
+  const stakeKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("stake");
+  const stakeState = STAKE_STATES.find((x) => x.key === stakeKey) ?? null;
+  const [stakeLinked, setStakeLinked] = useState(false);
+  const stakeLinkAttempts = useRef(0);
+  const stakeSeam = useMemo(
+    () => (stakeState ? stakeWalkthroughSeam(stakeState, { linked: stakeLinked, attempts: stakeLinkAttempts, onLinked: () => setStakeLinked(true) }) : null),
+    [stakeState, stakeLinked],
+  );
+  const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
+  const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
+  const [stakeOpen, setStakeOpen] = useState(true);
+  const [stakeHostLog, setStakeHostLog] = useState<string[]>([]);
 
   // The scenario already carries the offline demo fetcher; the live client is never used here.
   const isTrimSim = trimState != null || (simulation != null && simulation.key.startsWith("trim"));
@@ -386,7 +403,30 @@ export default function SwapWalkthroughPage() {
               ))}
             </nav>
           ))}
-          {lendState
+          <p className="modal__intro">
+            <strong>Native SOL staking states</strong> — stake, unstake and withdraw; every state, each opened directly.
+            The pretend wallet never signs and nothing is sent anywhere.
+          </p>
+          {[...new Set(STAKE_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Staking states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {STAKE_STATES.filter((x) => x.group === group).map((x) => (
+                <a
+                  key={x.key}
+                  href={`?stake=${x.key}`}
+                  className={`swap-walkthrough__outcome${x.key === stakeState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                  aria-current={x.key === stakeState?.key ? "page" : undefined}
+                >
+                  {x.label}
+                </a>
+              ))}
+            </nav>
+          ))}
+          {stakeState
+            ? <p className="modal__intro"><strong>{stakeState.label}.</strong> {stakeState.note}{" "}
+                {!stakeOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setStakeOpen(true)}>Open again</button>}
+                {stakeHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {stakeHostLog.join(" → ")}.</>}</p>
+            : lendState
             ? <p className="modal__intro"><strong>{lendState.label}.</strong> {lendState.note}{" "}
                 {!lendOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setLendOpen(true)}>Open again</button>}
                 {lendHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {lendHostLog.join(" → ")}.</>}</p>
@@ -453,7 +493,7 @@ export default function SwapWalkthroughPage() {
               onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
             />
             {/* A Kamino state's review is opened over this rail; its events are listed here. */}
-            {lendState && eventsPanel}
+            {(lendState || stakeState) && eventsPanel}
           </>
         )}
       </aside>
@@ -469,6 +509,19 @@ export default function SwapWalkthroughPage() {
           />
          </SwapFlowEventsContext.Provider>
         </LendExecutionSeamContext.Provider>
+      )}
+      {stakeState && stakeSeam && stakeReview && stakeOpen && (
+        <StakeExecutionSeamContext.Provider value={stakeSeam}>
+         <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+          <StakeReviewModal
+            review={stakeReview}
+            onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            onClose={() => setStakeOpen(false)}
+            onProgress={(progress) => setStakeHostLog((log) => [...log, progress === "landed" ? "the transaction landed (on close: re-read the wallet)" : "a transaction was sent"])}
+            preset={stakePreset}
+          />
+         </SwapFlowEventsContext.Provider>
+        </StakeExecutionSeamContext.Provider>
       )}
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>

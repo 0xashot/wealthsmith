@@ -1,0 +1,78 @@
+/**
+ * stakeReviewModels — what the native-staking reviews say, built from the wallet read. PURE.
+ *
+ * NOTHING IS TYPED: a stake's amount is the suggestion's; an unstake lists the wallet's stake accounts
+ * to tick, each unstaked whole; a withdrawal takes back every cooled-down account.
+ */
+import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, NATIVE_STAKE_VALIDATOR_NAME, type StakeActionKind } from "./nativeStakeVerification";
+import { STAKE_UNSTAKE_REVIEW_TITLE, STAKE_WITHDRAW_INTRO, STAKE_WITHDRAW_REVIEW_TITLE, stakeUnstakeIntro } from "../../state/approvedCopy";
+
+export interface StakeReviewAccountData { address: string; lamports: string }
+
+/** Structurally the modal's StakeReviewModel; kept here so the engine side does not import a component. */
+export interface StakeReviewModelData {
+  id: string;
+  kind: StakeActionKind;
+  title: string;
+  description: string;
+  amountLamports?: string;
+  accounts?: readonly StakeReviewAccountData[];
+  apyText: string | null;
+  solPriceUsd?: number | null;
+  keyFacts: readonly string[];
+}
+
+/** "~4.82%" — a sourced validator APY, prefixed "~". The row's label says it is estimated. */
+export function stakeApyText(apyPct: number | null | undefined): string | null {
+  return typeof apyPct === "number" && Number.isFinite(apyPct) && apyPct > 0 ? `~${apyPct.toFixed(2)}%` : null;
+}
+
+export const STAKE_REVIEW_COPY = {
+  title: `Stake SOL with ${NATIVE_STAKE_VALIDATOR_NAME}`,
+  description: `Stake SOL natively with ${NATIVE_STAKE_VALIDATOR_NAME}’s validator. Your SOL stays in a stake account that only your wallet controls.`,
+  stakeFacts: ["Starts earning when the current epoch ends", "Unstaking takes until the end of an epoch — up to about 2 days"],
+  unstakeFacts: ["No unstaking fee", "Unstaked SOL is withdrawn to your wallet in a second step"],
+  withdrawFacts: ["No withdrawal fee"],
+} as const;
+
+/** SOL (a decimal number of whole SOL, as the engine states it) → lamports, rounded DOWN to four decimals. */
+export function stakeAmountLamportsFromSol(sol: number): string | null {
+  if (!Number.isFinite(sol) || !(sol > 0)) return null;
+  const tenThousandths = Math.floor(sol * 10_000 + 1e-6);
+  return tenThousandths > 0 ? (BigInt(tenThousandths) * 100_000n).toString() : null;
+}
+
+export function buildStakeReview(opts: { id: string; amountLamports: string; apyPct?: number | null; solPriceUsd?: number | null }): StakeReviewModelData {
+  return {
+    id: opts.id, kind: "stake", title: STAKE_REVIEW_COPY.title, description: STAKE_REVIEW_COPY.description,
+    amountLamports: opts.amountLamports, apyText: stakeApyText(opts.apyPct), solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.stakeFacts,
+  };
+}
+
+const usable = (accounts: readonly StakeReviewAccountData[]): StakeReviewAccountData[] =>
+  accounts.filter((a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a.address) && /^[1-9][0-9]*$/.test(a.lamports));
+
+/** The Unstake review: the wallet's stake accounts that can be unstaked, largest first. null when there is none. */
+export function buildUnstakeReview(opts: { id: string; accounts: readonly StakeReviewAccountData[]; solPriceUsd?: number | null }): StakeReviewModelData | null {
+  const accounts = usable(opts.accounts).sort((a, b) => (BigInt(b.lamports) > BigInt(a.lamports) ? 1 : BigInt(b.lamports) < BigInt(a.lamports) ? -1 : 0));
+  if (accounts.length === 0) return null;
+  return {
+    id: opts.id, kind: "unstake", title: STAKE_UNSTAKE_REVIEW_TITLE, description: stakeUnstakeIntro(accounts.length),
+    accounts, apyText: null, solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.unstakeFacts,
+  };
+}
+
+/**
+ * The Withdraw review: every cooled-down stake account, taken back together — the largest first, and
+ * no more than one transaction holds (the rest can be withdrawn right after). null when there is none.
+ */
+export function buildStakeWithdrawReview(opts: { id: string; accounts: readonly StakeReviewAccountData[]; solPriceUsd?: number | null }): StakeReviewModelData | null {
+  const accounts = usable(opts.accounts)
+    .sort((a, b) => (BigInt(b.lamports) > BigInt(a.lamports) ? 1 : BigInt(b.lamports) < BigInt(a.lamports) ? -1 : 0))
+    .slice(0, NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION);
+  if (accounts.length === 0) return null;
+  return {
+    id: opts.id, kind: "withdraw", title: STAKE_WITHDRAW_REVIEW_TITLE, description: STAKE_WITHDRAW_INTRO,
+    accounts, apyText: null, solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.withdrawFacts,
+  };
+}
