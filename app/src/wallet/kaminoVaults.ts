@@ -21,16 +21,34 @@ import { lookupMint, shortMint, type WalletPosition } from "./walletPosition";
 import { STEAKHOUSE_IDENTITY, buildSteakhouseExistingPosition, toSteakhouseWalletPosition, deriveReserveGate, type ReserveWithdrawalGate, type SteakhouseReserveEntry, type ReserveGateInput } from "./steakhouseExistingPosition";
 
 /**
- * Slot duration (ms) is MEASURED, never assumed. The SDK scales slot-age math by
- * 500/recentSlotDurationMs, so a wrong constant silently skews every derived rate. A previously
- * hardcoded 450 ms was ~8.4% off measured mainnet reality (~415 ms); see
- * suggestions/klendReserveMeasuredApyCorrection.ts (Step 16H-N.3b).
+ * THE VAULT'S APY — WHAT IS SHOWN, AND WHY (Ashot's decision, 2026-12-01).
  *
- * There is deliberately NO fallback constant: if the measurement fails we throw rather than
- * silently substituting 400/450/500 ms. This module is dynamically imported and its failure is
- * isolated from the rest of the app (see the file header).
+ * The figure shown is the one KAMINO PUBLISHES for the vault, and only when it agrees (within 10%) with
+ * what the SDK computes from the vault's own on-chain state. Two sources must agree before a rate
+ * reaches a Portfolio row; when they do not — or either is missing — the row shows no APY ("—"), never
+ * one of the two.
+ *
+ * This replaced "the SDK computes the rate, parameterized by a MEASURED slot duration". That was right
+ * in July 2026, when the program accrued per slot and a wrong constant skewed every rate (a hardcoded
+ * 450 ms was 8.4% off the measured 415 ms). It stopped being right when slots shortened to about 215 ms:
+ * the installed SDK multiplies every rate by 500 / slotDurationMs, the program no longer accrues that
+ * way, and with the measured figure the SDK reported the Steakhouse USDC vault at 9.38% where Kamino
+ * published 3.93% (and the USDC reserve at 10.00% where it really paid 4.17%, measured on chain). At the
+ * same time the slot estimator's sanity floor refused the real network, so this whole reader threw and
+ * vault positions vanished from the Portfolio.
+ *
+ * So the SDK is now given its own NOMINAL slot duration — the value at which its scaling factor is 1.
+ * That is not a claim about how long a slot takes (nothing here measures or assumes that); it is the
+ * setting under which the SDK's arithmetic adds no scaling of its own. Under it the SDK computed 3.91%
+ * for that vault against a published 3.93%. If the SDK and the program drift apart again, the two
+ * figures stop agreeing and the APY disappears instead of going wrong — which is the point of the check.
+ *
+ * A per-wallet read cannot use the reserve card's method (a measurement between two reads minutes
+ * apart): the Portfolio is read once, now.
  */
-import { measureSlotDurationLive } from "../suggestions/solanaSlotDurationEstimator";
+import { NOMINAL_SLOT_MS } from "../suggestions/solanaSlotDurationEstimator";
+
+import { agreedKaminoVaultApyPct, fetchKaminoVaultPublishedApyPct } from "./kaminoVaultApy";
 
 function decodeVaultName(bytes: Uint8Array | number[] | undefined): string | undefined {
   if (!bytes) return undefined;
@@ -49,24 +67,9 @@ export async function fetchKaminoVaultPositions(
 ): Promise<WalletPosition[]> {
   const rpc = createSolanaRpc(rpcUrl);
 
-  // Measure slot duration; fail closed rather than assume one.
-  const measurement = await measureSlotDurationLive(
-    {
-      getSlot: async () => Number(await rpc.getSlot({ commitment: "confirmed" }).send()),
-      getBlockTime: async (slot: number) => {
-        const t = await rpc.getBlockTime(BigInt(slot) as never).send();
-        return t === null || t === undefined ? null : Number(t);
-      },
-    },
-    "configured_rpc",
-  );
-  if (!measurement.ok || measurement.measuredSlotDurationMs === undefined) {
-    throw new Error(
-      `kaminoVaults: slot-duration measurement failed (${measurement.failure}: ${measurement.failureDetail}). ` +
-        `Refusing to substitute a constant slot duration.`
-    );
-  }
-  const client = new klend.KaminoVaultClient(rpc, measurement.measuredSlotDurationMs);
+  // The SDK's NOMINAL slot duration: its scaling factor is then 1 (see the header). Not a measurement and
+  // not an assumption about the network — and the APY below is shown only if Kamino's published figure agrees.
+  const client = new klend.KaminoVaultClient(rpc, NOMINAL_SLOT_MS);
   const sharesByVault = await client.getUserSharesBalanceAllVaults(address(ownerBase58));
 
   // Current slot for the shares → underlying-token conversion below.
@@ -108,7 +111,9 @@ export async function fetchKaminoVaultPositions(
           );
           uiAmount = Number(shares.totalShares.mul(tokensPerShare));
           const apys = await client.getVaultActualAPY(state, currentSlot, reserves);
-          apy = Number(apys.netAPY) * 100;
+          // Shown only when Kamino's published figure and the SDK's agree — otherwise no APY at all.
+          const published = await fetchKaminoVaultPublishedApyPct(vaultAddress.toString());
+          apy = agreedKaminoVaultApyPct(published, Number(apys.netAPY) * 100);
           // Step 17C — for the EXACT approved Steakhouse vault, capture the deployed-program maximum
           // instant-withdrawable amount (idle + per-reserve available, capped by the vault's claim).
           // Guarded → null (UNRESOLVED) on any failure; never a positive estimate.

@@ -577,8 +577,12 @@ export function runMeasuredSlotDurationApyFixtureChecks(): FixtureCheck[] {
   add("SD-3: 450ms is not retained as production truth", vaultsSrc.length > 0 && !/=\s*450\b/.test(vaultsSrc) && !/=\s*450\b/.test(refreshSrc), "no `= 450` in either production site");
   add("SD-4: 400ms is not retained as production truth", !/=\s*400\b/.test(vaultsSrc) && !/=\s*400\b/.test(refreshSrc), "no `= 400` in either production site");
   add("SD-5: 500ms is not used as a silent fallback", !/=\s*500\b/.test(vaultsSrc) && !/=\s*500\b/.test(refreshSrc), "no `= 500` in either production site");
-  add("SD-6: kaminoVaults consumes the estimator", /measureSlotDurationLive\s*\(/.test(vaultsSrc), "estimator invoked");
-  add("SD-7: kaminoVaults fails closed with no fallback", /Refusing to substitute a constant slot duration/.test(vaultsSrc) && /throw new Error/.test(vaultsSrc), "throws rather than assuming");
+  // SD-6 / SD-7 as revised 2026-12-01. They used to require kaminoVaults to MEASURE the slot duration and
+  // throw without it. Once slots shortened, a measured figure made the SDK's rates 2.3x too high and the
+  // measurement itself was refused, so vault positions vanished. The reader now gives the SDK its nominal
+  // setting (scaling factor 1) and shows an APY only when Kamino's published figure agrees (KV-1..3).
+  add("SD-6: kaminoVaults gives the SDK its nominal setting by name — it neither measures nor invents a slot duration", /new klend\.KaminoVaultClient\(rpc, NOMINAL_SLOT_MS\)/.test(vaultsSrc) && !/measureSlotDurationLive\s*\(/.test(vaultsSrc), "nominal setting, named");
+  add("SD-7: a vault APY fails closed — shown only when the published figure and the SDK's agree", /apy = agreedKaminoVaultApyPct\(published, Number\(apys\.netAPY\) \* 100\);/.test(vaultsSrc) && /never\s+\* one of the two/.test(vaultsSrc), "agreement or nothing");
   add("SD-8: refresh script measures per run", /measureSlotDurationMs\s*\(\s*rpc/.test(refreshSrc), "measurement called with rpc");
   add("SD-9: refresh script passes measured value to the SDK", /new klend\.KaminoVault\([\s\S]*?measuredSlotDurationMs\)/.test(refreshSrc), "measured value threaded into SDK");
   add("SD-10: the estimator itself declares no fallback constant", !/fallback\s*=\s*\d+/.test(estimatorSrc) && /There is NO fallback/i.test(estimatorSrc), "no fallback binding");
