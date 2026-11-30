@@ -1505,10 +1505,10 @@ export const LEND_RETRY_LABEL = "Try Again";
 export const LEND_REFRESH_LABEL = "Refresh";
 export const LEND_VIEW_TRANSACTION = "View on Solscan";
 
-export const lendCompleteTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit Completed" : "Withdrawal Completed");
+export const lendCompleteTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit Complete" : "Withdrawal Complete");
 export const lendCompleteLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "You deposited" : "You withdrew");
 export const lendCompleteNote = (kind: LendCopyKind): string =>
-  kind === "deposit" ? "Your USDC is now in Kamino’s USDC lending market." : "The USDC is back in your wallet.";
+  kind === "deposit" ? "Your USDC was deposited into Kamino’s SOL/BTC lending market." : "The USDC is back in your wallet.";
 
 const NOTHING_SENT = "No transaction was submitted, and your funds haven’t moved.";
 const noun = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit" : "Withdrawal");

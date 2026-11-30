@@ -2358,3 +2358,14 @@ Description:  Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit 
 
 Replaces "Earn yield on excess USDC" / "Supply excess USDC directly to Kamino’s SOL/BTC lending market."
 
+## A deposit that landed (2026-11-30)
+
+Ashot's wording:
+
+```
+Title:  Deposit Complete            (withdrawal: Withdrawal Complete)
+Body:   Your USDC was deposited into Kamino’s SOL/BTC lending market.
+```
+
+Replaces "Deposit Completed" / "Your USDC is now in Kamino’s USDC lending market." The market is named as the card names it. Swap and Trim keep "Swap Completed" / "Trim Completed" until told otherwise.
+

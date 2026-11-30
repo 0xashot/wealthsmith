@@ -46,7 +46,7 @@ import {
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
-import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
@@ -687,6 +687,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // The button is always the real one — a review surface thaws its frozen step when it is pressed.
       /onRetry=\{\(\) => \{ setFrozen\(false\); dispatch\(\{ type: "prepare" \}\); \}\}/.test(flow);
   })(), "timed out");
+
+  add("KL-32: a landed deposit says where the USDC went, in the same words the card uses for the market", (() =>
+    lendCompleteTitle("deposit") === "Deposit Complete" && lendCompleteTitle("withdraw") === "Withdrawal Complete" &&
+    lendCompleteNote("deposit") === "Your USDC was deposited into Kamino’s SOL/BTC lending market." &&
+    // The market is named the way the approved card names it.
+    DIRECT_USDC_LENDING_CARD_COPY.description.includes("Kamino’s SOL/BTC lending market") &&
+    lendCompleteNote("withdraw") === "The USDC is back in your wallet."
+  )(), "completed");
 
   return checks;
 }
