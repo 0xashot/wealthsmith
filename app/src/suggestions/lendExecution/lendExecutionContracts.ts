@@ -42,6 +42,12 @@ export interface LendExecutionTerms {
    * Kamino account and its rent is returned.
    */
   accountRentLamports: string;
+  /**
+   * SOL's USD price when the plan was built — for the dollar figure shown under each SOL figure.
+   * DISPLAY ONLY: nothing is checked against it and nothing is decided by it. null (or absent, from a
+   * server that predates it) when no price was available; then no dollar figure is shown at all.
+   */
+  solPriceUsd?: number | null;
 }
 
 export interface LendExecutionVerification {

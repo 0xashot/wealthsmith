@@ -1185,7 +1185,7 @@ export const SWAP_CONFIRM_RETRY_LABEL = "Try Again";
  * amount ACTUALLY received; when that cannot be read, the figure is omitted rather
  * than replaced with the earlier estimate.
  */
-export const SWAP_CONFIRM_COMPLETE_TITLE = "Swap Completed";
+export const SWAP_CONFIRM_COMPLETE_TITLE = "Swap Complete";
 export const swapConfirmReceived = (amount: string, symbol: string) => `You received ${amount} ${symbol}.`;
 
 /**
@@ -1435,8 +1435,8 @@ export const TRIM_STATUS_NOT_STARTED = "Not started";
 /**
  * The summary's title, by outcome. "Completed" only when every chosen token was swapped.
  */
-export const TRIM_SUMMARY_ALL_TITLE = "Trim Completed";
-export const TRIM_SUMMARY_SOME_TITLE = "Trim Partly Completed";
+export const TRIM_SUMMARY_ALL_TITLE = "Trim Complete";
+export const TRIM_SUMMARY_SOME_TITLE = "Trim Partly Complete";
 export const TRIM_SUMMARY_NONE_TITLE = "Nothing Was Trimmed";
 export const trimSummaryReceived = (amount: string, swapped: number, total: number): string =>
   `You received ${amount} USDC from ${swapped} of ${total} ${total === 1 ? "token" : "tokens"}.`;

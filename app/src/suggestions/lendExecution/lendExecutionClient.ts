@@ -48,6 +48,8 @@ export function validateLendPlanShape(body: unknown): LendExecutionClientError |
   if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean" || typeof t.withdrawAll !== "boolean") return "invalid_plan";
   if (!isAmount(t.solCostLamports) || !isAmount(t.networkFeeLamports) || !isAmount(t.accountRentLamports)) return "invalid_plan";
   if (v == null || !isAmount(v.simulatedAssetDeltaRaw) || !isAmount(v.simulatedSolCostLamports)) return "invalid_plan";
+  // Display-only, optional — but if stated it is a real price, never a negative, a string or NaN.
+  if (t.solPriceUsd != null && !(typeof t.solPriceUsd === "number" && Number.isFinite(t.solPriceUsd) && t.solPriceUsd > 0)) return "invalid_plan";
   return null;
 }
 

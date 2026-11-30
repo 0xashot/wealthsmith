@@ -44,7 +44,7 @@ import {
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
-import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -695,6 +695,31 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     DIRECT_USDC_LENDING_CARD_COPY.description.includes("Kamino’s SOL/BTC lending market") &&
     lendCompleteNote("withdraw") === "The USDC is back in your wallet."
   )(), "completed");
+
+  add("KL-33: each SOL figure has its dollar equivalent under it — from the price the plan states, never a guess, and never \"$0.00\"", (() => {
+    // The arithmetic: display only, and nothing without a price.
+    const usd = lamportsToUsd("29789120", 150);
+    const arithmetic = usd != null && Math.abs(usd - 4.468368) < 1e-9 && Math.abs((lamportsToUsd("15000", 150) ?? 0) - 0.00225) < 1e-12 &&
+      lamportsToUsd("15000", null) === null && lamportsToUsd("15000", undefined) === null && lamportsToUsd("15000", 0) === null &&
+      lamportsToUsd("15000", -1) === null && lamportsToUsd("15000", NaN) === null && lamportsToUsd("-15000", 150) === null && lamportsToUsd("abc", 150) === null;
+    // The plan: the server states SOL's price when it has one, and a plan without one is still a plan.
+    const withPrice = walkthroughLendPlan(LEND_STATES[0].tx, NOW);
+    const shape = withPrice.terms.solPriceUsd === 150 && validateLendPlanShape(withPrice) === null &&
+      validateLendPlanShape({ ...withPrice, terms: { ...withPrice.terms, solPriceUsd: null } }) === null &&
+      validateLendPlanShape({ ...withPrice, terms: { ...withPrice.terms, solPriceUsd: undefined } }) === null &&
+      validateLendPlanShape({ ...withPrice, terms: { ...withPrice.terms, solPriceUsd: -3 } }) === "invalid_plan" &&
+      validateLendPlanShape({ ...withPrice, terms: { ...withPrice.terms, solPriceUsd: "150" as unknown as number } }) === "invalid_plan";
+    const sheet = readFileSync(join(process.cwd(), "src/components/lend/LendConfirmSheet.tsx"), "utf8");
+    const handler = readFileSync(join(process.cwd(), "src/server/lendExecution/lendExecutionHandler.ts"), "utf8");
+    const wiring =
+      // Under the figure, in the swap step's own sub-line style, through the fee formatter ("<$0.01", never "$0.00").
+      /formatFeeUsd\(lamportsToUsd\(lamports\.replace\(\/\^-\/, ""\), t\.solPriceUsd\)\)/.test(sheet) &&
+      (sheet.match(/\{rentUsd && <span className="swap-confirm__value-usd">\{rentUsd\}<\/span>\}/g) ?? []).length === 2 &&
+      /\{feeUsd && <span className="swap-confirm__value-usd">\{feeUsd\}<\/span>\}/.test(sheet) &&
+      // The price is best-effort on the server: it can never block or fail a plan.
+      /try \{\s*const price = deps\.solUsdPrice \? await deps\.solUsdPrice\(\) : null;[\s\S]{0,200}\} catch \{\s*solPriceUsd = null;\s*\}/.test(handler);
+    return arithmetic && shape && wiring;
+  })(), "dollar equivalents");
 
   return checks;
 }

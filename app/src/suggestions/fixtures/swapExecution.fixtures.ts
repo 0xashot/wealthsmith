@@ -758,14 +758,14 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
       swapConfirmReceived("71.77", "USDC") === "You received 71.77 USDC." &&
       // The title states completion and nothing about an amount, so it can never stand in
       // for a figure we did not read.
-      /completed/i.test(SWAP_CONFIRM_COMPLETE_TITLE) &&
+      /complete/i.test(SWAP_CONFIRM_COMPLETE_TITLE) && SWAP_CONFIRM_COMPLETE_TITLE === "Swap Complete" &&
       !/[0-9]/.test(SWAP_CONFIRM_COMPLETE_TITLE);
   })(), "actual amount");
   add("SWCC-10: the copy rules document the confirm step — the strings are not ahead of their rule", (() => {
     const rules = readSrc("../content/ui-copy-rules.md");
     return /## Swap Confirmation Copy/.test(rules) &&
       /in_app_confirm/.test(rules) &&
-      /Swap Completed.{0,300}on-chain confirmation/s.test(rules);
+      /Swap Complete.{0,300}on-chain confirmation/s.test(rules);
   })(), "rule exists");
 
   /* ---- Phase 4: a plan must carry proof it was simulated (SWXV-P) ----

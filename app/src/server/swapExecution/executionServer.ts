@@ -105,23 +105,24 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   // LENDING (Kamino deposit / withdraw) shares this listener — same origin rule, same rate limiter —
   // but nothing else: its own handler, its own kill switch (LEND_EXECUTION_ENABLED, default off), and
   // a plain fetch (the Jupiter key wrapper has no business on a request to another provider).
-  const lendHandler = createLendExecuteHandler({ env, rpc: createLendRpcFromEnv(env), fetchImpl: opts.fetchImpl, now: opts.now });
-  // The fee on a reverted swap is reported as a charge that already happened, so it is priced
-  // from the SAME public source the terms above it were priced with rather than from the
-  // conservative constant the quote carried. A failed price simply drops the dollar figure.
+  // SOL's price, bounded so a slow price never holds anything up. ONE lookup shared by the fee on a
+  // reverted swap (reported as a charge that already happened, so it is priced from the SAME public
+  // source the terms above it were priced with) and by the dollar figures of a deposit / withdraw
+  // plan. A failed price simply drops the dollar figure.
   const feePriceSource = prices;
-  const checkConfirmation = createConfirmationChecker({
-    env,
-    solUsdPrice: async () => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2_500);
-      try {
-        return (await feePriceSource.getUsdPrice(SOL_MINT_FOR_FEES, controller.signal))?.usd ?? null;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-  });
+  const solUsdPrice = async (): Promise<number | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2_500);
+    try {
+      return (await feePriceSource.getUsdPrice(SOL_MINT_FOR_FEES, controller.signal))?.usd ?? null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const lendHandler = createLendExecuteHandler({ env, rpc: createLendRpcFromEnv(env), fetchImpl: opts.fetchImpl, now: opts.now, solUsdPrice });
+  const checkConfirmation = createConfirmationChecker({ env, solUsdPrice });
   const limiter = new SwapRateLimiter();
 
   return (req, res) => {

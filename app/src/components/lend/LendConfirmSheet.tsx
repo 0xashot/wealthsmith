@@ -13,9 +13,9 @@ import clockUrl from "../../../../assets/icons/ui/clock-solid.svg";
 import xCircleUrl from "../../../../assets/icons/ui/x-circle-solid.svg";
 import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
 import { resolveProtocolIcon, resolveTokenIcon } from "../../state/iconRegistry";
-import { solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
+import { formatFeeUsd, solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
-import { formatSolFromLamports, lendOffersRetry, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import { formatSolFromLamports, lamportsToUsd, lendOffersRetry, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
@@ -128,6 +128,13 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   // Negative rent is SOL coming BACK: a withdrawal of everything closes the Kamino account.
   const rentReturned = t != null && t.accountRentLamports.startsWith("-");
   const rent = t && t.accountRentLamports !== "0" ? formatSolFromLamports(t.accountRentLamports.replace(/^-/, "")) : null;
+  // THE DOLLAR EQUIVALENT sits UNDER each SOL figure, as it does under the token amounts of a swap:
+  // the cost is charged in SOL and the dollars are context. Shown only when the plan states SOL's
+  // price — an empty sub-line is worse than none. A sub-cent fee reads "<$0.01", never "$0.00".
+  const usdUnder = (lamports: string | undefined): string | null =>
+    t && lamports != null ? formatFeeUsd(lamportsToUsd(lamports.replace(/^-/, ""), t.solPriceUsd)) : null;
+  const rentUsd = usdUnder(t?.accountRentLamports);
+  const feeUsd = usdUnder(t?.networkFeeLamports);
   const kaminoIcon = resolveProtocolIcon("kamino.svg");
 
   return (
@@ -161,19 +168,28 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
                 <p className="info-popover__text">{LEND_SETUP_INFO}</p>
               </InfoPopover>
             </dt>
-            <dd className="review-modal__metric-value">~{rent} SOL</dd>
+            <dd className="review-modal__metric-value">
+              ~{rent} SOL
+              {rentUsd && <span className="swap-confirm__value-usd">{rentUsd}</span>}
+            </dd>
           </div>
         )}
         {t && !t.firstTimeSetup && rent && (
           <div className="review-modal__metric">
             <dt className="review-modal__metric-label">{rentReturned ? LEND_RENT_RETURNED_LABEL : LEND_ACCOUNT_RENT_LABEL}</dt>
-            <dd className="review-modal__metric-value">~{rent} SOL</dd>
+            <dd className="review-modal__metric-value">
+              ~{rent} SOL
+              {rentUsd && <span className="swap-confirm__value-usd">{rentUsd}</span>}
+            </dd>
           </div>
         )}
         {fee && (
           <div className="review-modal__metric">
             <dt className="review-modal__metric-label">{LEND_NETWORK_FEE_LABEL}</dt>
-            <dd className="review-modal__metric-value">{fee} SOL</dd>
+            <dd className="review-modal__metric-value">
+              {fee} SOL
+              {feeUsd && <span className="swap-confirm__value-usd">{feeUsd}</span>}
+            </dd>
           </div>
         )}
       </dl>

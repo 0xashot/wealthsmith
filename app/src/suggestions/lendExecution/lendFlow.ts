@@ -166,6 +166,16 @@ export function lendReachedChain(state: LendFlowState): boolean {
 }
 
 /**
+ * A SOL figure in dollars, or null when there is no price to say it with. `lamports` is unsigned
+ * digits (the caller strips the sign of a refund). Display only — a float is fine here, and is never
+ * fed back into anything that is checked.
+ */
+export function lamportsToUsd(lamports: string, solPriceUsd: number | null | undefined): number | null {
+  if (!/^[0-9]+$/.test(lamports) || typeof solPriceUsd !== "number" || !Number.isFinite(solPriceUsd) || !(solPriceUsd > 0)) return null;
+  return (Number(BigInt(lamports)) / 1_000_000_000) * solPriceUsd;
+}
+
+/**
  * "29789120" lamports → "0.0298": rounded to the nearest at 4 decimals, or further for a figure that
  * small ("15000" → "0.000015"). Rounded, not truncated — a cost shown lower than it is would be wrong
  * in the one direction that matters. No trailing zeros.

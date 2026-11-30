@@ -53,6 +53,7 @@ export function walkthroughLendPlan(tx: WalkthroughLendTransaction, nowMs: numbe
       amountRaw: statedRaw, amountTokens: rawToDecimalString(statedRaw, 6) ?? statedRaw, withdrawAll: all,
       firstTimeSetup: tx.firstTimeSetup,
       solCostLamports: (fee + rent).toString(), networkFeeLamports: fee.toString(), accountRentLamports: rent.toString(),
+      solPriceUsd: 150,
     },
     verification: {
       simulatedAssetDeltaRaw: delta.toString(), simulatedSolCostLamports: (fee + rent).toString(),

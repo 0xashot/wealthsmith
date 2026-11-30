@@ -79,6 +79,11 @@ export function createLendExecuteHandler(deps: {
   now?: () => number;
   planId?: () => string;
   apiBase?: string;
+  /**
+   * SOL's USD price, for the dollar figures the app shows under the SOL costs. Best-effort and
+   * display-only: absent, slow or failing → the plan simply states no price. It never blocks a plan.
+   */
+  solUsdPrice?: () => Promise<number | null>;
 }) {
   return async function handleLendExecuteRequest(req: LendExecuteHttpRequest): Promise<LendExecuteHttpResponse> {
     // Kill switch first — a disabled environment does no work and reveals nothing.
@@ -136,6 +141,14 @@ export function createLendExecuteHandler(deps: {
     const amountTokens = rawToDecimalString(amountRaw, POSITION_IDENTITY.liquidityDecimals);
     if (amountTokens == null) return { status: 503, body: { error: "unavailable" } };
 
+    let solPriceUsd: number | null = null;
+    try {
+      const price = deps.solUsdPrice ? await deps.solUsdPrice() : null;
+      if (typeof price === "number" && Number.isFinite(price) && price > 0) solPriceUsd = price;
+    } catch {
+      solPriceUsd = null;
+    }
+
     const plan: LendExecutionPlan = {
       planId: (deps.planId ?? (() => `lend_${now()}`))(),
       actionId: b.actionId,
@@ -154,6 +167,7 @@ export function createLendExecuteHandler(deps: {
         solCostLamports: value.solCostLamports.toString(),
         networkFeeLamports: networkFee.toString(),
         accountRentLamports: (value.solCostLamports - networkFee).toString(),
+        solPriceUsd,
       },
       verification: {
         simulatedAssetDeltaRaw: value.assetDeltaRaw.toString(),

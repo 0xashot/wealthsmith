@@ -1098,7 +1098,7 @@ any other: the selector does not mark it out or add a line about it.
 A failure does not stop the others. Cancel does: tokens already swapped stay
 swapped, and the summary says exactly which.
 
-"Trim Completed" only when every chosen token was swapped. Otherwise "Trim Partly
+"Trim Complete" only when every chosen token was swapped. Otherwise "Trim Partly
 Completed" or "Nothing Was Trimmed".
 
 Try Again is offered only for what went wrong on our side or the network's: a
@@ -1146,9 +1146,9 @@ not drawn as an error.
 Summary:
 
 ```text
-Trim Completed            You received 1,998.60 USDC from 2 of 2 tokens.      [Done]
-Trim Partly Completed     You received 1,199.16 USDC from 1 of 2 tokens.      [Done] [Try Again]   a swap failed
-Trim Partly Completed     You received 1,199.16 USDC from 1 of 2 tokens.      [Done]               the rest was cancelled by the user
+Trim Complete            You received 1,998.60 USDC from 2 of 2 tokens.      [Done]
+Trim Partly Complete     You received 1,199.16 USDC from 1 of 2 tokens.      [Done] [Try Again]   a swap failed
+Trim Partly Complete     You received 1,199.16 USDC from 1 of 2 tokens.      [Done]               the rest was cancelled by the user
 Nothing Was Trimmed       No token was swapped, and your funds haven’t moved. [Done] [Try Again]   or [Close] when cancelled
 ```
 
@@ -1242,7 +1242,7 @@ would to a winner. (Until this date a lone route was enough for Trim only.)
 ### After a swap lands
 
 A suggestion whose swap landed is out of date the moment it lands. When its review
-is closed — from "Swap Completed", or from a Trim summary where at least one token
+is closed — from "Swap Complete", or from a Trim summary where at least one token
 was swapped — the suggestion leaves the dashboard at once and the wallet is read
 again, exactly as Refresh dashboard does. The user is never left looking at the
 suggestion they just carried out.
@@ -1747,7 +1747,7 @@ suggest a cost, a penalty, or a lost opportunity for declining.
 ### Outcomes
 
 ```text
-Approved:        Swap Completed
+Approved:        Swap Complete
 Declined:        Swap Canceled. The approval request was declined in your wallet.
 Not sent:        Your Swap Wasn’t Sent. No transaction was submitted. Your
                  funds haven’t moved. Please try again.
@@ -2081,7 +2081,7 @@ which describes what the user does in their own wallet. See Swap Confirmation
 Copy.
 
 “Rebalance complete”, “Trade submitted” and “Funds moved” also stay forbidden.
-“Swap Completed” is permitted ONLY after on-chain confirmation of a transaction
+“Swap Complete” is permitted ONLY after on-chain confirmation of a transaction
 the user approved, and only with the amount actually received.
 
 Use safer alternatives:
@@ -2298,7 +2298,7 @@ Ashot: a control that cannot be used right now is shown disabled, not removed; a
 
 - **Available** while nothing has been sent — it returns to the review.
 - **Disabled** (shown, greyed) while going back is not possible right now: from Approve until the chain answers, and for the whole of a Trim that is under way.
-- **Absent** once it has ended on chain — "Swap Completed", "Deposit Completed", "Trim Completed", a failed transaction, or one still awaiting confirmation. There is nothing to go back to.
+- **Absent** once it has ended on chain — "Swap Complete", "Deposit Complete", "Trim Complete", a failed transaction, or one still awaiting confirmation. There is nothing to go back to.
 
 ## Kamino withdraw from the Portfolio (2026-11-28)
 
@@ -2367,7 +2367,7 @@ Title:  Deposit Complete            (withdrawal: Withdrawal Complete)
 Body:   Your USDC was deposited into Kamino’s SOL/BTC lending market.
 ```
 
-Replaces "Deposit Completed" / "Your USDC is now in Kamino’s USDC lending market." The market is named as the card names it. Swap and Trim keep "Swap Completed" / "Trim Completed" until told otherwise.
+Replaces the earlier "Deposit Completed" title and "Your USDC is now in Kamino’s USDC lending market." The market is named as the card names it. Swap and Trim followed on the same day — see below.
 
 ## Button labels are in title case (2026-11-30)
 
@@ -2376,4 +2376,16 @@ Ashot: every button label starts each word with a capital — "Preparing Transac
 Changed on 2026-11-30: Preparing Transaction, Waiting for Wallet (deposit / withdraw and swap), Checking Transaction, Refresh Comparison, View Details, Learn How It Works, Open Jupiter / BlazeStake / Marinade Staking Page, Skip for Now.
 
 This is about what is written ON a button. Row labels ("Network fee", "You deposit"), section headings and screen-reader names are not buttons and keep their case.
+
+## "Complete", not "Completed" (2026-11-30)
+
+Ashot: the titles of a finished action read **Swap Complete**, **Trim Complete** (and **Trim Partly Complete**), **Deposit Complete**, **Withdrawal Complete**. Every mention above was updated to match.
+
+## Dollar equivalents in the deposit / withdraw confirm step (2026-11-30)
+
+Ashot: show a USD equivalent beside both SOL costs, as in swap and Trim.
+
+- Each SOL figure — the one-time Kamino account setup, the network fee, and the Kamino account rent returned on a full withdrawal — has its dollar equivalent on a line under it, in the same style as the dollars under a swap's token amounts.
+- A sub-cent figure reads `<$0.01`, never `$0.00`; from a cent up it is approximate and says so (`≈$4.47`).
+- The price is SOL's price when the transaction was prepared, stated by the server with the plan. No price, no dollar line — never a guess.
 
