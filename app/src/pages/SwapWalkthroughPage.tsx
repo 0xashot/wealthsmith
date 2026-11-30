@@ -244,6 +244,21 @@ export default function SwapWalkthroughPage() {
     });
   }, [innerFetcher, simulation, trimState, startsUnlinked, walletLinked]);
 
+  // What the flow WOULD send to analytics, in order. Nothing leaves the page: the walkthrough has no
+  // analytics, so this list is the only receiver. It is here so the events can be read — and their
+  // contents checked — alongside the screens. Hidden in the recording view.
+  const eventsPanel = clean ? null : (
+    <details className="walkthrough-events" open={flowEvents.length > 0}>
+      <summary>Analytics events ({flowEvents.length}) — shown here only, sent nowhere</summary>
+      <ol>
+        {flowEvents.map((e, i) => {
+          const { name, ...props } = e;
+          return <li key={i}><code>{name}</code> {Object.keys(props).length > 0 ? <code>{JSON.stringify(props)}</code> : null}</li>;
+        })}
+      </ol>
+    </details>
+  );
+
   if (rail == null) {
     return <p className="modal__intro">The e2e-crypto-heavy scenario is missing — it was renamed or removed.</p>;
   }
@@ -392,12 +407,15 @@ export default function SwapWalkthroughPage() {
           // The Rebalance review, opened by itself, with the withdrawal as its footer. The LIVE branch
           // (no `demo`): the lend seam is what keeps it away from a real wallet and a real route.
           <LendExecutionSeamContext.Provider value={lendSeam}>
+           <SwapFlowEventsContext.Provider value={recordFlowEvent}>
             <RealWalletSuggestionsRail
               rail={kaminoRail}
               railLabel="Suggestions"
               autoOpenId={REBALANCE_SUGGESTION_ID}
               onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
             />
+            {eventsPanel}
+           </SwapFlowEventsContext.Provider>
           </LendExecutionSeamContext.Provider>
         ) : simParts && seam ? (
           // LIVE branch, stand-in edges. `demo` is NOT passed: this is the path a connected
@@ -422,29 +440,26 @@ export default function SwapWalkthroughPage() {
             {/* What the flow WOULD send to analytics, in order. Nothing leaves the page: the
                 walkthrough has no analytics, so this list is the only receiver. It is here so
                 the events can be read — and their contents checked — alongside the screens. */}
-            {!clean && <details className="walkthrough-events" open={flowEvents.length > 0}>
-              <summary>Analytics events ({flowEvents.length}) — shown here only, sent nowhere</summary>
-              <ol>
-                {flowEvents.map((e, i) => {
-                  const { name, ...props } = e;
-                  return <li key={i}><code>{name}</code> {Object.keys(props).length > 0 ? <code>{JSON.stringify(props)}</code> : null}</li>;
-                })}
-              </ol>
-            </details>}
+            {eventsPanel}
            </SwapFlowEventsContext.Provider>
           </SwapExecutionSeamContext.Provider>
         ) : (
-          <RealWalletSuggestionsRail
-            rail={rail}
-            railLabel="Suggestions"
-            demo
-            demoOutcome={outcome.outcome}
-            onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
-          />
+          <>
+            <RealWalletSuggestionsRail
+              rail={rail}
+              railLabel="Suggestions"
+              demo
+              demoOutcome={outcome.outcome}
+              onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
+            />
+            {/* A Kamino state's review is opened over this rail; its events are listed here. */}
+            {lendState && eventsPanel}
+          </>
         )}
       </aside>
       {lendState && !lendState.rail && lendSeam && lendOpen && (
         <LendExecutionSeamContext.Provider value={lendSeam}>
+         <SwapFlowEventsContext.Provider value={recordFlowEvent}>
           <LendReviewModal
             review={lendWalkthroughReview(lendState)}
             onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
@@ -452,6 +467,7 @@ export default function SwapWalkthroughPage() {
             onProgress={(progress) => setLendHostLog((log) => [...log, progress === "landed" ? "the deposit or withdrawal landed (on close: hide the card, re-read the wallet)" : "a transaction was sent"])}
             preset={lendPreset}
           />
+         </SwapFlowEventsContext.Provider>
         </LendExecutionSeamContext.Provider>
       )}
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />

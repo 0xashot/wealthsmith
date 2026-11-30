@@ -44,6 +44,7 @@ import {
   type RealKaminoInstructionSet,
 } from "./realKaminoLendInstructions";
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
+import { lendEventForTransition, lendEventPropertyValues, type LendEvent, type LendTransitionContext } from "../lendExecution/lendEvents";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_RETRY_LABEL, lendWithdrawAllText, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
@@ -481,7 +482,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const page = readFileSync(join(root, "pages/SwapWalkthroughPage.tsx"), "utf8");
     const flow = readFileSync(join(root, "components/lend/LendFlowSection.tsx"), "utf8");
     return realSubmitter.join() === "components/lend/LendFlowSection.tsx" && serverLane.length === 0 &&
-      /<LendExecutionSeamContext\.Provider value=\{lendSeam\}>\s*<LendReviewModal/.test(page) &&
+      /<LendExecutionSeamContext\.Provider value=\{lendSeam\}>\s*<SwapFlowEventsContext\.Provider value=\{recordFlowEvent\}>\s*<LendReviewModal/.test(page) &&
       // The seam, when present, replaces the wallet's submitter outright — never a fallback to it.
       flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = useLendWallet(seam).publicKey;") &&
       readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8").includes("return { publicKey: seam ? seam.walletPublicKey : adapterKey, link };");
@@ -823,6 +824,74 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // Both places that show it before the plan exists use the same text.
       /lendWithdrawAllText\(formatUsdcTokens\(review\.approxAllRaw\)\)/.test(modal) && /lendWithdrawAllText\(formatUsdcTokens\(approxAllRaw \?\? "0"\)\)/.test(flow);
   })(), "withdraw all amount");
+
+  add("KL-41: analytics — the deposit / withdraw funnel reports itself from the flow's own transitions, once per arrival", (() => {
+    const ctx = (over: Partial<LendTransitionContext> = {}): LendTransitionContext => ({ kind: "deposit", failure: null, firstTimeSetup: false, sinceApprovalMs: null, alreadyOpened: false, alreadyReady: false, ...over });
+    const ev = (previous: LendFlowState["phase"], next: LendFlowState["phase"], over: Partial<LendTransitionContext> = {}) => JSON.stringify(lendEventForTransition(previous, next, ctx(over)));
+    const happy =
+      ev("idle", "preparing") === '{"name":"lend_confirm_opened","kind":"deposit"}' &&
+      ev("preparing", "ready", { firstTimeSetup: true }) === '{"name":"lend_terms_ready","kind":"deposit","firstTimeSetup":true}' &&
+      ev("ready", "awaiting_wallet") === '{"name":"lend_approved","kind":"deposit"}' &&
+      ev("awaiting_wallet", "confirming") === '{"name":"lend_submitted","kind":"deposit"}' &&
+      ev("confirming", "confirmed", { sinceApprovalMs: 1840.6 }) === '{"name":"lend_confirmed","kind":"deposit","durationMs":1841}' &&
+      ev("confirming", "confirmed", { sinceApprovalMs: null }) === '{"name":"lend_confirmed","kind":"deposit","durationMs":0}' &&
+      ev("idle", "preparing", { kind: "withdraw" }) === '{"name":"lend_confirm_opened","kind":"withdraw"}';
+    const endings =
+      ev("awaiting_wallet", "failed", { failure: "declined" }) === '{"name":"lend_declined","kind":"deposit"}' &&
+      ev("confirming", "failed", { failure: "confirm_timeout" }) === '{"name":"lend_confirm_timeout","kind":"deposit"}' &&
+      // After Approve: the wallet could not send it, or the chain rejected it.
+      ev("awaiting_wallet", "failed", { failure: "submit_failed" }) === '{"name":"lend_failed","kind":"deposit","reason":"submit_failed"}' &&
+      ev("confirming", "failed", { failure: "reverted" }) === '{"name":"lend_failed","kind":"deposit","reason":"reverted"}' &&
+      // Before Approve: we could not, or would not, offer terms — each with our own key.
+      (["unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired"] as const)
+        .every((f) => ev("preparing", "failed", { failure: f }) === `{"name":"lend_not_offered","kind":"deposit","reason":"${f}"}`);
+    const once =
+      // A retry runs preparing → ready again; neither arrival is counted twice, and nothing else is suppressed.
+      ev("failed", "preparing", { alreadyOpened: true }) === "null" && ev("preparing", "ready", { alreadyReady: true }) === "null" &&
+      ev("ready", "awaiting_wallet", { alreadyOpened: true, alreadyReady: true }) === '{"name":"lend_approved","kind":"deposit"}' &&
+      // No phase change, or back to the start: nothing happened.
+      ev("ready", "ready") === "null" && ev("failed", "idle") === "null" && ev("preparing", "failed", { failure: null }) === "null";
+    return happy && endings && once;
+  })(), "lend funnel");
+
+  add("KL-42: analytics — no event can carry an amount, a balance, a SOL cost, an address or a signature", (() => {
+    // Every event the flow can produce, for both kinds, driven through the real reducer with a real plan
+    // whose figures we know — then every property value is checked against all of them.
+    const plan = walkthroughLendPlan(LEND_STATES.find((x) => x.tx.firstTimeSetup)!.tx, NOW);
+    const secrets = [
+      plan.terms.amountRaw, plan.terms.amountTokens, plan.terms.solCostLamports, plan.terms.networkFeeLamports, plan.terms.accountRentLamports,
+      plan.verification.simulatedAssetDeltaRaw, plan.unsignedTransaction, plan.planId, REAL_KAMINO_DEPOSIT_FIRST_TIME.wallet, POSITION_IDENTITY.reserveAddress,
+      "5pretendSignatureWalkthroughOnly1111111111111111111111111111111111111111111111111111111", "1204311", String(plan.terms.solPriceUsd),
+    ];
+    const phases: Array<LendFlowState["phase"]> = ["idle", "preparing", "ready", "awaiting_wallet", "confirming", "confirmed", "failed"];
+    const failures: Array<LendFlowState["failure"]> = [null, "unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
+    const events: LendEvent[] = [];
+    for (const kind of ["deposit", "withdraw"] as const) for (const a of phases) for (const b of phases) for (const failure of failures) for (const first of [true, false]) {
+      const e = lendEventForTransition(a, b, { kind, failure, firstTimeSetup: first, sinceApprovalMs: 1234, alreadyOpened: false, alreadyReady: false });
+      if (e) events.push(e);
+    }
+    const allowedKeys = new Set(["name", "kind", "firstTimeSetup", "durationMs", "reason"]);
+    const names = new Set(events.map((e) => e.name));
+    const closed = events.length > 0 && events.every((e) => Object.keys(e).every((k) => allowedKeys.has(k)));
+    const clean = events.every((e) => lendEventPropertyValues(e).every((v) =>
+      typeof v === "boolean" || v === "deposit" || v === "withdraw" || (typeof v === "number" && v === 1234) ||
+      (typeof v === "string" && /^[a-z_]+$/.test(v) && !secrets.includes(v))));
+    const noSecret = events.every((e) => { const text = JSON.stringify(e); return secrets.every((x) => x.length < 4 || !text.includes(x)); });
+    // All nine names are reachable, and nothing else exists.
+    const all = ["lend_confirm_opened", "lend_terms_ready", "lend_approved", "lend_submitted", "lend_confirmed", "lend_declined", "lend_confirm_timeout", "lend_not_offered", "lend_failed"];
+    // The flow never imports an analytics transport: it emits to whatever the host provides.
+    const root = join(process.cwd(), "src");
+    const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const flow = readFileSync(join(root, "components/lend/LendFlowSection.tsx"), "utf8");
+    const eventsSrc = readFileSync(join(root, "suggestions/lendExecution/lendEvents.ts"), "utf8");
+    const seam = readFileSync(join(root, "components/swapExecution/swapFlowEvents.ts"), "utf8");
+    const wiring = !/posthog|analytics\/analytics/i.test(strip(flow)) && !/posthog|analytics\/analytics/i.test(strip(eventsSrc)) &&
+      /const emit = useContext\(SwapFlowEventsContext\);/.test(flow) && /if \(event && emit\) emit\(event\);/.test(flow) &&
+      /export type SwapFlowEvent = SwapExecutionEvent \| TrimEvent \| LendEvent;/.test(seam) &&
+      // The event is built from the plan's own flag and the flow's own state — never from an amount.
+      /firstTimeSetup: state\.plan\?\.terms\.firstTimeSetup === true,/.test(flow) && !/amountRaw|signature|walletPublicKey/.test(flow.slice(flow.indexOf("const event = lendEventForTransition"), flow.indexOf("if (event && emit) emit(event);")));
+    return closed && clean && noSecret && all.every((n) => names.has(n as LendEvent["name"])) && names.size === all.length && wiring;
+  })(), "lend event boundary");
 
   return checks;
 }

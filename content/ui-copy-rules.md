@@ -2486,3 +2486,21 @@ Ashot: show `15,496.523861 USDC`, not `All (about 15,496.523861 USDC)`.
 
 Before the transaction is prepared the figure is the position's value as last read; once it is prepared, the confirm step shows the exact amount the simulation saw arrive. Both are written the same plain way.
 
+## Analytics for deposit / withdraw (2026-11-30)
+
+The Kamino deposit / withdraw flow reports the same kind of funnel as swap, through the same host seam:
+
+| Event | When | Properties |
+|---|---|---|
+| `lend_confirm_opened` | the confirm step opened and terms were asked for (once per review) | `kind` |
+| `lend_terms_ready` | terms prepared and checked; Approve available (once per review) | `kind`, `firstTimeSetup` |
+| `lend_approved` | Approve pressed | `kind` |
+| `lend_submitted` | the wallet sent it | `kind` |
+| `lend_confirmed` | it landed | `kind`, `durationMs` (Approve → confirmation) |
+| `lend_declined` | declined in the wallet | `kind` |
+| `lend_confirm_timeout` | we stopped watching; it may still land | `kind` |
+| `lend_not_offered` | terms could not be offered | `kind`, `reason` (unavailable, insufficient_balance, insufficient_sol, no_position, verification_failed, expired) |
+| `lend_failed` | approved, then not completed | `kind`, `reason` (submit_failed, reverted) |
+
+`kind` is `deposit` or `withdraw`. **Never a property:** an amount, a balance, a SOL cost, a price, an APY figure, a wallet address or a transaction signature. A Try Again, Refresh or Review Deposit does not count as a second "opened" or "terms ready".
+

@@ -14,9 +14,11 @@ import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
 import { useLendWallet } from "./useLendWallet";
+import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
+import { lendEventForTransition } from "../../suggestions/lendExecution/lendEvents";
 import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
-import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState } from "../../suggestions/lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import { LEND_WITHDRAW_ALL, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
 
@@ -135,6 +137,34 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     return () => { stopped = true; if (timer) clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.signature, frozen]);
+
+  // ANALYTICS. One event per phase change, built by a pure function from the transition itself, so
+  // the funnel cannot drift from the flow. Sent to the host's receiver when it provides one; never
+  // an amount, an address or a signature (see lendEvents). A frozen review-surface state changes no
+  // phase and so reports nothing until it is thawed.
+  const emit = useContext(SwapFlowEventsContext);
+  const previousPhaseRef = useRef<LendPhase>(state.phase);
+  const approvedAtRef = useRef<number | null>(null);
+  const arrivedRef = useRef({ opened: false, ready: false });
+  useEffect(() => {
+    const previous = previousPhaseRef.current;
+    previousPhaseRef.current = state.phase;
+    if (previous === state.phase) return;
+    if (state.phase === "awaiting_wallet") approvedAtRef.current = Date.now();
+    const event = lendEventForTransition(previous, state.phase, {
+      kind,
+      failure: state.failure,
+      firstTimeSetup: state.plan?.terms.firstTimeSetup === true,
+      sinceApprovalMs: approvedAtRef.current == null ? null : Date.now() - approvedAtRef.current,
+      alreadyOpened: arrivedRef.current.opened,
+      alreadyReady: arrivedRef.current.ready,
+    });
+    // Recorded whether or not anyone is listening, so a receiver that appears later is not told twice.
+    if (state.phase === "preparing") arrivedRef.current.opened = true;
+    if (state.phase === "ready") arrivedRef.current.ready = true;
+    if (event && emit) emit(event);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.failure]);
 
   // Tell the host what happened to the money, once per milestone.
   const reportedRef = useRef<LendProgress | null>(null);
