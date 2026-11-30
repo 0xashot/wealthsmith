@@ -1522,7 +1522,7 @@ export type LendFailureCopyKey =
 export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey): { title: string; desc: string } {
   switch (failure) {
     case "unavailable":
-      return { title: `Couldn’t Prepare Your ${noun(kind)}`, desc: `We couldn’t prepare this ${lower(kind)} right now. ${NOTHING_SENT}` };
+      return { title: `Couldn’t Prepare Your ${noun(kind)}`, desc: "Your funds haven’t moved. No transaction was submitted. Please try again." };
     case "insufficient_balance":
       return { title: "Not Enough USDC", desc: `Your wallet holds less USDC than this deposit. ${NOTHING_SENT}` };
     case "insufficient_sol":

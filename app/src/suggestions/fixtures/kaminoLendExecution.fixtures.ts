@@ -46,7 +46,7 @@ import {
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
-import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
@@ -740,6 +740,15 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // Still never restarted once something may land.
       !lendOffersRetry("confirm_timeout") && !lendOffersReview("confirm_timeout");
   })(), "declined");
+
+  add("KL-36: couldn't prepare — Ashot's sentence, the same for a deposit and a withdrawal, and Try Again stays", (() =>
+    lendFailureCopy("deposit", "unavailable").title === "Couldn’t Prepare Your Deposit" &&
+    lendFailureCopy("withdraw", "unavailable").title === "Couldn’t Prepare Your Withdrawal" &&
+    lendFailureCopy("deposit", "unavailable").desc === "Your funds haven’t moved. No transaction was submitted. Please try again." &&
+    lendFailureCopy("withdraw", "unavailable").desc === lendFailureCopy("deposit", "unavailable").desc &&
+    // The sentence asks for another try, and the screen offers one.
+    lendOffersRetry("unavailable") && LEND_RETRY_LABEL === "Try Again"
+  )(), "couldn't prepare");
 
   return checks;
 }

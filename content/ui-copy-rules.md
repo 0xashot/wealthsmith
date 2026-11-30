@@ -2416,3 +2416,14 @@ Secondary:  Close
 
 Review Deposit returns to the confirm step of the same name, with freshly prepared terms; nothing is requested from the wallet until Approve is pressed again. It is not "Try Again": nothing failed.
 
+## A deposit / withdrawal that couldn't be prepared (2026-11-30)
+
+Ashot's wording:
+
+```
+Title:      Couldn’t Prepare Your Deposit   (withdrawal: Couldn’t Prepare Your Withdrawal)
+Body:       Your funds haven’t moved. No transaction was submitted. Please try again.
+Primary:    Try Again
+Secondary:  Cancel
+```
+
