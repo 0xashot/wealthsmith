@@ -2,7 +2,7 @@
  * directUsdcLendingSuggestionCard — Step 16H-S.1. Read-only user-facing copy for the Kamino Direct
  * USDC-lending suggestion, plus the Smith AI explanation boundary and approved analytics event shapes.
  *
- * READ-ONLY. Actions are review-only ("View details", "Learn how it works"). No transaction is
+ * READ-ONLY. Actions are review-only ("View Details", "Learn How It Works"). No transaction is
  * constructed, no signature requested, no deposit CTA, no "Deposit now / Move funds / Start earning",
  * and nothing implies WealthSmith executes anything.
  *
@@ -46,8 +46,8 @@ export const DIRECT_USDC_LENDING_CARD_COPY = {
 
 /** Review-only actions. No execution, no wallet signature, no deposit CTA. */
 export const DIRECT_USDC_LENDING_CARD_ACTIONS = [
-  { id: "view_details", label: "View details", actionKind: "review_only", executesTransaction: false, requiresWalletSignature: false, completionOnClick: false },
-  { id: "learn_how", label: "Learn how it works", actionKind: "review_only", executesTransaction: false, requiresWalletSignature: false, completionOnClick: false },
+  { id: "view_details", label: "View Details", actionKind: "review_only", executesTransaction: false, requiresWalletSignature: false, completionOnClick: false },
+  { id: "learn_how", label: "Learn How It Works", actionKind: "review_only", executesTransaction: false, requiresWalletSignature: false, completionOnClick: false },
 ] as const;
 
 /* ------------------------------------------------------------------ *

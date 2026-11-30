@@ -897,7 +897,7 @@ export const ONBOARDING_RESTART = "Restart Onboarding";
 /** onboarding-copy.md — Global Onboarding Labels. */
 export const ONBOARDING_CONTINUE = "Continue";
 export const ONBOARDING_BACK = "Back";
-export const ONBOARDING_SKIP = "Skip for now";
+export const ONBOARDING_SKIP = "Skip for Now";
 
 /** Financial Goal step. */
 export const ONBOARDING_GOAL_TITLE = "What’s your main goal right now?";
@@ -1087,7 +1087,7 @@ export const SWAP_CONFIRM_MINIMUM_INFO =
   "The least you will receive. This is enforced by the network: if the swap would deliver less, it fails and your funds stay in your wallet.";
 
 /** Verification states. A statement about this transaction, never reassurance in general. */
-export const SWAP_CONFIRM_CHECKING = "Checking transaction";
+export const SWAP_CONFIRM_CHECKING = "Checking Transaction";
 /*
  * There is deliberately NO "checked" line. `ready` is the resting state — terms on screen,
  * Approve available — and a verdict above an unpressed button read as the swap having already
@@ -1349,7 +1349,7 @@ export const SWAP_CONFIRM_TIMEOUT_DESC =
  * whose transaction is already on the chain — and only the second means closing the tab will
  * not stop it. That distinction is worth two words.
  */
-export const SWAP_CONFIRM_AWAITING_WALLET = "Waiting for wallet";
+export const SWAP_CONFIRM_AWAITING_WALLET = "Waiting for Wallet";
 export const SWAP_CONFIRM_SUBMITTING = "Confirming";
 
 /**
@@ -1493,8 +1493,8 @@ export const LEND_RENT_RETURNED_LABEL = "Kamino account rent returned";
 /** A token account opened by the transaction (rare: a withdrawal into a wallet with no USDC account). */
 export const LEND_ACCOUNT_RENT_LABEL = "Account rent";
 
-export const LEND_PREPARING = "Preparing transaction";
-export const LEND_AWAITING_WALLET = "Waiting for wallet";
+export const LEND_PREPARING = "Preparing Transaction";
+export const LEND_AWAITING_WALLET = "Waiting for Wallet";
 export const LEND_CONFIRMING = "Confirming";
 export const LEND_APPROVE_LABEL = "Approve";
 export const LEND_CANCEL_LABEL = "Cancel";

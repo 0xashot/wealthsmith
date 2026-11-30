@@ -2369,3 +2369,11 @@ Body:   Your USDC was deposited into Kamino’s SOL/BTC lending market.
 
 Replaces "Deposit Completed" / "Your USDC is now in Kamino’s USDC lending market." The market is named as the card names it. Swap and Trim keep "Swap Completed" / "Trim Completed" until told otherwise.
 
+## Button labels are in title case (2026-11-30)
+
+Ashot: every button label starts each word with a capital — "Preparing Transaction", not "Preparing transaction". Small joining words stay lower-case, as in "Earn Yield on Excess USDC": "Waiting for Wallet", "Skip for Now".
+
+Changed on 2026-11-30: Preparing Transaction, Waiting for Wallet (deposit / withdraw and swap), Checking Transaction, Refresh Comparison, View Details, Learn How It Works, Open Jupiter / BlazeStake / Marinade Staking Page, Skip for Now.
+
+This is about what is written ON a button. Row labels ("Network fee", "You deposit"), section headings and screen-reader names are not buttons and keep their case.
+

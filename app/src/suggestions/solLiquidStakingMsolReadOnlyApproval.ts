@@ -313,7 +313,7 @@ export function buildMsolReadOnlyReviewCandidateDisplay(options: ApprovalOptions
     currentWinner: false as const,
     transactionsEnabled: false as const,
     walletSignatureRequired: false as const,
-    ...(reviewLinkUrl ? { externalReviewLink: { label: "Open Marinade staking page", url: reviewLinkUrl, opensNewTab: true as const } } : {}),
+    ...(reviewLinkUrl ? { externalReviewLink: { label: "Open Marinade Staking Page", url: reviewLinkUrl, opensNewTab: true as const } } : {}),
   };
 
   if (!decision) {

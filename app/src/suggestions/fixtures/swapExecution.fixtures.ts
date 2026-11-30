@@ -2061,7 +2061,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
   add("SWXS5-11d: fetching is QUIET; everything after Approve states which it is", (() => {
     // Nothing is at stake while we fetch — no transaction, nothing in flight, nothing approved
     // — so a spinner is the whole message. After Approve the two states are not
-    // interchangeable: "Waiting for wallet" means nothing was sent, "Confirming" means it is
+    // interchangeable: "Waiting for Wallet" means nothing was sent, "Confirming" means it is
     // already on the chain and closing the tab will not stop it. A bare spinner cannot say
     // which, so those stay stated.
     const quiet: ExecutionPhase[] = ["preparing", "verifying"];

@@ -292,7 +292,7 @@ export function buildJupsolReadOnlyReviewCandidateDisplay(options: ApprovalOptio
     currentWinner: false as const,
     transactionsEnabled: false as const,
     walletSignatureRequired: false as const,
-    ...(reviewLinkUrl ? { externalReviewLink: { label: "Open Jupiter staking page", url: reviewLinkUrl, opensNewTab: true as const } } : {}),
+    ...(reviewLinkUrl ? { externalReviewLink: { label: "Open Jupiter Staking Page", url: reviewLinkUrl, opensNewTab: true as const } } : {}),
   };
 
   if (!decision) {

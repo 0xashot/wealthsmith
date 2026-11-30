@@ -125,7 +125,7 @@ export function governanceInputFromActivation(): Pick<DirectLendingRuntimeInput,
  * ------------------------------------------------------------------ */
 
 export function buildDirectLendingCardState(opts: { idSuffix: string; measuredApyPct: number | null; amountText: string | null }): SuggestionCardState {
-  const action = DIRECT_USDC_LENDING_CARD_ACTIONS[0]; // "View details" — review-only
+  const action = DIRECT_USDC_LENDING_CARD_ACTIONS[0]; // "View Details" — review-only
   return {
     id: `direct-lending-${opts.idSuffix}`,
     title: DIRECT_USDC_LENDING_CARD_COPY.title,

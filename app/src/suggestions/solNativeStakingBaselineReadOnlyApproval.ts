@@ -316,7 +316,7 @@ export function buildNativeStakingReviewCandidateDisplay(options: NativeStakingE
     currentWinner: false as const,
     transactionsEnabled: false as const,
     walletSignatureRequired: false as const,
-    externalReviewLink: { label: "Open Jupiter staking page", url: "https://jup.ag/stake", opensNewTab: true as const },
+    externalReviewLink: { label: "Open Jupiter Staking Page", url: "https://jup.ag/stake", opensNewTab: true as const },
   };
 
   if (!decision) {

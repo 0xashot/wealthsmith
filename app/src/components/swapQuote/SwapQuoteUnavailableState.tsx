@@ -24,7 +24,7 @@ export default function SwapQuoteUnavailableState({ view, onRefresh }: { view: Q
       )}
       {view.showRefresh && onRefresh && (
         <button type="button" className="review-modal__tertiary-action swap-quote__refresh" onClick={onRefresh}>
-          Refresh comparison
+          Refresh Comparison
         </button>
       )}
     </section>

@@ -105,7 +105,7 @@ export const LEND_STATES: LendWalkthroughState[] = [
   { key: "preparing", group: STEP, label: "Preparing", note: "The transaction is being built, checked and simulated.", tx: D, walletConnected: true, preset: at("preparing") },
   { key: "ready", group: STEP, label: "Ready to approve", note: "Exact terms. Approve asks the wallet.", tx: D, walletConnected: true, preset: at("ready") },
   { key: "ready-first", group: STEP, label: "Ready — first Kamino deposit", note: "A wallet that has never used Kamino: the one-time account setup has its own line.", tx: F, walletConnected: true, preset: at("ready") },
-  { key: "wallet", group: STEP, label: "Waiting for wallet", note: "The wallet has been asked. Cancel is gone: nothing here can cancel it.", tx: D, walletConnected: true, preset: at("awaiting_wallet") },
+  { key: "wallet", group: STEP, label: "Waiting for Wallet", note: "The wallet has been asked. Cancel is gone: nothing here can cancel it.", tx: D, walletConnected: true, preset: at("awaiting_wallet") },
   { key: "confirming", group: STEP, label: "Confirming", note: "Sent. Waiting for the chain.", tx: D, walletConnected: true, preset: at("confirming", PRETEND_SIGNATURE) },
   { key: "completed", group: STEP, label: "Completed", note: "The amount that actually moved, not the amount asked.", tx: D, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
   { key: "completed-first", group: STEP, label: "Completed — first deposit", note: "Asked 5, took 4.999999: the protocol rounds in the user’s favour.", tx: F, walletConnected: true, preset: at("confirmed", PRETEND_SIGNATURE) },
