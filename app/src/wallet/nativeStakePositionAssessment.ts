@@ -115,8 +115,14 @@ export interface NativeStakePositionResult {
  *   active / activating → "unstake";  inactive (cooled down) with a balance → "withdraw";
  *   deactivating (still cooling), not delegated, unresolved → "none".
  */
-export function nativeStakeAccountAction(r: Pick<NativeStakePositionResult, "controlState" | "lockupState" | "freshness" | "lifecycleState" | "totalLamports" | "owned">): "unstake" | "withdraw" | "none" {
-  if (!r.owned || r.controlState !== "wallet_controls_both" || r.lockupState !== "unlocked" || r.freshness !== "fresh") return "none";
+export function nativeStakeAccountAction(r: Pick<NativeStakePositionResult, "authorizedStaker" | "authorizedWithdrawer" | "wallet" | "lockupState" | "freshness" | "lifecycleState" | "totalLamports" | "owned">): "unstake" | "withdraw" | "none" {
+  // BOTH authorities must be this wallet: the staker to unstake, the withdrawer to withdraw. This is read
+  // from the two authorities themselves, not from `controlState`: that label reports "wallet_is_custodian"
+  // whenever the lockup's custodian is the wallet — which is how Jupiter's own staking creates every
+  // account — and says nothing about the authorities. A custodian only matters while a lockup is in
+  // force, and an account under a lockup is refused on the next condition.
+  const bothAuthorities = r.authorizedStaker !== null && r.authorizedStaker === r.wallet && r.authorizedWithdrawer === r.wallet;
+  if (!r.owned || !bothAuthorities || r.lockupState !== "unlocked" || r.freshness !== "fresh") return "none";
   if (r.lifecycleState === "active" || r.lifecycleState === "activating") return "unstake";
   if (r.lifecycleState === "inactive" && r.totalLamports > 0) return "withdraw";
   return "none";

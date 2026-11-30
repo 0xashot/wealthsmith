@@ -23,6 +23,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { lookupMint, shortMint, type WalletPosition } from "./walletPosition";
 import { compoundedApyPct, measureEpochTiming, type EpochTimingRpc } from "./epochTiming";
+import { STAKE_HISTORY_SYSVAR_ADDRESS, deriveStakeActivation, parseStakeHistory, type StakeHistoryByEpoch } from "./stakeActivation";
 import {
   STAKE_PROGRAM_ID as STAKE_PROG,
   assessNativeStakeAccount,
@@ -106,17 +107,6 @@ interface ParsedStakeAccount {
       };
     };
   };
-}
-
-/** Bounded-concurrency map (§4/§10 — avoid one unbounded RPC per account). */
-async function mapBounded<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let i = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (i < items.length) { const idx = i++; out[idx] = await fn(items[idx]); }
-  });
-  await Promise.all(workers);
-  return out;
 }
 
 interface StakeEntry {
@@ -236,21 +226,30 @@ export async function fetchNativeStakePositions(
   } catch { /* epoch unresolved → lifecycle/lockup fail closed */ }
 
   const nowIso = new Date().toISOString();
-  // getStakeActivation is the exact activation decomposition (active + inactive lamports + state). Called
-  // with BOUNDED CONCURRENCY (never one unbounded request per account). Any failure → null (unresolved).
-  const delegatedAddrs = parsed
-    .filter((r) => r.account?.data?.parsed?.type === "delegated")
-    .map((r) => r.pubkey);
+  // How much of each account is effective, warming up or cooling down NOW. Derived from the account's own
+  // delegation and the cluster's StakeHistory (ONE extra read for the whole wallet) — the computation the
+  // validator itself performs (wallet/stakeActivation). The RPC method that used to answer this,
+  // getStakeActivation, no longer exists, and every stake account read as "unresolved" without it.
+  // Anything that cannot be established → null (unresolved); active stake is never invented.
   const activationByAddr = new Map<string, StakeActivationFacts | null>();
-  if (currentEpoch !== null && delegatedAddrs.length > 0) {
-    const results = await mapBounded(delegatedAddrs, 6, async (pk) => {
-      try {
-        const a: any = await (connection as any).getStakeActivation(pk);
-        if (!a || typeof a.state !== "string") return null;
-        return { state: a.state, activeLamports: Number(a.active ?? 0), inactiveLamports: Number(a.inactive ?? 0) } as StakeActivationFacts;
-      } catch { return null; }
-    });
-    delegatedAddrs.forEach((pk, i) => activationByAddr.set(pk.toBase58(), results[i] ?? null));
+  const delegated = parsed.filter((r) => r.account?.data?.parsed?.type === "delegated");
+  if (currentEpoch !== null && delegated.length > 0) {
+    let stakeHistory: StakeHistoryByEpoch | null = null;
+    try {
+      const sysvar = await connection.getParsedAccountInfo(new PublicKey(STAKE_HISTORY_SYSVAR_ADDRESS));
+      const data = sysvar.value?.data as { parsed?: { type?: string; info?: unknown } } | undefined;
+      stakeHistory = data?.parsed?.type === "stakeHistory" ? parseStakeHistory(data.parsed.info) : null;
+    } catch { stakeHistory = null; }
+    for (const r of delegated) {
+      const info = r.account?.data?.parsed?.info;
+      activationByAddr.set(r.pubkey.toBase58(), deriveStakeActivation({
+        delegation: info?.stake?.delegation ?? null,
+        accountLamports: r.account?.lamports,
+        rentExemptReserveLamports: info?.meta?.rentExemptReserve,
+        currentEpoch,
+        stakeHistory,
+      }));
+    }
   }
 
   // Realized APY per stake account (reuses the existing on-chain inflation-reward path).

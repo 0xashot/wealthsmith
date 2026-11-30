@@ -341,14 +341,20 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
   })(), "gallery");
 
   add("NSF-11: the Portfolio offers Unstake and Withdraw only on stake with the approved validator, only for accounts that can take that action now", (() => {
-    const base = { owned: true, controlState: "wallet_controls_both", lockupState: "unlocked", freshness: "fresh", lifecycleState: "active", totalLamports: 5_000_000_000 } as Parameters<typeof nativeStakeAccountAction>[0];
+    const ME = "GdxxRejTS1VWftHBxecT6nGpNzqfDKHBYk6ddfurCu9L", OTHER = "Vote111111111111111111111111111111111111111";
+    const base = { owned: true, wallet: ME, authorizedStaker: ME, authorizedWithdrawer: ME, lockupState: "unlocked", freshness: "fresh", lifecycleState: "active", totalLamports: 5_000_000_000 } as Parameters<typeof nativeStakeAccountAction>[0];
     const act = (over: Partial<typeof base>) => nativeStakeAccountAction({ ...base, ...over });
     const perAccount = act({}) === "unstake" && act({ lifecycleState: "activating" }) === "unstake" && act({ lifecycleState: "inactive" }) === "withdraw" &&
       // Still cooling: nothing to do until the epoch ends.
       act({ lifecycleState: "deactivating" }) === "none" && act({ lifecycleState: "unresolved" }) === "none" && act({ lifecycleState: "initialized_not_delegated" }) === "none" &&
       act({ lifecycleState: "inactive", totalLamports: 0 }) === "none" &&
       // Anything the wallet does not fully control, that is locked, or that was not read freshly: nothing is offered.
-      act({ controlState: "wallet_controls_withdrawal" }) === "none" && act({ controlState: "wallet_controls_staking_only" }) === "none" && act({ controlState: "unresolved" }) === "none" &&
+      // Both authorities must be this wallet — read from the authorities themselves.
+      act({ authorizedStaker: OTHER }) === "none" && act({ authorizedWithdrawer: OTHER, owned: false }) === "none" && act({ authorizedWithdrawer: OTHER }) === "none" &&
+      act({ authorizedStaker: null }) === "none" && act({ authorizedStaker: null, authorizedWithdrawer: null }) === "none" &&
+      // Jupiter's own staking names the wallet as the lockup's custodian on every account it creates. With no
+      // lockup in force that changes nothing: the wallet holds both authorities, so the stake can be unstaked.
+      nativeStakeAccountAction({ ...base, controlState: "wallet_is_custodian" } as Parameters<typeof nativeStakeAccountAction>[0]) === "unstake" &&
       act({ lockupState: "locked_by_epoch" }) === "none" && act({ lockupState: "custodian_override_required" }) === "none" && act({ lockupState: "unresolved" }) === "none" &&
       act({ freshness: "stale" }) === "none" && act({ owned: false }) === "none";
     const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;

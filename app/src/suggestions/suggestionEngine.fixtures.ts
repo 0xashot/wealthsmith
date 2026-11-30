@@ -12,6 +12,7 @@ import { runNativeStakeSuggestionFixtureChecks } from "./fixtures/nativeStakeSug
 import { runEpochTimingFixtureChecks } from "./fixtures/epochTiming.fixtures";
 import { runLiveMarketDataFixtureChecks } from "./fixtures/liveMarketData.fixtures";
 import { runKaminoLiveRateFixtureChecks } from "./fixtures/kaminoLiveRate.fixtures";
+import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { withNativeStakingSuggestion } from "./solNativeStakingExecutionApproval";
 import { runSwapExecutionVerificationFixtureChecks } from "./fixtures/swapExecutionVerification.fixtures";
 import { runSwapQuoteServerFixtureChecks, runSwapQuoteServerGuardChecks } from "../server/swapQuote/swapQuoteServerFixtures";
@@ -88,6 +89,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runEpochTimingFixtureChecks()),
     ...(await runLiveMarketDataFixtureChecks()),
     ...(await runKaminoLiveRateFixtureChecks()),
+    ...runStakeActivationFixtureChecks(),
     ...(await runSwapExecutionVerificationFixtureChecks()),
     ...runSwapQuoteUiFixtureChecks(),
     ...runRailSwapActionFixtureChecks(),
