@@ -23,6 +23,8 @@ import http from "node:http";
 import { createSwapExecuteHandler, isExecutionEnabled } from "./executionHandler";
 import { createLendExecuteHandler } from "../lendExecution/lendExecutionHandler";
 import { createLendRpcFromEnv } from "../lendExecution/connectionLendRpc";
+import { createStakeExecuteHandler } from "../stakeExecution/stakeExecutionHandler";
+import { createStakeRpcFromEnv } from "../stakeExecution/connectionStakeRpc";
 import { createConfirmationChecker } from "./confirmationStatus";
 import { createJupiterPriceSource } from "../swapQuote/jupiterPriceSource";
 import { createResilientPriceSource } from "../swapQuote/resilientPriceSource";
@@ -122,6 +124,9 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     }
   };
   const lendHandler = createLendExecuteHandler({ env, rpc: createLendRpcFromEnv(env), fetchImpl: opts.fetchImpl, now: opts.now, solUsdPrice });
+  // NATIVE STAKING (stake / unstake / withdraw through the approved validator) shares the listener the same
+  // way: its own handler and its own kill switch (STAKE_EXECUTION_ENABLED, default off). It calls no provider.
+  const stakeHandler = createStakeExecuteHandler({ env, rpc: createStakeRpcFromEnv(env), now: opts.now, solUsdPrice });
   const checkConfirmation = createConfirmationChecker({ env, solUsdPrice });
   const limiter = new SwapRateLimiter();
 
@@ -161,7 +166,8 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     }
 
     const isLend = req.method === "POST" && req.url?.startsWith("/api/lend-execute") === true;
-    if (!isLend && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
+    const isStake = req.method === "POST" && req.url?.startsWith("/api/stake-execute") === true;
+    if (!isLend && !isStake && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
       send(404, { error: "not_found" });
       return;
     }
@@ -185,7 +191,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       let body: unknown;
       try { body = JSON.parse(raw); } catch { limiter.release(); send(400, { error: "invalid_json" }); return; }
       try {
-        const result = isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
+        const result = isStake ? await stakeHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
         send(result.status, result.body);
       } catch {
         // Never a stack trace, never a provider error. The client has one correct response to all
