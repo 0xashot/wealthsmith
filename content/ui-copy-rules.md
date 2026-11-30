@@ -2427,3 +2427,15 @@ Primary:    Try Again
 Secondary:  Cancel
 ```
 
+## Not Enough USDC (2026-11-30)
+
+Ashot's wording:
+
+```
+Title:  Not Enough USDC
+Body:   You’re trying to deposit [amount] USDC, but only [balance] USDC is available in your wallet. Add USDC to continue.
+```
+
+- `[amount]` is the deposit asked for. `[balance]` is the wallet's USDC as the server read it when it refused the deposit, shown to the cent and rounded down — never more than the wallet holds.
+- If the balance is not known, the same sentence without numbers: "You’re trying to deposit more USDC than is available in your wallet. Add USDC to continue." A figure is never guessed.
+

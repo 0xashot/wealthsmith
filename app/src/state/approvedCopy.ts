@@ -1518,13 +1518,22 @@ export type LendFailureCopyKey =
   | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position" | "verification_failed"
   | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
 
-/** Title + body for every way a deposit or withdrawal can end without completing. */
-export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey): { title: string; desc: string } {
+/**
+ * Title + body for every way a deposit or withdrawal can end without completing.
+ * `figures` — for "Not Enough USDC": the amount asked for and the wallet's balance, each already
+ * formatted with its unit ("500 USDC"). Without both, the sentence says the same without numbers.
+ */
+export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey, figures?: { amountText?: string | null; availableText?: string | null }): { title: string; desc: string } {
   switch (failure) {
     case "unavailable":
       return { title: `Couldn’t Prepare Your ${noun(kind)}`, desc: "Your funds haven’t moved. No transaction was submitted. Please try again." };
     case "insufficient_balance":
-      return { title: "Not Enough USDC", desc: `Your wallet holds less USDC than this deposit. ${NOTHING_SENT}` };
+      return {
+        title: "Not Enough USDC",
+        desc: figures?.amountText && figures.availableText
+          ? `You’re trying to deposit ${figures.amountText}, but only ${figures.availableText} is available in your wallet. Add USDC to continue.`
+          : "You’re trying to deposit more USDC than is available in your wallet. Add USDC to continue.",
+      };
     case "insufficient_sol":
       return {
         title: "Not Enough SOL for Setup",

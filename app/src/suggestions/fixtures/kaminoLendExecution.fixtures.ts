@@ -750,5 +750,36 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     lendOffersRetry("unavailable") && LEND_RETRY_LABEL === "Try Again"
   )(), "couldn't prepare");
 
+  add("KL-37: Not Enough USDC names the amount and the balance — the server's own figure, digits only, and the sentence never invents one", await (async () => {
+    // The server: the refusal carries the USDC it found; nothing is built or simulated.
+    const short = await handlerWith({ getBalances: async () => ({ lamports: 1_000_000_000n, tokenRaw: 1_204_311n }) }).handler({ method: "POST", body });
+    const server = short.status === 422 && short.body.error === "insufficient_balance" && short.body.availableRaw === "1204311";
+    // The browser: keeps the figure only when it is plain digits.
+    const answer = (json: unknown) => (async () => ({ status: 422, ok: false, json: async () => json })) as unknown as typeof fetch;
+    const req = { actionId: "lend:1", kind: "deposit" as const, amountRaw: set.amountRaw, walletPublicKey: set.wallet };
+    const got = async (json: unknown) => { const r = await fetchLendExecutionPlan(req, { fetchImpl: answer(json), apiBase: "" }); return r.ok ? "ok" : `${r.error}:${r.availableRaw ?? "-"}`; };
+    const client = (await got({ error: "insufficient_balance", availableRaw: "1204311" })) === "insufficient_balance:1204311" &&
+      (await got({ error: "insufficient_balance" })) === "insufficient_balance:-" &&
+      (await got({ error: "insufficient_balance", availableRaw: "1.2" })) === "insufficient_balance:-" &&
+      (await got({ error: "insufficient_balance", availableRaw: 1204311 })) === "insufficient_balance:-" &&
+      (await got({ error: "insufficient_sol", availableRaw: "1204311" })) === "insufficient_sol:-";
+    // The flow: the figure reaches the failed state, and a fresh start drops it.
+    const ctx = { kind: "deposit" as const, amountRaw: set.amountRaw, walletPublicKey: set.wallet, nowMs: NOW };
+    const preparing = reduceLendFlow(LEND_FLOW_INITIAL, { type: "prepare" });
+    const failedState = reduceLendFlow(preparing, { type: "plan", resolution: resolveLendPlan({ ok: false, error: "insufficient_balance", availableRaw: "1204311" }, ctx) });
+    const flow = failedState.phase === "failed" && failedState.failure === "insufficient_balance" && failedState.availableRaw === "1204311" &&
+      reduceLendFlow(preparing, { type: "plan", resolution: resolveLendPlan({ ok: false, error: "insufficient_balance" }, ctx) }).availableRaw == null;
+    // The words: Ashot's sentence with both figures; the same sentence without numbers when one is missing.
+    const copy = lendFailureCopy("deposit", "insufficient_balance", { amountText: "2.5 USDC", availableText: "1.2 USDC" });
+    const words = copy.title === "Not Enough USDC" &&
+      copy.desc === "You’re trying to deposit 2.5 USDC, but only 1.2 USDC is available in your wallet. Add USDC to continue." &&
+      lendFailureCopy("deposit", "insufficient_balance").desc === "You’re trying to deposit more USDC than is available in your wallet. Add USDC to continue." &&
+      lendFailureCopy("deposit", "insufficient_balance", { amountText: "2.5 USDC", availableText: null }).desc === lendFailureCopy("deposit", "insufficient_balance").desc;
+    // The screen: the balance to the cent, rounded DOWN — never more than the wallet holds.
+    const sheet = readFileSync(join(process.cwd(), "src/components/lend/LendConfirmSheet.tsx"), "utf8");
+    const screen = /formatUsdcTokens\(\(\(BigInt\(availableRaw\) \/ 10_000n\) \* 10_000n\)\.toString\(\)\)\} USDC/.test(sheet) && /lendFailureCopy\(kind, failure, \{ amountText, availableText \}\)/.test(sheet);
+    return server && client && flow && words && screen;
+  })(), "not enough USDC");
+
   return checks;
 }

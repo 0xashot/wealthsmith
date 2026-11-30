@@ -29,6 +29,8 @@ export interface LendConfirmSheetProps {
   phase: LendPhase;
   /** What was asked for, shown before a plan exists — complete text: "2.5 USDC", or "All (about 15,496.52 USDC)". */
   amountText: string;
+  /** With "Not Enough USDC", when known: the wallet's USDC (raw) — stated beside the amount. */
+  availableRaw?: string | null;
   /** "~6.42% variable APY", when a fresh APY is known. */
   apyText?: string | null;
   plan: LendExecutionPlan | null;
@@ -58,7 +60,7 @@ export function formatUsdcTokens(raw: string): string {
 }
 
 export default function LendConfirmSheet(props: LendConfirmSheetProps) {
-  const { kind, phase, amountText, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
+  const { kind, phase, amountText, availableRaw = null, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
   const label = lendSubpageTitle(kind);
   const explorer = signature ? solscanTransactionUrl(signature) : null;
   const usdcIcon = resolveTokenIcon("usdc.svg");
@@ -93,7 +95,9 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   }
 
   if (phase === "failed" && failure) {
-    const copy = lendFailureCopy(kind, failure);
+    // The balance is shown to the cent, rounded DOWN: never more than the wallet holds.
+    const availableText = availableRaw != null && /^[0-9]+$/.test(availableRaw) ? `${formatUsdcTokens(((BigInt(availableRaw) / 10_000n) * 10_000n).toString())} USDC` : null;
+    const copy = lendFailureCopy(kind, failure, { amountText, availableText });
     const mark = MARK[failure] ?? WARNING;
     return (
       <section className="review-modal__section swap-confirm" aria-label={label}>

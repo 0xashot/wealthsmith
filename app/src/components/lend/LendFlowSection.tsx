@@ -162,6 +162,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     <LendConfirmSheet
       kind={kind}
       phase={state.phase === "idle" ? "preparing" : state.phase}
+      availableRaw={state.availableRaw ?? null}
       amountText={amountRaw === LEND_WITHDRAW_ALL ? lendWithdrawAllText(formatUsdcTokens(approxAllRaw ?? "0")) : `${formatUsdcTokens(amountRaw)} USDC`}
       apyText={apyText}
       plan={state.plan}

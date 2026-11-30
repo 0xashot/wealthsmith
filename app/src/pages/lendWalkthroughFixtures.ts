@@ -89,8 +89,8 @@ export interface LendWalkthroughState {
   live?: { plan: "ok" | LendExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
 }
 
-const failed = (failure: LendFailureKey, signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
-  ({ phase: "failed", plan: signature ? plan : null, failure, signature });
+const failed = (failure: LendFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
+  ({ phase: "failed", plan: signature ? plan : null, failure, signature, ...(availableRaw != null ? { availableRaw } : {}) });
 const at = (phase: LendFlowPreset["phase"], signature: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
   ({ phase, plan: phase === "preparing" ? null : plan, failure: null, signature });
 
@@ -114,7 +114,7 @@ export const LEND_STATES: LendWalkthroughState[] = [
   { key: "declined", group: ENDS, label: "Declined in wallet", note: "Review Deposit returns to the confirm step with fresh terms. Close beside it — Cancel would be cancelling a cancellation.", tx: D, walletConnected: true, preset: failed("declined") },
   { key: "expired", group: ENDS, label: "Expired", note: "Not approved within 25 seconds.", tx: D, walletConnected: true, preset: failed("expired") },
   { key: "unavailable", group: ENDS, label: "Couldn’t prepare", note: "Kamino or the server did not answer, or the transaction did not pass the server’s checks.", tx: D, walletConnected: true, preset: failed("unavailable") },
-  { key: "no-usdc", group: ENDS, label: "Not enough USDC", note: "The wallet holds less than the deposit.", tx: D, walletConnected: true, preset: failed("insufficient_balance") },
+  { key: "no-usdc", group: ENDS, label: "Not enough USDC", note: "The wallet holds less than the deposit: the sentence states the amount asked for and the balance found (here 1.204311 USDC, shown to the cent, rounded down).", tx: D, walletConnected: true, preset: failed("insufficient_balance", null, "1204311") },
   { key: "no-sol", group: ENDS, label: "Not enough SOL for setup", note: "A first deposit from a wallet that cannot pay the account rent.", tx: F, walletConnected: true, preset: failed("insufficient_sol") },
   { key: "not-verified", group: ENDS, label: "Couldn’t verify", note: "The app’s own check refused the plan. The wallet was never asked.", tx: D, walletConnected: true, preset: failed("verification_failed") },
   { key: "not-sent", group: ENDS, label: "Wasn’t sent", note: "The wallet errored before sending.", tx: D, walletConnected: true, preset: failed("submit_failed") },

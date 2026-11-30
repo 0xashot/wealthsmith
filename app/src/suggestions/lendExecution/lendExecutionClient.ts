@@ -14,7 +14,12 @@ export type LendExecutionClientError =
 
 export type LendExecutionClientResult =
   | { ok: true; plan: LendExecutionPlan }
-  | { ok: false; error: LendExecutionClientError };
+  | {
+      ok: false;
+      error: LendExecutionClientError;
+      /** With insufficient_balance, when the server said so: the wallet's USDC (raw digits). */
+      availableRaw?: string;
+    };
 
 export interface FetchLendExecutionPlanOptions {
   signal?: AbortSignal;
@@ -70,9 +75,14 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
   }
   if (res.status === 503 || res.status === 422) {
     let reason: unknown = null;
-    try { reason = ((await res.json()) as { error?: unknown })?.error; } catch { reason = null; }
+    let availableRaw: unknown = null;
+    try { const body = (await res.json()) as { error?: unknown; availableRaw?: unknown }; reason = body?.error; availableRaw = body?.availableRaw; } catch { reason = null; }
     if (res.status === 503) return { ok: false, error: reason === "execution_disabled" ? "disabled" : "unavailable" };
-    if (reason === "insufficient_balance" || reason === "insufficient_sol" || reason === "no_position") return { ok: false, error: reason };
+    if (reason === "insufficient_balance") {
+      // Only plain digits are kept — it is shown to the user, never used for anything else.
+      return typeof availableRaw === "string" && /^[0-9]{1,20}$/.test(availableRaw) ? { ok: false, error: reason, availableRaw } : { ok: false, error: reason };
+    }
+    if (reason === "insufficient_sol" || reason === "no_position") return { ok: false, error: reason };
     return { ok: false, error: "unavailable" };
   }
   if (res.status >= 400 && res.status < 500) return { ok: false, error: "rejected_request" };

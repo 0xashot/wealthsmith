@@ -86,7 +86,8 @@ export async function simulateAndVerifyLend(params: LendValueParams, rpc: LendSi
   }
   if (before == null) return { ok: false, reason: "balances_unreadable", detail: null };
   // Said plainly, before simulating: the wallet does not hold what it is being asked to deposit.
-  if (params.kind === "deposit" && before.tokenRaw < params.amountRaw) return { ok: false, reason: "insufficient_balance", detail: null };
+  // `detail` is the USDC the wallet does hold, so the screen can state both figures.
+  if (params.kind === "deposit" && before.tokenRaw < params.amountRaw) return { ok: false, reason: "insufficient_balance", detail: before.tokenRaw.toString() };
 
   let sim: { err: unknown; lamports: bigint | null; tokenRaw: bigint | null };
   try {

@@ -41,7 +41,11 @@ export type LendExecuteError =
 
 export type LendExecuteHttpResponse =
   | { status: 200; body: LendExecutionPlan }
-  | { status: 400 | 405 | 422 | 503; body: { error: LendExecuteError } };
+  | {
+      status: 400 | 405 | 422 | 503;
+      /** `availableRaw` only with insufficient_balance: the wallet's USDC (raw) the refusal was made on. */
+      body: { error: LendExecuteError; availableRaw?: string };
+    };
 
 const PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const isKind = (v: unknown): v is LendActionKind => v === "deposit" || v === "withdraw";
@@ -121,7 +125,11 @@ export function createLendExecuteHandler(deps: {
     );
     if (!value.ok) {
       // Two failures are the user's to act on, so they are named. Everything else is "unavailable".
-      if (value.reason === "insufficient_balance" || value.reason === "insufficient_sol") return { status: 422, body: { error: value.reason } };
+      // A short balance is stated with what the wallet does hold — a public figure, and the one the user needs.
+      if (value.reason === "insufficient_balance") {
+        return { status: 422, body: value.detail != null && /^[0-9]{1,20}$/.test(value.detail) ? { error: value.reason, availableRaw: value.detail } : { error: value.reason } };
+      }
+      if (value.reason === "insufficient_sol") return { status: 422, body: { error: value.reason } };
       return { status: 503, body: { error: "unavailable" } };
     }
 
