@@ -28,7 +28,10 @@ export interface LendFlowState {
   plan: LendExecutionPlan | null;
   failure: LendFailureKey | null;
   signature: string | null;
-  /** With `failure: "insufficient_balance"`, when known: the wallet's USDC (raw) the deposit was refused on. */
+  /**
+   * When known, what the wallet held when the deposit was refused for a shortfall: USDC (raw) with
+   * `insufficient_balance`, SOL (lamports) with `insufficient_sol`.
+   */
   availableRaw?: string | null;
 }
 
@@ -51,8 +54,8 @@ export interface LendPlanContext {
  */
 export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlanContext): LendPlanResolution {
   if (!result.ok) {
-    if (result.error === "insufficient_balance") return result.availableRaw != null ? { ok: false, failure: result.error, availableRaw: result.availableRaw } : { ok: false, failure: result.error };
-    if (result.error === "insufficient_sol" || result.error === "no_position") return { ok: false, failure: result.error };
+    if (result.error === "insufficient_balance" || result.error === "insufficient_sol") return result.availableRaw != null ? { ok: false, failure: result.error, availableRaw: result.availableRaw } : { ok: false, failure: result.error };
+    if (result.error === "no_position") return { ok: false, failure: result.error };
     if (result.error === "invalid_plan" || result.error === "forbidden_field_in_plan") return { ok: false, failure: "verification_failed" };
     return { ok: false, failure: "unavailable" };
   }

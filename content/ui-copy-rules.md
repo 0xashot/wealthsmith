@@ -2439,3 +2439,16 @@ Body:   You’re trying to deposit [amount] USDC, but only [balance] USDC is ava
 - `[amount]` is the deposit asked for. `[balance]` is the wallet's USDC as the server read it when it refused the deposit, shown to the cent and rounded down — never more than the wallet holds.
 - If the balance is not known, the same sentence without numbers: "You’re trying to deposit more USDC than is available in your wallet. Add USDC to continue." A figure is never guessed.
 
+## Not Enough SOL for Setup (2026-11-30)
+
+Ashot: the same shape as "Not Enough USDC". The wording is mine, on that pattern — to be confirmed by him:
+
+```
+Title:  Not Enough SOL for Setup
+Body:   You need about 0.03 SOL to set up your Kamino account, but only [balance] SOL is available in your wallet. Add SOL to continue.
+```
+
+- `[balance]` is the wallet's SOL as the server read it when it refused the deposit, shown to four decimals and rounded down.
+- "about 0.03 SOL" is the measured one-time setup cost (0.0298 SOL), as before.
+- If the balance is not known: "You need about 0.03 SOL to set up your Kamino account. Add SOL to continue."
+

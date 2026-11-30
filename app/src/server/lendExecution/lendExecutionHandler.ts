@@ -43,7 +43,10 @@ export type LendExecuteHttpResponse =
   | { status: 200; body: LendExecutionPlan }
   | {
       status: 400 | 405 | 422 | 503;
-      /** `availableRaw` only with insufficient_balance: the wallet's USDC (raw) the refusal was made on. */
+      /**
+       * `availableRaw` only with the two shortfalls a user can fix — what the wallet held when the
+       * request was refused: USDC (raw) with insufficient_balance, SOL (lamports) with insufficient_sol.
+       */
       body: { error: LendExecuteError; availableRaw?: string };
     };
 
@@ -125,11 +128,11 @@ export function createLendExecuteHandler(deps: {
     );
     if (!value.ok) {
       // Two failures are the user's to act on, so they are named. Everything else is "unavailable".
-      // A short balance is stated with what the wallet does hold — a public figure, and the one the user needs.
-      if (value.reason === "insufficient_balance") {
+      // A short balance — of USDC, or of SOL for the setup — is stated with what the wallet does hold:
+      // a public figure, and the one the user needs.
+      if (value.reason === "insufficient_balance" || value.reason === "insufficient_sol") {
         return { status: 422, body: value.detail != null && /^[0-9]{1,20}$/.test(value.detail) ? { error: value.reason, availableRaw: value.detail } : { error: value.reason } };
       }
-      if (value.reason === "insufficient_sol") return { status: 422, body: { error: value.reason } };
       return { status: 503, body: { error: "unavailable" } };
     }
 

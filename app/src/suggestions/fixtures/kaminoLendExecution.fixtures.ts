@@ -762,7 +762,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       (await got({ error: "insufficient_balance" })) === "insufficient_balance:-" &&
       (await got({ error: "insufficient_balance", availableRaw: "1.2" })) === "insufficient_balance:-" &&
       (await got({ error: "insufficient_balance", availableRaw: 1204311 })) === "insufficient_balance:-" &&
-      (await got({ error: "insufficient_sol", availableRaw: "1204311" })) === "insufficient_sol:-";
+      (await got({ error: "insufficient_sol", availableRaw: "12345678" })) === "insufficient_sol:12345678" && (await got({ error: "insufficient_sol" })) === "insufficient_sol:-" &&
+      (await got({ error: "no_position", availableRaw: "1204311" })) === "no_position:-";
     // The flow: the figure reaches the failed state, and a fresh start drops it.
     const ctx = { kind: "deposit" as const, amountRaw: set.amountRaw, walletPublicKey: set.wallet, nowMs: NOW };
     const preparing = reduceLendFlow(LEND_FLOW_INITIAL, { type: "prepare" });
@@ -780,6 +781,28 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const screen = /formatUsdcTokens\(\(\(BigInt\(availableRaw\) \/ 10_000n\) \* 10_000n\)\.toString\(\)\)\} USDC/.test(sheet) && /lendFailureCopy\(kind, failure, \{ amountText, availableText \}\)/.test(sheet);
     return server && client && flow && words && screen;
   })(), "not enough USDC");
+
+  add("KL-38: Not Enough SOL for Setup — the same shape: what is needed, the SOL the wallet holds (the server's figure), what to do", await (async () => {
+    // The server: a first deposit whose simulation fails for a wallet under the setup ceiling is refused with the SOL it holds.
+    const F1 = REAL_KAMINO_DEPOSIT_FIRST_TIME;
+    const short = await handlerWith({ getBalances: async () => ({ lamports: 12_345_678n, tokenRaw: 50_000_000n }), simulate: async () => ({ err: { InsufficientFundsForRent: {} }, lamports: null, tokenRaw: null }) }, on, F1)
+      .handler({ method: "POST", body: { ...body, walletPublicKey: F1.wallet, amountRaw: F1.amountRaw } });
+    const server = short.status === 422 && short.body.error === "insufficient_sol" && short.body.availableRaw === "12345678";
+    // The flow carries it to the failed state.
+    const ctx = { kind: "deposit" as const, amountRaw: F1.amountRaw, walletPublicKey: F1.wallet, nowMs: NOW };
+    const st = reduceLendFlow(reduceLendFlow(LEND_FLOW_INITIAL, { type: "prepare" }), { type: "plan", resolution: resolveLendPlan({ ok: false, error: "insufficient_sol", availableRaw: "12345678" }, ctx) });
+    const flow = st.failure === "insufficient_sol" && st.availableRaw === "12345678";
+    // The words.
+    const withFigure = lendFailureCopy("deposit", "insufficient_sol", { availableText: "0.0123 SOL" });
+    const words = withFigure.title === "Not Enough SOL for Setup" &&
+      withFigure.desc === "You need about 0.03 SOL to set up your Kamino account, but only 0.0123 SOL is available in your wallet. Add SOL to continue." &&
+      lendFailureCopy("deposit", "insufficient_sol").desc === "You need about 0.03 SOL to set up your Kamino account. Add SOL to continue.";
+    // The screen: SOL to four decimals, rounded DOWN.
+    const sheet = readFileSync(join(process.cwd(), "src/components/lend/LendConfirmSheet.tsx"), "utf8");
+    const screen = /failure === "insufficient_sol" \? `\$\{formatSolFromLamports\(\(\(BigInt\(availableRaw\) \/ 100_000n\) \* 100_000n\)\.toString\(\)\)\} SOL`/.test(sheet) &&
+      formatSolFromLamports(((12_345_678n / 100_000n) * 100_000n).toString()) === "0.0123" && formatSolFromLamports(((99_999n / 100_000n) * 100_000n).toString()) === "0";
+    return server && flow && words && screen;
+  })(), "not enough SOL");
 
   return checks;
 }

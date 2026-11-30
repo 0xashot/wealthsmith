@@ -1520,8 +1520,9 @@ export type LendFailureCopyKey =
 
 /**
  * Title + body for every way a deposit or withdrawal can end without completing.
- * `figures` — for "Not Enough USDC": the amount asked for and the wallet's balance, each already
- * formatted with its unit ("500 USDC"). Without both, the sentence says the same without numbers.
+ * `figures` — for the two shortfalls: the wallet's balance, already formatted with its unit ("1.2 USDC",
+ * "0.0123 SOL"), and for "Not Enough USDC" the amount asked for as well. Without them, the sentence
+ * says the same without the balance. A figure is never guessed.
  */
 export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey, figures?: { amountText?: string | null; availableText?: string | null }): { title: string; desc: string } {
   switch (failure) {
@@ -1537,7 +1538,9 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
     case "insufficient_sol":
       return {
         title: "Not Enough SOL for Setup",
-        desc: `Your first Kamino deposit needs about 0.03 SOL to open your Kamino account, plus the network fee. Add SOL to your wallet and try again. ${NOTHING_SENT}`,
+        desc: figures?.availableText
+          ? `You need about 0.03 SOL to set up your Kamino account, but only ${figures.availableText} is available in your wallet. Add SOL to continue.`
+          : "You need about 0.03 SOL to set up your Kamino account. Add SOL to continue.",
       };
     case "no_position":
       return { title: "Nothing to Withdraw", desc: `We couldn’t find a Kamino USDC deposit for this wallet. ${NOTHING_SENT}` };

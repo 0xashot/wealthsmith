@@ -17,7 +17,7 @@ export type LendExecutionClientResult =
   | {
       ok: false;
       error: LendExecutionClientError;
-      /** With insufficient_balance, when the server said so: the wallet's USDC (raw digits). */
+      /** When the server said so: what the wallet held — USDC raw with insufficient_balance, lamports with insufficient_sol. */
       availableRaw?: string;
     };
 
@@ -78,11 +78,11 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
     let availableRaw: unknown = null;
     try { const body = (await res.json()) as { error?: unknown; availableRaw?: unknown }; reason = body?.error; availableRaw = body?.availableRaw; } catch { reason = null; }
     if (res.status === 503) return { ok: false, error: reason === "execution_disabled" ? "disabled" : "unavailable" };
-    if (reason === "insufficient_balance") {
+    if (reason === "insufficient_balance" || reason === "insufficient_sol") {
       // Only plain digits are kept — it is shown to the user, never used for anything else.
       return typeof availableRaw === "string" && /^[0-9]{1,20}$/.test(availableRaw) ? { ok: false, error: reason, availableRaw } : { ok: false, error: reason };
     }
-    if (reason === "insufficient_sol" || reason === "no_position") return { ok: false, error: reason };
+    if (reason === "no_position") return { ok: false, error: reason };
     return { ok: false, error: "unavailable" };
   }
   if (res.status >= 400 && res.status < 500) return { ok: false, error: "rejected_request" };

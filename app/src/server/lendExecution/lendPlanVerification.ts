@@ -98,7 +98,8 @@ export async function simulateAndVerifyLend(params: LendValueParams, rpc: LendSi
   if (sim.err != null) {
     // A first deposit that fails for a wallet holding less SOL than the setup ceiling is, in practice,
     // a wallet that cannot pay the account rent. Tell the user that rather than "something went wrong".
-    if (params.firstTimeSetup && before.lamports < LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup) return { ok: false, reason: "insufficient_sol", detail: null };
+    // `detail` is the SOL the wallet does hold (lamports), so the screen can state it.
+    if (params.firstTimeSetup && before.lamports < LEND_MAX_SOL_COST_LAMPORTS.firstTimeSetup) return { ok: false, reason: "insufficient_sol", detail: before.lamports.toString() };
     return { ok: false, reason: "simulation_failed", detail: safeLabel(sim.err) };
   }
   if (sim.lamports == null || sim.tokenRaw == null) return { ok: false, reason: "simulation_failed", detail: "balances_missing" };

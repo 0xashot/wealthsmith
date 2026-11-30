@@ -29,7 +29,7 @@ export interface LendConfirmSheetProps {
   phase: LendPhase;
   /** What was asked for, shown before a plan exists — complete text: "2.5 USDC", or "All (about 15,496.52 USDC)". */
   amountText: string;
-  /** With "Not Enough USDC", when known: the wallet's USDC (raw) — stated beside the amount. */
+  /** With a shortfall, when known: what the wallet holds — USDC (raw) for "Not Enough USDC", lamports for "Not Enough SOL for Setup". */
   availableRaw?: string | null;
   /** "~6.42% variable APY", when a fresh APY is known. */
   apyText?: string | null;
@@ -95,8 +95,11 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   }
 
   if (phase === "failed" && failure) {
-    // The balance is shown to the cent, rounded DOWN: never more than the wallet holds.
-    const availableText = availableRaw != null && /^[0-9]+$/.test(availableRaw) ? `${formatUsdcTokens(((BigInt(availableRaw) / 10_000n) * 10_000n).toString())} USDC` : null;
+    // The balance is rounded DOWN — to the cent for USDC, to four decimals for SOL: never more than the wallet holds.
+    const known = availableRaw != null && /^[0-9]+$/.test(availableRaw);
+    const availableText = !known ? null
+      : failure === "insufficient_sol" ? `${formatSolFromLamports(((BigInt(availableRaw) / 100_000n) * 100_000n).toString())} SOL`
+      : `${formatUsdcTokens(((BigInt(availableRaw) / 10_000n) * 10_000n).toString())} USDC`;
     const copy = lendFailureCopy(kind, failure, { amountText, availableText });
     const mark = MARK[failure] ?? WARNING;
     return (
