@@ -633,7 +633,10 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       kaminoWithdrawableRaw({ ...row, mint: POSITION_IDENTITY.cTokenMint }) === null && // not valued: the amount is receipt units, not USDC
       kaminoWithdrawableRaw({ ...row, amount: "999999" }) === null && kaminoWithdrawableRaw({ ...row, amount: "abc" }) === null &&
       LEND_WITHDRAW_MIN_RAW === 1_000_000n;
-    return pipeline && fallback && wiring && reach;
+    // The withdrawal review says nothing about swap routes: no "Route comparison not available yet" under a Withdraw button.
+    const quiet = details != null && details.hideSwapRoute === true && loose.reviewDetailsById[REBALANCE_SUGGESTION_ID]?.hideSwapRoute === true &&
+      /const swapSection = swapAction && !details\?\.hideSwapRoute \? \(/.test(modal);
+    return pipeline && fallback && wiring && reach && quiet;
   })(), "withdraw from the suggestion");
 
   add("KL-30: the review reopens the wallet link itself — a working button after a refresh, Reconnect Wallet only once that has failed, Connect Wallet only when no wallet is known", (() => {

@@ -136,7 +136,13 @@ function buildStablesToCryptoCard(
     // used to be a static "Swap on Jupiter" link here as a fallback, which is exactly the control
     // the review no longer shows anywhere. See fixture RC-32.
     ...(fromKamino
-      ? { externalLink: { label: "Kamino", ctaLabel: "Withdraw on Kamino", url: "https://app.kamino.finance", opensInNewTab: true, secondaryLabel: "Cancel" } }
+      ? {
+          externalLink: { label: "Kamino", ctaLabel: "Withdraw on Kamino", url: "https://app.kamino.finance", opensInNewTab: true, secondaryLabel: "Cancel" },
+          // No swap-route section at all on this review. It used to show "Route comparison not available
+          // yet — withdraw the USDC from Kamino first": true, and beside a Withdraw button, noise. The
+          // route is compared on the NEXT review, once the USDC is in the wallet and can be quoted.
+          hideSwapRoute: true,
+        }
       : {}),
     hideMetricsHeading: true,
     hideGuardrails: true,

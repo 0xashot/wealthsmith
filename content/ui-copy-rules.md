@@ -2464,3 +2464,9 @@ Button: Close
 
 Shown when the app's own check of the server's transaction fails. There is no Try Again: a transaction that does not match is not something a retry fixes.
 
+## No route notice on the Kamino-sourced Rebalance review (2026-11-30)
+
+Ashot: remove "Route comparison not available yet — Withdraw the USDC from Kamino first. Once it arrives in your wallet, WealthSmith can compare swap routes for the exact amount." from Rebalance Your Allocation.
+
+The review whose USDC sits in Kamino now has no swap-route section at all. It ends in the withdrawal; the route is compared on the next review, once the USDC is in the wallet. The wallet-sourced Rebalance review is unchanged and still shows its route.
+
