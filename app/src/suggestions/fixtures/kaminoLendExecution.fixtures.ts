@@ -46,7 +46,7 @@ import {
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
-import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
+import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_RETRY_LABEL, lendWithdrawAllText, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LEND_STATES, buildKaminoRebalanceWalkthroughRail, walkthroughLendPlan } from "../../pages/lendWalkthroughFixtures";
@@ -815,6 +815,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     // Not something a retry fixes, and not something to review again: Close alone.
     !lendOffersRetry("verification_failed") && !lendOffersReview("verification_failed")
   )(), "stopped");
+
+  add("KL-40: a withdrawal of everything shows its amount plainly — the position's value, with no \"All (about …)\" around it", (() => {
+    const modal = readFileSync(join(process.cwd(), "src/components/lend/LendReviewModal.tsx"), "utf8");
+    const flow = readFileSync(join(process.cwd(), "src/components/lend/LendFlowSection.tsx"), "utf8");
+    return lendWithdrawAllText("15,496.523861") === "15,496.523861 USDC" && !/All \(about/.test(lendWithdrawAllText("1")) &&
+      // Both places that show it before the plan exists use the same text.
+      /lendWithdrawAllText\(formatUsdcTokens\(review\.approxAllRaw\)\)/.test(modal) && /lendWithdrawAllText\(formatUsdcTokens\(approxAllRaw \?\? "0"\)\)/.test(flow);
+  })(), "withdraw all amount");
 
   return checks;
 }

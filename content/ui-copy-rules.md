@@ -2480,3 +2480,9 @@ When a Rebalance works out how much wallet USDC may be swapped, the Safety Buffe
 - **Scope.** Every wallet that holds both wallet USDC and a Kamino USDC position, not only right after a withdrawal: such a wallet may now be offered a larger swap than before.
 - **Unchanged.** A Kamino position that is not verified as withdrawable, or any other product, covers nothing. With no Kamino position the wallet holds back the whole buffer, as before. The two reservations never add up to more than the required buffer.
 
+## The amount of a withdrawal of everything (2026-11-30)
+
+Ashot: show `15,496.523861 USDC`, not `All (about 15,496.523861 USDC)`.
+
+Before the transaction is prepared the figure is the position's value as last read; once it is prepared, the confirm step shows the exact amount the simulation saw arrive. Both are written the same plain way.
+

@@ -33,7 +33,7 @@ export interface LendFlowSectionProps {
   actionId: string;
   /** USDC, raw (6 decimals) — or "all" for a withdrawal of the whole position. */
   amountRaw: string;
-  /** With "all": the position's value as last read, for the "All (about …)" text until the plan states the exact figure. */
+  /** With "all": the position's value as last read, shown as the amount until the plan states the exact figure. */
   approxAllRaw?: string;
   apyText?: string | null;
   /** Back to the review (only offered while nothing has been sent). */

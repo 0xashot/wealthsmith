@@ -1571,5 +1571,9 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
 }
 
 /* Withdraw: the amount is the suggestion's — the user is never asked to type one. */
-/** Shown for the amount while a withdrawal of everything is being prepared — the exact figure comes with the plan. */
-export const lendWithdrawAllText = (tokens: string): string => `All (about ${tokens} USDC)`;
+/**
+ * The amount of a withdrawal of the WHOLE position, before the exact figure is known: the position's value as
+ * last read, stated plainly (Ashot, 2026-11-30 — it used to read "All (about … USDC)"). The confirm step
+ * replaces it with the exact figure the simulation saw arrive as soon as the transaction is prepared.
+ */
+export const lendWithdrawAllText = (tokens: string): string => `${tokens} USDC`;

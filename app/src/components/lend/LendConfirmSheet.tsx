@@ -27,7 +27,7 @@ import {
 export interface LendConfirmSheetProps {
   kind: LendActionKind;
   phase: LendPhase;
-  /** What was asked for, shown before a plan exists — complete text: "2.5 USDC", or "All (about 15,496.52 USDC)". */
+  /** What was asked for, shown before a plan exists — complete text: "2.5 USDC" (for a withdrawal of everything, the position's value as last read). */
   amountText: string;
   /** With a shortfall, when known: what the wallet holds — USDC (raw) for "Not Enough USDC", lamports for "Not Enough SOL for Setup". */
   availableRaw?: string | null;
