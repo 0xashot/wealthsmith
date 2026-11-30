@@ -680,13 +680,21 @@ td.vetting-scores-table__date {
   font: var(--typography-caption-default-font);
   white-space: nowrap;
   opacity: 0;
+  /* Not painted at all once it has faded out. The tooltip hangs BELOW the sticky nav's layer; left
+     merely transparent, Chrome repainted only the part inside that layer when it faded and the
+     strip below stayed on screen. Hidden after the fade, and on a layer of its own while it shows,
+     nothing of it can be left behind. */
+  visibility: hidden;
+  will-change: opacity;
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
   z-index: var(--zIndex-navigation-primary);
 }
 .global-nav__refresh[data-tooltip]:hover::after,
 .global-nav__refresh[data-tooltip]:focus-visible::after {
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
 }
 
 .global-nav__wallet-pill {
