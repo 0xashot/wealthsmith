@@ -12,7 +12,6 @@
  * the page performs a single read cycle. READ-ONLY: no invented USD value or APY;
  * Manage links are review-only new-tab handoffs — nothing signed or moved.
  */
-import { useRef, useState } from "react";
 import { useWalletPortfolio } from "../wallet/useWalletPortfolio";
 import {
   getLiquidPositions,
@@ -27,15 +26,11 @@ import ExternalHoldingsSection from "./ExternalHoldingsSection";
 import { useManualAssets } from "../wallet/manualAssetPositions";
 import LiquidAssetsCard from "./LiquidAssetsCard";
 import EarningAssetsCard from "./EarningAssetsCard";
-import StakeReviewModal from "./stake/StakeReviewModal";
-import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
-import { stakeContinueLabel } from "../state/approvedCopy";
+import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import EmptyStateCard from "./EmptyStateCard";
 import {
   PORT_DEPLOYMENT_TITLE,
-  PORT_STAKED_TITLE,
-  PORT_STAKED_CAPTION,
   PORT_YIELD_TITLE,
   PORT_YIELD_CAPTION,
   PROTOCOL_OPENED_TOAST,
@@ -54,14 +49,6 @@ interface Props {
 
 export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: Props) {
   const { status, positions, leftOutTokens, error, pricedAsOf, loading: reading } = useWalletPortfolio();
-  // The Unstake / Withdraw review opened from a staked row. When a transaction was sent, closing the
-  // review re-reads the wallet — the row then shows the new state; nothing is assumed in between.
-  const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
-  const stakeSentRef = useRef(false);
-  const closeStakeReview = () => {
-    setStakeReview(null);
-    if (stakeSentRef.current) { stakeSentRef.current = false; requestWalletPortfolioRefresh(); }
-  };
   // Manually added External Holdings (BTC/ETH) — display + allocation measurement.
   const manual = useManualAssets();
   // "Settled" = the wallet read, its pricing pass, AND the external BTC/ETH price
@@ -119,28 +106,15 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
             {/* Tokens we could not verify are listed last, with no value, and are never in a total. */}
             <LiquidAssetsCard positions={liquid} leftOut={settled ? leftOutTokens : []} loading={!settled} completeness={rail.portfolioCompleteness} />
 
-            {/* Staked Assets — recognized LSTs + native stake; APY sourced or "—".
-                The asset sub-label is the PROTOCOL: an LST's protocol (Marinade/…),
-                or, for native stake, the recognized validator ("Jupiter") else the
-                generic "Native Stake". */}
-            <EarningAssetsCard
-              title={PORT_STAKED_TITLE}
-              caption={PORT_STAKED_CAPTION}
-              valueHeader="Value"
+            {/* Staked Assets, with Unstake / Withdraw on native stake with the approved validator — the
+                same component the walkthrough gallery shows. Closing a review after a transaction was
+                sent re-reads the wallet. */}
+            <PortfolioStakedAssets
               positions={staked}
               loading={!settled}
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}
-              // Native stake with the approved validator: Unstake while it is staked, Withdraw once it
-              // has cooled down. Each opens a review; the user approves in their own wallet.
-              rowActions={(p) => {
-                const reviews = stakeRowReviews(p);
-                return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
-                  label: stakeContinueLabel(review.kind),
-                  accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
-                  onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
-                }] : []));
-              }}
+              onClosedAfterSend={requestWalletPortfolioRefresh}
             />
 
             {/* Yield Strategies — live protocol positions (vaults/lending); the
@@ -167,13 +141,6 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
             pushToast={pushToast}
           />
         </>
-      )}
-      {stakeReview && (
-        <StakeReviewModal
-          review={stakeReview}
-          onProgress={() => { stakeSentRef.current = true; }}
-          onClose={closeStakeReview}
-        />
       )}
     </>
   );

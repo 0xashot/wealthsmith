@@ -31,14 +31,16 @@
  *
  * Gated behind the same build-time flag as /testing, so a public build never registers it.
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
 import ToastHost, { type ToastData } from "../components/ToastHost";
 import { END_TO_END_SCENARIOS, buildTrimWalkthroughRail, trimWalkthroughPositions, BONK_MINT, WIF_MINT, MOBY_MINT, PENGU_MINT, FARTCOIN_MINT } from "./endToEndTestingFixtures";
 import type { TrimFlowPreset } from "../components/trim/TrimFlowSection";
 import type { TrimResult } from "../suggestions/swapExecution/trimFlow";
 import { DEMO_OUTCOMES, DEMO_SIGNATURE } from "../suggestions/swapExecution/demoOutcomes";
-import { SWAP_CONFIRM_EXPIRED_TOAST } from "../state/approvedCopy";
+import { PORT_DEPLOYMENT_TITLE, PORT_YIELD_CAPTION, PORT_YIELD_TITLE, PROTOCOL_OPENED_TOAST, SWAP_CONFIRM_EXPIRED_TOAST } from "../state/approvedCopy";
+import PortfolioStakedAssets from "../components/PortfolioStakedAssets";
+import EarningAssetsCard from "../components/EarningAssetsCard";
 import { SwapExecutionSeamContext } from "../components/swapExecution/swapExecutionSeam";
 import { SwapFlowEventsContext, type SwapFlowEvent } from "../components/swapExecution/swapFlowEvents";
 import {
@@ -196,7 +198,12 @@ export default function SwapWalkthroughPage() {
   const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
   const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
   // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
-  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail() : null), [stakeState]);
+  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market) : null), [stakeState]);
+  const stakeCardInRail = stakeRail?.cards.some((c) => c.id === STAKING_SUGGESTION_ID) === true;
+  // A Portfolio state's tables sit below the long list of states: bring them into view.
+  useEffect(() => {
+    if (stakeState?.portfolio) document.getElementById("walkthrough-portfolio")?.scrollIntoView({ block: "start" });
+  }, [stakeState]);
   const [stakeOpen, setStakeOpen] = useState(true);
   const [stakeHostLog, setStakeHostLog] = useState<string[]>([]);
 
@@ -444,6 +451,30 @@ export default function SwapWalkthroughPage() {
             {swapActions === 0 && " — no swap action means the derivation is broken."}
           </p>
         </header>}
+        {stakeState?.portfolio && stakeSeam && (
+          // The Portfolio's own tables. The staked one is the component the Portfolio itself renders, on
+          // the stake seam: its Unstake / Withdraw run the real flow against the pretend server and wallet.
+          <StakeExecutionSeamContext.Provider value={stakeSeam}>
+           <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+            <section id="walkthrough-portfolio" className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
+              <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
+              <PortfolioStakedAssets
+                positions={stakeState.portfolio.staked}
+                onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
+                onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+                onClosedAfterSend={() => setStakeHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
+              />
+              <EarningAssetsCard
+                title={PORT_YIELD_TITLE}
+                caption={PORT_YIELD_CAPTION}
+                valueHeader="Value"
+                positions={stakeState.portfolio.yieldRows}
+                onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
+              />
+            </section>
+           </SwapFlowEventsContext.Provider>
+          </StakeExecutionSeamContext.Provider>
+        )}
       </main>
       <aside className="dashboard-page__rail">
         {stakeState?.rail && stakeRail && stakeSeam ? (
@@ -454,7 +485,8 @@ export default function SwapWalkthroughPage() {
             <RealWalletSuggestionsRail
               rail={stakeRail}
               railLabel="Suggestions"
-              autoOpenId={STAKING_SUGGESTION_ID}
+              // With no live rate there is no staking card, so there is nothing to open.
+              autoOpenId={stakeCardInRail ? STAKING_SUGGESTION_ID : undefined}
               onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
             />
             {eventsPanel}
@@ -527,7 +559,7 @@ export default function SwapWalkthroughPage() {
          </SwapFlowEventsContext.Provider>
         </LendExecutionSeamContext.Provider>
       )}
-      {stakeState && !stakeState.rail && stakeSeam && stakeReview && stakeOpen && (
+      {stakeState && !stakeState.rail && !stakeState.portfolio && stakeSeam && stakeReview && stakeOpen && (
         <StakeExecutionSeamContext.Provider value={stakeSeam}>
          <SwapFlowEventsContext.Provider value={recordFlowEvent}>
           <StakeReviewModal

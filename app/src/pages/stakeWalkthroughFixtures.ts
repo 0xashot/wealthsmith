@@ -21,7 +21,9 @@ import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, type St
 import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
 import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
 import type { RailSuggestions } from "../suggestions/useRailSuggestions";
-import type { WalletPosition } from "../wallet/walletPosition";
+import type { NativeStakeAccountSummary, WalletPosition } from "../wallet/walletPosition";
+import { JITOSOL_MINT, NO_LIVE_MARKET_FIGURES, type LiveMarketFigures } from "../suggestions/marketData/marketDataContracts";
+import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
 import {
   WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS, WALKTHROUGH_STAKES, WALKTHROUGH_STAKE_WALLET, WALKTHROUGH_STAKE_WITHDRAW, WALKTHROUGH_UNSTAKES,
   WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, type WalkthroughStakeTransaction,
@@ -76,6 +78,14 @@ export interface StakeWalkthroughState {
   preset?: (plan: StakeExecutionPlan) => StakeFlowPreset;
   /** LIVE: what the pretend server, wallet and chain answer. */
   live?: { plan: "ok" | StakeExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
+  /** A rail state built under these live market figures instead of the sample ones (what our server would have read). */
+  market?: LiveMarketFigures;
+  /**
+   * Show the Portfolio's own tables with these rows. The staked table is the SAME component the Portfolio
+   * uses, so which rows get Unstake / Withdraw is the app's decision, not the gallery's; pressing one
+   * runs the real flow against the pretend server and wallet.
+   */
+  portfolio?: { staked: WalletPosition[]; yieldRows: WalletPosition[] };
 }
 
 const failed = (failure: StakeFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: StakeExecutionPlan): StakeFlowPreset =>
@@ -87,16 +97,72 @@ const S = WALKTHROUGH_STAKES[0];
 const byAccounts = (n: number) => WALKTHROUGH_UNSTAKES.find((t) => sameSet(t.stakeAccounts.map((a) => a.address), WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.slice(0, n).map((a) => a.address))) as WalkthroughStakeTransaction;
 const U1 = byAccounts(1), U3 = byAccounts(3);
 const W = WALKTHROUGH_STAKE_WITHDRAW;
-const CARD = "Stake: from the suggestion card", REVIEW = "Stake: review", STEP = "Stake: confirm step", ENDS = "Stake: endings", UN = "Unstake", WD = "Withdraw", LIVE = "Live (pretend wallet)";
+const CARD = "Stake: from the suggestion card", FIGURES = "Card: live figures", PORTFOLIO = "Portfolio rows", REVIEW = "Stake: review", STEP = "Stake: confirm step", ENDS = "Stake: endings", UN = "Unstake", WD = "Withdraw", LIVE = "Live (pretend wallet)";
 const OK = { plan: "ok", wallet: "approve", chain: "confirmed" } as const;
 
 /** The stake the rail's card names: 60 SOL in the wallet, less the 0.1 SOL kept for wallet activity. */
 const R = WALKTHROUGH_STAKES.find((t) => t.amountLamports === "59900000000") as WalkthroughStakeTransaction;
 
+/* ---- Live market figures, as our server might have read them on other days ---- */
+const READ_AT = "2026-11-30T17:00:00.000Z";
+const OTHER_DAY: LiveMarketFigures = {
+  network: { slotMs: 400, epoch: 1101, epochSeconds: 172_800, observedAt: READ_AT },
+  nativeStaking: { voteAccount: NATIVE_STAKE_VOTE_ACCOUNT, apyPct: 5.37, commissionPct: 7.5, rewardEpoch: 1100, observedAt: READ_AT },
+  jitoSol: { mint: JITOSOL_MINT, apyPct: 6.02, observedAt: READ_AT },
+};
+const RATE_ONLY: LiveMarketFigures = { network: null, nativeStaking: DEMO_LIVE_MARKET_FIGURES.nativeStaking, jitoSol: null };
+
+/* ---- Portfolio rows ---- */
+const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;
+const D = WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS[0];
+type Account = { address: string; lamports: string };
+const unstakeable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "unstake" });
+const withdrawable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "withdraw" });
+const cooling = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "none" });
+const stakeRow = (voteAccount: string, protocol: string, accounts: NativeStakeAccountSummary[] | null): WalletPosition => {
+  const listed = accounts ?? [unstakeable(A), unstakeable(B), unstakeable(C)];
+  const lamports = listed.reduce((sum, a) => sum + BigInt(a.lamports), 0n);
+  const sol = Number(lamports) / 1e9;
+  return {
+    id: `native-stake:${voteAccount}`, source: "wallet", type: "stake", symbol: "SOL", name: "Staked SOL", decimals: 9, protocol,
+    amount: lamports.toString(), uiAmount: sol, priceUsd: SOL_PRICE_USD, valueUsd: sol * SOL_PRICE_USD, apy: APY_PCT, detection: "native_stake",
+    icon: "assets/icons/token/sol.svg",
+    stake: { voteAccount, stakeAccounts: listed.map((a) => a.address), accountCount: listed.length, ...(accounts ? { accounts } : {}) },
+  } as unknown as WalletPosition;
+};
+const jupiterStake = (accounts: NativeStakeAccountSummary[] | null) => stakeRow(NATIVE_STAKE_VOTE_ACCOUNT, NATIVE_STAKE_VALIDATOR_NAME, accounts);
+const otherValidatorStake = (accounts: NativeStakeAccountSummary[]) => stakeRow("Vote111111111111111111111111111111111111111", "Native Stake", accounts);
+const JITOSOL_ROW = {
+  id: "walkthrough-jitosol", source: "jito", type: "lst", symbol: "jitoSOL", name: "Jito Staked SOL", mint: JITOSOL_MINT, protocol: "Jito",
+  amount: "15820000000", uiAmount: 15.82, decimals: 9, icon: "assets/icons/token/jitosol.svg", detection: "recognized_lst_mint", priceUsd: 178, valueUsd: 2816, apy: 4.92,
+} as unknown as WalletPosition;
+const yieldRow = (id: string, name: string, usd: number, apy: number | null): WalletPosition => ({
+  id, source: "kamino", type: "protocol", symbol: "USDC", name, protocol: "Kamino", amount: String(usd * 1e6), uiAmount: usd, decimals: 6,
+  icon: "assets/icons/token/usdc.svg", detection: "protocol_api", priceUsd: 1, valueUsd: usd, ...(apy != null ? { apy } : {}),
+}) as unknown as WalletPosition;
+const YIELD_ROWS: WalletPosition[] = [
+  yieldRow("walkthrough-kamino-usdc", "Kamino USDC", 4200, 4.17),
+  yieldRow("walkthrough-vault-agreed", "Steakhouse USDC", 2500, 3.94),
+  yieldRow("walkthrough-vault-disagree", "Another USDC Vault", 1800, null),
+];
+
 export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "card", group: CARD, label: "Card → review → Stake", note: "A wallet with 60 idle SOL and a funded Safety Buffer. The card is the engine’s own; its review ends in Stake for exactly the amount it names, and lists Jito as another option with a link out. Press Stake, then Approve.", tx: R, walletConnected: true, rail: true, live: OK },
   { key: "card-relink", group: CARD, label: "Card: after a refresh", note: "The same, signed in but with the wallet link gone. Stake is a normal button: pressing it reopens the link and carries on.", tx: R, walletConnected: false, relink: "ok", rail: true, live: OK },
   { key: "card-decline", group: CARD, label: "Card: declined in wallet", note: "The pretend wallet declines the stake.", tx: R, walletConnected: true, rail: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+
+  { key: "card-other-day", group: FIGURES, label: "Other figures", note: "The same wallet on a day our server read different figures: a 5.37% rate, 7.5% commission, a 2-day epoch and Jito at 6.02%. Nothing on the card or in its review is written in — every number follows the reading.", tx: R, walletConnected: true, rail: true, market: OTHER_DAY },
+  { key: "card-no-epoch", group: FIGURES, label: "Rate only", note: "Our server has the validator’s rate but not the epoch’s length or Jito’s rate. The card is shown; “Unstake” reads “Next epoch”, the tooltip names no duration, and Jito’s line carries no APY.", tx: R, walletConnected: true, rail: true, market: RATE_ONLY },
+  { key: "card-no-rate", group: FIGURES, label: "No live rate", note: "Our server has no rate for the validator (unreachable, or its reading is older than a day and a half). There is NO staking card — no stale or written-in number is shown instead. The other suggestions are unaffected.", tx: R, walletConnected: true, rail: true, market: NO_LIVE_MARKET_FIGURES },
+
+  { key: "p-unstake", group: PORTFOLIO, label: "Unstake (3 accounts)", note: "Staked SOL with Jupiter’s validator in three stake accounts. The row has Unstake before Manage; it opens the picker. Press it and carry on — the pretend wallet approves.", tx: U3, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), unstakeable(C)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-unstake-one", group: PORTFOLIO, label: "Unstake (1 account)", note: "A single stake account: Unstake opens a review with nothing to choose.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-withdraw", group: PORTFOLIO, label: "Withdraw", note: "Stake that was unstaked earlier and has finished cooling down. The row has Withdraw; it returns the SOL to the wallet.", tx: W, walletConnected: true, portfolio: { staked: [jupiterStake([withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-both", group: PORTFOLIO, label: "Unstake and Withdraw", note: "Two accounts still staked, one cooled down, one still cooling. Both buttons appear; each lists only the accounts it can act on, and the cooling one is in neither.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), cooling(C), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-cooling", group: PORTFOLIO, label: "Still cooling down", note: "Unstaked this epoch: nothing can be done until the epoch ends, so the row has Manage only.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([cooling(A)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-other-validator", group: PORTFOLIO, label: "Another validator", note: "Stake with a validator we have not approved: Manage only — no in-app Unstake or Withdraw, even though the accounts could be unstaked.", tx: U1, walletConnected: true, portfolio: { staked: [otherValidatorStake([unstakeable(A), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-no-detail", group: PORTFOLIO, label: "Before the server update", note: "What production shows until the backend sends each stake account’s detail: the staked row with Manage only.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake(null), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-apy", group: PORTFOLIO, label: "APYs on the rows", note: "Staking APYs as measured (native stake 4.82%, JitoSOL 4.92%), the Kamino USDC position at Kamino’s own rate, a Kamino vault whose published APY the SDK agrees with (3.94%), and one where they disagree — that row shows “—”, never one of the two numbers.", tx: U3, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), unstakeable(C)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
 
   { key: "review", group: REVIEW, label: "Review", note: "The stake’s review, ending in Stake. In the app this footer sits under the suggestion’s own review.", tx: S, walletConnected: true },
   { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Stake.", tx: S, walletConnected: false },
@@ -159,10 +225,10 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
  * The rail of a wallet with idle SOL and a funded Safety Buffer — built by the REAL pipeline, so the
  * staking card, its amount and the stake it carries are what the engine produces, not a mock-up.
  */
-export function buildStakeWalkthroughRail(): RailSuggestions {
+export function buildStakeWalkthroughRail(market?: LiveMarketFigures): RailSuggestions {
   const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
   const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
-  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc]);
+  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc], undefined, market);
 }
 
 /** The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */

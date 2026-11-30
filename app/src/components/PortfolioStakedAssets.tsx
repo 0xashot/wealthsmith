@@ -1,0 +1,71 @@
+/**
+ * PortfolioStakedAssets — the Portfolio's "Staked Assets" table together with the in-app actions on
+ * its rows: Unstake while native stake with the approved validator is staked, Withdraw once it has
+ * cooled down. Each button opens a review; the user approves in their own wallet.
+ *
+ * ONE component so the Portfolio and the walkthrough gallery show exactly the same thing: which rows
+ * get which buttons is decided here (through `stakeRowReviews`) and nowhere else. It decides nothing
+ * about wallets and never reaches a submitter — the review it opens does that, behind its own seam.
+ */
+import { useRef, useState } from "react";
+import EarningAssetsCard from "./EarningAssetsCard";
+import StakeReviewModal from "./stake/StakeReviewModal";
+import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel } from "../state/approvedCopy";
+import type { WalletPosition } from "../wallet/walletPosition";
+import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
+
+interface Props {
+  /** The staked rows: recognized liquid staking tokens and native stake. */
+  positions: WalletPosition[];
+  loading?: boolean;
+  onManageOpen?: () => void;
+  completeness?: PortfolioCompletenessResult | null;
+  /** Opens the host's Connect Wallet dialog when no wallet is known. */
+  onConnectWallet?: () => void;
+  /** A review was closed after a transaction had been sent from it: the host re-reads the wallet. */
+  onClosedAfterSend?: () => void;
+}
+
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend }: Props) {
+  const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
+  const stakeSentRef = useRef(false);
+  const closeStakeReview = () => {
+    setStakeReview(null);
+    if (stakeSentRef.current) { stakeSentRef.current = false; onClosedAfterSend?.(); }
+  };
+  return (
+    <>
+      {/* Staked Assets — recognized LSTs + native stake; APY sourced or "—". The asset sub-label is the
+          PROTOCOL: an LST's protocol (Marinade/…), or, for native stake, the recognized validator
+          ("Jupiter") else the generic "Native Stake". */}
+      <EarningAssetsCard
+        title={PORT_STAKED_TITLE}
+        caption={PORT_STAKED_CAPTION}
+        valueHeader="Value"
+        positions={positions}
+        loading={loading}
+        onManageOpen={onManageOpen}
+        completeness={completeness}
+        // Native stake with the approved validator: Unstake while it is staked, Withdraw once it has
+        // cooled down. Each opens a review; the user approves in their own wallet.
+        rowActions={(p) => {
+          const reviews = stakeRowReviews(p);
+          return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
+            label: stakeContinueLabel(review.kind),
+            accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
+            onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
+          }] : []));
+        }}
+      />
+      {stakeReview && (
+        <StakeReviewModal
+          review={stakeReview}
+          onConnectWallet={onConnectWallet}
+          onProgress={() => { stakeSentRef.current = true; }}
+          onClose={closeStakeReview}
+        />
+      )}
+    </>
+  );
+}

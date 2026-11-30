@@ -11,6 +11,7 @@
  * 5-year horizon · income $4,000 · expenses $1,000 · saving goal $1,000 · Monthly; portfolio
  * SOL $5,500 · BONK $1,200 · USDC $800 (3-month buffer target $3,000 vs $800 eligible → incomplete).
  */
+import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
 import { deriveRailSuggestions, type RailSuggestions } from "./useRailSuggestions";
@@ -41,6 +42,8 @@ export function buildDemoContributionRail(
    *  the live rail receives them, so the Demo allocation card and the Demo
    *  Rebalance suggestion can never contradict each other. */
   externalMeasurementPositions?: WalletPosition[],
+  /** Review surfaces only: the live market figures to build under (default: Demo's sample figures). */
+  liveMarket?: LiveMarketFigures,
 ): RailSuggestions {
   // Step 22F (slice 7) — Demo consumes the SAME production five-factor target path via a DETERMINISTIC governed market
   // fixture (no real cache, no provider, no wall-clock). The canonical target + Market Conditions surface are derived,
@@ -49,6 +52,6 @@ export function buildDemoContributionRail(
   // `goal`/`positions` default to the canonical DEMO_GOAL + DEMO_POSITIONS (so every fixture/no-arg caller is
   // byte-identical). The Demo UI passes the (editable) sample goal and the richer demo holdings so the Demo Dashboard +
   // Portfolio recompute exactly like the connected app. Snapshot time and market cache stay fixed for determinism.
-  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
+  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), ...(liveMarket ? { liveMarket } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
   return { ...data, loading: false };
 }

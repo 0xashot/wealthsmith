@@ -372,7 +372,8 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
     const noDetail = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, undefined));
     const kaminoRow = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }], "protocol"));
     const src = (f: string) => readFileSync(join(root, f), "utf8");
-    const card = src("components/EarningAssetsCard.tsx"), portfolio = src("components/RealWalletPortfolio.tsx");
+    const card = src("components/EarningAssetsCard.tsx"), portfolio = src("components/RealWalletPortfolio.tsx"), staked = src("components/PortfolioStakedAssets.tsx");
+    const gallery = src("pages/SwapWalkthroughPage.tsx");
     return perAccount &&
       // Exactly the accounts that can take each action; the rest are left alone.
       (mixed.unstake?.accounts ?? []).map((a) => a.address).sort().join() === [A.address, B.address].sort().join() && mixed.unstake?.solPriceUsd === 150 &&
@@ -382,12 +383,15 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // Another validator's stake, a row without per-account detail, or a row that is not native stake: Manage only.
       otherValidator.unstake === null && otherValidator.withdraw === null && noDetail.unstake === null && noDetail.withdraw === null &&
       kaminoRow.unstake === null && kaminoRow.withdraw === null &&
-      // The row's control is a real button that opens the review; closing after a transaction re-reads the wallet.
+      // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
       /<button key=\{action\.label\} type="button" className="portfolio-table__manage portfolio-table__manage--action"/.test(card) &&
-      /const reviews = stakeRowReviews\(p\);/.test(portfolio) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(portfolio) &&
-      /if \(stakeSentRef\.current\) \{ stakeSentRef\.current = false; requestWalletPortfolioRefresh\(\); \}/.test(portfolio) &&
-      // The Portfolio decides nothing about wallets and never reaches the submitter.
-      !/useWallet\(|useWalletStakeSubmitter|wallet-adapter/.test(portfolio + card);
+      /const reviews = stakeRowReviews\(p\);/.test(staked) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(staked) &&
+      /if \(stakeSentRef\.current\) \{ stakeSentRef\.current = false; onClosedAfterSend\?\.\(\); \}/.test(staked) &&
+      /<PortfolioStakedAssets[\s\S]*?onClosedAfterSend=\{requestWalletPortfolioRefresh\}/.test(portfolio) &&
+      // ONE component decides which rows get which buttons: the Portfolio and the gallery both render it, and neither decides for itself.
+      /<PortfolioStakedAssets\s+positions=\{stakeState\.portfolio\.staked\}/.test(gallery) && !/stakeRowReviews/.test(portfolio + gallery) &&
+      // Neither the table nor the Portfolio decides anything about wallets or reaches the submitter.
+      !/useWallet\(|useWalletStakeSubmitter|wallet-adapter/.test(portfolio + card + staked);
   })(), "portfolio actions");
 
   return checks;
