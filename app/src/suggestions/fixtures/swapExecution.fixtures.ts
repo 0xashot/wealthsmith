@@ -1294,17 +1294,17 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // "Was charged" is a statement about something that already happened. The disclosed
     // constant on the terms is a conservative guess made beforehand — a different claim
     // about a different moment, and not usable in the past tense.
-    const withFee = failureCopy("submit_failed", true, { sol: "0.000075", usd: "\u2248$0.01" });
+    const withFee = failureCopy("submit_failed", true, { sol: "0.000075", usd: "~$0.01" });
     const noUsd = failureCopy("submit_failed", true, { sol: "0.000075", usd: null });
     const unread = failureCopy("submit_failed", true, null);
     if (withFee == null || noUsd == null || unread == null) return null === "unreachable";
-    // ONE mark per figure, and it travels WITH the figure: `formatFeeUsd` returns "≈$0.02" or
+    // ONE mark per figure, and it travels WITH the figure: `formatFeeUsd` returns "~$0.02" or
     // "<$0.01" and the sentence adds nothing. Two layers each adding their own once rendered
-    // "(≈~$0.01)".
+    // a doubled mark. The mark is "~" — "≈" is not used anywhere in the app.
     const sheet = readSrc("src/components/swapExecution/SwapConfirmSheet.tsx");
     const oneMark = /usd: formatFeeUsd\(fee\.usd\)/.test(sheet) && !/formatApproxUsd\(fee\.usd\)/.test(sheet);
     return oneMark &&
-      /0\.000075 SOL \(\u2248\$0\.01\)/.test(withFee.desc) && !/~/.test(withFee.desc) &&
+      /0\.000075 SOL \(~\$0\.01\)/.test(withFee.desc) && (withFee.desc.match(/~/g) ?? []).length === 1 && !/\u2248/.test(withFee.desc) &&
       // Without a price, the amount still stands on its own.
       /0\.000075 SOL/.test(noUsd.desc) && !/\$/.test(noUsd.desc) &&
       // Unread: the FACT survives, the figure does not. Naming a fee we did not read would
@@ -1492,12 +1492,12 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
   add("SWXD-14: a fee under a cent is never printed as zero dollars", (() => {
     // Real Solana fees are a fraction of a cent: the swaps measured on 2026-11-26 paid $0.0013
     // to $0.0035. A two-decimal format renders every one as "$0.00", and on the screen that
-    // tells someone a fee WAS charged, "(≈$0.00)" says nothing was — contradicting its own
+    // tells someone a fee WAS charged, "(~$0.00)" says nothing was — contradicting its own
     // sentence. The walkthrough's sample fee had been a tidy $0.0138, which is how this hid.
     const measured = [0.001345, 0.00349, 0.000379].map((v) => formatFeeUsd(v));
     const neverZero = measured.every((t) => t === "<$0.01");
     // From a cent up it is approximate and says so, with exactly one mark.
-    const larger = formatFeeUsd(0.0234) === "\u2248$0.02" && formatFeeUsd(1.5) === "\u2248$1.50";
+    const larger = formatFeeUsd(0.0234) === "~$0.02" && formatFeeUsd(1.5) === "~$1.50";
     // No price, no dollars — and a zero or negative "fee" is not a figure at all.
     const absent = formatFeeUsd(null) === null && formatFeeUsd(0) === null && formatFeeUsd(Number.NaN) === null;
     // And the whole sentence, as production will actually render it.

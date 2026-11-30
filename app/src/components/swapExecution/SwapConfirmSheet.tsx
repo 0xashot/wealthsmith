@@ -201,7 +201,7 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   const feeCopy = fee
     ? {
         sol: rawToTokenString(fee.lamports, 9) ?? fee.lamports,
-        // Carries its own mark — "≈$0.02" or "<$0.01" — so the sentence adds none.
+        // Carries its own mark — "~$0.02" or "<$0.01" — so the sentence adds none.
         usd: formatFeeUsd(fee.usd),
       }
     : null;

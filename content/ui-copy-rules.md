@@ -1569,7 +1569,7 @@ cost warning may not be buried at the end of a line about tokens.
 **A fee under a cent is "<$0.01", never "$0.00".** Real Solana fees are a
 fraction of a cent — swaps measured on 2026-11-26 paid $0.0013 to $0.0035 — and
 a two-decimal format prints every one of them as zero dollars, on the one screen
-whose sentence says a fee WAS charged. From a cent up it reads "≈$0.02". The mark
+whose sentence says a fee WAS charged. From a cent up it reads "~$0.02". The mark
 travels with the figure, so the sentence adds none.
 
 **A swap into SOL is read from lamports.** The route pays wrapped SOL into a
@@ -1752,7 +1752,7 @@ Declined:        Swap Canceled. The approval request was declined in your wallet
 Not sent:        Your Swap Wasn’t Sent. No transaction was submitted. Your
                  funds haven’t moved. Please try again.
 Reverted:        Your Swap Failed. Your tokens weren’t swapped. A network fee
-                 of [amount] SOL (≈$[value]) was charged.
+                 of [amount] SOL (~$[value]) was charged.
 Still pending:   Awaiting Confirmation. Confirmation is taking longer than
                  expected. Your swap may still complete.
 ```
@@ -2386,6 +2386,10 @@ Ashot: the titles of a finished action read **Swap Complete**, **Trim Complete**
 Ashot: show a USD equivalent beside both SOL costs, as in swap and Trim.
 
 - Each SOL figure — the one-time Kamino account setup, the network fee, and the Kamino account rent returned on a full withdrawal — has its dollar equivalent on a line under it, in the same style as the dollars under a swap's token amounts.
-- A sub-cent figure reads `<$0.01`, never `$0.00`; from a cent up it is approximate and says so (`≈$4.47`).
+- A sub-cent figure reads `<$0.01`, never `$0.00`; from a cent up it is approximate and says so (`~$4.47`).
 - The price is SOL's price when the transaction was prepared, stated by the server with the plan. No price, no dollar line — never a guess.
+
+## An approximate dollar figure is marked "~" (2026-11-30)
+
+Ashot: show "~", not "≈". One mark for every approximate figure in the app: `~$4.47`, `~$0.02`. A sub-cent figure is still `<$0.01`. This covers the fee sentences of swap and Trim as well as the deposit / withdraw confirm step.
 

@@ -152,7 +152,7 @@ export const DEMO_OUTCOMES: DemoOutcomeChoice[] = [
     label: "Didn't go through",
     note: "Same failure key as the one above, and a different event: this one WAS sent, ran on-chain and failed. There is a signature, the fee it took is stated as fact (read from the transaction, not from the quote's estimate), and Try Again carries a warning that another attempt may cost again.",
     // A fee measured on a real Jupiter swap (2026-11-26): 19,000 lamports, about a tenth of
-    // a cent. The sample used to be 75,000 / $0.0138, which rendered a tidy "(≈$0.01)" and
+    // a cent. The sample used to be 75,000 / $0.0138, which rendered a tidy "(~$0.01)" and
     // hid what production actually shows for nearly every swap.
     outcome: {
       phase: "failed", failure: "submit_failed", signature: DEMO_SIGNATURE,
