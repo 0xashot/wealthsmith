@@ -2605,3 +2605,14 @@ Ashot, 2026-12-01: "this is just a table showing my portfolio, and it's not a pr
 - **While its menu is open** the More button keeps its active look; hovering it changes nothing. This applies to Smith AI's More button too.
 - Applies to the Staked Assets and Yield Strategies tables, for a real wallet and in Demo Mode.
 - **Phones:** unchanged for now. The last column is hidden there and tapping a row opens the protocol's page.
+
+## A transaction signed too late (2026-12-01)
+
+Found by Ashot on a Ledger: a stake approved after its transaction's life had run out never reached the chain, and the screen stayed on "Confirming".
+
+- **Why it happens.** A transaction can land only for 150 blocks after it is prepared, about half a minute at today's network speed. Reading the confirm step and approving on a hardware wallet both use that time.
+- **Approve prepares a fresh transaction.** The wallet is handed a transaction prepared at the moment of the press, checked the same way, and only if it states exactly the figures on screen. If any figure differs, the new figures are shown and approved again.
+- **A definite ending.** Once the chain has finalized past the transaction's last valid block and has never seen it, the flow ends: **"Your Stake Expired"** — "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away." with **Try Again**. No transaction link: it never existed on chain. (Copy drafted, not yet reviewed by Ashot.)
+- **"Awaiting Confirmation" stays** for the case where we stopped watching and it may still land.
+- **Scope today:** staking, unstaking and withdrawing. Swaps and Kamino deposits still use the earlier behaviour.
+- **Not solved by this:** an approval that takes longer than about half a minute still expires. Removing the limit needs a different kind of transaction (a durable nonce).

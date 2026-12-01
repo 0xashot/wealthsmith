@@ -10,11 +10,13 @@ import { join } from "node:path";
 import { fetchStakeExecutionPlan, validateStakePlanShape, type StakeExecutionClientResult } from "../stakeExecution/stakeExecutionClient";
 import type { StakeExecutionPlan } from "../stakeExecution/stakeExecutionContracts";
 import {
-  STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
+  STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, sameShownTerms, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
   stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
 } from "../stakeExecution/stakeFlow";
 import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
+import { createConfirmationChecker } from "../../server/swapExecution/confirmationStatus";
+import { fetchConfirmationState } from "../swapExecution/confirmationPolling";
 import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo } from "../../state/approvedCopy";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
@@ -433,6 +435,76 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // Neither the table nor the Portfolio decides anything about wallets or reaches the submitter.
       !/useWallet\(|useWalletStakeSubmitter|wallet-adapter/.test(portfolio + card + staked);
   })(), "portfolio actions");
+
+  add("NSF-13: a transaction signed too late ends plainly — the server says “expired” only when the chain has finalized past its last valid block, and Approve prepares a fresh one", await (async () => {
+    const SIG = "4kzo5uPyt1o1cejrdywHoQSYUPH8oMynFnyKUsW8p1xWrfR2PwdsupyuL6ApTR6fsbpykNkFfFmeYCtr4SvEsFt3"; // the real one that expired on 2026-12-01
+    type Seen = { confirmed: boolean; err: unknown } | null;
+    // A chain stub: what it answers for the signature on each look, and how far it has finalized.
+    const chain = (looks: Seen[], finalizedHeight: number | (() => never)) => {
+      let i = 0; let heightReads = 0;
+      const checker = createConfirmationChecker({ env: () => undefined, rpc: {
+        getStatus: async () => looks[Math.min(i++, looks.length - 1)],
+        getFinalizedBlockHeight: async () => { heightReads += 1; return typeof finalizedHeight === "function" ? finalizedHeight() : finalizedHeight; },
+      } });
+      return { state: async (lastValid?: number | null) => (await checker(SIG, null, lastValid === undefined ? undefined : { lastValidBlockHeight: lastValid }))?.state, looks: () => i, heightReads: () => heightReads };
+    };
+    const L = 454_217_000;
+    const never = chain([null], L + 1), early = chain([null], L), landedLate = chain([null, { confirmed: true, err: null }], L + 50);
+    const noLimit = chain([null], L + 1_000_000), heightFails = chain([null], () => { throw new Error("rpc"); });
+    const landed = chain([{ confirmed: true, err: null }], L + 1_000_000), reverted = chain([{ confirmed: true, err: { InstructionError: [0, "Custom"] } }], L + 1_000_000);
+    const server =
+      // Never seen, and the chain has finalized PAST the last valid block: expired — after a second look.
+      (await never.state(L)) === "expired" && never.looks() === 2 && never.heightReads() === 1 &&
+      // Not past it yet (finalized height equal to the last valid block): it may still land — pending.
+      (await early.state(L)) === "pending" &&
+      // Past it, but the second look finds it: it landed in the last blocks. Never "expired".
+      (await landedLate.state(L)) === "confirmed" &&
+      // The caller did not say the last valid block (the swap flow): nothing changes, and the height is not even read.
+      (await noLimit.state()) === "pending" && (await noLimit.state(null)) === "pending" && noLimit.heightReads() === 0 &&
+      (await noLimit.state(0)) === "pending" && (await noLimit.state(-5)) === "pending" && (await noLimit.state(1.5)) === "pending" &&
+      // The height cannot be read: we do not know — pending, never a guess.
+      (await heightFails.state(L)) === "pending" &&
+      // A transaction that landed is reported as before, whatever limit is sent.
+      (await landed.state(L)) === "confirmed" && landed.heightReads() === 0 && (await reverted.state(L)) === "failed";
+
+    // The app sends the limit only when it has one, and understands the new answer.
+    const asked: string[] = [];
+    const respond = (state: string) => (async (url: string) => { asked.push(String(url)); return { ok: true, json: async () => ({ state }) }; }) as unknown as typeof fetch;
+    const withLimit = await fetchConfirmationState(SIG, { fetchImpl: respond("expired"), apiBase: "https://x.test", lastValidBlockHeight: L });
+    const without = await fetchConfirmationState(SIG, { fetchImpl: respond("pending"), apiBase: "https://x.test" });
+    await fetchConfirmationState(SIG, { fetchImpl: respond("pending"), apiBase: "https://x.test", lastValidBlockHeight: 0 });
+    const client = withLimit.ok && withLimit.state === "expired" && without.ok && without.state === "pending" &&
+      asked[0].endsWith(`signature=${SIG}&lastValidBlockHeight=${L}`) && !asked[1].includes("lastValidBlockHeight") && !asked[2].includes("lastValidBlockHeight");
+
+    // The flow: "expired" is a definite ending that may be retried; a refreshed plan with other figures goes back to Ready.
+    const base = plan(S);
+    const run = (...events: Parameters<typeof reduceStakeFlow>[1][]) => events.reduce(reduceStakeFlow, STAKE_FLOW_INITIAL);
+    const toConfirming = [{ type: "prepare" }, { type: "plan", resolution: { ok: true, plan: base } }, { type: "approve" }, { type: "submitted", outcome: { kind: "submitted", signature: SIG } }] as Parameters<typeof reduceStakeFlow>[1][];
+    const expired = run(...toConfirming, { type: "confirmation", state: "expired" });
+    const other = { ...base, planId: "other", terms: { ...base.terms, networkFeeLamports: String(Number(base.terms.networkFeeLamports) + 1) } };
+    const fresher = { ...base, planId: "fresher", lastValidBlockHeight: base.lastValidBlockHeight + 100 };
+    const replanned = run({ type: "prepare" }, { type: "plan", resolution: { ok: true, plan: base } }, { type: "approve" }, { type: "replan", plan: other });
+    const flow = expired.phase === "failed" && expired.failure === "not_landed" && stakeOffersRetry("not_landed") && !stakeOffersRetry("confirm_timeout") &&
+      run(...toConfirming, { type: "confirmation", state: "failed" }).failure === "reverted" &&
+      // Same figures → signed in place of the shown one. Any figure differs → shown first, approved again.
+      sameShownTerms(base.terms, fresher.terms) && !sameShownTerms(base.terms, other.terms) &&
+      !sameShownTerms(base.terms, { ...base.terms, amountLamports: "1" }) && !sameShownTerms(base.terms, { ...base.terms, stakeAccounts: [] }) &&
+      replanned.phase === "ready" && replanned.plan?.planId === "other" &&
+      // A replan is only possible between the press and the wallet — never once something was sent.
+      run(...toConfirming, { type: "replan", plan: other }).phase === "confirming" &&
+      stakeEventForTransition("confirming", "failed", { kind: "stake", failure: "not_landed", accounts: 1, alreadyOpened: true, alreadyReady: true, sinceApprovalMs: 40_000 })?.name === "stake_confirm_timeout";
+
+    const copy = stakeFailureCopy("stake", "not_landed");
+    const section = readFileSync(join(root, "components/stake/StakeFlowSection.tsx"), "utf8");
+    const sheet = readFileSync(join(root, "components/stake/StakeConfirmSheet.tsx"), "utf8");
+    return server && client && flow &&
+      copy.title === "Your Stake Expired" && /^Your funds haven’t moved\./.test(copy.desc) && stakeFailureCopy("unstake", "not_landed").title === "Your Unstake Expired" &&
+      // The screen prepares a fresh plan on Approve, sends the last valid block of the plan it actually signed, and shows no link for a transaction that never existed.
+      /const fresh = resolveStakePlan\(await planFetcher\(request\), ctx\);/.test(section) && /if \(fresh\.ok && !sameShownTerms\(shown\.terms, fresh\.plan\.terms\)\) \{/.test(section) &&
+      /sentPlanRef\.current = toSend;\s*const outcome = await submit\(toSend\);/.test(section) &&
+      /confirmationFetcher\(signature, \{ lastValidBlockHeight: sentPlanRef\.current\?\.lastValidBlockHeight \?\? null \}\)/.test(section) &&
+      /\{explorer && failure !== "not_landed" && \(/.test(sheet);
+  })(), "signed too late");
 
   add("NSF-12: the rail HOOK hands the page every action the pure rail produced — a real wallet's review gets its footer", (() => {
     const hook = readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8");

@@ -22,7 +22,9 @@ export type StakePhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "c
 
 export type StakeFailureKey =
   | "unavailable" | "insufficient_sol" | "below_minimum" | "already_unstaking" | "cooling_down" | "locked" | "not_your_stake_account"
-  | "verification_failed" | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+  | "verification_failed" | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout"
+  /** Signed and handed to the network, but too late: it expired without landing. Nothing moved. */
+  | "not_landed";
 
 export interface StakeFlowState {
   phase: StakePhase;
@@ -102,19 +104,35 @@ export function resolveStakePlan(result: StakeExecutionClientResult, ctx: StakeP
   return { ok: true, plan };
 }
 
+/**
+ * PURE. Does a freshly prepared plan state exactly what the user was shown? Everything on the confirm
+ * step: what, with whom, how much, the rent, the fee and the accounts. If so it can be signed in place
+ * of the one shown; if not, the new figures are shown first.
+ */
+export function sameShownTerms(a: StakeExecutionPlan["terms"], b: StakeExecutionPlan["terms"]): boolean {
+  return a.kind === b.kind && a.voteAccount === b.voteAccount && a.amountLamports === b.amountLamports &&
+    a.rentLamports === b.rentLamports && a.networkFeeLamports === b.networkFeeLamports &&
+    a.stakeAccounts.length === b.stakeAccounts.length &&
+    a.stakeAccounts.every((x, i) => x.address === b.stakeAccounts[i].address && x.lamports === b.stakeAccounts[i].lamports);
+}
+
 export type StakeFlowEvent =
   | { type: "prepare" }
   | { type: "plan"; resolution: StakePlanResolution }
   | { type: "expire" }
   | { type: "approve" }
   | { type: "submitted"; outcome: SubmitOutcome }
-  | { type: "confirmation"; state: "confirmed" | "failed" }
+  /** The fresh transaction prepared at Approve states different figures: show them, ask again. */
+  | { type: "replan"; plan: StakeExecutionPlan }
+  | { type: "confirmation"; state: "confirmed" | "failed" | "expired" }
   | { type: "confirm_timeout" }
   | { type: "reset" };
 
 /** May the flow be started again from this failure? Never once a transaction may still land. */
 export function stakeOffersRetry(failure: StakeFailureKey | null): boolean {
-  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted";
+  // "not_landed" is the one failure AFTER signing that may be retried: the chain has finalized past the
+  // transaction's last valid block, so it is certain it can never land.
+  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted" || failure === "not_landed";
 }
 
 /** May the user go back to the review? Only from a request they declined in their own wallet. */
@@ -141,9 +159,13 @@ export function reduceStakeFlow(state: StakeFlowState, event: StakeFlowEvent): S
       if (state.phase !== "awaiting_wallet") return state;
       if (event.outcome.kind === "submitted") return { ...state, phase: "confirming", signature: event.outcome.signature };
       return { ...state, phase: "failed", failure: event.outcome.kind === "declined" ? "declined" : "submit_failed" };
+    case "replan":
+      // Only while the wallet has not been asked yet (the refresh happens between the press and the wallet).
+      return state.phase === "awaiting_wallet" ? { phase: "ready", plan: event.plan, failure: null, signature: null } : state;
     case "confirmation":
       if (state.phase !== "confirming") return state;
-      return event.state === "confirmed" ? { ...state, phase: "confirmed" } : { ...state, phase: "failed", failure: "reverted" };
+      if (event.state === "confirmed") return { ...state, phase: "confirmed" };
+      return { ...state, phase: "failed", failure: event.state === "expired" ? "not_landed" : "reverted" };
     case "confirm_timeout":
       return state.phase === "confirming" ? { ...state, phase: "failed", failure: "confirm_timeout" } : state;
     case "reset":
@@ -233,7 +255,8 @@ export function stakeEventForTransition(previous: StakePhase, next: StakePhase, 
     case "failed":
       if (ctx.failure == null) return null;
       if (ctx.failure === "declined") return { name: "stake_declined", kind };
-      if (ctx.failure === "confirm_timeout") return { name: "stake_confirm_timeout", kind };
+      // An expired transaction is counted with the confirmations that did not arrive (no new event name).
+      if (ctx.failure === "confirm_timeout" || ctx.failure === "not_landed") return { name: "stake_confirm_timeout", kind };
       if (ctx.failure === "submit_failed" || ctx.failure === "reverted") return { name: "stake_failed", kind, reason: ctx.failure };
       return { name: "stake_not_offered", kind, reason: ctx.failure };
     default: return null;

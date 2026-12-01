@@ -1649,7 +1649,7 @@ export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about:
 
 export type StakeFailureCopyKey =
   | "unavailable" | "insufficient_sol" | "below_minimum" | "already_unstaking" | "cooling_down" | "locked" | "not_your_stake_account"
-  | "verification_failed" | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+  | "verification_failed" | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout" | "not_landed";
 
 /**
  * Title + body for every way a stake, unstake or withdrawal can end without completing.
@@ -1707,6 +1707,12 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
       return {
         title: "Awaiting Confirmation",
         desc: `Confirmation is taking longer than expected. Your ${stakeLower(kind)} may still complete. Check its status before starting another ${stakeLower(kind)}.`,
+      };
+    // Signed too late — it expired without reaching the network. Drafted, not yet reviewed by Ashot.
+    case "not_landed":
+      return {
+        title: `Your ${stakeNoun(kind)} Expired`,
+        desc: "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away.",
       };
   }
 }

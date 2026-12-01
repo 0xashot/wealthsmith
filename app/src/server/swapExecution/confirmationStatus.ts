@@ -29,7 +29,13 @@ export type ConfirmationState =
   /** In flight, or unreadable. Keep waiting; never report as failure. */
   | "pending"
   /** Landed and the transaction itself errored. The chain said no — this is a real failure. */
-  | "failed";
+  | "failed"
+  /**
+   * Never landed, and no longer can: the chain has FINALIZED past the last block the transaction's
+   * blockhash allowed, and the signature is still unknown. Reported ONLY to a caller that says what
+   * that block was (`lastValidBlockHeight`); without it an unseen signature stays `pending`.
+   */
+  | "expired";
 
 export interface ConfirmationResult {
   state: ConfirmationState;
@@ -79,6 +85,12 @@ export function feeUsdFrom(feeLamports: string | null, solUsdPrice: number | nul
 /** The read this needs. Narrow on purpose, so the stub in a fixture is the whole surface. */
 export interface SignatureStatusRpc {
   getStatus(signature: string): Promise<{ confirmed: boolean; err: unknown } | null>;
+  /**
+   * The height of the newest FINALIZED block. Finalized on purpose: once it is past a transaction's
+   * last valid block, every block that could have carried the transaction is final, so "still unknown"
+   * means "never landed". Optional: without it nothing is ever reported as expired.
+   */
+  getFinalizedBlockHeight?(): Promise<number>;
   /**
    * What the landed transaction itself records: the taker's balance change in one mint, and
    * the fee the chain took. ONE read, because they come from one `getTransaction` and asking
@@ -307,6 +319,9 @@ export function resolveSignatureStatusRpc(env: EnvReader): SignatureStatusRpc | 
       const status = value.confirmationStatus;
       return { confirmed: status === "confirmed" || status === "finalized", err: value.err };
     },
+    async getFinalizedBlockHeight() {
+      return connection.getBlockHeight("finalized");
+    },
     async getLandedFacts({ signature, delivery }) {
       const tx = await fetchLandedTransaction(url, signature);
       if (tx == null) return { deliveredRaw: null, feeLamports: null };
@@ -350,6 +365,12 @@ export function createConfirmationChecker(deps: {
      * on screen — asking for them adds no capability a signature did not already carry.
      */
     delivery?: { owner: string; mint: string } | null,
+    /**
+     * The last block the transaction's blockhash allows it to land in — a public figure from the plan the
+     * caller was given. With it, a signature the chain has never seen can be declared EXPIRED once the
+     * chain has finalized past that block. Without it (the swap lane today) nothing changes.
+     */
+    opts?: { lastValidBlockHeight?: number | null },
   ): Promise<ConfirmationResult | null> {
     if (!isSignatureShaped(signature)) return null;
     const empty = { deliveredRaw: null, feeLamports: null, feeUsd: null };
@@ -359,7 +380,21 @@ export function createConfirmationChecker(deps: {
     if (rpc == null) return { state: "pending", ...empty };
     let state: ConfirmationState;
     try {
-      state = stateFromStatus(await rpc.getStatus(signature));
+      const status = await rpc.getStatus(signature);
+      state = stateFromStatus(status);
+      // NEVER SEEN — CAN IT STILL LAND? Only until the chain passes the last block its blockhash allows.
+      // The order matters: the finalized height is read AFTER the first look, and the signature is looked
+      // for once MORE after it. If the height is past the limit, every block that could have carried the
+      // transaction was final before that second look — so a second "unknown" is a definite "never landed".
+      const lastValid = opts?.lastValidBlockHeight;
+      if (status == null && typeof lastValid === "number" && Number.isSafeInteger(lastValid) && lastValid > 0 && rpc.getFinalizedBlockHeight != null) {
+        const finalizedHeight = await rpc.getFinalizedBlockHeight();
+        if (Number.isSafeInteger(finalizedHeight) && finalizedHeight > lastValid) {
+          const again = await rpc.getStatus(signature);
+          if (again == null) return { state: "expired", ...empty };
+          state = stateFromStatus(again);
+        }
+      }
     } catch {
       return { state: "pending", ...empty };
     }

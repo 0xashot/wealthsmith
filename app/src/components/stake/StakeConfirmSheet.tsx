@@ -51,6 +51,7 @@ export interface StakeConfirmSheetProps {
 const MARK: Partial<Record<StakeFailureKey, { kind: "warning" | "clock" | "cross"; glyph: string }>> = {
   expired: { kind: "clock", glyph: clockUrl },
   confirm_timeout: { kind: "clock", glyph: clockUrl },
+  not_landed: { kind: "clock", glyph: clockUrl },
   cooling_down: { kind: "clock", glyph: clockUrl },
   declined: { kind: "cross", glyph: xCircleUrl },
 };
@@ -105,8 +106,9 @@ export default function StakeConfirmSheet(props: StakeConfirmSheetProps) {
         </span>
         <p className="modal__intro">{copy.desc}</p>
         {/* A signature that survives into a failure is the only way to find out what became of the
-            SOL: a timeout may still land, and a revert was run by the chain. */}
-        {explorer && (
+            SOL: a timeout may still land, and a revert was run by the chain. A transaction that expired
+            never reached the chain: there is nothing to view, so it has no link. */}
+        {explorer && failure !== "not_landed" && (
           <p className="swap-confirm__transaction">
             <a href={explorer} target="_blank" rel="noopener noreferrer">{LEND_VIEW_TRANSACTION}</a>
           </p>

@@ -23,7 +23,12 @@ export const CONFIRMATION_DEADLINE_MS = 90_000;
 /** Gap between reads. Frequent enough to feel live, sparse enough not to hammer an RPC. */
 export const CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
-export type ConfirmationState = "confirmed" | "pending" | "failed";
+/**
+ * "expired" — never landed and no longer can (the chain finalized past the transaction's last valid
+ * block). The service says it only to a caller that sent `lastValidBlockHeight`; the swap flow does
+ * not, so it never receives it.
+ */
+export type ConfirmationState = "confirmed" | "pending" | "failed" | "expired";
 
 export type ConfirmationFetchResult =
   | {
@@ -89,6 +94,10 @@ export function decideFromConfirmation(result: ConfirmationFetchResult): PollDec
       };
     case "pending":
       return { action: "keep_waiting" };
+    case "expired":
+      // The swap flow never sends the last valid block, so the service never answers this here. Were it
+      // ever to arrive, it is treated exactly as before this state existed: keep waiting.
+      return { action: "keep_waiting" };
   }
 }
 
@@ -148,6 +157,11 @@ export interface FetchConfirmationOptions {
    * nothing the signature did not.
    */
   delivery?: { owner: string; mint: string } | null;
+  /**
+   * The last block the transaction may land in, from the plan that was signed. Sent so the service can
+   * say "expired" instead of leaving a transaction that can never land as "pending". Public figure.
+   */
+  lastValidBlockHeight?: number | null;
 }
 
 /** Resolve the execute service base — the same variable the plan request uses. */
@@ -178,6 +192,9 @@ export async function fetchConfirmationState(
       query.set("owner", opts.delivery.owner);
       query.set("mint", opts.delivery.mint);
     }
+    if (typeof opts.lastValidBlockHeight === "number" && Number.isSafeInteger(opts.lastValidBlockHeight) && opts.lastValidBlockHeight > 0) {
+      query.set("lastValidBlockHeight", String(opts.lastValidBlockHeight));
+    }
     const res = await fetchImpl(`${base}/api/swap-execute/status?${query.toString()}`, {
       method: "GET",
       signal: opts.signal,
@@ -195,7 +212,7 @@ export async function fetchConfirmationState(
       typeof json?.feeLamports === "string" && /^[0-9]+$/.test(json.feeLamports) ? json.feeLamports : null;
     const feeUsd =
       typeof json?.feeUsd === "number" && Number.isFinite(json.feeUsd) && json.feeUsd >= 0 ? json.feeUsd : null;
-    if (state === "confirmed" || state === "pending" || state === "failed") {
+    if (state === "confirmed" || state === "pending" || state === "failed" || state === "expired") {
       return { ok: true, state, deliveredRaw, feeLamports, feeUsd };
     }
     return { ok: false };

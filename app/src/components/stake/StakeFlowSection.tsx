@@ -16,10 +16,10 @@ import { useWalletStakeSubmitter } from "./useWalletStakeSubmitter";
 import { useLendWallet } from "../lend/useLendWallet";
 import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
 import { fetchStakeExecutionPlan } from "../../suggestions/stakeExecution/stakeExecutionClient";
-import type { StakeExecutionRequest } from "../../suggestions/stakeExecution/stakeExecutionContracts";
+import type { StakeExecutionPlan, StakeExecutionRequest } from "../../suggestions/stakeExecution/stakeExecutionContracts";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
 import {
-  STAKE_FLOW_INITIAL, formatSolAmount, reduceStakeFlow, resolveStakePlan, stakeEventForTransition, stakeReachedChain,
+  STAKE_FLOW_INITIAL, formatSolAmount, reduceStakeFlow, resolveStakePlan, sameShownTerms, stakeEventForTransition, stakeReachedChain,
   type StakeFlowState, type StakePhase, type StakePlanContext,
 } from "../../suggestions/stakeExecution/stakeFlow";
 import { stakeCompleteTitle, stakeFailureCopy, stakeSubpageTitle } from "../../state/approvedCopy";
@@ -117,17 +117,43 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
   // APPROVE → the wallet is asked exactly once per plan. The ref closes the gap between the press
   // and the reducer's answer, so a double-click cannot reach the wallet twice.
   const sendingRef = useRef(false);
+  /** The plan that was actually handed to the wallet — its last valid block tells an expiry from a wait. */
+  const sentPlanRef = useRef<StakeExecutionPlan | null>(null);
   const onApprove = () => {
     if (frozen || demo || sendingRef.current || state.phase !== "ready" || state.plan == null || submit == null) return;
     // A plan that has aged out between render and press is not sent.
     if (!(Date.parse(state.plan.expiresAt) > Date.now())) { dispatch({ type: "expire" }); return; }
     sendingRef.current = true;
-    const plan = state.plan;
+    const shown = state.plan;
+    const wallet = walletPublicKey;
     dispatch({ type: "approve" });
-    void submit(plan).then((outcome) => {
+    void (async () => {
+      // A FRESH TRANSACTION FOR THE WALLET. A transaction can land only for about 150 blocks after it is
+      // prepared — about half a minute — and the one on screen has been ageing while it was read. Signing
+      // on a hardware wallet takes time too. So the press prepares a new one, checked the same way; it is
+      // signed in place of the shown one only if it states EXACTLY the same figures. Different figures are
+      // shown first and approved again. If a new one cannot be had, the shown one (still unexpired) is sent.
+      let toSend = shown;
+      if (wallet != null) {
+        const request: StakeExecutionRequest = action.kind === "stake"
+          ? { actionId, kind: "stake", walletPublicKey: wallet, amountLamports: action.amountLamports }
+          : { actionId, kind: action.kind, walletPublicKey: wallet, stakeAccounts: action.stakeAccounts.map((a) => a.address) };
+        const ctx: StakePlanContext = action.kind === "stake"
+          ? { kind: "stake", amountLamports: action.amountLamports, walletPublicKey: wallet, nowMs: Date.now() }
+          : { kind: action.kind, stakeAccounts: action.stakeAccounts.map((a) => a.address), walletPublicKey: wallet, nowMs: Date.now() };
+        const fresh = resolveStakePlan(await planFetcher(request), ctx);
+        if (fresh.ok && !sameShownTerms(shown.terms, fresh.plan.terms)) {
+          sendingRef.current = false;
+          dispatch({ type: "replan", plan: fresh.plan });
+          return;
+        }
+        if (fresh.ok) toSend = fresh.plan;
+      }
+      sentPlanRef.current = toSend;
+      const outcome = await submit(toSend);
       sendingRef.current = false;
       dispatch({ type: "submitted", outcome });
-    });
+    })();
   };
 
   // CONFIRMING → watch the signature until the chain answers or the deadline passes.
@@ -139,10 +165,13 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       if (stopped) return;
-      const result = await confirmationFetcher(signature);
+      const result = await confirmationFetcher(signature, { lastValidBlockHeight: sentPlanRef.current?.lastValidBlockHeight ?? null });
       if (stopped) return;
       if (result.ok && result.state === "confirmed") { dispatch({ type: "confirmation", state: "confirmed" }); return; }
       if (result.ok && result.state === "failed") { dispatch({ type: "confirmation", state: "failed" }); return; }
+      // Signed too late: the chain is past the transaction's last valid block and never saw it. A definite
+      // ending — nothing moved — instead of "Confirming" until the deadline and then "it may still complete".
+      if (result.ok && result.state === "expired") { dispatch({ type: "confirmation", state: "expired" }); return; }
       if (Date.now() - startedAt >= CONFIRMATION_DEADLINE_MS) { dispatch({ type: "confirm_timeout" }); return; }
       timer = setTimeout(() => void tick(), CONFIRMATION_POLL_INTERVAL_MS);
     };

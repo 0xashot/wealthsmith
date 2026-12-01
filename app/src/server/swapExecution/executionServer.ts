@@ -166,8 +166,11 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       const owner = params.get("owner");
       const mint = params.get("mint");
       const delivery = owner && mint ? { owner, mint } : null;
+      // The last block the transaction may land in — public, from the caller's own plan. Digits only.
+      const lastValidRaw = params.get("lastValidBlockHeight") ?? "";
+      const lastValidBlockHeight = /^[1-9][0-9]{0,14}$/.test(lastValidRaw) ? Number(lastValidRaw) : null;
       void (async () => {
-        const result = await checkConfirmation(signature, delivery);
+        const result = await checkConfirmation(signature, delivery, { lastValidBlockHeight });
         if (result == null) { send(400, { error: "invalid_signature" }); return; }
         send(200, result);
       })();
