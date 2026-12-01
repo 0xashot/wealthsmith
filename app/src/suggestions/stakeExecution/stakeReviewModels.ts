@@ -30,7 +30,7 @@ export function stakeApyText(apyPct: number | null | undefined): string | null {
 
 export const STAKE_REVIEW_COPY = {
   title: `Stake SOL on ${NATIVE_STAKE_VALIDATOR_NAME}`,
-  description: `Stake SOL natively with ${NATIVE_STAKE_VALIDATOR_NAME}’s validator. Your SOL stays in a stake account that only your wallet controls.`,
+  description: `Stake SOL natively with ${NATIVE_STAKE_VALIDATOR_NAME}. Your SOL stays in a stake account that only your wallet controls.`,
   stakeFacts: ["Starts earning when the current epoch ends", "Unstaking takes until the current epoch ends"],
   unstakeFacts: ["No unstaking fee", "Unstaked SOL is withdrawn to your wallet in a second step"],
   withdrawFacts: ["No withdrawal fee"],

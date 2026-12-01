@@ -75,7 +75,7 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       // 10 SOL less the 0.1 SOL kept for wallet activity.
       s.stakeExecution?.amountLamports === "9900000000" && s.stakeExecution.apyPct === 4.82 &&
       s.impactTextOverride === "Stake 9.9 SOL" &&
-      s.descriptionOverride === "You have 9.9 SOL available to stake. Stake it through Jupiter’s validator to earn an estimated 4.82% APY, while keeping 0.1 SOL available for wallet activity." &&
+      s.descriptionOverride === "You have 9.9 SOL available to stake. Stake it through Jupiter to earn an estimated 4.82% APY, while keeping 0.1 SOL available for wallet activity." &&
       /^\+\$\d[\d,]*\/year \(4\.82% APY\)$/.test(s.apyIncomeChip ?? "") &&
       card?.title === "Stake SOL on Jupiter" && card.description === s.descriptionOverride && card.cta.executes_transaction === false &&
       d?.summary.title === "Stake SOL on Jupiter" && labels === "Stake,Validator,Estimated APY,Estimated yearly rewards,Starts earning,Unstake" &&

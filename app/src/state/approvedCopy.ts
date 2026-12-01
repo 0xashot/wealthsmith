@@ -1632,7 +1632,7 @@ export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana
 export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Staking Confirmed" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
 export const stakeCompleteLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You staked" : kind === "unstake" ? "You’re unstaking" : "You withdrew");
 export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about: string | null): string {
-  if (kind === "stake") return `Your SOL is staked with ${validator}’s validator. It starts earning ${about ? `in ${about}` : "when the current epoch ends"}.`;
+  if (kind === "stake") return `Your SOL is staked with ${validator}. It starts earning ${about ? `in ${about}` : "when the current epoch ends"}.`;
   if (kind === "unstake") return `Your SOL will be ready to withdraw ${about ? `in ${about}` : "when the current epoch ends"}.`;
   return "The SOL is back in your wallet.";
 }

@@ -173,7 +173,8 @@ export function deriveStakingSuggestion(
     });
     descriptionOverride = SUGGESTION_STAKING_SELECTED_DETAIL
       .replace("{amount}", stakeSolText)
-      .replace("{protocol}", `${NATIVE_STAKE_VALIDATOR_NAME}’s validator`)
+      // The name alone — "Jupiter", not "Jupiter’s validator" (Ashot, 2026-12-01).
+      .replace("{protocol}", NATIVE_STAKE_VALIDATOR_NAME)
       .replace("{apy}", apyText)
       .replace("{reserve}", String(SOL_FEE_RESERVE));
     apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
