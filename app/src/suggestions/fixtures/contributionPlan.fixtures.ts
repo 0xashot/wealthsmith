@@ -39,6 +39,7 @@ import { runSuggestionEngine as runSuggestionEngineRaw } from "../engine";
 import { selectTopPick } from "../topPick";
 import { toSuggestionCard } from "../toSuggestionCard";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   INVESTMENT_TARGET_SCHEMA_VERSION,
   INVESTMENT_TARGET_REGISTRY_VERSION,
@@ -2847,17 +2848,27 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
   add("EXT-5: manual assets reach DISPLAY only — the suggestion rail still receives the real wallet positions, never the merged display array", (() => {
     const rw = readSrc("src/components/RealWalletPortfolio.tsx");
     const demo = readSrc("src/pages/DemoPortfolioPage.tsx");
-    // Real wallet: the rail gets `positions`; only the donuts/liquid get the merge.
+    // Real wallet: the rail gets `positions`; only the DONUTS get the merge. The Liquid Assets table was in
+    // that merge until 2026-12-01, which listed hand-added BTC / ETH as if the wallet held them (see EXT-6b).
     const railGetsRealOnly = /useRailSuggestions\(\{ positions, pricedAsOf/.test(rw) && !/useRailSuggestions\(\{ *displayPositions/.test(rw);
-    const displayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(rw) && /getLiquidPositions\(displayPositions\)/.test(rw);
+    const displayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(rw) && /getLiquidPositions\(positions\)/.test(rw);
     // Demo: the rail's POSITIONS arg stays the sample wallet; manual assets may
     // only appear as the third (measurement-only) argument, never as positions.
     const demoRailRealOnly = /buildDemoContributionRail\(goal, demoWalletPositions(, manual\.positions)?\)/.test(demo) && !/buildDemoContributionRail\(goal, displayPositions/.test(demo);
-    const demoDisplayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(demo) && /getLiquidPositions\(displayPositions\)/.test(demo);
+    const demoDisplayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(demo) && /getLiquidPositions\(demoWalletPositions\)/.test(demo);
     // Staked/Yield keep reading real positions (manual assets are spot holdings).
     const stakedRealOnly = /getStakedPositions\(positions\)/.test(rw) && /getStakedPositions\(demoWalletPositions\)/.test(demo);
     return railGetsRealOnly && displayMerged && demoRailRealOnly && demoDisplayMerged && stakedRealOnly;
   })(), "display-only merge");
+  add("EXT-6b: Liquid Assets lists only what is in the wallet — a BTC or ETH amount added by hand never appears there", (() => {
+    const page = (f: string) => readFileSync(join(process.cwd(), "src", f), "utf8");
+    const real = page("components/RealWalletPortfolio.tsx"), demo = page("pages/DemoPortfolioPage.tsx");
+    return /const liquid = getLiquidPositions\(positions\);/.test(real) && /const liquid = getLiquidPositions\(demoWalletPositions\);/.test(demo) &&
+      !/getLiquidPositions\(displayPositions\)/.test(real + demo) &&
+      // They keep their own section, and still count in the charts.
+      /<ExternalHoldingsSection/.test(real) && /<PortfolioAllocationDonuts positions=\{displayPositions\}/.test(real);
+  })(), "liquid = wallet only");
+
   add("EXT-6: manual positions are marked `manual_entry` so they can never satisfy a verified-wallet-balance check", (() => {
     const src = readSrc("src/wallet/manualAssetPositions.ts");
     const usdcGate = readSrc("src/suggestions/contributionProductInput.ts");

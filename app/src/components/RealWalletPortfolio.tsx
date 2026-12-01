@@ -81,7 +81,10 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
   const displayPositions =
     settled && manual.positions.length > 0 ? [...positions, ...manual.positions] : positions;
 
-  const liquid = getLiquidPositions(displayPositions);
+  // LIQUID ASSETS IS THE WALLET'S OWN — never the BTC / ETH added by hand under External Holdings. Those
+  // are not in the wallet; they have their own section below (and still count in the charts above).
+  // Building this table from `displayPositions` listed them here as if they were held (fixed 2026-12-01).
+  const liquid = getLiquidPositions(positions);
   const staked = getStakedPositions(positions);
   const protocol = getProtocolPositions(positions);
 

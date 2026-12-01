@@ -87,7 +87,9 @@ export default function DemoPortfolioPage({
       ? [...demoWalletPositions, ...manual.positions]
       : demoWalletPositions;
 
-  const liquid = getLiquidPositions(displayPositions);
+  // Liquid Assets is the wallet's own — never the BTC / ETH added by hand under External Holdings
+  // (the same rule as the real-wallet Portfolio; fixed 2026-12-01).
+  const liquid = getLiquidPositions(demoWalletPositions);
   const staked = getStakedPositions(demoWalletPositions);
   const protocol = getProtocolPositions(demoWalletPositions);
 
