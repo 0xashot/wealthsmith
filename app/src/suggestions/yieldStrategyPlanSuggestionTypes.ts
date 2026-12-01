@@ -66,6 +66,12 @@ export interface StableYieldPlanSuggestionMeta {
 
   amountUsd: number;
   amountCents: number;
+  /**
+   * Set when part of `amountUsd` is Safety Buffer money (product decision of 2026-12-01: a deposit may
+   * include the allowed share of the buffer): that part, and the USDC left in the wallet afterwards.
+   * Absent when the whole amount is above the buffer. Presentation only — it changes no amount.
+   */
+  bufferShare?: { fromBufferUsd: number; staysInWalletUsd: number };
 
   fundingSource: "direct_wallet_usdc";
   fundingAvailableUsd: number;

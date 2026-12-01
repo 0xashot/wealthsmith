@@ -89,6 +89,8 @@ export interface StableYieldReviewRow {
 }
 
 export interface StableYieldReviewPresentation {
+  /** Part of the amount is Safety Buffer money: the two figures and the ready sentence (the modal computes nothing). */
+  bufferShare?: { fromBufferUsd: number; staysInWalletUsd: number; description: string };
   schemaVersion: "1.0.0";
   policyId: string;
   policyVersion: "1.0.0";

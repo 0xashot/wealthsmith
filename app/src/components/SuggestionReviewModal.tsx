@@ -20,7 +20,7 @@ import { useIsMobileViewport } from "./useIsMobileViewport";
 import SolStakingLeaderExplanation from "./SolStakingLeaderExplanation";
 import closeUrl from "../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../assets/icons/ui/chevron-left.svg";
-import { SWAP_CONFIRM_BACK_LABEL, TRIM_ACTION_LABEL } from "../state/approvedCopy";
+import { LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, TRIM_ACTION_LABEL } from "../state/approvedCopy";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 import { resolveTokenIcon, resolveProtocolIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
@@ -355,7 +355,9 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
     // (amount / protocol / sourced APY only). Kamino USDC lending withdraws on demand → 0-hour, 0-fee unstake.
     // Over-long protocol names fall back to a generic phrase so the copy never overflows (matches the card).
     const syProto = cardProtocolName(r.protocolName);
-    const description = r.lane === "excess"
+    const description = r.bufferShare
+      ? r.bufferShare.description
+      : r.lane === "excess"
       ? (r.actionMode === "add_to_existing_strategy"
           ? `You already have USDC earning yield on ${syProto}. Add ${amtCompact} of excess USDC to the same strategy while keeping your Safety Buffer fully funded.`
           : r.apy.state === "unavailable"
@@ -396,6 +398,19 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                   <dt className="review-modal__metric-label">Estimated yearly rewards</dt>
                   <dd className="review-modal__metric-value">{estYearly}</dd>
                 </div>
+                {/* Part of the deposit is Safety Buffer money — the same two lines the real-wallet deposit review shows. */}
+                {r.bufferShare && (
+                  <>
+                    <div className="review-modal__metric">
+                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
+                      <dd className="review-modal__metric-value">{`${r.bufferShare.fromBufferUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`}</dd>
+                    </div>
+                    <div className="review-modal__metric">
+                      <dt className="review-modal__metric-label">{LEND_STAYS_IN_WALLET_LABEL}</dt>
+                      <dd className="review-modal__metric-value">{`${r.bufferShare.staysInWalletUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`}</dd>
+                    </div>
+                  </>
+                )}
                 <div className="review-modal__metric">
                   <dt className="review-modal__metric-label">Direct Unstake</dt>
                   <dd className="review-modal__metric-value">0 hours</dd>

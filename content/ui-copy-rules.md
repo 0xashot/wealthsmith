@@ -2547,3 +2547,13 @@ Ashot, 2026-12-01.
 - **The validator is named "Jupiter" everywhere,** never "Jupiter validator" or "Jupiter’s validator": the confirm step ("With — Jupiter"), the card ("Stake it through Jupiter to earn…"), the review ("Stake SOL natively with Jupiter.") and the confirmation ("Your SOL is staked with Jupiter.").
 - **Stake account rent tooltip:** "This SOL keeps your stake account open on Solana. It’s returned when you withdraw your stake." The sentence "It isn’t a WealthSmith fee." was removed.
 - **The button is plain "Stake".** Naming the amount on it ("Stake 59.9 SOL") was tried and dropped the same day: "let's have just Stake for now". The amount is on the review's "Stake" line.
+
+## Demo Mode follows the buffer-share rule (2026-12-01)
+
+Ashot, 2026-12-01: "update Demo Mode too".
+
+- **Title and tag:** the demo card is "Earn Yield on USDC" with the tag "USDC Yield" (was "Earn Yield on Excess USDC" / "Excess USDC Yield").
+- **Amount:** the demo's own story ($3,500 of USDC, a $3,000 Safety Buffer, Medium risk) is sized by the same rule as a real wallet: $500 above the buffer plus 70% of the buffer = **$2,600**; $900 stays in the wallet.
+- **Card and review sentence:** "Deposit $2,600 of your USDC on Kamino to earn an estimated 5.15% APY. $2,100 of it comes from your Safety Buffer; $900 stays in your wallet." (drafted, not yet reviewed by Ashot)
+- **Review:** adds the same two lines as the real deposit review, "From your Safety Buffer" and "Stays in your wallet".
+- **Still a fixed illustration.** As before, the demo card's figures are not computed from the demo portfolio shown on the dashboard.

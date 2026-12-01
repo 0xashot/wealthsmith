@@ -36,6 +36,16 @@ export const STABLE_YIELD_APY_UNAVAILABLE_DISPLAY = "APY unavailable";
 
 const CTA: StableYieldCtaPresentation = { label: "Review", intent: "open_stable_yield_review", executesTransaction: false, requiresWalletSignature: false, opensExternalUrl: false, completionOnClick: false };
 
+/** The title when part of the amount is Safety Buffer money — the real-wallet Kamino card's title. */
+export const STABLE_YIELD_WITH_BUFFER_TITLE = "Earn Yield on USDC";
+/** The card and review sentence for that case: the amount, the rate, and where the money comes from. */
+export function stableYieldWithBufferDescription(a: { amount: string; protocol: string; apyDisplay: string | null; fromBuffer: string; staysInWallet: string }): string {
+  const first = a.apyDisplay
+    ? `Deposit ${a.amount} of your USDC on ${a.protocol} to earn an estimated ${a.apyDisplay} APY.`
+    : `You have ${a.amount} in USDC that can earn yield on ${a.protocol}, but we couldn’t verify the current APY. Check the latest rate before deciding whether to deposit.`;
+  return `${first} ${a.fromBuffer} of it comes from your Safety Buffer; ${a.staysInWallet} stays in your wallet.`;
+}
+
 /** Deterministic title by lane + action mode, naming the selected protocol (no hype, no promises). */
 export function stableYieldTitle(lane: "buffer" | "excess", actionMode: "start_new_position" | "add_to_existing_strategy", protocol: string): string {
   if (lane === "excess") return actionMode === "start_new_position" ? "Earn Yield on Excess USDC" : `Add to Your ${protocol} Strategy`;
@@ -149,13 +159,18 @@ export function buildStableYieldPlanPresentation(suggestion: EngineSuggestion | 
   if (!capacity) return fail("capacity_contract", `unsupported_capacity_mode:${meta.capacityMode}`, { suggestionId: suggestion.id, sourcePlanId: meta.sourcePlanId, capacityMode: meta.capacityMode });
 
   const amt = formatUsd(meta.amountUsd);
-  const title = stableYieldTitle(meta.lane, meta.actionMode, meta.protocolDisplayName);
+  // Part of the amount is Safety Buffer money (2026-12-01): the card can no longer say "Excess" or "above your
+  // Safety Buffer". It takes the real-wallet card's title and says where the money comes from.
+  const share = meta.lane === "excess" && meta.actionMode === "start_new_position" && meta.bufferShare != null && meta.bufferShare.fromBufferUsd > 0 ? meta.bufferShare : null;
+  const title = share ? STABLE_YIELD_WITH_BUFFER_TITLE : stableYieldTitle(meta.lane, meta.actionMode, meta.protocolDisplayName);
   const apy = stableYieldApyPresentation(meta.apy);
   // 24J — excess-lane / new-position body names the amount above the buffer, the protocol, and the sourced APY
   // (real numbers only). Falls back to the generic template when no APY is available or for other lane/action cases.
   const proto = cardProtocolName(meta.protocolDisplayName);
   const cardDesc =
-    meta.lane === "excess" && meta.actionMode === "start_new_position"
+    share
+      ? stableYieldWithBufferDescription({ amount: formatUsdTrim(meta.amountUsd), protocol: proto, apyDisplay: apy.state !== "unavailable" ? apy.display : null, fromBuffer: formatUsdTrim(share.fromBufferUsd), staysInWallet: formatUsdTrim(share.staysInWalletUsd) })
+    : meta.lane === "excess" && meta.actionMode === "start_new_position"
       ? (apy.state !== "unavailable"
           ? `You have ${formatUsdTrim(meta.amountUsd)} in USDC above your Safety Buffer. Deposit it on ${proto} to earn an estimated ${apy.display} APY while keeping your buffer fully funded.`
           : `You have ${formatUsdTrim(meta.amountUsd)} in USDC above your Safety Buffer, but we couldn’t verify the current APY for this ${proto === "the selected protocol" ? "strategy" : `${proto} strategy`}. Check the latest rate before deciding whether to deposit.`)
@@ -166,7 +181,7 @@ export function buildStableYieldPlanPresentation(suggestion: EngineSuggestion | 
           : meta.lane === "buffer" && meta.actionMode === "add_to_existing_strategy" && apy.state !== "unavailable"
             ? `Add ${formatUsdTrim(meta.amountUsd)} of your Safety Buffer USDC to your existing ${proto} lending position to earn an estimated ${apy.display} APY while keeping your Safety Buffer fully funded.`
             : cardDescription(meta.lane, meta.actionMode, meta.displayName);
-  const tag = meta.lane === "buffer" ? "Safety Buffer Yield" : "Excess USDC Yield";
+  const tag = share ? "USDC Yield" : meta.lane === "buffer" ? "Safety Buffer Yield" : "Excess USDC Yield";
   // Estimated annual income chip: eligible amount × sourced APY. Only when a real APY is available (never
   // invented). Rounded to whole dollars; the APY display keeps its canonical precision.
   const apyVal = meta.apy ? (meta.apy.netApyPct ?? meta.apy.grossApyPct) : undefined;
@@ -229,7 +244,8 @@ export function buildStableYieldPlanPresentation(suggestion: EngineSuggestion | 
     suggestionId: suggestion.id,
     sourcePlanId: meta.sourcePlanId,
     title,
-    summary: reviewSummary(meta.lane, meta.actionMode, formatUsdTrim(meta.amountUsd), meta.displayName, meta.protocolDisplayName),
+    summary: share ? cardDesc : reviewSummary(meta.lane, meta.actionMode, formatUsdTrim(meta.amountUsd), meta.displayName, meta.protocolDisplayName),
+    ...(share ? { bufferShare: { fromBufferUsd: share.fromBufferUsd, staysInWalletUsd: share.staysInWalletUsd, description: cardDesc } } : {}),
     lane: meta.lane,
     actionMode: meta.actionMode,
     amountDisplay: amt,

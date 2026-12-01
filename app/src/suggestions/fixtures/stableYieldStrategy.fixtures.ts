@@ -1641,7 +1641,7 @@ export function runStableYieldProductionAdapterFixtureChecks(): FixtureCheck[] {
   add("16H-G-AT: that rejection is diagnosed, not silent (a foreign address mismatches the verified identity)", (() => { const d = buildProductionStableYieldMarketInputs({ checkedAt: CHECKED_AT, sourceRecords: { kamino_steakhouse_usdc: rec() } }).diagnostics; return d.length === 1 && d[0].identityReason === "product_identity_mismatch" && d[0].planningSafe === false; })(), "diagnosed");
   add("16H-G-AU: production STILL returns no_plan and no suggestion after the adapter wiring", (() => { const r = deriveStableYieldPlanSuggestion({ dataMode: "real_wallet", positions: [], checkedAt: CHECKED_AT }); return r.decision?.status === "no_plan" && r.suggestion === null; })(), "no_plan");
   add("16H-G-AV: production still renders NO Stable Yield card", SY_deriveRail({ positions: DEMO_STABLE_YIELD_POSITIONS, pricedAsOf: DEMO_STABLE_YIELD_PRICED_AS_OF, goal: DEMO_STABLE_YIELD_GOAL }).cards.every((c) => c.type !== "deploy_idle_stablecoins"), "no card");
-  add("16H-G-AW: Demo behaviour is unchanged by this step (still exactly one card, $500, 5.15%)", (() => { const rail = buildDemoStableYieldRail(); const sy = rail.cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $500.00 USDC on Kamino"; })(), "unchanged");
+  add("16H-G-AW: Demo behaviour is unchanged by this step (still exactly one card, $2,600, 5.15%)", (() => { const rail = buildDemoStableYieldRail(); const sy = rail.cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $2,600.00 USDC on Kamino"; })(), "unchanged");
 
   // ---- Demo / production isolation ----
   add("16H-G-AX: Demo data cannot satisfy a production adapter (demo address is not a candidate)", buildProductionStableYieldMarketInputs({ checkedAt: CHECKED_AT, sourceRecords: { demo_usdc_yield_vault: rec({ productAddress: "DemoUsdcYieldVaultAddr111111111111111111111" }) } }).inputs.length === 0, "rejected");
@@ -1759,7 +1759,7 @@ export function runStableYieldIdentityResolutionFixtureChecks(): FixtureCheck[] 
   add("16H-H-AG: missing risk review still blocks readiness for every candidate", listStableYieldEvidenceManifests().every((m) => m.riskReviewState !== "evidence_complete"), "risk blocks");
 
   // ---- Demo unchanged ----
-  add("16H-H-AH: Demo still produces exactly one unchanged card ($500.00)", (() => { const sy = buildDemoStableYieldRail().cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $500.00 USDC on Kamino"; })(), "unchanged");
+  add("16H-H-AH: Demo still produces exactly one unchanged card ($2,600.00)", (() => { const sy = buildDemoStableYieldRail().cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $2,600.00 USDC on Kamino"; })(), "unchanged");
   add("16H-H-AI: the Demo product is still absent from the production registry", listYieldStrategies().every((e) => e.strategyId !== "demo_usdc_yield_vault" && e.address !== "DemoUsdcYieldVaultAddr111111111111111111111"), "isolated");
 
   // ---- Flags ----
@@ -1889,7 +1889,7 @@ export function runStableYieldSourcePathFixtureChecks(): FixtureCheck[] {
   // ---- The point: real market data does NOT create eligibility ----
   add("16H-I-AW: an UNAPPROVED product with fresh verified market data is still ineligible", getApprovedYieldStrategies().length === 0 && (() => { const r = deriveStableYieldPlanSuggestion({ dataMode: "real_wallet", positions: [], checkedAt: NOW }); return r.decision?.status === "no_plan" && r.suggestion === null; })(), "no_plan");
   add("16H-I-AX: production still renders NO Stable Yield card", SY_deriveRail({ positions: DEMO_STABLE_YIELD_POSITIONS, pricedAsOf: DEMO_STABLE_YIELD_PRICED_AS_OF, goal: DEMO_STABLE_YIELD_GOAL }).cards.every((c) => c.type !== "deploy_idle_stablecoins"), "no card");
-  add("16H-I-AY: Demo remains unchanged (exactly one synthetic card, $500.00)", (() => { const sy = buildDemoStableYieldRail().cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $500.00 USDC on Kamino"; })(), "unchanged");
+  add("16H-I-AY: Demo remains unchanged (exactly one synthetic card, $2,600.00)", (() => { const sy = buildDemoStableYieldRail().cards.filter((c) => c.type === "deploy_idle_stablecoins"); return sy.length === 1 && sy[0].impact_text === "Deposit $2,600.00 USDC on Kamino"; })(), "unchanged");
 
   // ---- No SDK/RPC/Node code in the browser path ----
   {

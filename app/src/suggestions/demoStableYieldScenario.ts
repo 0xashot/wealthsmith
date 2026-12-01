@@ -18,6 +18,7 @@ import type { YieldStrategyEligibilitySet } from "./yieldStrategyEligibilityType
 import type { YieldStrategyComparisonSet } from "./yieldStrategyComparisonTypes";
 import type { YieldStrategyEligibleCapitalSnapshot } from "./yieldStrategyPositionTypes";
 import type { StableYieldSuggestionApyProvenance } from "./yieldStrategyPlanSuggestionTypes";
+import { deriveDirectLendingDepositCapital } from "./directUsdcLendingRailInputs";
 
 /** Fixed deterministic demo clock so the demo plan/suggestion id is stable across rerenders. */
 export const DEMO_STABLE_YIELD_PRICED_AS_OF = Date.UTC(2026, 6, 15, 0, 0, 0);
@@ -63,15 +64,37 @@ const DEMO_CAPACITY: YieldStrategyProductCapacitySnapshot = {
 const demoLeaderPos = { lane: "excess", held: false, matchedPositionIds: [] as string[], positionCount: 0, status: "leader_not_held", warnings: [], blockers: [] };
 const demoNoLeaderPos = { lane: "buffer", held: false, matchedPositionIds: [] as string[], positionCount: 0, status: "no_comparison_leader", warnings: [], blockers: [] };
 
+/**
+ * THE DEMO FOLLOWS THE REAL-WALLET RULE (Ashot, 2026-12-01). The demo's story — $3,500 of USDC counted
+ * toward a $3,000 Safety Buffer, Medium risk — is sized by the SAME function a real wallet's Kamino card
+ * uses: the USDC above the buffer plus the share of the buffer the capital policy lets earn yield.
+ * $500 + 70% of $3,000 = $2,600; $900 of the buffer stays in the wallet.
+ */
+const DEMO_BUFFER_USD = 3000;
+const DEMO_COUNTED_USDC_USD = 3500;
+const DEMO_DEPOSIT = deriveDirectLendingDepositCapital({
+  buffer: { stableUsd: DEMO_COUNTED_USDC_USD, targetUsd: DEMO_BUFFER_USD, targetMonths: 3, coveragePct: 100, monthsCovered: 3.5, fullyFunded: true },
+  canonicalUsdcUsd: DEMO_COUNTED_USDC_USD, bufferCountedUsdcUsd: DEMO_COUNTED_USDC_USD, pricesFresh: true,
+  checkedAt: DEMO_STABLE_YIELD_CHECKED_AT, userRiskProfileId: "medium",
+}) ?? { totalUsd: 500, aboveBufferUsd: 500, fromBufferUsd: 0 };
+/** What the demo card and its review say about where the money comes from. */
+export const DEMO_STABLE_YIELD_BUFFER_SHARE = {
+  fromBufferUsd: DEMO_DEPOSIT.fromBufferUsd,
+  staysInWalletUsd: Math.max(0, DEMO_COUNTED_USDC_USD - DEMO_DEPOSIT.totalUsd),
+} as const;
+
+// The plan pipeline sizes ONE lane per plan and has no combined lane, so the demo carries the whole
+// eligible amount in its excess lane (surplus / excess / combined all equal the rule's total). The demo
+// product also counts toward the buffer, so the buffer stays covered after the deposit.
 const DEMO_CAPITAL = {
   schemaVersion: "1.0.0", policyId: "yield_strategy_capital_v1", policyVersion: "1.0.0",
   ownerAddress: DEMO_STABLE_YIELD_OWNER, checkedAt: DEMO_STABLE_YIELD_CHECKED_AT, status: "ready",
-  requiredBufferUsd: 3000, directWalletEligibleBufferUsd: 3500, existingEligibleBufferYieldUsd: 0, currentEligibleBufferUsd: 3500,
-  bufferShortfallUsd: 0, canonicalBufferSurplusUsd: 500, bufferComplete: true,
+  requiredBufferUsd: DEMO_BUFFER_USD, directWalletEligibleBufferUsd: DEMO_COUNTED_USDC_USD, existingEligibleBufferYieldUsd: 0, currentEligibleBufferUsd: DEMO_COUNTED_USDC_USD,
+  bufferShortfallUsd: 0, canonicalBufferSurplusUsd: DEMO_DEPOSIT.totalUsd, bufferComplete: true,
   vaultAllocationPct: 0.7, walletAllocationPct: 0.3, allowedBufferYieldUsd: 2100, requiredWalletFloorUsd: 900, remainingBufferYieldCapacityUsd: 2100,
   directLiquidUsdcUsd: 6000, rawBufferYieldCapitalUsd: 0, bufferYieldEligibleCapitalUsd: 0, bufferYieldMinimumPolicyAvailable: false,
-  rawExcessYieldCapitalUsd: 500, excessYieldEligibleCapitalUsd: 500, excessYieldMinimumUsd: 250, excessYieldMeetsMinimum: true,
-  maximumCombinedSourceCapitalUsd: 500, sharedSourceOverlapPossible: false, sharedSourceOverlapUsd: 0,
+  rawExcessYieldCapitalUsd: DEMO_DEPOSIT.totalUsd, excessYieldEligibleCapitalUsd: DEMO_DEPOSIT.totalUsd, excessYieldMinimumUsd: 250, excessYieldMeetsMinimum: true,
+  maximumCombinedSourceCapitalUsd: DEMO_DEPOSIT.totalUsd, sharedSourceOverlapPossible: false, sharedSourceOverlapUsd: 0,
   bufferLeaderPositionStatus: demoNoLeaderPos, excessLeaderPositionStatus: demoLeaderPos,
   comparisonPerformed: false, productSelected: false, amountSelected: false, planGenerated: false, suggestionGenerated: false, updatesProductOutput: false, transactionsEnabled: false, walletSignatureRequired: false,
   blockers: [], warnings: [], notes: [],
@@ -79,7 +102,7 @@ const DEMO_CAPITAL = {
 
 const demoLaneComp = (lane: string, leader: boolean) => ({ schemaVersion: "1.0.0", policyId: "yield_strategy_comparison_v1", policyVersion: "1.0.0", lane, status: leader ? "complete" : "empty_eligible_set", checkedAt: DEMO_STABLE_YIELD_CHECKED_AT, candidateScorecards: [], orderedStrategyIds: [], ...(leader ? { comparisonLeaderStrategyId: "demo_usdc_yield_vault", comparisonLeaderScore: 84 } : {}), leaderSelectionReason: leader ? "highest_stable_score" : "none_empty_set", tieAnalysis: {}, sensitivityAnalysis: {}, walletPositionsEvaluated: false, userCapitalEvaluated: false, amountCalculated: false, planGenerated: false, suggestionGenerated: false, updatesProductOutput: false, transactionsEnabled: false, walletSignatureRequired: false, warnings: [], blockers: [], notes: [] });
 const DEMO_COMPARISON = { schemaVersion: "1.0.0", policyId: "yield_strategy_comparison_v1", policyVersion: "1.0.0", checkedAt: DEMO_STABLE_YIELD_CHECKED_AT, bufferComparison: demoLaneComp("buffer", false), excessComparison: demoLaneComp("excess", true), excessComparisonLeaderStrategyId: "demo_usdc_yield_vault", emptyApprovedSet: false, emptyBufferEligibleSet: true, emptyExcessEligibleSet: false, comparisonPerformed: true, rankingPerformed: true, walletPositionsEvaluated: false, userCapitalEvaluated: false, amountCalculated: false, planGenerated: false, suggestionGenerated: false, updatesProductOutput: false, transactionsEnabled: false, walletSignatureRequired: false, warnings: [], blockers: [], notes: [] } as unknown as YieldStrategyComparisonSet;
-const DEMO_ELIGIBILITY = { bufferEligibleStrategyIds: [] as string[], excessEligibleStrategyIds: ["demo_usdc_yield_vault"] } as unknown as YieldStrategyEligibilitySet;
+const DEMO_ELIGIBILITY = { bufferEligibleStrategyIds: ["demo_usdc_yield_vault"], excessEligibleStrategyIds: ["demo_usdc_yield_vault"] } as unknown as YieldStrategyEligibilitySet;
 
 /**
  * The deterministic DEMO Stable Yield 16G plan decision (a ready excess-lane plan). It runs through the

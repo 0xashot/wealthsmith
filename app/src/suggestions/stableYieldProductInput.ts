@@ -33,7 +33,7 @@ import { buildYieldStrategyEligibleCapitalSnapshot } from "./yieldStrategyEligib
 import { buildYieldStrategyPlanDecision } from "./yieldStrategyPlan";
 import { buildStableYieldPlanSuggestion } from "./yieldStrategyPlanSuggestion";
 import { buildStableYieldPlanPresentation } from "./yieldStrategyPlanPresentation";
-import { buildDemoStableYieldDecision, DEMO_STABLE_YIELD_APY, DEMO_STABLE_YIELD_CHECKED_AT } from "./demoStableYieldScenario";
+import { buildDemoStableYieldDecision, DEMO_STABLE_YIELD_APY, DEMO_STABLE_YIELD_BUFFER_SHARE, DEMO_STABLE_YIELD_CHECKED_AT } from "./demoStableYieldScenario";
 
 export const STABLE_YIELD_PRODUCT_ORCHESTRATION_EXISTS = true;
 
@@ -165,7 +165,11 @@ export function deriveStableYieldPlanSuggestion(input: DeriveStableYieldSuggesti
     decision = buildProductionStableYieldDecision(checkedAt);
   }
 
-  const built = buildStableYieldPlanSuggestion(decision, { generatedAt, ...(apyProvenance ? { apyProvenance } : {}) });
+  const builtRaw = buildStableYieldPlanSuggestion(decision, { generatedAt, ...(apyProvenance ? { apyProvenance } : {}) });
+  // Demo: its amount follows the real-wallet rule and includes part of the Safety Buffer — say so on the card and the review.
+  const built = input.dataMode === "demo_fixture" && builtRaw.suggestion?.stableYieldPlan && DEMO_STABLE_YIELD_BUFFER_SHARE.fromBufferUsd > 0
+    ? { ...builtRaw, suggestion: { ...builtRaw.suggestion, stableYieldPlan: { ...builtRaw.suggestion.stableYieldPlan, bufferShare: { ...DEMO_STABLE_YIELD_BUFFER_SHARE } } } }
+    : builtRaw;
   const reviewById: Record<string, StableYieldReviewPresentation> = {};
   if (built.suggestion) {
     const pres = buildStableYieldPlanPresentation(built.suggestion);
