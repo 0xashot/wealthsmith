@@ -7,6 +7,7 @@
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT, type StakeActionKind } from "./nativeStakeVerification";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { STAKE_UNSTAKE_REVIEW_TITLE, STAKE_WITHDRAW_INTRO, STAKE_WITHDRAW_REVIEW_TITLE, stakeUnstakeIntro } from "../../state/approvedCopy";
+import { epochLengthText } from "../marketData/marketDataContracts";
 
 export interface StakeReviewAccountData { address: string; lamports: string }
 
@@ -50,11 +51,13 @@ const usable = (accounts: readonly StakeReviewAccountData[]): StakeReviewAccount
   accounts.filter((a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a.address) && /^[1-9][0-9]*$/.test(a.lamports));
 
 /** The Unstake review: the wallet's stake accounts that can be unstaked, largest first. null when there is none. */
-export function buildUnstakeReview(opts: { id: string; accounts: readonly StakeReviewAccountData[]; solPriceUsd?: number | null }): StakeReviewModelData | null {
+export function buildUnstakeReview(opts: { id: string; accounts: readonly StakeReviewAccountData[]; solPriceUsd?: number | null; epochSeconds?: number | null }): StakeReviewModelData | null {
   const accounts = usable(opts.accounts).sort((a, b) => (BigInt(b.lamports) > BigInt(a.lamports) ? 1 : BigInt(b.lamports) < BigInt(a.lamports) ? -1 : 0));
   if (accounts.length === 0) return null;
   return {
-    id: opts.id, kind: "unstake", title: STAKE_UNSTAKE_REVIEW_TITLE, description: stakeUnstakeIntro(accounts.length),
+    id: opts.id, kind: "unstake", title: STAKE_UNSTAKE_REVIEW_TITLE,
+    // The unstaking period ends with the current epoch, so the live epoch length ("about 1 day") is its estimate.
+    description: stakeUnstakeIntro(accounts.length, epochLengthText(opts.epochSeconds)),
     accounts, apyText: null, solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.unstakeFacts,
   };
 }
@@ -86,14 +89,14 @@ export interface RailStakeAction { id: string; amountLamports: string; apyText: 
  * that action now. Stake with any other validator keeps its Manage link and nothing else — the
  * confirm step names the validator, and it must be the true one.
  */
-export function stakeRowReviews(position: WalletPosition): { unstake: StakeReviewModelData | null; withdraw: StakeReviewModelData | null } {
+export function stakeRowReviews(position: WalletPosition, live: { epochSeconds?: number | null } = {}): { unstake: StakeReviewModelData | null; withdraw: StakeReviewModelData | null } {
   const none = { unstake: null, withdraw: null };
   if (position.type !== "stake" || position.stake?.voteAccount !== NATIVE_STAKE_VOTE_ACCOUNT) return none;
   const accounts = position.stake.accounts ?? [];
   const solPriceUsd = typeof position.priceUsd === "number" && position.priceUsd > 0 ? position.priceUsd : null;
   const pick = (action: "unstake" | "withdraw") => accounts.filter((a) => a.action === action).map((a) => ({ address: a.address, lamports: a.lamports }));
   return {
-    unstake: buildUnstakeReview({ id: `unstake:${position.id}`, accounts: pick("unstake"), solPriceUsd }),
+    unstake: buildUnstakeReview({ id: `unstake:${position.id}`, accounts: pick("unstake"), solPriceUsd, epochSeconds: live.epochSeconds ?? null }),
     withdraw: buildStakeWithdrawReview({ id: `withdraw:${position.id}`, accounts: pick("withdraw"), solPriceUsd }),
   };
 }

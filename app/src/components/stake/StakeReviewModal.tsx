@@ -139,7 +139,8 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
         {/* Hidden, not unmounted, behind the step — Back returns to exactly what was read and ticked. */}
         <div className={`review-modal__body${stepOpen ? " review-modal__body--behind-subpage" : ""}`}>
           <section className="review-modal__section" aria-label="Recommendation">
-            <p id={reasonId} className="modal__intro">{review.description}</p>
+            {/* A description may be two lines (the Unstake review's): each line break is kept. */}
+            <p id={reasonId} className="modal__intro">{review.description.split("\n").map((line, i) => <span key={i}>{i > 0 && <br />}{line}</span>)}</p>
           </section>
           {choosing ? (
             <section className="review-modal__section trim-step" aria-label={STAKE_SELECT_LEGEND}>
@@ -168,8 +169,10 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
               {accounts.length > MAX && <p className="modal__intro">{stakeSelectLimitNote(MAX)}</p>}
             </section>
           ) : null}
-          {/* Nothing ticked yet: no total to state — "0 SOL" would read as a fact. */}
-          {!nothingChosen && <section className="review-modal__section" aria-label="Details">
+          {/* The amount card — for a review with ONE fixed amount (a stake, a single unstake, a withdrawal).
+              A picker has no card: one appearing under the list as stakes were ticked moved the whole
+              modal, so the selected total sits in the footer instead (Ashot, 2026-12-01). */}
+          {!nothingChosen && !choosing && <section className="review-modal__section" aria-label="Details">
             <dl className="review-modal__metrics">
               <div className="review-modal__metric">
                 <dt className="review-modal__metric-label">{stakeAmountLabel(review.kind)}</dt>
@@ -205,6 +208,17 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
           onStepChange={setStep}
           demo={demo}
           preset={preset}
+          // The picker's selected total: "17.6135 SOL ~$2,642.03". Nothing ticked → no figure ("0 SOL"
+          // would read as a fact), but the line keeps its place, empty, so ticking the first stake never
+          // changes the footer's height (on a phone the total has a row of its own).
+          footerLead={!choosing ? undefined : nothingChosen ? (
+            <p className="review-modal__footer-total" aria-hidden="true"><span className="review-modal__footer-total-amount">&nbsp;</span></p>
+          ) : (
+            <p className="review-modal__footer-total" aria-live="polite" aria-label={`${stakeAmountLabel(review.kind)}: ${formatSolAmount(totalLamports) ?? "0"} SOL${totalUsd ? `, ${totalUsd}` : ""}`}>
+              <span className="review-modal__footer-total-amount">{formatSolAmount(totalLamports) ?? "0"} SOL</span>
+              {totalUsd && <span className="review-modal__footer-total-usd">{totalUsd}</span>}
+            </p>
+          )}
         />
       </div>
     </div>

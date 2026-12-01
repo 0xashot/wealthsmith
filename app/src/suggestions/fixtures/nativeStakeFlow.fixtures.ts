@@ -267,7 +267,12 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       !/\d\s*days?\b/.test(stakeUnstakeIntro(1) + stakeUnstakeIntro(3) + STAKE_REVIEW_COPY.stakeFacts.join(" ")) &&
       stakeVenueValue("stake", "Jupiter") === "Jupiter" && stakeVenueValue("unstake", "Jupiter") === "Jupiter" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
       stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "When the current epoch ends" &&
-      /nothing|This unstakes your full stake/.test(stakeUnstakeIntro(1)) && /Choose which stake/.test(stakeUnstakeIntro(3)) &&
+      // The Unstake review's description (Ashot's wording, 2026-12-01): two lines; the period's estimate is the LIVE
+      // epoch length, and with none the sentence names no time. One stake: nothing to select.
+      stakeUnstakeIntro(3, "about 1 day") === "Select one or more stakes. Each selected stake will be unstaked in full.\nYour SOL will become available after the unstaking period, estimated at about 1 day." &&
+      stakeUnstakeIntro(3) === "Select one or more stakes. Each selected stake will be unstaked in full.\nYour SOL will become available after the unstaking period." &&
+      stakeUnstakeIntro(1, "about 1 day") === "Your stake will be unstaked in full.\nYour SOL will become available after the unstaking period, estimated at about 1 day." &&
+      stakeUnstakeIntro(1, null) === "Your stake will be unstaked in full.\nYour SOL will become available after the unstaking period." &&
       stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
   })(), "copy");
 
@@ -385,7 +390,12 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       kaminoRow.unstake === null && kaminoRow.withdraw === null &&
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
       /<button key=\{action\.label\} type="button" className="portfolio-table__manage portfolio-table__manage--action"/.test(card) &&
-      /const reviews = stakeRowReviews\(p\);/.test(staked) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(staked) &&
+      // The row reviews are given how long an epoch lasts now — the live figure, unless a review surface supplies its own —
+      // so the Unstake description can estimate the unstaking period; with no figure it names no time.
+      /const reviews = stakeRowReviews\(p, \{ epochSeconds: epochSecondsNow \}\);/.test(staked) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(staked) &&
+      /const live = useMarketData\(\{ enabled: epochSeconds === undefined \}\);/.test(staked) &&
+      /estimated at about 1 day\.$/.test(stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }, { ...B, action: "unstake" }]), { epochSeconds: 92_700 }).unstake?.description ?? "") &&
+      /after the unstaking period\.$/.test(onlyStaked.unstake?.description ?? "") && !/\d/.test(onlyStaked.unstake?.description ?? "") &&
       /if \(stakeSentRef\.current\) \{ stakeSentRef\.current = false; onClosedAfterSend\?\.\(\); \}/.test(staked) &&
       /<PortfolioStakedAssets[\s\S]*?onClosedAfterSend=\{requestWalletPortfolioRefresh\}/.test(portfolio) &&
       // ONE component decides which rows get which buttons: the Portfolio and the gallery both render it, and neither decides for itself.

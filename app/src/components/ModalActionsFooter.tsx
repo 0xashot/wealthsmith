@@ -49,13 +49,16 @@ interface Props {
   /** The secondary slot as an explicit variant, for the cases a plain dismissal does not fit. */
   secondary?: ModalSecondaryAction;
   primary: ModalPrimaryAction;
+  /** Shown at the footer's left, opposite the buttons — e.g. the total of what is selected. */
+  lead?: React.ReactNode;
 }
 
-export default function ModalActionsFooter({ secondaryLabel = "Cancel", onSecondary, secondary, primary }: Props) {
+export default function ModalActionsFooter({ secondaryLabel = "Cancel", onSecondary, secondary, primary, lead }: Props) {
   const secondaryAction: ModalSecondaryAction =
     secondary ?? { kind: "button", label: secondaryLabel, onClick: onSecondary ?? (() => {}) };
   return (
     <div className="review-modal__footer review-modal__footer--actions">
+      {lead != null && <div className="review-modal__footer-lead">{lead}</div>}
       {secondaryAction.kind === "external-link" ? (
         <a
           className="review-modal__tertiary-action review-modal__tertiary-action--link"

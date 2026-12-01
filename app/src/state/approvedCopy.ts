@@ -1714,11 +1714,19 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
 /* The Portfolio's Unstake / Withdraw reviews. A stake account is always acted on whole — no amount is typed. */
 export const STAKE_UNSTAKE_REVIEW_TITLE = "Unstake SOL";
 export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";
-/** `count` — how many stake accounts can be unstaked. With one there is nothing to choose. */
-export const stakeUnstakeIntro = (count: number): string =>
-  count === 1
-    ? "This unstakes your full stake. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw."
-    : "Choose which stake to unstake. Each one is unstaked in full. Your SOL keeps earning until the current epoch ends, then it’s ready to withdraw.";
+/**
+ * The Unstake review's description, two lines (wording by Ashot, 2026-12-01).
+ * `count` — how many stake accounts can be unstaked. With one there is nothing to select, so the first
+ * line says what happens instead. `periodAbout` — how long the unstaking period is estimated to take
+ * ("about 1 day"), from the LIVE epoch length; with no live figure the sentence names no time.
+ */
+export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): string => {
+  const first = count === 1 ? "Your stake will be unstaked in full." : "Select one or more stakes. Each selected stake will be unstaked in full.";
+  const second = periodAbout
+    ? `Your SOL will become available after the unstaking period, estimated at ${periodAbout}.`
+    : "Your SOL will become available after the unstaking period.";
+  return `${first}\n${second}`;
+};
 export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
 export const STAKE_SELECT_LEGEND = "Stake to unstake";
 /** One transaction holds at most this many; the rest can be unstaked right after. */

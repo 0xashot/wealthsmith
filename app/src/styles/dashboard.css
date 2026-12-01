@@ -5262,6 +5262,37 @@ td.vetting-scores-table__date {
   /* If two buttons cannot share a line, the second moves under the first — never out of the modal. */
   flex-wrap: wrap;
 }
+/* Something at the footer's left, opposite the buttons (the Unstake picker's selected total). It takes
+   the free space, so the buttons stay at the right; on a narrow modal it sits on its own row above them. */
+.review-modal__footer-lead {
+  margin-inline-end: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* On a phone the total and two buttons do not fit one row: the total takes a row of its own, and the
+   buttons stay together under it. */
+@media (max-width: 480px) {
+  .review-modal__footer-lead {
+    flex-basis: 100%;
+  }
+}
+.review-modal__footer-total {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+  white-space: nowrap;
+}
+.review-modal__footer-total-amount {
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+}
+.review-modal__footer-total-usd {
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
+}
 /* A footer label stays on ONE line. On a phone a longer one ("Stake on Jupiter" with its icon) used to
    shrink and break in two. */
 .review-modal__footer--actions .review-modal__primary-action,

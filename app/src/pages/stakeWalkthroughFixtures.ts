@@ -216,7 +216,7 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
   if (state.tx.kind === "unstake") {
     // A frozen state lists exactly the accounts its transaction names; a review lists the wallet's.
     const accounts = state.preset ? state.tx.stakeAccounts : WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.slice(0, state.listed ?? WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS.length);
-    return buildUnstakeReview({ id, accounts, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
+    return buildUnstakeReview({ id, accounts, solPriceUsd: SOL_PRICE_USD, epochSeconds: DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null }) as StakeReviewModelData;
   }
   return buildStakeWithdrawReview({ id, accounts: WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, solPriceUsd: SOL_PRICE_USD }) as StakeReviewModelData;
 }

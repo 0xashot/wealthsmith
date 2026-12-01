@@ -11,6 +11,7 @@ import { useRef, useState } from "react";
 import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
@@ -25,9 +26,18 @@ interface Props {
   onConnectWallet?: () => void;
   /** A review was closed after a transaction had been sent from it: the host re-reads the wallet. */
   onClosedAfterSend?: () => void;
+  /**
+   * How long an epoch lasts, in seconds — only for a review surface with no server (the walkthrough).
+   * Left out, the component reads the live figure itself; null means "not known" and names no time.
+   */
+  epochSeconds?: number | null;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds }: Props) {
+  // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
+  // from our server, unless a review surface (the walkthrough) supplies its own.
+  const live = useMarketData({ enabled: epochSeconds === undefined });
+  const epochSecondsNow = epochSeconds !== undefined ? epochSeconds : live.network?.epochSeconds ?? null;
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
   const stakeSentRef = useRef(false);
   const closeStakeReview = () => {
@@ -50,7 +60,7 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // Native stake with the approved validator: Unstake while it is staked, Withdraw once it has
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
-          const reviews = stakeRowReviews(p);
+          const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
           return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
             label: stakeContinueLabel(review.kind),
             accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,

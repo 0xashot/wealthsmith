@@ -2574,3 +2574,12 @@ Ashot, 2026-12-01: remove "Current comparison — More market data is needed. We
 
 - **The native staking review never shows the liquid-staking comparison,** with or without a live rate. It ranks liquid-staking tokens; the suggestion is native staking with Jupiter.
 - **When that comparison has nothing to show, it shows nothing.** The "More market data is needed" block is gone from every review; it described our data, not the user's money.
+
+## Unstake SOL review: description and selected total (2026-12-01)
+
+Ashot, 2026-12-01. This replaces the earlier "Choose which stake to unstake…" description.
+
+- **Description, two lines.** "Select one or more stakes. Each selected stake will be unstaked in full." / "Your SOL will become available after the unstaking period, estimated at {time}." `{time}` is the live epoch length ("about 1 day"), the same estimate the staking card's "Unstake" line uses. With no live figure the second line ends at "…after the unstaking period." The exact time left is shown on the confirm step ("Ready to withdraw").
+- **One stake:** nothing to select, so the first line reads "Your stake will be unstaked in full." (my wording, not yet reviewed by Ashot).
+- **No card when stakes are ticked.** The selected total sits at the left of the modal footer, opposite the buttons: "17.6135 SOL ~$2,642.03". Nothing ticked shows no figure, and the line keeps its place so the footer never changes height. On a phone the total has a row of its own above the buttons.
+- A review with one fixed amount (a stake, a single unstake, a withdrawal) keeps its amount card.

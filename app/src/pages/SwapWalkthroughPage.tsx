@@ -58,6 +58,7 @@ import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, buildKaminoCardWalkthroughRail, bu
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
 import { STAKE_STATES, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
+import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
 import GlobalNav from "../components/GlobalNav";
@@ -399,6 +400,8 @@ export default function SwapWalkthroughPage() {
                   onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
                   onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
                   onClosedAfterSend={() => setStakeHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
+                  // The walkthrough has no server: the epoch length comes from the sample figures.
+                  epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
                 />
                 <EarningAssetsCard
                   title={PORT_YIELD_TITLE}

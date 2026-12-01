@@ -46,9 +46,11 @@ interface Props {
   demo?: boolean;
   /** REVIEW SURFACES ONLY: open directly on the confirm step, frozen at this state. */
   preset?: StakeFlowPreset;
+  /** Shown at the review footer's left, opposite the buttons: the total of the stakes ticked. */
+  footerLead?: React.ReactNode;
 }
 
-export default function StakeExecutionSection({ action, actionId, apyText = null, disabled = false, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset }: Props) {
+export default function StakeExecutionSection({ action, actionId, apyText = null, disabled = false, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, footerLead }: Props) {
   const [stepOpen, setStepOpen] = useState(preset != null);
   const [header, setHeader] = useState<StakeStepHeader | null>(null);
   const back = () => { setStepOpen(false); setHeader(null); };
@@ -129,12 +131,14 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
     </button>
   );
   const cancel = <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>;
+  const lead = footerLead != null ? <div className="review-modal__footer-lead">{footerLead}</div> : null;
 
   if (entry === "continue" || entry === "relink") {
     // Nothing chosen yet: the same button, visibly unavailable.
     if (disabled) {
       return (
         <div className="review-modal__footer review-modal__footer--actions">
+          {lead}
           {cancel}
           {/* Nothing is ticked. The button keeps its place, greyed; ticking a stake restores it. */}
           <button type="button" className="review-modal__primary-action review-modal__primary-action--disabled" aria-disabled="true" onClick={(e) => e.preventDefault()}>
@@ -144,11 +148,12 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
       );
     }
     if (entry === "continue") {
-      return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label, onClick: () => setStepOpen(true) }} />;
+      return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label, onClick: () => setStepOpen(true) }} lead={footerLead} />;
     }
     // The same button, working: the press reopens the wallet link and carries on into the step.
     return (
       <div className="review-modal__footer review-modal__footer--actions">
+        {lead}
         {cancel}
         {awaitingWallet === "continue" ? busyButton(label) : (
           <button type="button" className="review-modal__primary-action" onClick={() => startReconnect("continue")}>
@@ -162,6 +167,7 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
     // Reopening was tried and did not work: the remedy takes the button's place.
     return (
       <div className="review-modal__footer review-modal__footer--actions">
+        {lead}
         {cancel}
         {awaitingWallet === "reconnect" ? busyButton(SWAP_ENTRY_RECONNECT_LABEL) : (
           <button type="button" className="review-modal__primary-action" onClick={() => startReconnect("reconnect")}>
@@ -172,7 +178,7 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
     );
   }
   if (entry === "connect_wallet" && onConnectWallet) {
-    return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label: CONNECT_WALLET_LABEL, onClick: onConnectWallet }} />;
+    return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label: CONNECT_WALLET_LABEL, onClick: onConnectWallet }} lead={footerLead} />;
   }
-  return <div className="review-modal__footer review-modal__footer--actions">{cancel}</div>;
+  return <div className="review-modal__footer review-modal__footer--actions">{lead}{cancel}</div>;
 }
