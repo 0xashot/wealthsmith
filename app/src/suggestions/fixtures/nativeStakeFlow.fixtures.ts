@@ -396,12 +396,18 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
       // NO BUTTONS IN THE ROW (Ashot, 2026-12-01): one More button opens the row's menu — its in-app actions, or
       // "Manage" (a link out) only when there is nothing else. The menu is Smith AI's, placed against the viewport.
-      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick \}\)\)\s*: manageUrl\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
-      /\{menuItems\.length > 0 && <RowActionsMenu label=/.test(card) && !/ManageHandoff|portfolio-table__manage/.test(card) &&
+      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
+      // A row that is ONLY unstaking offers nothing, not even Manage: its More button is shown, disabled.
+      /const nothingWhileInState = status != null && inAppActions\.length === 0;/.test(card) &&
+      /\{\(menuItems\.length > 0 \|\| nothingWhileInState\) && \(\s*<RowActionsMenu label=\{[\s\S]{0,120}\} items=\{menuItems\} disabled=\{nothingWhileInState\} \/>/.test(card) &&
+      /disabled=\{disabled\}/.test(menu) && !/ManageHandoff|portfolio-table__manage/.test(card) &&
+      // While its menu is open the More button keeps its active look — hover does not replace it.
+      /\.onboarding-more__btn\[aria-expanded="true"\],\s*\.onboarding-more__btn\[aria-expanded="true"\]:hover:not\(:disabled\),\s*\.onboarding-more__btn\[aria-expanded="true"\]:focus-visible \{/.test(src("styles/dashboard.css")) &&
       /className="onboarding-undo onboarding-more__btn"/.test(menu) && /className="onboarding-menu portfolio-table__menu"/.test(menu) && /role="menuitem"/.test(menu) &&
       /style=\{\{ position: "fixed"/.test(menu) && /target="_blank"\s+rel="noopener noreferrer"/.test(menu) &&
       // COOLING DOWN: stake that was unstaked and has not finished cooling shows an AMBER chip to the left of the
-      // More button — "Unstaking • ~14 hours" — and nothing to press for it.
+      // More button — "Unstaking ~14 hours", no dot — and nothing to press for it.
+      /\{status\.detail \? `\$\{status\.label\} \$\{status\.detail\}` : status\.label\}/.test(card) && !/status-dot|•/.test(card.slice(card.indexOf("<span className=\"portfolio-table__row-actions\">"))) &&
       /<span className="badge badge--warning portfolio-table__status"/.test(card) && card.indexOf("portfolio-table__status\"") < card.indexOf("<RowActionsMenu label=") &&
       /rowStatus=\{\(p\) => \(stakeRowReviews\(p\)\.cooling \? \{ label: STAKE_COOLING_LABEL, detail: coolingDetail,/.test(staked) &&
       stakeCoolingChipDetail("~14 hours", "~1 day") === "~14 hours" && stakeCoolingChipDetail(null, "~1 day") === "up to ~1 day" && stakeCoolingChipDetail(null, null) === null &&

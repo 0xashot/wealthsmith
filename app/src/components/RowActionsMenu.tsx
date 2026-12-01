@@ -27,13 +27,15 @@ interface Props {
   /** The More button's accessible name, naming the row: "More actions for SOL (Jupiter)". */
   label: string;
   items: RowMenuItem[];
+  /** Nothing can be done with the row right now: the button is shown, greyed, and opens nothing. */
+  disabled?: boolean;
 }
 
 const GAP_PX = 8;
 /** One item's height plus the popover's padding — only to decide between opening below and above. */
 const estimatedHeight = (count: number) => count * 44 + 24;
 
-export default function RowActionsMenu({ label, items }: Props) {
+export default function RowActionsMenu({ label, items, disabled = false }: Props) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -98,6 +100,7 @@ export default function RowActionsMenu({ label, items }: Props) {
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         onClick={(e) => { e.stopPropagation(); setOpen((was) => !was); }}
       >
         <ButtonIcon src={moreUrl} size={18} />

@@ -15,7 +15,8 @@
  * row's menu — its in-app actions (Unstake / Withdraw), or "Manage" when there
  * is nothing else: a plain new-tab link to the position's sourced destination
  * or the approved protocol app page (never invented; no URL and no action, no
- * More button). A row's state ("Unstaking • ~14 hours") is a chip beside it.
+ * More button). A row's state ("Unstaking ~14 hours") is a chip beside it, and
+ * a row that is only in a state has its More button disabled.
  */
 import { useId } from "react";
 import type { WalletPosition } from "../wallet/walletPosition";
@@ -67,7 +68,8 @@ interface Props {
   rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
   /**
    * A state the row is in, shown as a chip to the left of its More button — "Unstaking • ~14 hours" for
-   * stake that is cooling down. `detail` follows a bold dot; without one the chip is the label alone.
+   * stake that is cooling down. `detail` follows the label; without one the chip is the label alone.
+   * A row in a state with no in-app action offers nothing: its More button is shown disabled.
    */
   rowStatus?: (p: WalletPosition) => { label: string; detail?: string | null; accessibleName?: string } | null;
 }
@@ -171,12 +173,15 @@ export default function EarningAssetsCard({
                 // row is not its main purpose, so a row has no buttons — one More button opens what is
                 // available: the in-app actions, or "Manage" when there is nothing else.
                 const inAppActions = rowActions?.(p) ?? [];
+                const status = rowStatus?.(p) ?? null;
+                // A row that is only in a state (unstaking) and has nothing to do in the app offers nothing —
+                // not even Manage: its More button is shown, DISABLED, so the row keeps its shape.
+                const nothingWhileInState = status != null && inAppActions.length === 0;
                 const menuItems: RowMenuItem[] = inAppActions.length > 0
                   ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick }))
-                  : manageUrl
+                  : manageUrl && !nothingWhileInState
                     ? [{ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`, onOpen: () => onManageOpen?.() }]
                     : [];
-                const status = rowStatus?.(p) ?? null;
                 return (
                   <tr
                     key={p.id}
@@ -241,14 +246,15 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       <span className="portfolio-table__row-actions">
-                        {/* The row's state, in amber, to the LEFT of the More button: "Unstaking • ~14 hours". */}
+                        {/* The row's state, in amber, to the LEFT of the More button: "Unstaking ~14 hours". */}
                         {status && (
                           <span className="badge badge--warning portfolio-table__status" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
-                            {status.label}
-                            {status.detail && <><span className="portfolio-table__status-dot" aria-hidden="true">•</span>{status.detail}</>}
+                            {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </span>
                         )}
-                        {menuItems.length > 0 && <RowActionsMenu label={`More actions for ${primary}${sub ? ` (${sub})` : ""}`} items={menuItems} />}
+                        {(menuItems.length > 0 || nothingWhileInState) && (
+                          <RowActionsMenu label={`More actions for ${primary}${sub ? ` (${sub})` : ""}`} items={menuItems} disabled={nothingWhileInState} />
+                        )}
                       </span>
                     </td>
                   </tr>

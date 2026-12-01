@@ -79,7 +79,7 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
           }] : []));
         }}
         // Stake that is cooling down: nothing to do yet. An amber chip to the left of the More button says
-        // what is happening and how long is left — "Unstaking • ~14 hours" (Ashot, 2026-12-01).
+        // what is happening and how long is left — "Unstaking ~14 hours" (Ashot, 2026-12-01).
         rowStatus={(p) => (stakeRowReviews(p).cooling ? { label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` } : null)}
       />
       {stakeReview && (

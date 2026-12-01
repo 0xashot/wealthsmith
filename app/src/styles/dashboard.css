@@ -2900,15 +2900,9 @@ td.vetting-scores-table__date {
   justify-content: flex-end;
   gap: var(--spacing-inline-gap-sm);
 }
-/* The chip ("Unstaking • ~14 hours"): the Badge in its amber tone, on one line. */
+/* The chip ("Unstaking ~14 hours"): the Badge in its amber tone, on one line. */
 .portfolio-table__status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-inline-gap-xs);
   white-space: nowrap;
-}
-.portfolio-table__status-dot {
-  font-weight: 700;
 }
 /* The More menu's hand-off item is a link: it looks like every other item, with its icon at the far right. */
 .portfolio-table__menu-link {
@@ -4430,8 +4424,11 @@ td.vetting-scores-table__date {
 }
 
 /* The More button reuses the squared .onboarding-undo hover treatment; when the
-   menu is open it takes a subtle blue active state. */
-.onboarding-more__btn[aria-expanded="true"] {
+   menu is open it takes a subtle blue active state — and KEEPS it under the pointer:
+   the hover look must not replace the active one (Ashot, 2026-12-01). */
+.onboarding-more__btn[aria-expanded="true"],
+.onboarding-more__btn[aria-expanded="true"]:hover:not(:disabled),
+.onboarding-more__btn[aria-expanded="true"]:focus-visible {
   background: var(--color-subdued-blue-background-default);
   color: var(--color-action-primary-background-default);
 }

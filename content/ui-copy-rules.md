@@ -2600,6 +2600,8 @@ Ashot, 2026-12-01: "this is just a table showing my portfolio, and it's not a pr
 - **One More button per row** (the ⋮ button and popover Smith AI uses, without icons on the left of the items). It opens what is available for that row.
 - **Items:** **Unstake** and **Withdraw** when the row has stake they can act on; **Manage** only when nothing else is available. Manage opens the protocol's own page in a new tab and keeps the open-in-new icon at the item's right.
 - **A row with nothing to offer** (no in-app action and no page to manage it on) has no More button.
-- **Stake that is cooling down** shows an amber chip to the left of the More button: **"Unstaking • ~14 hours"** (bold dot). The time is what is left of the current epoch. If the server has not sent it: "Unstaking • up to ~1 day". With no timing at all: "Unstaking".
+- **Stake that is cooling down** shows an amber chip to the left of the More button: **"Unstaking ~14 hours"** (no dot — tried with one and removed the same day). The time is what is left of the current epoch. If the server has not sent it: "Unstaking up to ~1 day". With no timing at all: "Unstaking".
+- **A row that is only unstaking** (no Unstake or Withdraw available) offers nothing, not even Manage: its More button is shown **disabled**.
+- **While its menu is open** the More button keeps its active look; hovering it changes nothing. This applies to Smith AI's More button too.
 - Applies to the Staked Assets and Yield Strategies tables, for a real wallet and in Demo Mode.
 - **Phones:** unchanged for now. The last column is hidden there and tapping a row opens the protocol's page.
