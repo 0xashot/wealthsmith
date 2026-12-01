@@ -265,7 +265,9 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // No duration is written in anywhere: without a measured one, the copy names the event only.
       stakeCompleteNote("stake", "Jupiter", null) === "Your SOL is staked with Jupiter. It starts earning when the current epoch ends." &&
       !/\d\s*days?\b/.test(stakeUnstakeIntro(1) + stakeUnstakeIntro(3) + STAKE_REVIEW_COPY.stakeFacts.join(" ")) &&
-      stakeVenueValue("stake", "Jupiter") === "Jupiter" && stakeVenueValue("unstake", "Jupiter") === "Jupiter" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
+      stakeVenueValue("stake", "Jupiter") === "Jupiter" && stakeVenueValue("unstake", "Jupiter") === "Jupiter" &&
+      // A withdrawal's confirm step has no "To — Your wallet" row at all.
+      /\{kind !== "withdraw" && \(\s*<div className="review-modal__metric">\s*<dt className="review-modal__metric-label">\{stakeVenueLabel\(kind\)\}<\/dt>/.test(readFileSync(join(root, "components/stake/StakeConfirmSheet.tsx"), "utf8")) &&
       stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "When the current epoch ends" &&
       // The Unstake review's description (Ashot's wording, 2026-12-01): two lines; the period's estimate is the LIVE
       // epoch length, and with none the sentence names no time. One stake: nothing to select.

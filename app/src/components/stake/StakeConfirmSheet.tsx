@@ -152,13 +152,17 @@ export default function StakeConfirmSheet(props: StakeConfirmSheetProps) {
             {amountUsd && <span className="swap-confirm__value-usd">{amountUsd}</span>}
           </dd>
         </div>
-        <div className="review-modal__metric">
-          <dt className="review-modal__metric-label">{stakeVenueLabel(kind)}</dt>
-          <dd className="review-modal__metric-value swap-quote__route-value">
-            {validatorIcon && <img className="swap-quote__provider-logo" src={validatorIcon} alt="" width={20} height={20} aria-hidden="true" />}
-            <span>{stakeVenueValue(kind, validator)}</span>
-          </dd>
-        </div>
+        {/* Who the stake is with (stake) or comes from (unstake). A withdrawal has no such row: "To — Your
+            wallet" said nothing the title and the amount had not (removed at Ashot's request, 2026-12-01). */}
+        {kind !== "withdraw" && (
+          <div className="review-modal__metric">
+            <dt className="review-modal__metric-label">{stakeVenueLabel(kind)}</dt>
+            <dd className="review-modal__metric-value swap-quote__route-value">
+              {validatorIcon && <img className="swap-quote__provider-logo" src={validatorIcon} alt="" width={20} height={20} aria-hidden="true" />}
+              <span>{stakeVenueValue(kind, validator)}</span>
+            </dd>
+          </div>
+        )}
         {/* More than one stake account in one transaction: say how many, so the total is not a mystery. */}
         {kind !== "stake" && accounts > 1 && (
           <div className="review-modal__metric">
