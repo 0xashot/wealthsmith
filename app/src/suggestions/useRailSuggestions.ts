@@ -525,65 +525,11 @@ export function deriveRailSuggestions(args: {
   // engine as a contributionSuggestion. When the split applies it REPLACES the single SOL DCA candidate.
   const contributionCandidate = splitApplies ? null : (contribution.suggestion?.category === "buffer" ? null : contribution.suggestion);
 
-  const engineResult = runSuggestionEngine(
-    buildSuggestionEngineInputs({
-      positions,
-      pricedAsOf,
-      savedGoal: goal ?? null,
-      value: { totalUsd: value.totalUsd, anyUnpriced: value.anyUnpriced },
-      safetyBuffer: buffer,
-      allocation: allocationInput,
-      liveMarket: args.liveMarket ?? (dataMode === "demo_fixture" ? DEMO_LIVE_MARKET_FIGURES : null),
-    }),
-    pricedAsOf ?? 0,
-    contributionCandidate,
-    stableYield.suggestion,
-    completeness.gates,
-    rebalanceOverride,
-    trimOverride,
-    positionOptimizationOverride,
-    bufferOverride,
-    // Step 21E — the canonical On Track inputs. The engine derives ONE OnTrackAssessment in Stage B (after the
-    // actual candidate set is assembled) from the SHARED Safety Buffer + Rebalance assessments + completeness;
-    // the legacy bucket-allocation On Track rule is no longer mounted. No second calculation is introduced.
-    { safetyBufferAssessment, rebalanceAssessment, portfolioCompleteness: completeness.result }
-  );
-  const cards = toSuggestionCards(engineResult.suggestions);
-  // Insert the allocation-split contribution cards (SOL leg + USDC leg) BEFORE any review-style card
-  // (Position Optimization "Review Your SOL Exposure" / Capital Efficiency "Review Idle Assets"):
-  // actionable contribution plans read above the informational reviews. Otherwise appended last.
-  // Never Top Pick, never reorders anything else.
-  if (splitCards) {
-    const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets");
-    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...splitCards.cards);
-    else cards.push(...splitCards.cards);
-  }
-
-  // Step 16H-S.3/S.4 — the approved Kamino Direct USDC-lending suggestion, evaluated through the SAME
-  // deterministic runtime adapter the /testing page uses. Governance is derived from the activation
-  // record (never hardcoded). LIVE inputs wired here: exact-canonical-USDC raw balance (16H-S.4),
-  // verified liquid Safety Buffer coverage, and — when supplied by the caller's live market hook — the
-  // on-chain KLend APY/availability/capacity snapshot. The deterministic excess amount (16F
-  // eligible-capital) and the live market snapshot are supplied by the component layer; when absent
-  // the adapter FAIL-CLOSES and appends no card (production output unchanged). Demo never emits
-  // (real-wallet-only path). Appended last → never Top Pick, never reorders other suggestions.
-  let directLendingSuppression: RuntimeSuppressionReason | null = null;
-  const lendReviewById: Record<string, RailLendReview> = {};
-  // A REBALANCE WHOSE USDC SITS IN KAMINO STARTS WITH A WITHDRAWAL. Where an in-app withdrawal can
-  // reach that position, the Rebalance review's own button withdraws EXACTLY the amount the card
-  // names — the user is never asked to type it. Otherwise the review keeps its hand-off to Kamino.
-  // Once the withdrawal lands and the wallet is read again, the same card is the ordinary USDC → SOL swap.
-  if (rebalanceCard != null && usdcSource.requiresPriorWithdrawal === true) {
-    const kamino = positions.find((p) => p.id === usdcSource.selectedSourcePositionIds[0]);
-    const withdrawal = kamino ? withdrawAmountRawFromSuggestion({ suggestedUsd: rebalanceCard.amount?.valueUsd ?? null, positionRaw: kaminoWithdrawableRaw(kamino) }) : null;
-    if (withdrawal != null) {
-      lendReviewById[rebalanceCard.id] = {
-        ...buildLendWithdrawReview({ id: rebalanceCard.id, ...withdrawal }),
-        generatedAt: pricedAsOf != null ? new Date(pricedAsOf).toISOString() : new Date().toISOString(),
-      };
-    }
-  }
-  if (dataMode === "real_wallet") {
+  // THE KAMINO DEPOSIT CARD IS DECIDED BEFORE THE ENGINE RUNS. When it shows, it owns the stablecoin-yield
+  // slot: the older "Put Stablecoins to Work" review covers the same USDC with no in-app step, so it steps
+  // aside (Ashot, 2026-12-01) — and the engine has to know that before it picks the Top Pick. Evaluated
+  // through the SAME deterministic runtime adapter the /testing page uses; real-wallet path only.
+  const directLending = dataMode !== "real_wallet" ? null : (() => {
     // Exact-mint canonical USDC only (16H-S.4): aggregate direct wallet balances of the exact mint —
     // never symbol matches, never cTokens/vault shares/bridged/receipt tokens.
     let canonicalUsdcRawUnits: bigint | null = null;
@@ -622,15 +568,84 @@ export function deriveRailSuggestions(args: {
         ? { apy: marketInput.apy, availability: marketInput.availability, capacity: { fresh: marketInput.capacity.fresh, sufficientForAmount: capacityCovers } }
         : marketInput, // when capacity does not cover the amount, keep the snapshot's own (insufficient) capacity
     });
+    return {
+      dl,
+      // 17H.1 — AND-narrowed with the completeness direct-lending gate (never enables; only suppresses).
+      shows: dl.emit && completeness.gates.directLending === "allowed",
+      depositRaw: depositAmountRawFromExcess({ excessUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd }),
+      measuredApyPct: marketInput?.apy.measuredApyPct ?? null,
+      checkedAt,
+    };
+  })();
+  const engineResult = runSuggestionEngine(
+    buildSuggestionEngineInputs({
+      positions,
+      pricedAsOf,
+      savedGoal: goal ?? null,
+      value: { totalUsd: value.totalUsd, anyUnpriced: value.anyUnpriced },
+      safetyBuffer: buffer,
+      allocation: allocationInput,
+      liveMarket: args.liveMarket ?? (dataMode === "demo_fixture" ? DEMO_LIVE_MARKET_FIGURES : null),
+    }),
+    pricedAsOf ?? 0,
+    contributionCandidate,
+    stableYield.suggestion,
+    completeness.gates,
+    rebalanceOverride,
+    trimOverride,
+    positionOptimizationOverride,
+    bufferOverride,
+    // Step 21E — the canonical On Track inputs. The engine derives ONE OnTrackAssessment in Stage B (after the
+    // actual candidate set is assembled) from the SHARED Safety Buffer + Rebalance assessments + completeness;
+    // the legacy bucket-allocation On Track rule is no longer mounted. No second calculation is introduced.
+    { safetyBufferAssessment, rebalanceAssessment, portfolioCompleteness: completeness.result },
+    { stableYieldReplacedByInAppDeposit: directLending?.shows === true },
+  );
+  const cards = toSuggestionCards(engineResult.suggestions);
+  // Insert the allocation-split contribution cards (SOL leg + USDC leg) BEFORE any review-style card
+  // (Position Optimization "Review Your SOL Exposure" / Capital Efficiency "Review Idle Assets"):
+  // actionable contribution plans read above the informational reviews. Otherwise appended last.
+  // Never Top Pick, never reorders anything else.
+  if (splitCards) {
+    const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets");
+    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...splitCards.cards);
+    else cards.push(...splitCards.cards);
+  }
+
+  // Step 16H-S.3/S.4 — the approved Kamino Direct USDC-lending suggestion, evaluated through the SAME
+  // deterministic runtime adapter the /testing page uses. Governance is derived from the activation
+  // record (never hardcoded). LIVE inputs wired here: exact-canonical-USDC raw balance (16H-S.4),
+  // verified liquid Safety Buffer coverage, and — when supplied by the caller's live market hook — the
+  // on-chain KLend APY/availability/capacity snapshot. The deterministic excess amount (16F
+  // eligible-capital) and the live market snapshot are supplied by the component layer; when absent
+  // the adapter FAIL-CLOSES and appends no card (production output unchanged). Demo never emits
+  // (real-wallet-only path). Appended last → never Top Pick, never reorders other suggestions.
+  let directLendingSuppression: RuntimeSuppressionReason | null = null;
+  const lendReviewById: Record<string, RailLendReview> = {};
+  // A REBALANCE WHOSE USDC SITS IN KAMINO STARTS WITH A WITHDRAWAL. Where an in-app withdrawal can
+  // reach that position, the Rebalance review's own button withdraws EXACTLY the amount the card
+  // names — the user is never asked to type it. Otherwise the review keeps its hand-off to Kamino.
+  // Once the withdrawal lands and the wallet is read again, the same card is the ordinary USDC → SOL swap.
+  if (rebalanceCard != null && usdcSource.requiresPriorWithdrawal === true) {
+    const kamino = positions.find((p) => p.id === usdcSource.selectedSourcePositionIds[0]);
+    const withdrawal = kamino ? withdrawAmountRawFromSuggestion({ suggestedUsd: rebalanceCard.amount?.valueUsd ?? null, positionRaw: kaminoWithdrawableRaw(kamino) }) : null;
+    if (withdrawal != null) {
+      lendReviewById[rebalanceCard.id] = {
+        ...buildLendWithdrawReview({ id: rebalanceCard.id, ...withdrawal }),
+        generatedAt: pricedAsOf != null ? new Date(pricedAsOf).toISOString() : new Date().toISOString(),
+      };
+    }
+  }
+  if (directLending) {
+    const { dl } = directLending;
     // 17H.1 — AND-narrow with the completeness direct-lending gate (never enables; only suppresses).
-    if (dl.emit && completeness.gates.directLending === "allowed") {
+    if (dl.emit && directLending.shows) {
       // The card can open the in-app deposit review when the excess converts to a depositable amount
       // (whole cents, at least 1 USDC, never more than the wallet holds). Otherwise it stays as it was.
-      const depositRaw = depositAmountRawFromExcess({ excessUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd });
-      if (depositRaw != null) {
+      if (directLending.depositRaw != null) {
         lendReviewById[dl.card.id] = {
-          ...buildLendDepositReview({ id: dl.card.id, amountRaw: depositRaw, measuredApyPct: marketInput?.apy.measuredApyPct ?? null }),
-          generatedAt: checkedAt,
+          ...buildLendDepositReview({ id: dl.card.id, amountRaw: directLending.depositRaw, measuredApyPct: directLending.measuredApyPct }),
+          generatedAt: directLending.checkedAt,
         };
         cards.push({ ...dl.card, cta: { ...dl.card.cta, label: LEND_CARD_REVIEW_LABEL } });
       } else {

@@ -363,5 +363,26 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       JSON.stringify(WALKTHROUGH_KAMINO_MARKET_READ) === JSON.stringify(RAW) && WALKTHROUGH_KAMINO_MARKET_READ_SLOT === S.slot;
   })(), "the card, from the real pipeline");
 
+  add("KLR-9: when the Kamino deposit card shows, the older \"Put Stablecoins to Work\" card steps aside — and comes back whenever the deposit card cannot be shown", (() => {
+    const now = Date.parse("2026-12-01T09:00:00.000Z");
+    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale") => buildKaminoCardWalkthroughRail(kind, now);
+    const ids = (r: ReturnType<typeof rail>) => r.cards.map((c) => c.id);
+    const OLD = "stable_yield_wallet_stables";
+    const topPicks = (r: ReturnType<typeof rail>) => r.cards.filter((c) => c.is_top_pick).length;
+    const fresh = rail("fresh");
+    const engine = readFileSync(join(root, "suggestions/engine.ts"), "utf8");
+    // One card for the wallet's USDC (Ashot, 2026-12-01): the in-app deposit, never both.
+    return ids(fresh).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(fresh).includes(OLD) &&
+      // No deposit card (no rate yet, rates disagree, read too old) → the older review is there, as before.
+      (["no_measurement", "disagree", "stale"] as const).every((k) => !ids(rail(k)).includes(KAMINO_DEPOSIT_CARD_ID) && ids(rail(k)).includes(OLD)) &&
+      // Hiding it never leaves the rail without a Top Pick or puts "On Track" in its place, and the deposit card is never the Top Pick.
+      topPicks(fresh) === 1 && fresh.cards.find((c) => c.id === KAMINO_DEPOSIT_CARD_ID)?.is_top_pick !== true && !fresh.cards.some((c) => /on_track/.test(c.id)) &&
+      // The engine drops it BEFORE choosing the Top Pick, and still counts it as an open opportunity (On Track is keyed on the unfiltered list).
+      engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") > 0 &&
+      engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") < engine.indexOf("const ranked = selectTopPick(suggestions);") &&
+      /if \(candidates\.length > 0\) \{/.test(engine) &&
+      /\{ stableYieldReplacedByInAppDeposit: directLending\?\.shows === true \}/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8"));
+  })(), "one card for the wallet's USDC");
+
   return checks;
 }

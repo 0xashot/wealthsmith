@@ -116,6 +116,14 @@ export function runSuggestionEngine(
     portfolioCompleteness: PortfolioCompletenessResult | null;
     materialSignals?: OnTrackMaterialSignal[];
   },
+  /**
+   * `stableYieldReplacedByInAppDeposit` — the rail is showing the in-app Kamino deposit card for this wallet's
+   * USDC, so the review-only "Put Stablecoins to Work" card (same money, no in-app step) is not shown beside it
+   * (Ashot, 2026-12-01). It NARROWS only: the stable-yield candidate still counts as an open opportunity — so
+   * "On Track" does not appear in its place — but it is left out of the list BEFORE the Top Pick is chosen, so
+   * the badge goes to the best card the user will actually see. Absent or false ⇒ nothing changes.
+   */
+  options?: { stableYieldReplacedByInAppDeposit?: boolean },
 ): SuggestionEngineResult {
   const warnings: SuggestionReasonCode[] = [];
   if (inputs.value.anyUnpriced) warnings.push("partial_pricing");
@@ -200,7 +208,9 @@ export function runSuggestionEngine(
 
     if (candidates.length > 0) {
       // Stage A produced a visible actionable candidate → On Track (the final informational fallback) never shows.
-      suggestions.push(...candidates);
+      // A stable-yield candidate the in-app deposit card replaces is an opportunity all the same (so no On Track),
+      // but it is not listed — the deposit card the rail appends is the one card for that USDC.
+      suggestions.push(...(options?.stableYieldReplacedByInAppDeposit === true ? candidates.filter((c) => c.category !== "stable_yield") : candidates));
     } else if (onTrackOverride) {
       // 4) Stage B — the canonical On Track fallback (Step 21E). Build the ACTUAL candidate context from Stage A
       // (empty here), derive ONE OnTrackAssessment, and append the SCOPED informational card only when eligible.
