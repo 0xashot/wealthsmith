@@ -700,8 +700,11 @@ export function runKlendMarketDataFixtureChecks(): FixtureCheck[] {
     const base = { ...rtGov(), wallet: { usdcMint: RT_ID.canonicalUsdcMint, canonicalUsdcRawUnits: 25_000_000_000, pricesFresh: true }, safetyBuffer: { requiredResolved: true, sufficiencyResolved: true, fullyFundedByLiquidCoverage: true }, excess: { deterministicAmountUsd: 12000, isPositive: true }, suitability: { profileComplete: true, suitableForCategory: true, prohibitsDefiLending: false }, existingPosition: { holdsExactCToken: false, approvedTopUpRulePasses: false } };
     const eligible = rtEval({ ...base, ...mdToRuntime(freshLit) });
     add("MD-13: fresh live market → adapter emits exactly one card", eligible.emit === true && eligible.card!.apy!.display.startsWith("~") && /variable/i.test(eligible.card!.apy!.display), eligible.emit ? "emit" : eligible.suppressionReason);
-    add("MD-14: stale live market → adapter suppresses (apy_stale)", rtEval({ ...base, ...mdToRuntime(staleLit) }).suppressionReason === "apy_stale", "stale suppress");
-    add("MD-15: identity-invalid market → adapter suppresses", rtEval({ ...base, ...mdToRuntime(mdBuild({ ...rawFresh, identity: { ...rawFresh.identity, klendProgramId: "Wrong1111111111111111111111111111111111111" } }, NOW)) }).emit === false, "identity suppress");
+    // No trusted rate (2026-12-01): the card stays with NO figure and hands off to Kamino — never the in-app deposit.
+    const stale = rtEval({ ...base, ...mdToRuntime(staleLit) });
+    const wrong = rtEval({ ...base, ...mdToRuntime(mdBuild({ ...rawFresh, identity: { ...rawFresh.identity, klendProgramId: "Wrong1111111111111111111111111111111111111" } }, NOW)) });
+    add("MD-14: stale live market → card without a rate (no figure)", stale.emit === true && stale.rateAvailable === false && stale.card.apy === undefined, "stale → no rate");
+    add("MD-15: identity-invalid market → card without a rate: nothing from the wrong reserve is shown", wrong.emit === true && wrong.rateAvailable === false && wrong.card.apy === undefined, "identity → no rate");
   }
 
   // --- Immutability + no API authority markers ---

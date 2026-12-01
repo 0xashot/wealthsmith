@@ -2519,7 +2519,7 @@ Decided by Ashot on 2026-11-30: the SOL staking card suggests **native staking w
 
 **Confirm step rows.** "You stake / You unstake / You withdraw" · "With / From — Jupiter" (the name alone since 2026-12-01, not "Jupiter validator"); a withdrawal has no such row ("To — Your wallet" was removed 2026-12-01) · "Estimated APY" (stake) · "Starts earning — In about 35 hours" (stake) · "Ready to withdraw — In about 35 hours" (unstake) · "Stake accounts — 3" (when more than one) · "Stake account rent" with the tooltip "This SOL keeps your stake account open on Solana. It’s returned when you withdraw your stake. It isn’t a WealthSmith fee." · "Network fee". Every SOL figure has its dollar equivalent under it, marked "~" ("<$0.01" under a cent). Timing is always "about …" and comes from the measured pace (an epoch lasted about 26 hours on 2026-11-30, not 2 days); with no estimate it reads "When the current epoch ends" — a duration is never written in. (draft)
 
-**Endings.** "Staking Confirmed" (was "Stake Complete" until 2026-12-01) — "Your SOL is staked with Jupiter. It starts earning in about 35 hours." · "Withdrawal Complete" — "The SOL is back in your wallet." · **"Unstake Started"**, not "Unstake Complete" — "Your SOL will be ready to withdraw in about 35 hours." An unstake is the one exception to "… Complete": when its transaction lands the SOL is still cooling down and has to be withdrawn afterwards, so "Complete" would be untrue. (draft — Claude's call, flagged to Ashot)
+**Endings.** "Staking Confirmed" (was "Stake Complete" until 2026-12-01) — "Your SOL is staked with Jupiter. It starts earning in about 35 hours." · "Withdrawal Complete" — "The SOL is back in your wallet." · **"Unstaking Started"** (Ashot, 2026-12-01; it read "Unstake Started" before), not "Unstake Complete" — "Your SOL will be ready to withdraw in about 35 hours." An unstake is the one exception to "… Complete": when its transaction lands the SOL is still cooling down and has to be withdrawn afterwards, so "Complete" would be untrue. (Reviewed by Ashot 2026-12-01.)
 
 **Failures** follow the Kamino pattern ("Your funds haven’t moved. …"; timed out → Refresh + Cancel; declined → "Review Stake" + Close). Staking's own: "Not Enough SOL" — "You’re trying to stake {amount}, but only {balance} is available in your wallet. Add SOL to continue." · "Below the Minimum Stake" · "Already Unstaking" · "Not Ready to Withdraw Yet" · "Stake Is Locked" · "Couldn’t Find This Stake". (draft)
 
@@ -2536,7 +2536,7 @@ Decisions by Ashot, 2026-12-01.
 - **A deposit may include part of the Safety Buffer.** "Even the money on safety buffer can make money." The card names the USDC above the buffer **plus** the share of the required buffer the capital policy lets earn yield: 70% for a Medium risk profile, 50% for High. The rest of the buffer stays in the wallet. This reverses the July rule that lending took only USDC above the buffer; the decision is recorded in `directUsdcLendingBufferShareAmendment.ts` and the July record is quoted there, not rewritten.
 - **Never to fill a shortfall.** The buffer must already be complete. With an incomplete buffer there is no Kamino card.
 - **The title is "Earn Yield on USDC".** "Excess" was removed because it would no longer be true. The card's amount line reads "Estimated for $X eligible USDC".
-- **The review says where the money comes from.** When buffer money is in the deposit, two lines follow the amount and the rate: **From your Safety Buffer** (with a tooltip: "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.") and **Stays in your wallet**. A deposit of only above-buffer USDC shows neither. These three strings are drafted and not yet reviewed by Ashot.
+- **The review says where the money comes from.** When buffer money is in the deposit, two lines follow the amount and the rate: **From your Safety Buffer** (with a tooltip: "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.") and **Stays in your wallet**. A deposit of only above-buffer USDC shows neither. These three strings were reviewed by Ashot 2026-12-01.
 - **One card for the wallet's USDC.** When the Kamino deposit card shows, the older "Put Stablecoins to Work" review is not listed beside it. It returns whenever the deposit card cannot be shown (no measured rate yet, rates disagree, read too old). The Top Pick is chosen among the cards actually shown; the deposit card is never the Top Pick.
 
 ## Staking review: the validator's fee and the button (2026-12-01)
@@ -2554,7 +2554,7 @@ Ashot, 2026-12-01: "update Demo Mode too".
 
 - **Title and tag:** the demo card is "Earn Yield on USDC" with the tag "USDC Yield" (was "Earn Yield on Excess USDC" / "Excess USDC Yield").
 - **Amount:** the demo's own story ($3,500 of USDC, a $3,000 Safety Buffer, Medium risk) is sized by the same rule as a real wallet: $500 above the buffer plus 70% of the buffer = **$2,600**; $900 stays in the wallet.
-- **Card and review sentence:** "Deposit $2,600 of your USDC on Kamino to earn an estimated 5.15% APY. $2,100 of it comes from your Safety Buffer; $900 stays in your wallet." (drafted, not yet reviewed by Ashot)
+- **Card and review sentence:** "Deposit $2,600 of your USDC on Kamino to earn an estimated 5.15% APY. $2,100 of it comes from your Safety Buffer; $900 stays in your wallet." (Reviewed by Ashot 2026-12-01. "Looks good.")
 - **Review:** adds the same two lines as the real deposit review, "From your Safety Buffer" and "Stays in your wallet".
 - **Still a fixed illustration.** As before, the demo card's figures are not computed from the demo portfolio shown on the dashboard.
 
@@ -2566,7 +2566,7 @@ Ashot, 2026-12-01: "instead of hiding that card, we can just show that live rate
 - **The review** shows Stake, Validator, "Estimated APY — Not available" (tooltip: "The live staking rate isn’t available right now, so no estimate is shown."), Starts earning and Unstake. There is no "Estimated yearly rewards" line.
 - **The button is "Stake on Jupiter"** with the open-in-new icon. It opens https://jup.ag/stake in a new tab. There is no in-app stake without a rate.
 - **Footer buttons stay on one line and one row at phone width** (tighter side padding under 480px), so the longer label does not wrap or drop under Cancel.
-- The three new strings are drafted and not yet reviewed by Ashot.
+- The three new strings were reviewed by Ashot 2026-12-01.
 
 ## No "Current comparison" on the staking review (2026-12-01)
 
@@ -2580,7 +2580,8 @@ Ashot, 2026-12-01: remove "Current comparison — More market data is needed. We
 Ashot, 2026-12-01. This replaces the earlier "Choose which stake to unstake…" description.
 
 - **Description, two lines.** "Select one or more stakes. Each selected stake will be unstaked in full." / "Your SOL will become available after the unstaking period, estimated at {time}." `{time}` is the live epoch length ("about 1 day"), the same estimate the staking card's "Unstake" line uses. With no live figure the second line ends at "…after the unstaking period." The exact time left is shown on the confirm step ("Ready to withdraw").
-- **One stake:** nothing to select, so the first line reads "Your stake will be unstaked in full." (my wording, not yet reviewed by Ashot).
+- **One stake:** nothing to select, so the description is ONE sentence (Ashot, 2026-12-01): "Your entire stake will be unstaked and is expected to be ready to withdraw in {time}." Without a live figure: "…expected to be ready to withdraw after the unstaking period."
+- **Key facts (every unstake):** "No unstaking fee" · "Once ready, select Withdraw in your Portfolio to move the SOL to your wallet." (Ashot, 2026-12-01; it read "Unstaked SOL is withdrawn to your wallet in a second step".)
 - **No card when stakes are ticked.** The selected total sits at the left of the modal footer, opposite the buttons: "17.6135 SOL ~$2,642.03". Nothing ticked shows no figure, and the line keeps its place so the footer never changes height. On a phone the total has a row of its own above the buttons.
 - A review with one fixed amount (a stake, a single unstake, a withdrawal) keeps its amount card.
 
@@ -2612,7 +2613,7 @@ Found by Ashot on a Ledger: a stake approved after its transaction's life had ru
 
 - **Why it happens.** A transaction can land only for 150 blocks after it is prepared, about half a minute at today's network speed. Reading the confirm step and approving on a hardware wallet both use that time.
 - **Approve prepares a fresh transaction.** The wallet is handed a transaction prepared at the moment of the press, checked the same way, and only if it states exactly the figures on screen. If any figure differs, the new figures are shown and approved again.
-- **A definite ending.** Once the chain has finalized past the transaction's last valid block and has never seen it, the flow ends: **"Your Stake Expired"** — "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away." with **Try Again**. No transaction link: it never existed on chain. (Copy drafted, not yet reviewed by Ashot.)
+- **A definite ending.** Once the chain has finalized past the transaction's last valid block and has never seen it, the flow ends: **"Your Stake Expired"** — "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away." with **Try Again**. No transaction link: it never existed on chain. (Reviewed by Ashot 2026-12-01.)
 - **"Awaiting Confirmation" stays** for the case where we stopped watching and it may still land.
 - **Scope today:** staking, unstaking and withdrawing — and, since later the same day, Kamino deposits and withdrawals ("Your Deposit Expired" / "Your Withdrawal Expired", the same sentence). Swaps still use the earlier behaviour.
 - **Kamino, one allowance:** a withdrawal of everything states the position's value, which grows every second, so a fresh transaction never states the same figure to the last digit. It is signed in place of the shown one when it is not less than the amount shown and within the tolerance a withdrawal already has (0.1%).
@@ -2635,4 +2636,15 @@ Asked for by Ashot after his first real stake: the row could not say that newly 
 - **Total is whole SOL** — "42 SOL" (cut, never rounded up; under 1 SOL the exact amount). Each stake keeps its exact amount.
 - **Top of the drawer:** three cards — Total, Value, APY — the row's own figures. The list has no heading.
 - **The time is a tooltip, not a line** (Ashot's review, 2026-12-01): it shows on hover, and on keyboard focus of the chip.
-- Copy drafted, not yet reviewed by Ashot.
+- Reviewed by Ashot 2026-12-01. The drawer's layout was seen on his real wallet the same day ("looks good").
+
+## Kamino with no trusted rate: the card stays and hands off to Kamino (2026-12-01)
+
+Ashot, reviewing the staking card without a rate: "Do the same for Kamino."
+
+- **When:** the rate is missing (the server has read the reserve once, not twice), disputed (measured on chain and published differ by more than 10%), or too old — or there is no fresh read of the reserve at all.
+- **The card stays,** with no figure on it: no APY, no "Estimated for". Its sentence: "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC. The live lending rate isn’t available right now. You can still deposit it on Kamino." The amount line: "$2,600.00 eligible USDC". The button: **Review**.
+- **The review** shows the same amount and the Safety Buffer lines, **"Variable APY — Not available"** (tooltip: "The live lending rate isn’t available right now, so no estimate is shown."), and ends in **"Deposit on Kamino"** with the open-in-new icon. It opens https://app.kamino.finance (the approved protocol page) in a new tab. **There is no in-app deposit without a rate.**
+- **Still hidden** when a FRESH read says no: the reserve or market is in emergency mode, deposits are off, or the market is too full for the amount. Then the older "Put Stablecoins to Work" card shows instead. A read of the wrong reserve counts as no read.
+- The older card stays aside while the Kamino card shows, with or without a rate.
+- Wording drafted from the staking card's, not yet seen by Ashot.

@@ -510,7 +510,9 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       dep.apyText === "~6.42%" && lendApyText(null) === null && lendApyText(0) === null &&
       wdr.kind === "withdraw" && wdr.apyText === null && wdr.amountRaw === "3000000" &&
       // The button says Review Deposit only when there is a review to open; otherwise the card is untouched.
-      /if \(directLending\.depositRaw != null\) \{[\s\S]{0,400}cards\.push\(\{ \.\.\.dl\.card, cta: \{ \.\.\.dl\.card\.cta, label: LEND_CARD_REVIEW_LABEL \} \}\);\s*\} else \{\s*cards\.push\(dl\.card\);/.test(railData) &&
+      // ("Review Deposit" only when the review can deposit: without a trusted rate it hands off, and the card says plain "Review".)
+      /if \(directLending\.depositRaw != null\) \{[\s\S]{0,900}cards\.push\(\{ \.\.\.dl\.card, cta: \{ \.\.\.dl\.card\.cta, label: rateUnavailable \? "Review" : LEND_CARD_REVIEW_LABEL \} \}\);\s*\} else \{\s*cards\.push\(dl\.card\);/.test(railData) &&
+      /const rateUnavailable = dl\.rateAvailable === false;/.test(railData) &&
       /generatedAt: directLending\.checkedAt,/.test(railData) &&
       // Still gated by everything that gated the card before: emitted by the runtime adapter AND allowed by completeness.
       // (Decided before the engine runs since 2026-12-01, so the older stablecoin card can step aside — the gate is the same.)

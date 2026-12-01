@@ -99,7 +99,7 @@ export interface LendWalkthroughState {
    *   "disagree"       measured and published differ by more than 10% → no card;
    *   "stale"          the read is more than two minutes old → no card.
    */
-  card?: "fresh" | "no_measurement" | "disagree" | "stale";
+  card?: "fresh" | "no_measurement" | "disagree" | "stale" | "emergency";
 }
 
 const failed = (failure: LendFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
@@ -113,9 +113,10 @@ const CARD = "Deposit: the card and its live rate", REVIEW = "Deposit: review", 
 
 export const LEND_STATES: LendWalkthroughState[] = [
   { key: "card", group: CARD, label: "Card → review → Deposit", note: "A wallet with $3,500 USDC, a $3,000 Safety Buffer and a Medium risk profile. The card is the engine’s own: $2,600 — the $500 above the buffer plus 70% of the buffer ($2,100) — at the rate our server MEASURED on chain (4.17%), which agrees with Kamino’s published rate. The review says how much is buffer money and that $900 stays in the wallet. The older “Put Stablecoins to Work” card is not shown beside it. Press Deposit, then Approve — the pretend wallet approves.", tx: C, walletConnected: true, rail: true, card: "fresh", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
-  { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is NO Kamino card — no stale or published-only number stands in. The older “Put Stablecoins to Work” card shows instead.", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
-  { key: "card-disagree", group: CARD, label: "Rates disagree", note: "The rate measured on chain and the rate Kamino publishes differ by more than 10% (here 10.00% against 4.17% — what Kamino’s SDK reported on 2026-11-30). Neither is trusted: no card.", tx: C, walletConnected: true, rail: true, card: "disagree" },
-  { key: "card-stale", group: CARD, label: "Read too old", note: "The last read of the reserve is three minutes old (the window is two). No card until a fresh read arrives.", tx: C, walletConnected: true, rail: true, card: "stale" },
+  { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is no rate. The card still shows and says the live rate isn’t available — no stale or published-only number stands in. Its button is “Review”; the review shows “Variable APY — Not available” and ends in “Deposit on Kamino”, which opens Kamino’s own app in a new tab. There is no in-app deposit without a rate (Ashot, 2026-12-01: the same as staking).", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
+  { key: "card-disagree", group: CARD, label: "Rates disagree", note: "The rate measured on chain and the rate Kamino publishes differ by more than 10% (here 10.00% against 4.17% — what Kamino’s SDK reported on 2026-11-30). Neither is trusted, so neither is shown: the card says the rate isn’t available and hands off to Kamino, as in “No rate yet”.", tx: C, walletConnected: true, rail: true, card: "disagree" },
+  { key: "card-emergency", group: CARD, label: "Kamino in emergency mode", note: "A fresh read with a trusted rate — and the reserve in emergency mode. A refusal we KNOW about hides the card entirely (so does a fresh read saying deposits are off, or that the market is too full for the amount); the older “Put Stablecoins to Work” card shows instead. Only a rate that is missing, too old or disputed leaves the card up without one.", tx: C, walletConnected: true, rail: true, card: "emergency" },
+  { key: "card-stale", group: CARD, label: "Read too old", note: "The last read of the reserve is three minutes old (the window is two). Nothing it said is used: the card says the rate isn’t available and hands off to Kamino until a fresh read arrives.", tx: C, walletConnected: true, rail: true, card: "stale" },
 
   { key: "review", group: REVIEW, label: "Review", note: "What opens from the card’s Review Deposit button. Deposit opens the confirm step.", tx: D, walletConnected: true },
   { key: "review-no-wallet", group: REVIEW, label: "No wallet known", note: "No wallet is known here to reconnect to. The primary button offers Connect Wallet instead of Deposit.", tx: D, walletConnected: false },
@@ -263,7 +264,9 @@ export function buildKaminoCardWalkthroughRail(kind: NonNullable<LendWalkthrough
   const realizedRate: KlendRealizedRate | null =
     kind === "no_measurement" ? null : kind === "disagree" ? { ...measured, supplyApyPct: 10.0 } : measured;
   const observedAt = new Date(nowMs - (kind === "stale" ? 180_000 : 20_000)).toISOString();
-  const kaminoUsdcLending = { ...WALKTHROUGH_KAMINO_MARKET_READ, observedAt, realizedRate };
+  // "emergency": a fresh read, a trusted rate — and the reserve in emergency mode. A KNOWN refusal: no card at all.
+  const availability = kind === "emergency" ? { ...WALKTHROUGH_KAMINO_MARKET_READ.availability, reserveEmergencyMode: 1 } : WALKTHROUGH_KAMINO_MARKET_READ.availability;
+  const kaminoUsdcLending = { ...WALKTHROUGH_KAMINO_MARKET_READ, availability, observedAt, realizedRate };
   const hook = klendMarketHookStateFrom(
     { data: { schemaVersion: 1, generatedAt: new Date(nowMs).toISOString(), network: null, nativeStaking: null, liquidStaking: { jitosol: null }, kaminoUsdcLending }, serverNowMs: nowMs, version: 1 },
     true,

@@ -8,6 +8,7 @@
  * unchanged.
  */
 import { JUPITER_LEND_EXISTING_POSITION_SUPPORT_BINDING as JL_SUPPORT_BINDING, JUPITER_LEND_EXISTING_POSITION_SUPPORT_BINDING_HASH as JL_SUPPORT_HASH, JUPITER_LEND_IDENTITY as JL_ID, JUPITER_LEND_IDENTITY_MANIFEST_HASH as JL_MANIFEST_HASH, JUPITER_LEND_POSITION_DEDUPE_KEY as JL_KEY, JUPITER_LEND_POSITION_ID as JL_POS_ID, buildJupiterLendExistingPosition as jlBuild, computeExistingPositionSupportBindingHash as jlSupportHash, computeJupiterLendIdentityManifestHash as jlManifestHash, dedupeJupiterLendPosition as jlDedupe, discoverJlUsdcAccounts as jlDiscover, isJupiterLendReceiptMint as jlIsReceiptMint, mergeJupiterLendPosition as jlMerge, toJupiterLendWalletPosition as jlToWallet, validateJupiterLendIdentity as jlValidateIdentity } from "../../wallet/jupiterLendExistingPosition";
+import { LEND_NO_RATE_DESCRIPTION } from "../../state/approvedCopy";
 import type { JupiterLendPositionInput as JLInput, JupiterLendTokenAccountInput as JLAcct } from "../../wallet/jupiterLendExistingPosition";
 import { JUPITER_LEND_POOL_IDENTITY as JL_POOL, SHARE_ACCOUNTING_MANIFEST_HASH as JL_SA_HASH, SOURCE_TO_ACCOUNT_APPLICABILITY as JL_APPLIC, computeRecognizedFromAccounting as jlConvert, computeShareAccountingManifestHash as jlSaHash, decodePoolShareAccounting as jlDecodePool, mayMountRecognizedAccounting as jlMayMount, resolveJupiterLendExchangeRate as jlResolveRate } from "../../wallet/jupiterLendShareAccounting";
 import type { PoolAccountObservation as JLPoolObs } from "../../wallet/jupiterLendShareAccounting";
@@ -1187,12 +1188,20 @@ export function runDirectLendingRuntimeFixtureChecks(): FixtureCheck[] {
   // --- Availability / capacity / emergency (source-verified, not inferred) ---
   add("RT-17: emergency mode -> emergency_mode", rtEval({ ...OK, availability: { depositsAvailable: true, emergencyModeActive: true } }).suppressionReason === "emergency_mode", "emergency");
   add("RT-18: deposits unavailable -> deposits_unavailable", rtEval({ ...OK, availability: { depositsAvailable: false, emergencyModeActive: false } }).suppressionReason === "deposits_unavailable", "deposits");
-  add("RT-19: stale capacity -> capacity_stale; insufficient -> insufficient_capacity", rtEval({ ...OK, capacity: { fresh: false, sufficientForAmount: true } }).suppressionReason === "capacity_stale" && rtEval({ ...OK, capacity: { fresh: true, sufficientForAmount: false } }).suppressionReason === "insufficient_capacity", "capacity");
+  // NO TRUSTED RATE (Ashot, 2026-12-01: "Do the same for Kamino" as for staking): the card stays WITHOUT a figure and
+  // hands off to Kamino's own app. A refusal a FRESH read states (emergency, paused, too full) still hides it.
+  const noRate = (r: ReturnType<typeof rtEval>) => r.emit === true && r.rateAvailable === false && r.card.apy === undefined &&
+    r.card.description === LEND_NO_RATE_DESCRIPTION && !/Estimated|%/.test(r.card.impact_text ?? "") && /eligible USDC$/.test(r.card.impact_text ?? "") && r.card.is_top_pick === false;
+  add("RT-19: stale capacity (no fresh read) -> card without a rate; a FRESH read that says too full -> insufficient_capacity", noRate(rtEval({ ...OK, capacity: { fresh: false, sufficientForAmount: true } })) && rtEval({ ...OK, capacity: { fresh: true, sufficientForAmount: false } }).suppressionReason === "insufficient_capacity" &&
+    // Without a fresh read nothing it said is used — not even a refusal: Kamino's own app checks.
+    noRate(rtEval({ ...OK, capacity: { fresh: false, sufficientForAmount: false }, availability: { depositsAvailable: false, emergencyModeActive: true } })) &&
+    rtEval(OK).emit === true && (rtEval(OK) as { rateAvailable?: boolean }).rateAvailable === true, "capacity");
 
   // --- APY freshness + exhausted rewards + rateKind ---
-  add("RT-20: unresolved APY -> apy_unresolved", rtEval({ ...OK, apy: { ...OK.apy, measuredApyPct: null } }).suppressionReason === "apy_unresolved", "apy unresolved");
-  add("RT-21: stale APY -> apy_stale; wrong reserve identity -> apy_unresolved", rtEval({ ...OK, apy: { ...OK.apy, fresh: false } }).suppressionReason === "apy_stale" && rtEval({ ...OK, apy: { ...OK.apy, reserveIdentityMatches: false } }).suppressionReason === "apy_unresolved", "apy fresh/identity");
-  add("RT-22: rateKind must be estimated_variable_apy", rtEval({ ...OK, apy: { ...OK.apy, rateKind: "fixed" } }).suppressionReason === "apy_stale", "rateKind");
+  add("RT-20: unresolved APY -> card without a rate (no figure), analytics say unavailable", noRate(rtEval({ ...OK, apy: { ...OK.apy, measuredApyPct: null } })) && rtEval({ ...OK, apy: { ...OK.apy, measuredApyPct: null } }).analytics.freshnessState === "unavailable", "apy unresolved");
+  add("RT-21: stale APY -> card without a rate; a read of the WRONG reserve is no read — card without a rate, its refusals unused", noRate(rtEval({ ...OK, apy: { ...OK.apy, fresh: false } })) && rtEval({ ...OK, apy: { ...OK.apy, fresh: false } }).analytics.freshnessState === "stale" &&
+    noRate(rtEval({ ...OK, apy: { ...OK.apy, reserveIdentityMatches: false } })) && noRate(rtEval({ ...OK, apy: { ...OK.apy, reserveIdentityMatches: false }, availability: { depositsAvailable: false, emergencyModeActive: true } })), "apy fresh/identity");
+  add("RT-22: rateKind must be estimated_variable_apy — otherwise no figure is shown", noRate(rtEval({ ...OK, apy: { ...OK.apy, rateKind: "fixed" } })) && noRate(rtEval({ ...OK, apy: { ...OK.apy, slotDurationFresh: false } })), "rateKind");
   add("RT-23: exhausted rewards excluded (rewardApyPct 0 still emits on measured rate)", rtEval({ ...OK, apy: { ...OK.apy, rewardApyPct: 0 } }).emit === true, "rewards zero ok");
   add("RT-24: stale prices -> price_unavailable", rtEval({ ...OK, wallet: { ...OK.wallet, pricesFresh: false } }).suppressionReason === "price_unavailable", "price");
 
@@ -1208,7 +1217,7 @@ export function runDirectLendingRuntimeFixtureChecks(): FixtureCheck[] {
   {
     const rail = rtRail({ canonicalUsdcMint: null, canonicalUsdcRawUnits: null, pricesFresh: true, bufferRequiredResolved: true, bufferSufficiencyResolved: true, bufferFullyFundedByLiquidCoverage: true, excessDeterministicAmountUsd: null, suitability: { profileComplete: true, suitableForCategory: false, prohibitsDefiLending: false }, holdsExactCToken: false, approvedTopUpRulePasses: false });
     add("RT-29: real-wallet rail fails closed (no card) with an exact reason", rail.emit === false && (RT_REASONS as readonly string[]).includes(rail.suppressionReason), rail.emit ? "emit" : rail.suppressionReason);
-    add("RT-30: omitting the KLend market feed fail-closes (deposits/apy/capacity), never emits", rtRail({ canonicalUsdcMint: RT_ID.canonicalUsdcMint, canonicalUsdcRawUnits: 1000, pricesFresh: true, bufferRequiredResolved: true, bufferSufficiencyResolved: true, bufferFullyFundedByLiquidCoverage: true, excessDeterministicAmountUsd: 500, suitability: { profileComplete: true, suitableForCategory: true, prohibitsDefiLending: false }, holdsExactCToken: false, approvedTopUpRulePasses: false }).emit === false, "no market feed = closed");
+    add("RT-30: omitting the KLend market feed gives the card WITHOUT a rate — never a figure, never the in-app deposit", noRate(rtRail({ canonicalUsdcMint: RT_ID.canonicalUsdcMint, canonicalUsdcRawUnits: 1000, pricesFresh: true, bufferRequiredResolved: true, bufferSufficiencyResolved: true, bufferFullyFundedByLiquidCoverage: true, excessDeterministicAmountUsd: 500, suitability: { profileComplete: true, suitableForCategory: true, prohibitsDefiLending: false }, holdsExactCToken: false, approvedTopUpRulePasses: false })), "no market feed = card without a rate");
   }
 
   // --- /testing consistency: same builder ---
@@ -1299,7 +1308,8 @@ export function runDirectLendingProfileCompatibilityFixtureChecks(): FixtureChec
   add("AM-16: Low / Unknown / Incomplete / very_low → user_unsuitable, no card", row("Low profile").suppressionReason === "user_unsuitable" && row("Unknown profile").suppressionReason === "user_unsuitable" && row("Incomplete profile").suppressionReason === "user_unsuitable" && row("Medium + very_low").suppressionReason === "user_unsuitable", "suppressed");
   add("AM-17: other gates still apply — Medium+incomplete buffer → safety_buffer_incomplete", row("Medium + incomplete Safety Buffer").suppressionReason === "safety_buffer_incomplete", "buffer gate");
   add("AM-18: High + no excess → no_excess_usdc", row("High + no excess USDC").suppressionReason === "no_excess_usdc", "excess gate");
-  add("AM-19: Medium + stale APY → apy_stale; High + emergency → emergency_mode", row("Medium + stale APY").suppressionReason === "apy_stale" && row("High + emergency mode").suppressionReason === "emergency_mode", "market gates");
+  // Stale APY: the card stays, without a figure (2026-12-01). Emergency mode stated by a fresh read: no card.
+  add("AM-19: Medium + stale APY → card without a rate; High + emergency → emergency_mode", row("Medium + stale APY").emits === true && row("Medium + stale APY").card?.apy === undefined && row("Medium + stale APY").card?.description === LEND_NO_RATE_DESCRIPTION && row("High + emergency mode").suppressionReason === "emergency_mode", "market gates");
   add("AM-20: eligible profile cards expose no score/threshold, no executing CTA", AM_PROFILE_ROWS.filter((r) => r.card).every((r) => r.card && !/5\.93|5\.5| 7 |dimension|confidence/i.test(JSON.stringify(r.card)) && r.card.is_top_pick === false && !r.card.cta.executes_transaction), "clean");
 
   // --- Excluded candidates + immutability ---

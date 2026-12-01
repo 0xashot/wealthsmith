@@ -6,6 +6,10 @@
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { LendActionKind } from "./kaminoLendVerification";
 import { LEND_WITHDRAW_MIN_RAW } from "./lendExecutionContracts";
+import { LEND_NO_RATE_DESCRIPTION, lendExternalCtaLabel } from "../../state/approvedCopy";
+
+/** Kamino's own app — the approved protocol page (components/deployTable PROTOCOL_MANAGE_URLS.Kamino). */
+export const KAMINO_APP_URL = "https://app.kamino.finance";
 
 export interface LendReviewModelData {
   id: string;
@@ -25,6 +29,11 @@ export interface LendReviewModelData {
    */
   fromBufferRaw?: string;
   staysInWalletRaw?: string;
+  /**
+   * NO TRUSTED RATE (2026-12-01): the review states the rate is not available and its button opens Kamino's own app
+   * in a new tab instead of preparing a transaction. Absent: the in-app deposit, as before.
+   */
+  handoff?: { url: string; ctaLabel: string };
 }
 
 /** "~6.42%" — the approved fresh measured APY, prefixed "~". The row's label says it is variable. */
@@ -34,15 +43,18 @@ export function lendApyText(measuredApyPct: number | null): string | null {
     : null;
 }
 
-export function buildLendDepositReview(opts: { id: string; amountRaw: string; measuredApyPct: number | null; fromBufferRaw?: string | null; staysInWalletRaw?: string | null }): LendReviewModelData {
+export function buildLendDepositReview(opts: { id: string; amountRaw: string; measuredApyPct: number | null; fromBufferRaw?: string | null; staysInWalletRaw?: string | null; rateUnavailable?: boolean }): LendReviewModelData {
   const fromBuffer = typeof opts.fromBufferRaw === "string" && /^[1-9][0-9]*$/.test(opts.fromBufferRaw);
+  const handoff = opts.rateUnavailable === true;
   return {
     id: opts.id,
     kind: "deposit",
     title: DIRECT_USDC_LENDING_CARD_COPY.title,
-    description: DIRECT_USDC_LENDING_CARD_COPY.description,
+    description: handoff ? LEND_NO_RATE_DESCRIPTION : DIRECT_USDC_LENDING_CARD_COPY.description,
     amountRaw: opts.amountRaw,
-    apyText: lendApyText(opts.measuredApyPct),
+    // No trusted rate: no figure at all — never a stale or published-only one.
+    apyText: handoff ? null : lendApyText(opts.measuredApyPct),
+    ...(handoff ? { handoff: { url: KAMINO_APP_URL, ctaLabel: lendExternalCtaLabel("Kamino") } } : {}),
     keyFacts: DIRECT_USDC_LENDING_CARD_COPY.keyFacts,
     // Both lines or neither: what stays in the wallet is only worth saying when buffer money is going in.
     ...(fromBuffer && typeof opts.staysInWalletRaw === "string" && /^(0|[1-9][0-9]*)$/.test(opts.staysInWalletRaw)

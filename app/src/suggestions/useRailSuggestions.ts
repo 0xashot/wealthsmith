@@ -652,11 +652,14 @@ export function deriveRailSuggestions(args: {
       // The card can open the in-app deposit review when the excess converts to a depositable amount
       // (whole cents, at least 1 USDC, never more than the wallet holds). Otherwise it stays as it was.
       if (directLending.depositRaw != null) {
+        // No trusted rate (2026-12-01): the same review, saying the rate is not available and handing off to Kamino's
+        // own app — no in-app deposit. Its button is then plain "Review", as on the staking card without a rate.
+        const rateUnavailable = dl.rateAvailable === false;
         lendReviewById[dl.card.id] = {
-          ...buildLendDepositReview({ id: dl.card.id, amountRaw: directLending.depositRaw, measuredApyPct: directLending.measuredApyPct, fromBufferRaw: directLending.fromBufferRaw, staysInWalletRaw: directLending.staysInWalletRaw }),
+          ...buildLendDepositReview({ id: dl.card.id, amountRaw: directLending.depositRaw, measuredApyPct: rateUnavailable ? null : directLending.measuredApyPct, fromBufferRaw: directLending.fromBufferRaw, staysInWalletRaw: directLending.staysInWalletRaw, rateUnavailable }),
           generatedAt: directLending.checkedAt,
         };
-        cards.push({ ...dl.card, cta: { ...dl.card.cta, label: LEND_CARD_REVIEW_LABEL } });
+        cards.push({ ...dl.card, cta: { ...dl.card.cta, label: rateUnavailable ? "Review" : LEND_CARD_REVIEW_LABEL } });
       } else {
         cards.push(dl.card);
       }

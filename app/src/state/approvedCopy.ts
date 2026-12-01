@@ -391,7 +391,7 @@ export const SUGGESTION_STAKING_DESCRIPTION =
 export const SUGGESTION_STAKING_SELECTED_TITLE = "Stake SOL on {protocol}";
 /**
  * NO LIVE RATE (Ashot, 2026-12-01): the staking card stays and says the rate is not available — no
- * stale or written-in figure — and its review hands off to Jupiter. Drafted, not yet reviewed by Ashot.
+ * stale or written-in figure — and its review hands off to Jupiter. Reviewed by Ashot 2026-12-01.
  */
 export const SUGGESTION_STAKING_NO_RATE_DETAIL =
   "You have {amount} SOL available to stake. The live staking rate isn’t available right now. You can still stake it on {protocol}, while keeping {reserve} SOL available for wallet activity.";
@@ -1494,9 +1494,22 @@ export const LEND_VENUE_VALUE = "Kamino USDC lending";
 export const LEND_APY_LABEL = "Variable APY";
 /**
  * Deposit review, only when part of the deposit is Safety Buffer money (product decision 2026-12-01).
- * Drafted, NOT yet reviewed by Ashot.
+ * Reviewed by Ashot 2026-12-01.
  */
 export const LEND_FROM_BUFFER_LABEL = "From your Safety Buffer";
+/**
+ * NO TRUSTED KAMINO RATE (Ashot, 2026-12-01: "Do the same for Kamino" as for staking). The card stays and says the
+ * rate is not available — no stale, published-only or written-in figure — and its review hands off to Kamino's own
+ * app. There is no in-app deposit without a rate. Drafted from the staking wording; not yet reviewed by Ashot.
+ */
+export const LEND_NO_RATE_DESCRIPTION =
+  "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC. The live lending rate isn’t available right now. You can still deposit it on Kamino.";
+export const LEND_RATE_UNAVAILABLE_VALUE = "Not available";
+export const LEND_RATE_UNAVAILABLE_TOOLTIP = "The live lending rate isn’t available right now, so no estimate is shown.";
+/** "Deposit on Kamino" — the review's hand-off button, with the open-in-new icon. */
+export const lendExternalCtaLabel = (protocol: string): string => `Deposit on ${protocol}`;
+/** The card's amount line when there is no rate to estimate with: "$2,600.00 eligible USDC". */
+export const lendNoRateAmountText = (usd: string): string => `${usd} eligible USDC`;
 export const LEND_FROM_BUFFER_TOOLTIP = "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.";
 export const LEND_STAYS_IN_WALLET_LABEL = "Stays in your wallet";
 export const LEND_NETWORK_FEE_LABEL = "Network fee";
@@ -1585,7 +1598,7 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
         desc: `Confirmation is taking longer than expected. Your ${lower(kind)} may still complete. Check its status before starting another ${lower(kind)}.`,
       };
     // Signed too late — it expired without reaching the network. The same sentence as staking's.
-    // Drafted, not yet reviewed by Ashot.
+    // Reviewed by Ashot 2026-12-01.
     case "not_landed":
       return {
         title: `Your ${noun(kind)} Expired`,
@@ -1646,7 +1659,7 @@ export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana
 
 /** An unstake is not finished when its transaction lands — the SOL is still cooling down — so it is "Started", never "Complete". */
 /** A landed stake reads "Staking Confirmed" — not "Stake Complete" (Ashot, 2026-12-01). */
-export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Staking Confirmed" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
+export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Staking Confirmed" : kind === "unstake" ? "Unstaking Started" : "Withdrawal Complete");
 export const stakeCompleteLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You staked" : kind === "unstake" ? "You’re unstaking" : "You withdrew");
 export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about: string | null): string {
   if (kind === "stake") return `Your SOL is staked with ${validator}. It starts earning ${about ? `in ${about}` : "when the current epoch ends"}.`;
@@ -1715,7 +1728,7 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
         title: "Awaiting Confirmation",
         desc: `Confirmation is taking longer than expected. Your ${stakeLower(kind)} may still complete. Check its status before starting another ${stakeLower(kind)}.`,
       };
-    // Signed too late — it expired without reaching the network. Drafted, not yet reviewed by Ashot.
+    // Signed too late — it expired without reaching the network. Reviewed by Ashot 2026-12-01.
     case "not_landed":
       return {
         title: `Your ${stakeNoun(kind)} Expired`,
@@ -1734,7 +1747,13 @@ export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";
  * ("about 1 day"), from the LIVE epoch length; with no live figure the sentence names no time.
  */
 export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): string => {
-  const first = count === 1 ? "Your stake will be unstaked in full." : "Select one or more stakes. Each selected stake will be unstaked in full.";
+  // One stake: nothing to choose — one sentence (Ashot, 2026-12-01). Without a live figure it names no time.
+  if (count === 1) {
+    return periodAbout
+      ? `Your entire stake will be unstaked and is expected to be ready to withdraw in ${periodAbout}.`
+      : "Your entire stake will be unstaked and is expected to be ready to withdraw after the unstaking period.";
+  }
+  const first = "Select one or more stakes. Each selected stake will be unstaked in full.";
   const second = periodAbout
     ? `Your SOL will become available after the unstaking period, estimated at ${periodAbout}.`
     : "Your SOL will become available after the unstaking period.";
@@ -1755,7 +1774,7 @@ export const stakeCoolingChipDetail = (readyIn: string | null, within: string | 
  * The Portfolio's stake list (Ashot, 2026-12-01): a staked row opens a drawer listing every stake behind
  * it, each with its status and — while it is on its way somewhere — when it should get there.
  * `endsIn` is the time left in the current epoch ("~14 hours"); `within` one epoch's length ("~1 day"),
- * used when the time left is not known. Copy drafted, not yet reviewed by Ashot.
+ * used when the time left is not known. Reviewed by Ashot 2026-12-01.
  */
 export const STAKE_LIST_TITLE = "Stakes";
 export const STAKE_LIST_TOTAL_LABEL = "Total";

@@ -263,7 +263,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       !/\d/.test(stakeFailureCopy("stake", "insufficient_sol").desc) &&
       stakeFailureCopy("stake", "declined").title === "Stake Canceled" && stakeFailureCopy("withdraw", "expired").title === "Your Withdrawal Timed Out" &&
       kinds.map((k) => stakeContinueLabel(k)).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
-      kinds.map(stakeCompleteTitle).join() === "Staking Confirmed,Unstake Started,Withdrawal Complete" &&
+      kinds.map(stakeCompleteTitle).join() === "Staking Confirmed,Unstaking Started,Withdrawal Complete" &&
       stakeCompleteNote("stake", "Jupiter", "about 35 hours") === "Your SOL is staked with Jupiter. It starts earning in about 35 hours." &&
       stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw when the current epoch ends." &&
       // No duration is written in anywhere: without a measured one, the copy names the event only.
@@ -277,8 +277,10 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // epoch length, and with none the sentence names no time. One stake: nothing to select.
       stakeUnstakeIntro(3, "about 1 day") === "Select one or more stakes. Each selected stake will be unstaked in full.\nYour SOL will become available after the unstaking period, estimated at about 1 day." &&
       stakeUnstakeIntro(3) === "Select one or more stakes. Each selected stake will be unstaked in full.\nYour SOL will become available after the unstaking period." &&
-      stakeUnstakeIntro(1, "about 1 day") === "Your stake will be unstaked in full.\nYour SOL will become available after the unstaking period, estimated at about 1 day." &&
-      stakeUnstakeIntro(1, null) === "Your stake will be unstaked in full.\nYour SOL will become available after the unstaking period." &&
+      // One stake: one sentence, in Ashot's words (2026-12-01). Without a live figure it names no time.
+      stakeUnstakeIntro(1, "about 1 day") === "Your entire stake will be unstaked and is expected to be ready to withdraw in about 1 day." &&
+      stakeUnstakeIntro(1, null) === "Your entire stake will be unstaked and is expected to be ready to withdraw after the unstaking period." &&
+      STAKE_REVIEW_COPY.unstakeFacts.join("|") === "No unstaking fee|Once ready, select Withdraw in your Portfolio to move the SOL to your wallet." &&
       stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
   })(), "copy");
 
@@ -569,7 +571,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       one(D.address)?.kind === "withdraw" && one(D.address)?.accounts?.length === 1 && one(D.address)?.accounts?.[0].address === D.address &&
       // Each review has its own id, so two stakes' reviews are never confused.
       new Set([one(A.address)?.id, one(B.address)?.id, one(D.address)?.id]).size === 3 &&
-      /estimated at about 1 day\.$/.test(one(A.address)?.description ?? "") &&
+      one(A.address)?.description === "Your entire stake will be unstaked and is expected to be ready to withdraw in about 1 day." &&
       stakeAccountReviews(row([{ ...A, action: "unstake", state: "active" }], "stake", "Vote111111111111111111111111111111111111111")) === null &&
       stakeAccountReviews(row([{ ...A, action: "unstake", state: "active" }], "lst")) === null && stakeAccountReviews(row(undefined)) === null &&
       stakeListMoreLabel("5.6118", "SOL", A.address) === `More actions for the 5.6118 SOL stake ${stakeAccountShort(A.address)}` &&

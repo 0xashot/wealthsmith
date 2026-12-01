@@ -18,8 +18,9 @@ import LendExecutionSection, { type LendStep } from "./LendExecutionSection";
 import type { LendFlowPreset, LendProgress } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
+import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_RATE_UNAVAILABLE_TOOLTIP, LEND_RATE_UNAVAILABLE_VALUE, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
 import InfoPopover from "../InfoPopover";
+import ModalActionsFooter from "../ModalActionsFooter";
 
 /** Everything the review shows. Built by the engine side; this component formats nothing but the amount. */
 export interface LendReviewModel {
@@ -38,6 +39,8 @@ export interface LendReviewModel {
   /** Deposit that includes Safety Buffer money: that part, and the USDC left in the wallet (raw). Both or neither. */
   fromBufferRaw?: string;
   staysInWalletRaw?: string;
+  /** No trusted rate: "Not available", and the button opens Kamino's own app instead of preparing a transaction. */
+  handoff?: { url: string; ctaLabel: string };
 }
 
 interface Props {
@@ -120,12 +123,18 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                 <dt className="review-modal__metric-label">{lendAmountLabel(review.kind)}</dt>
                 <dd className="review-modal__metric-value">{amount}</dd>
               </div>
-              {review.apyText && (
+              {review.apyText ? (
                 <div className="review-modal__metric">
                   <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>
                   <dd className="review-modal__metric-value">{review.apyText}</dd>
                 </div>
-              )}
+              ) : review.handoff ? (
+                // No trusted rate: said plainly, never a stale or published-only figure (as the staking review does).
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{LEND_APY_LABEL} <InfoPopover label={`${LEND_APY_LABEL} — more info`} strategy="fixed">{LEND_RATE_UNAVAILABLE_TOOLTIP}</InfoPopover></dt>
+                  <dd className="review-modal__metric-value">{LEND_RATE_UNAVAILABLE_VALUE}</dd>
+                </div>
+              ) : null}
               {/* Part of this deposit is Safety Buffer money: say how much, and what is left in the wallet. */}
               {review.fromBufferRaw != null && review.staysInWalletRaw != null && (
                 <>
@@ -149,6 +158,19 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
             </section>
           )}
         </div>
+        {review.handoff ? (
+          // No trusted rate → no in-app deposit: a read-only hand-off to Kamino's own app, in a new tab.
+          <ModalActionsFooter
+            onSecondary={onClose}
+            primary={{
+              kind: "external-link",
+              label: review.handoff.ctaLabel,
+              href: review.handoff.url,
+              newTab: true,
+              ariaLabel: `${review.handoff.ctaLabel}. Opens the protocol page in a new tab. No transaction is created.`,
+            }}
+          />
+        ) : (
         <LendExecutionSection
           kind={review.kind}
           actionId={review.id}
@@ -162,6 +184,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
           demo={demo}
           preset={preset}
         />
+        )}
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ import {
 } from "./directUsdcLendingSuggestionCard";
 import { DIRECT_USDC_LENDING_ELIGIBILITY_POLICY_VERSION } from "./directUsdcLendingEligibilityPolicy";
 import { selectDirectUsdcLendingCandidate, evaluateSuggestionTrigger, type SelectorProductState } from "./directUsdcLendingSelector";
+import { LEND_NO_RATE_DESCRIPTION, lendNoRateAmountText } from "../state/approvedCopy";
 
 /** The exact approved product identity. Any mismatch is identity_invalid. */
 export const RUNTIME_PRODUCT_IDENTITY = {
@@ -124,7 +125,7 @@ export function governanceInputFromActivation(): Pick<DirectLendingRuntimeInput,
  * The shared card-state builder (production + /testing use this one)
  * ------------------------------------------------------------------ */
 
-export function buildDirectLendingCardState(opts: { idSuffix: string; measuredApyPct: number | null; amountText: string | null }): SuggestionCardState {
+export function buildDirectLendingCardState(opts: { idSuffix: string; measuredApyPct: number | null; amountText: string | null; description?: string }): SuggestionCardState {
   const action = DIRECT_USDC_LENDING_CARD_ACTIONS[0]; // "View Details" — review-only
   return {
     id: `direct-lending-${opts.idSuffix}`,
@@ -137,7 +138,7 @@ export function buildDirectLendingCardState(opts: { idSuffix: string; measuredAp
     status: "review_only",
     actionability: "actionable",
     severity: "info",
-    description: DIRECT_USDC_LENDING_CARD_COPY.description,
+    description: opts.description ?? DIRECT_USDC_LENDING_CARD_COPY.description,
     impact_text: opts.amountText ?? "Amount shown once eligible USDC is determined",
     cta: {
       label: action.label,
@@ -154,8 +155,13 @@ export function buildDirectLendingCardState(opts: { idSuffix: string; measuredAp
  * The deterministic evaluation — emit a card or suppress with an exact reason
  * ------------------------------------------------------------------ */
 
+/**
+ * `rateAvailable` — the card carries a TRUSTED live rate (fresh, measured on chain and in agreement with Kamino's
+ * published figure) and may offer the in-app deposit. false — the rate is not available: the card says so, and its
+ * review hands off to Kamino's own app (Ashot, 2026-12-01, the same as staking).
+ */
 export type RuntimeResult =
-  | { emit: true; card: SuggestionCardState; suppressionReason: null; analytics: DirectLendingAnalyticsPayload }
+  | { emit: true; card: SuggestionCardState; suppressionReason: null; analytics: DirectLendingAnalyticsPayload; rateAvailable: boolean }
   | { emit: false; card: null; suppressionReason: RuntimeSuppressionReason; analytics: DirectLendingAnalyticsPayload };
 
 function analytics(event: DirectLendingAnalyticsPayload["event"], suppression: RuntimeSuppressionReason | null, freshness: DirectLendingAnalyticsPayload["freshnessState"]): DirectLendingAnalyticsPayload {
@@ -201,27 +207,38 @@ export function evaluateDirectLendingRuntime(input: DirectLendingRuntimeInput): 
   // 7. Existing position — no duplicate "start lending" unless an approved top-up rule passes.
   if (input.existingPosition.holdsExactCToken && !input.existingPosition.approvedTopUpRulePasses) return suppress("existing_position_no_top_up");
 
-  // 8. Availability + emergency (never inferred from capacity alone).
-  if (input.availability.emergencyModeActive) return suppress("emergency_mode");
-  if (!input.availability.depositsAvailable) return suppress("deposits_unavailable");
-
-  // 9. Capacity (current available, not the configured cap).
-  if (!input.capacity.fresh) return suppress("capacity_stale");
-  if (!input.capacity.sufficientForAmount) return suppress("insufficient_capacity");
+  // 8–9. What a FRESH read of the reserve says. Known to be paused, in emergency mode or too full for the amount →
+  // no card at all. With no fresh read (none yet, or too old) nothing is known either way: the card can still be
+  // shown WITHOUT a rate and hands off to Kamino's own app, which makes those checks itself (2026-12-01).
+  // A read of the WRONG reserve is no read at all: nothing it says about availability or capacity is used.
+  const marketRead = input.capacity.fresh && input.apy.reserveIdentityMatches;
+  if (marketRead) {
+    // 8. Availability + emergency (never inferred from capacity alone).
+    if (input.availability.emergencyModeActive) return suppress("emergency_mode");
+    if (!input.availability.depositsAvailable) return suppress("deposits_unavailable");
+    // 9. Capacity (current available, not the configured cap).
+    if (!input.capacity.sufficientForAmount) return suppress("insufficient_capacity");
+  }
 
   // 10. Prices for USD display.
   if (!input.wallet.pricesFresh) return suppress("price_unavailable", "stale");
 
-  // 11. Live measured APY for the exact reserve.
-  if (input.apy.measuredApyPct == null || !input.apy.reserveIdentityMatches) return suppress("apy_unresolved", "unavailable");
-  if (!input.apy.fresh || !input.apy.slotDurationFresh || input.apy.rateKind !== "estimated_variable_apy") return suppress("apy_stale", "stale");
+  // 11. Live measured APY for the exact reserve. Not trusted → the card says the rate is not available (no figure)
+  // and offers no in-app deposit (Ashot, 2026-12-01: "Do the same for Kamino" as for staking).
+  const rateResolved = input.apy.measuredApyPct != null && input.apy.reserveIdentityMatches;
+  const rateFresh = input.apy.fresh && input.apy.slotDurationFresh && input.apy.rateKind === "estimated_variable_apy";
+  const rateAvailable = marketRead && rateResolved && rateFresh;
 
   // Cross-check against the deterministic selector (defence in depth; never emits an excluded candidate).
   const productState: SelectorProductState = {
     identityValid: true, assessmentValid: true, categoryFloorPassed: true, assessmentInvalidated: false,
-    governanceComplete: input.governanceEligible, depositsAvailable: input.availability.depositsAvailable,
-    emergencyModeActive: input.availability.emergencyModeActive, capacityFreshAndSufficient: input.capacity.fresh && input.capacity.sufficientForAmount,
-    apyFreshAndComparisonReady: input.apy.fresh, riskPolicyVersionActive: input.policyVersionActive,
+    // Without a fresh read, availability and capacity are UNKNOWN, not failed (a known failure suppressed above), and
+    // without a trusted rate there is no rate claim to be ready: the hand-off card makes neither claim, and Kamino's
+    // own app checks both. Every other dimension is checked exactly as for the in-app card.
+    governanceComplete: input.governanceEligible, depositsAvailable: marketRead ? input.availability.depositsAvailable : true,
+    emergencyModeActive: marketRead ? input.availability.emergencyModeActive : false,
+    capacityFreshAndSufficient: marketRead ? input.capacity.sufficientForAmount : true,
+    apyFreshAndComparisonReady: rateAvailable ? input.apy.fresh : true, riskPolicyVersionActive: input.policyVersionActive,
   };
   const userState = {
     holdsCanonicalUsdc: true, safetyBufferFullySatisfiedByVerifiedLiquidCoverage: input.safetyBuffer.fullyFundedByLiquidCoverage,
@@ -235,9 +252,17 @@ export function evaluateDirectLendingRuntime(input: DirectLendingRuntimeInput): 
 
   // Emit — reward APY excluded (rewards exhausted → rewardApyPct 0 folds into the measured supply rate only).
   // "eligible USDC", not "excess": the amount may include the allowed share of the Safety Buffer (2026-12-01).
+  if (!rateAvailable) {
+    // No figure anywhere on it: no APY, no "Estimated for". The amount is still the deterministic eligible amount.
+    const card = buildDirectLendingCardState({
+      idSuffix: "production", measuredApyPct: null, description: LEND_NO_RATE_DESCRIPTION,
+      amountText: lendNoRateAmountText(formatUsd(input.excess.deterministicAmountUsd)),
+    });
+    return { emit: true, card, suppressionReason: null, analytics: analytics("suggestion_generated", null, rateResolved ? "stale" : "unavailable"), rateAvailable: false };
+  }
   const amountText = `Estimated for ${formatUsd(input.excess.deterministicAmountUsd)} eligible USDC`;
   const card = buildDirectLendingCardState({ idSuffix: "production", measuredApyPct: input.apy.measuredApyPct, amountText });
-  return { emit: true, card, suppressionReason: null, analytics: analytics("suggestion_generated", null, "fresh") };
+  return { emit: true, card, suppressionReason: null, analytics: analytics("suggestion_generated", null, "fresh"), rateAvailable: true };
 }
 
 function formatUsd(n: number): string {

@@ -15,6 +15,7 @@
  * 2026-11-30: 4.081% APR / 4.166% APY supply and 5.629% / 5.790% borrow over 249 seconds, against a
  * published 4.166%; the SDK's figure the same hour was 10.00%.
  */
+import { LEND_NO_RATE_DESCRIPTION } from "../../state/approvedCopy";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -347,9 +348,18 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
 
   add("KLR-8: the REAL pipeline produces the Kamino deposit card — for the amount above the Safety Buffer plus the allowed share of it, at the measured rate — and only then", (() => {
     const now = Date.parse("2026-12-01T09:00:00.000Z");
-    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale") => buildKaminoCardWalkthroughRail(kind, now);
+    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale" | "emergency") => buildKaminoCardWalkthroughRail(kind, now);
     const fresh = rail("fresh");
     const card = fresh.cards.find((c) => c.id === KAMINO_DEPOSIT_CARD_ID);
+    // NO TRUSTED RATE (Ashot, 2026-12-01, the same as staking): the card stays with no figure, its button is "Review", and its
+    // review — the same amount and buffer lines — says "Not available" and hands off to Kamino's own app. No in-app deposit.
+    const noRate = (r: ReturnType<typeof rail>) => {
+      const c = r.cards.find((x) => x.id === KAMINO_DEPOSIT_CARD_ID);
+      const v = r.lendReviewById?.[KAMINO_DEPOSIT_CARD_ID];
+      return c != null && c.apy === undefined && c.cta.label === "Review" && c.description === LEND_NO_RATE_DESCRIPTION && c.impact_text === "$2,600.00 eligible USDC" &&
+        v?.kind === "deposit" && v.apyText === null && v.amountRaw === "2600000000" && v.fromBufferRaw === "2100000000" && v.description === LEND_NO_RATE_DESCRIPTION &&
+        v.handoff?.url === "https://app.kamino.finance" && v.handoff.ctaLabel === "Deposit on Kamino";
+    };
     const review = fresh.lendReviewById?.[KAMINO_DEPOSIT_CARD_ID];
     const has = (r: ReturnType<typeof rail>) => r.cards.some((c) => c.id === KAMINO_DEPOSIT_CARD_ID);
     const buffer = { targetUsd: 3000, stableUsd: 3500, fullyFunded: true } as Parameters<typeof deriveDirectLendingExcessUsd>[0]["buffer"];
@@ -359,8 +369,10 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       // says how much of that is buffer money and that $900 stays in the wallet; the gallery's real transaction is for exactly $2,600.
       review?.kind === "deposit" && review.amountRaw === "2600000000" && review.fromBufferRaw === "2100000000" && review.staysInWalletRaw === "900000000" &&
       review.apyText === "~4.17%" && WALKTHROUGH_LEND_DEPOSIT_CARD.amountRaw === review.amountRaw &&
-      // No measurement yet, measured and published disagree, or the read is too old: no card — whatever else is true.
-      !has(rail("no_measurement")) && !has(rail("disagree")) && !has(rail("stale")) &&
+      // No measurement yet, measured and published disagree, or the read is too old: the card WITHOUT a figure.
+      noRate(rail("no_measurement")) && noRate(rail("disagree")) && noRate(rail("stale")) && review.handoff === undefined &&
+      // A refusal a fresh read states: no card at all.
+      !has(rail("emergency")) &&
       // THE AMOUNT NEEDS THE USER'S RISK PROFILE. Until 2026-12-01 the rail never passed it, the capital policy
       // answered "user_risk_profile_missing", and this card could not be produced for any wallet.
       excess("medium") === 500 && excess(null) === null && excess(undefined) === null && excess("") === null &&
@@ -403,7 +415,7 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
 
   add("KLR-9: when the Kamino deposit card shows, the older \"Put Stablecoins to Work\" card steps aside — and comes back whenever the deposit card cannot be shown", (() => {
     const now = Date.parse("2026-12-01T09:00:00.000Z");
-    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale") => buildKaminoCardWalkthroughRail(kind, now);
+    const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale" | "emergency") => buildKaminoCardWalkthroughRail(kind, now);
     const ids = (r: ReturnType<typeof rail>) => r.cards.map((c) => c.id);
     const OLD = "stable_yield_wallet_stables";
     const topPicks = (r: ReturnType<typeof rail>) => r.cards.filter((c) => c.is_top_pick).length;
@@ -411,8 +423,10 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
     const engine = readFileSync(join(root, "suggestions/engine.ts"), "utf8");
     // One card for the wallet's USDC (Ashot, 2026-12-01): the in-app deposit, never both.
     return ids(fresh).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(fresh).includes(OLD) &&
-      // No deposit card (no rate yet, rates disagree, read too old) → the older review is there, as before.
-      (["no_measurement", "disagree", "stale"] as const).every((k) => !ids(rail(k)).includes(KAMINO_DEPOSIT_CARD_ID) && ids(rail(k)).includes(OLD)) &&
+      // The card without a rate is still the card for this USDC: the older one stays aside (no rate yet, disputed, too old).
+      (["no_measurement", "disagree", "stale"] as const).every((k) => ids(rail(k)).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(rail(k)).includes(OLD)) &&
+      // No Kamino card at all (a fresh read says emergency mode) → the older review is there, as before.
+      !ids(rail("emergency")).includes(KAMINO_DEPOSIT_CARD_ID) && ids(rail("emergency")).includes(OLD) && topPicks(rail("emergency")) === 1 &&
       // Hiding it never leaves the rail without a Top Pick or puts "On Track" in its place, and the deposit card is never the Top Pick.
       topPicks(fresh) === 1 && fresh.cards.find((c) => c.id === KAMINO_DEPOSIT_CARD_ID)?.is_top_pick !== true && !fresh.cards.some((c) => /on_track/.test(c.id)) &&
       // The engine drops it BEFORE choosing the Top Pick, and still counts it as an open opportunity (On Track is keyed on the unfiltered list).
