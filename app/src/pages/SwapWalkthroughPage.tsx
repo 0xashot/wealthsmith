@@ -209,6 +209,13 @@ export default function SwapWalkthroughPage() {
   useEffect(() => {
     if (stakeState?.portfolio) document.getElementById("walkthrough-portfolio")?.scrollIntoView({ block: "start" });
   }, [stakeState]);
+  // A state whose whole point is that NO card is shown opens no review, and its explanation sits below
+  // the long list of states — so the page looked as if nothing had happened. Bring the note (and the
+  // rail under it) into view instead.
+  useEffect(() => {
+    const noCard = (stakeState?.rail != null && stakeState.rail !== false && !stakeCardInRail) || (lendState?.card != null && !kaminoCardInRail);
+    if (noCard) document.getElementById("walkthrough-note")?.scrollIntoView({ block: "start" });
+  }, [stakeState, lendState, stakeCardInRail, kaminoCardInRail]);
   const [stakeOpen, setStakeOpen] = useState(true);
   const [stakeHostLog, setStakeHostLog] = useState<string[]>([]);
 
@@ -438,11 +445,11 @@ export default function SwapWalkthroughPage() {
             </nav>
           ))}
           {stakeState
-            ? <p className="modal__intro"><strong>{stakeState.label}.</strong> {stakeState.note}{" "}
+            ? <p id="walkthrough-note" className="modal__intro"><strong>{stakeState.label}.</strong> {stakeState.note}{" "}
                 {!stakeOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setStakeOpen(true)}>Open again</button>}
                 {stakeHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {stakeHostLog.join(" → ")}.</>}</p>
             : lendState
-            ? <p className="modal__intro"><strong>{lendState.label}.</strong> {lendState.note}{" "}
+            ? <p id="walkthrough-note" className="modal__intro"><strong>{lendState.label}.</strong> {lendState.note}{" "}
                 {!lendOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setLendOpen(true)}>Open again</button>}
                 {lendHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {lendHostLog.join(" → ")}.</>}</p>
             : trimState
