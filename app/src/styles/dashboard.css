@@ -2893,9 +2893,10 @@ td.vetting-scores-table__date {
   cursor: not-allowed;
 }
 
-/* An in-app row action (Unstake / Withdraw) beside Manage: the same secondary button, with room
-   between it and whatever follows. It opens a review inside the app; it is a button, not a link. */
-.portfolio-table__manage--action {
+/* An in-app row action (Unstake / Withdraw): the same secondary button, with room between it and a
+   button that FOLLOWS it. The last button in the cell has no trailing space, so its right edge lines
+   up with the Manage buttons of the rows above and below. It is a button, not a link. */
+.portfolio-table__manage--action:not(:last-child) {
   margin-inline-end: var(--spacing-inline-gap-sm);
 }
 
