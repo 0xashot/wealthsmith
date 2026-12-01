@@ -597,7 +597,9 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                   <div key={m.label} className="review-modal__metric">
                     <dt className="review-modal__metric-label">
                       {m.label}
-                      {m.tooltip && <InfoPopover label={`${m.label} — more info`} align="right" direction="up">{m.tooltip}</InfoPopover>}
+                      {/* Placed against the VIEWPORT, like the confirm step's tooltips: a metric can sit in either
+                          column, and a popover anchored to its card was cut off by the modal's edge in the left one. */}
+                      {m.tooltip && <InfoPopover label={`${m.label} — more info`} strategy="fixed">{m.tooltip}</InfoPopover>}
                     </dt>
                     <dd className={`review-modal__metric-value${m.emphasis === "primary" ? " review-modal__metric-value--primary" : ""}`}>
                       {formatMetric(m)}
