@@ -55,7 +55,7 @@ import { deriveSolEconomicExposureUsd } from "./contributionPortfolioAdapter";
 import { deriveStableYieldPlanSuggestion } from "./stableYieldProductInput";
 import { evaluateDirectLendingForRail, type RuntimeSuppressionReason } from "./directUsdcLendingRuntimeAdapter";
 import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount, type KlendDirectUsdcMarketSnapshot } from "./klendDirectUsdcMarketData";
-import { deriveDirectLendingExcessUsd, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
+import { deriveDirectLendingDepositCapital, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
@@ -545,10 +545,13 @@ export function deriveRailSuggestions(args: {
     // capital policy below needs the user's recognized risk profile to size anything.
     const derivedSuitability = deriveDirectLendingSuitability(goal);
     const suitability = directLendingSuitability ?? derivedSuitability;
-    // Deterministic excess via the EXISTING 16F builder (component override wins if supplied).
-    const excessUsd = directLendingExcessUsd !== undefined
-      ? directLendingExcessUsd
-      : deriveDirectLendingExcessUsd({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
+    // Deterministic amount via the EXISTING 16F builder (component override wins if supplied): the USDC
+    // above the Safety Buffer plus the share of the buffer the capital policy lets earn yield (product
+    // decision amendment, 2026-12-01). The name `excessUsd` is historical — it is the whole eligible amount.
+    const capital = directLendingExcessUsd !== undefined
+      ? null
+      : deriveDirectLendingDepositCapital({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
+    const excessUsd = directLendingExcessUsd !== undefined ? directLendingExcessUsd : capital?.totalUsd ?? null;
     const market: KlendDirectUsdcMarketSnapshot | undefined = klendMarketSnapshot;
     const capacityCovers = market != null && excessUsd != null ? capacityCoversAmount(market, excessUsd) : false;
     const marketInput = market ? toRuntimeMarketInput(market) : undefined;
@@ -568,11 +571,17 @@ export function deriveRailSuggestions(args: {
         ? { apy: marketInput.apy, availability: marketInput.availability, capacity: { fresh: marketInput.capacity.fresh, sufficientForAmount: capacityCovers } }
         : marketInput, // when capacity does not cover the amount, keep the snapshot's own (insufficient) capacity
     });
+    const depositRaw = depositAmountRawFromExcess({ excessUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd });
     return {
       dl,
       // 17H.1 — AND-narrowed with the completeness direct-lending gate (never enables; only suppresses).
       shows: dl.emit && completeness.gates.directLending === "allowed",
-      depositRaw: depositAmountRawFromExcess({ excessUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd }),
+      depositRaw,
+      // How much of the deposit is Safety Buffer money, and what is left in the wallet — shown on the review.
+      fromBufferRaw: depositRaw != null && capital != null && capital.fromBufferUsd > 0
+        ? depositAmountRawFromExcess({ excessUsd: capital.fromBufferUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd })
+        : null,
+      staysInWalletRaw: depositRaw != null && canonicalUsdcRawUnits != null ? (canonicalUsdcRawUnits - BigInt(depositRaw)).toString() : null,
       measuredApyPct: marketInput?.apy.measuredApyPct ?? null,
       checkedAt,
     };
@@ -644,7 +653,7 @@ export function deriveRailSuggestions(args: {
       // (whole cents, at least 1 USDC, never more than the wallet holds). Otherwise it stays as it was.
       if (directLending.depositRaw != null) {
         lendReviewById[dl.card.id] = {
-          ...buildLendDepositReview({ id: dl.card.id, amountRaw: directLending.depositRaw, measuredApyPct: directLending.measuredApyPct }),
+          ...buildLendDepositReview({ id: dl.card.id, amountRaw: directLending.depositRaw, measuredApyPct: directLending.measuredApyPct, fromBufferRaw: directLending.fromBufferRaw, staysInWalletRaw: directLending.staysInWalletRaw }),
           generatedAt: directLending.checkedAt,
         };
         cards.push({ ...dl.card, cta: { ...dl.card.cta, label: LEND_CARD_REVIEW_LABEL } });

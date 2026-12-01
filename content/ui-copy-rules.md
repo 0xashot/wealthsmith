@@ -2528,3 +2528,13 @@ Decided by Ashot on 2026-11-30: the SOL staking card suggests **native staking w
 **Analytics** (`stake_*` events, same boundary as swap and lend): which action, how many stake accounts (a count), one of our failure keys, a duration. Never an amount, a balance, an address or a signature.
 
 **Every state:** `/swap-walkthrough?stake=<key>` — start with `?stake=card`.
+
+## Kamino deposit: buffer money, and one card for the wallet's USDC (2026-12-01)
+
+Decisions by Ashot, 2026-12-01.
+
+- **A deposit may include part of the Safety Buffer.** "Even the money on safety buffer can make money." The card names the USDC above the buffer **plus** the share of the required buffer the capital policy lets earn yield: 70% for a Medium risk profile, 50% for High. The rest of the buffer stays in the wallet. This reverses the July rule that lending took only USDC above the buffer; the decision is recorded in `directUsdcLendingBufferShareAmendment.ts` and the July record is quoted there, not rewritten.
+- **Never to fill a shortfall.** The buffer must already be complete. With an incomplete buffer there is no Kamino card.
+- **The title is "Earn Yield on USDC".** "Excess" was removed because it would no longer be true. The card's amount line reads "Estimated for $X eligible USDC".
+- **The review says where the money comes from.** When buffer money is in the deposit, two lines follow the amount and the rate: **From your Safety Buffer** (with a tooltip: "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.") and **Stays in your wallet**. A deposit of only above-buffer USDC shows neither. These three strings are drafted and not yet reviewed by Ashot.
+- **One card for the wallet's USDC.** When the Kamino deposit card shows, the older "Put Stablecoins to Work" review is not listed beside it. It returns whenever the deposit card cannot be shown (no measured rate yet, rates disagree, read too old). The Top Pick is chosen among the cards actually shown; the deposit card is never the Top Pick.

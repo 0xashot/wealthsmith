@@ -18,7 +18,8 @@ import LendExecutionSection, { type LendStep } from "./LendExecutionSection";
 import type { LendFlowPreset, LendProgress } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { LEND_APY_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
+import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
+import InfoPopover from "../InfoPopover";
 
 /** Everything the review shows. Built by the engine side; this component formats nothing but the amount. */
 export interface LendReviewModel {
@@ -34,6 +35,9 @@ export interface LendReviewModel {
   /** "~6.42%", or null when no fresh APY is known. */
   apyText: string | null;
   keyFacts: readonly string[];
+  /** Deposit that includes Safety Buffer money: that part, and the USDC left in the wallet (raw). Both or neither. */
+  fromBufferRaw?: string;
+  staysInWalletRaw?: string;
 }
 
 interface Props {
@@ -121,6 +125,19 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                   <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>
                   <dd className="review-modal__metric-value">{review.apyText}</dd>
                 </div>
+              )}
+              {/* Part of this deposit is Safety Buffer money: say how much, and what is left in the wallet. */}
+              {review.fromBufferRaw != null && review.staysInWalletRaw != null && (
+                <>
+                  <div className="review-modal__metric">
+                    <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
+                    <dd className="review-modal__metric-value">{formatUsdcTokens(review.fromBufferRaw)} USDC</dd>
+                  </div>
+                  <div className="review-modal__metric">
+                    <dt className="review-modal__metric-label">{LEND_STAYS_IN_WALLET_LABEL}</dt>
+                    <dd className="review-modal__metric-value">{formatUsdcTokens(review.staysInWalletRaw)} USDC</dd>
+                  </div>
+                </>
               )}
             </dl>
           </section>

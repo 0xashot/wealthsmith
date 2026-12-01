@@ -1482,6 +1482,13 @@ export const lendAmountLabel = (kind: LendCopyKind): string => (kind === "deposi
 export const lendVenueLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Into" : "From");
 export const LEND_VENUE_VALUE = "Kamino USDC lending";
 export const LEND_APY_LABEL = "Variable APY";
+/**
+ * Deposit review, only when part of the deposit is Safety Buffer money (product decision 2026-12-01).
+ * Drafted, NOT yet reviewed by Ashot.
+ */
+export const LEND_FROM_BUFFER_LABEL = "From your Safety Buffer";
+export const LEND_FROM_BUFFER_TOOLTIP = "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.";
+export const LEND_STAYS_IN_WALLET_LABEL = "Stays in your wallet";
 export const LEND_NETWORK_FEE_LABEL = "Network fee";
 /** First deposit only. Approved by Ashot 2026-11-28. */
 export const LEND_SETUP_LABEL = "One-time Kamino account setup";

@@ -18,6 +18,13 @@ export interface LendReviewModelData {
   approxAllRaw?: string;
   apyText: string | null;
   keyFacts: readonly string[];
+  /**
+   * DEPOSIT, when part of it is Safety Buffer money (product decision of 2026-12-01): how much of the
+   * deposit comes from the buffer, and how much USDC is left in the wallet afterwards — both raw USDC.
+   * Absent when the deposit is only USDC above the buffer; the review then shows neither line.
+   */
+  fromBufferRaw?: string;
+  staysInWalletRaw?: string;
 }
 
 /** "~6.42%" — the approved fresh measured APY, prefixed "~". The row's label says it is variable. */
@@ -27,7 +34,8 @@ export function lendApyText(measuredApyPct: number | null): string | null {
     : null;
 }
 
-export function buildLendDepositReview(opts: { id: string; amountRaw: string; measuredApyPct: number | null }): LendReviewModelData {
+export function buildLendDepositReview(opts: { id: string; amountRaw: string; measuredApyPct: number | null; fromBufferRaw?: string | null; staysInWalletRaw?: string | null }): LendReviewModelData {
+  const fromBuffer = typeof opts.fromBufferRaw === "string" && /^[1-9][0-9]*$/.test(opts.fromBufferRaw);
   return {
     id: opts.id,
     kind: "deposit",
@@ -36,6 +44,10 @@ export function buildLendDepositReview(opts: { id: string; amountRaw: string; me
     amountRaw: opts.amountRaw,
     apyText: lendApyText(opts.measuredApyPct),
     keyFacts: DIRECT_USDC_LENDING_CARD_COPY.keyFacts,
+    // Both lines or neither: what stays in the wallet is only worth saying when buffer money is going in.
+    ...(fromBuffer && typeof opts.staysInWalletRaw === "string" && /^(0|[1-9][0-9]*)$/.test(opts.staysInWalletRaw)
+      ? { fromBufferRaw: opts.fromBufferRaw as string, staysInWalletRaw: opts.staysInWalletRaw }
+      : {}),
   };
 }
 

@@ -10,16 +10,11 @@ import { buildYieldStrategyEligibleCapitalSnapshot } from "./yieldStrategyEligib
 import { buildYieldStrategyPositionSet } from "./yieldStrategyPositionEngine";
 import { RECOGNIZED_PROFILE_RISK_IDS } from "./contributionTargetSuitability";
 import { getEffectiveCompatibleRiskProfileIds, isRiskProfileCompatible } from "./directUsdcLendingHumanReviewAmendment";
+import { getEffectiveBufferSharePct } from "./directUsdcLendingBufferShareAmendment";
 
 const PROD_OWNER = "wealthsmith_real_wallet";
 
-/**
- * Deterministic excess canonical-USDC eligible for direct lending, from the EXISTING 16F builder.
- * Reuses `excessYieldEligibleCapitalUsd` — never "all wallet USDC", never a percentage, never a
- * Kamino-specific formula. Returns null when the snapshot yields no positive excess (→ the adapter
- * suppresses no_excess_usdc / missing_deterministic_amount).
- */
-export function deriveDirectLendingExcessUsd(args: {
+interface DirectLendingCapitalArgs {
   buffer: SafetyBuffer | null;
   canonicalUsdcUsd: number;      // direct liquid canonical-USDC USD value (fresh price only)
   bufferCountedUsdcUsd: number;  // canonical USDC currently counted toward the Safety Buffer
@@ -32,7 +27,10 @@ export function deriveDirectLendingExcessUsd(args: {
    * produced for any wallet (only the owner test card ever showed it).
    */
   userRiskProfileId?: string | null;
-}): number | null {
+}
+
+/** The EXISTING 16F eligible-capital snapshot for this wallet — or null when nothing can be sized. */
+function eligibleCapitalSnapshot(args: DirectLendingCapitalArgs) {
   if (args.buffer == null || !args.pricesFresh) return null; // unresolved buffer/price → no excess
   if (!args.userRiskProfileId) return null; // no recognized risk profile → the policy sizes nothing
   const positionSet = buildYieldStrategyPositionSet({ ownerAddress: PROD_OWNER, checkedAt: args.checkedAt, positions: [] });
@@ -50,9 +48,45 @@ export function deriveDirectLendingExcessUsd(args: {
     userRiskProfileId: args.userRiskProfileId,
   });
   // A blocked snapshot sizes nothing, whatever its raw figures say.
-  if (snapshot.status === "blocked") return null;
-  const excess = snapshot.excessYieldEligibleCapitalUsd;
+  return snapshot.status === "blocked" ? null : snapshot;
+}
+
+/**
+ * Deterministic excess canonical-USDC — the part ABOVE the Safety Buffer — from the EXISTING 16F builder
+ * (`excessYieldEligibleCapitalUsd`). Null when the snapshot yields no positive excess.
+ */
+export function deriveDirectLendingExcessUsd(args: DirectLendingCapitalArgs): number | null {
+  const excess = eligibleCapitalSnapshot(args)?.excessYieldEligibleCapitalUsd;
   return typeof excess === "number" && excess > 0 ? excess : null;
+}
+
+export interface DirectLendingDepositCapital {
+  /** What the deposit card names: above-buffer USDC plus the allowed share of the buffer. */
+  totalUsd: number;
+  aboveBufferUsd: number;
+  fromBufferUsd: number;
+}
+
+const cents = (x: number): number => Math.round(Math.max(0, x) * 100) / 100;
+
+/**
+ * What a Kamino deposit may include (product-decision amendment of 2026-12-01,
+ * directUsdcLendingBufferShareAmendment): the USDC above the Safety Buffer AND the share of the required
+ * buffer the capital policy lets earn yield for this risk profile — both read from the SAME 16F snapshot
+ * (its excess lane and its buffer lane), never a new formula. The buffer must already be complete; the
+ * rest of the buffer stays in the wallet; never more than the wallet's USDC. Null when nothing is eligible.
+ */
+export function deriveDirectLendingDepositCapital(args: DirectLendingCapitalArgs): DirectLendingDepositCapital | null {
+  const snapshot = eligibleCapitalSnapshot(args);
+  if (snapshot == null || args.buffer == null) return null;
+  const above = Math.max(0, snapshot.excessYieldEligibleCapitalUsd);
+  // The buffer lane, capped by the amendment's share — 0 when the amendment is not in force or the profile is not compatible.
+  const shareCapUsd = args.buffer.targetUsd * getEffectiveBufferSharePct(args.userRiskProfileId);
+  const fromBuffer = Math.max(0, Math.min(snapshot.bufferYieldEligibleCapitalUsd, shareCapUsd));
+  const totalUsd = cents(Math.min(args.canonicalUsdcUsd, above + fromBuffer));
+  if (!(totalUsd > 0)) return null;
+  const aboveBufferUsd = cents(Math.min(above, totalUsd));
+  return { totalUsd, aboveBufferUsd, fromBufferUsd: cents(totalUsd - aboveBufferUsd) };
 }
 
 export interface DirectLendingSuitability {

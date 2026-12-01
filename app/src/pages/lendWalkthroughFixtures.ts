@@ -92,7 +92,7 @@ export interface LendWalkthroughState {
   /** LIVE: what the pretend server, wallet and chain answer. */
   live?: { plan: "ok" | LendExecutionClientError; wallet: "approve" | "decline" | "fail"; chain: "confirmed" | "failed" | "never" };
   /**
-   * Show the suggestions rail of a wallet with USDC above its Safety Buffer, built by the REAL pipeline
+   * Show the suggestions rail of a wallet with USDC above its Safety Buffer (Medium risk), built by the REAL pipeline
    * from what our server would have sent about the Kamino reserve:
    *   "fresh"          a current read whose measured rate agrees with Kamino's published one → the card;
    *   "no_measurement" the server has just started (one read is not a measurement) → no card;
@@ -112,8 +112,8 @@ const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W =
 const CARD = "Deposit: the card and its live rate", REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", RB = "Withdraw: from the Rebalance suggestion", WD = "Withdraw: confirm step", LIVE = "Live (pretend wallet)";
 
 export const LEND_STATES: LendWalkthroughState[] = [
-  { key: "card", group: CARD, label: "Card → review → Deposit", note: "A wallet with $3,500 USDC and a $3,000 Safety Buffer. The card is the engine’s own: $500 above the buffer, at the rate our server MEASURED on chain (4.17%), which agrees with Kamino’s published rate. Its review ends in Deposit for exactly that amount. Press Deposit, then Approve — the pretend wallet approves.", tx: C, walletConnected: true, rail: true, card: "fresh", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
-  { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is NO Kamino card — no stale or published-only number stands in.", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
+  { key: "card", group: CARD, label: "Card → review → Deposit", note: "A wallet with $3,500 USDC, a $3,000 Safety Buffer and a Medium risk profile. The card is the engine’s own: $2,600 — the $500 above the buffer plus 70% of the buffer ($2,100) — at the rate our server MEASURED on chain (4.17%), which agrees with Kamino’s published rate. The review says how much is buffer money and that $900 stays in the wallet. The older “Put Stablecoins to Work” card is not shown beside it. Press Deposit, then Approve — the pretend wallet approves.", tx: C, walletConnected: true, rail: true, card: "fresh", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is NO Kamino card — no stale or published-only number stands in. The older “Put Stablecoins to Work” card shows instead.", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
   { key: "card-disagree", group: CARD, label: "Rates disagree", note: "The rate measured on chain and the rate Kamino publishes differ by more than 10% (here 10.00% against 4.17% — what Kamino’s SDK reported on 2026-11-30). Neither is trusted: no card.", tx: C, walletConnected: true, rail: true, card: "disagree" },
   { key: "card-stale", group: CARD, label: "Read too old", note: "The last read of the reserve is three minutes old (the window is two). No card until a fresh read arrives.", tx: C, walletConnected: true, rail: true, card: "stale" },
 

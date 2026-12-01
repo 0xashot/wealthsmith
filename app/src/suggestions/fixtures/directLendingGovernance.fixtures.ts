@@ -1162,7 +1162,7 @@ export function runDirectLendingRuntimeFixtureChecks(): FixtureCheck[] {
   {
     const r = rtEval(OK);
     add("RT-4: fully-eligible runtime emits a card", r.emit === true && r.card !== null, r.emit ? "emit" : `suppressed:${r.suppressionReason}`);
-    add("RT-5: emitted card is the production card (title/description/CTA, no Top Pick, read-only)", r.emit === true && r.card.title === "Earn Yield on Excess USDC" && r.card.description === "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC." && r.card.is_top_pick === false && r.card.cta.executes_transaction === false && r.card.cta.requires_wallet_signature === false, "prod card");
+    add("RT-5: emitted card is the production card (title/description/CTA, no Top Pick, read-only)", r.emit === true && r.card.title === "Earn Yield on USDC" && r.card.description === "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC." && r.card.is_top_pick === false && r.card.cta.executes_transaction === false && r.card.cta.requires_wallet_signature === false, "prod card");
     add("RT-6: emitted card APY is ~/variable and dynamic (not hardcoded 6.42)", r.emit === true && !!r.card.apy && r.card.apy.display.startsWith("~") && /variable/i.test(r.card.apy.display) && !/6\.42/.test(r.card.apy.display), r.emit ? r.card.apy?.display ?? "" : "");
     add("RT-7: emitted card exposes no score/threshold", r.emit === true && !/5\.93|5\.5| 7 |dimension|confidence/i.test(JSON.stringify(r.card)), "no leak");
     add("RT-8: eligible path emits analytics suggestion_generated once", r.analytics.event === "suggestion_generated" && r.analytics.suppressionReason === null && r.analytics.candidateId === "kamino_usdc_lending", "analytics");

@@ -21,7 +21,9 @@ export const DIRECT_USDC_LENDING_CARD_VERSION = "1.0.0" as const;
 
 export const DIRECT_USDC_LENDING_CARD_COPY = {
   eyebrow: "Yield strategy",
-  title: "Earn Yield on Excess USDC",
+  // "Excess" left the title on 2026-12-01: a deposit may now include part of the Safety Buffer
+  // (directUsdcLendingBufferShareAmendment), so the old title would have been untrue.
+  title: "Earn Yield on USDC",
   description: "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC.",
   keyFacts: [
     "Direct USDC lending",

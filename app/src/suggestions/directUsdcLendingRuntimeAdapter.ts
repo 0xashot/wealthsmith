@@ -138,7 +138,7 @@ export function buildDirectLendingCardState(opts: { idSuffix: string; measuredAp
     actionability: "actionable",
     severity: "info",
     description: DIRECT_USDC_LENDING_CARD_COPY.description,
-    impact_text: opts.amountText ?? "Amount shown once eligible excess USDC is determined",
+    impact_text: opts.amountText ?? "Amount shown once eligible USDC is determined",
     cta: {
       label: action.label,
       action: null,
@@ -234,7 +234,8 @@ export function evaluateDirectLendingRuntime(input: DirectLendingRuntimeInput): 
     return suppress("governance_inactive"); // conservative fail-closed if the selector disagrees
 
   // Emit — reward APY excluded (rewards exhausted → rewardApyPct 0 folds into the measured supply rate only).
-  const amountText = `Estimated for ${formatUsd(input.excess.deterministicAmountUsd)} eligible excess USDC`;
+  // "eligible USDC", not "excess": the amount may include the allowed share of the Safety Buffer (2026-12-01).
+  const amountText = `Estimated for ${formatUsd(input.excess.deterministicAmountUsd)} eligible USDC`;
   const card = buildDirectLendingCardState({ idSuffix: "production", measuredApyPct: input.apy.measuredApyPct, amountText });
   return { emit: true, card, suppressionReason: null, analytics: analytics("suggestion_generated", null, "fresh") };
 }
