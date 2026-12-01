@@ -755,7 +755,10 @@ export function useRailSuggestions(args: {
   const liveMarket = useMarketData();
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
   // read it yet — nothing consumes the canonical target in Slice 2, so it is intentionally not lifted to the page.
-  const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
+  // EVERY `…ById` the pure rail returns must be lifted below. `stakeActionById` was left out until
+  // 2026-12-01: a real wallet's staking review then opened with no footer at all (no Cancel, no Stake) —
+  // while the walkthrough, which builds its rail with the pure function, looked fine. NSF-12 pins this.
+  const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -794,7 +797,7 @@ export function useRailSuggestions(args: {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);

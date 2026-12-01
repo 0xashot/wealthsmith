@@ -434,5 +434,18 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       !/useWallet\(|useWalletStakeSubmitter|wallet-adapter/.test(portfolio + card + staked);
   })(), "portfolio actions");
 
+  add("NSF-12: the rail HOOK hands the page every action the pure rail produced — a real wallet's review gets its footer", (() => {
+    const hook = readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8");
+    // Every `…ById` field the rail's payload declares…
+    const declared = [...(hook.match(/export interface RailSuggestionsData \{[\s\S]*?\n\}/)?.[0] ?? "").matchAll(/\b(\w+ById)\??:/g)].map((m) => m[1]);
+    // …is taken from the pure rail AND passed to the page. (The stake action was not, until 2026-12-01: the
+    // staking review opened on a real wallet with no Cancel and no Stake. The walkthrough could not show it.)
+    const taken = hook.match(/const \{ ([^}]*) \} = deriveRailSuggestions\(\{/)?.[1] ?? "";
+    const lifted = hook.match(/onSuggestions\(\{ ([^\n]*) \}\);/)?.[1] ?? "";
+    const has = (list: string, name: string) => new RegExp(`\\b${name}\\b`).test(list);
+    return declared.length >= 6 && declared.includes("stakeActionById") && declared.includes("lendReviewById") && declared.includes("swapActionById") &&
+      declared.every((name) => has(taken, name) && has(lifted, name));
+  })(), "hook lifts every action");
+
   return checks;
 }
