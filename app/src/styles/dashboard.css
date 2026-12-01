@@ -5258,6 +5258,22 @@ td.vetting-scores-table__date {
 .review-modal__footer--actions {
   justify-content: flex-end;
   gap: var(--spacing-inline-gap-sm);
+  /* If two buttons cannot share a line, the second moves under the first — never out of the modal. */
+  flex-wrap: wrap;
+}
+/* A footer label stays on ONE line. On a phone a longer one ("Stake on Jupiter" with its icon) used to
+   shrink and break in two. */
+.review-modal__footer--actions .review-modal__primary-action,
+.review-modal__footer--actions .review-modal__tertiary-action {
+  white-space: nowrap;
+}
+/* On a phone the two buttons get tighter side padding (12px: sm + xs), so a longer label still fits
+   beside Cancel on one row — at 16px "Stake on Jupiter" dropped under it by 8px. */
+@media (max-width: 480px) {
+  .review-modal__footer--actions .review-modal__primary-action,
+  .review-modal__footer--actions .review-modal__tertiary-action {
+    padding-inline: calc(var(--spacing-inline-gap-sm) + var(--spacing-inline-gap-xs));
+  }
 }
 /* A primary action that cannot be taken right now, in the design system's disabled colours.
    A CLASS, not `:disabled`: the button carries `aria-disabled` so it stays focusable and its

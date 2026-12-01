@@ -2557,3 +2557,13 @@ Ashot, 2026-12-01: "update Demo Mode too".
 - **Card and review sentence:** "Deposit $2,600 of your USDC on Kamino to earn an estimated 5.15% APY. $2,100 of it comes from your Safety Buffer; $900 stays in your wallet." (drafted, not yet reviewed by Ashot)
 - **Review:** adds the same two lines as the real deposit review, "From your Safety Buffer" and "Stays in your wallet".
 - **Still a fixed illustration.** As before, the demo card's figures are not computed from the demo portfolio shown on the dashboard.
+
+## Staking with no live rate: the card stays and hands off to Jupiter (2026-12-01)
+
+Ashot, 2026-12-01: "instead of hiding that card, we can just show that live rate is not available and add button like Stake on Jupiter (with 'open in new' icon)". This replaces "no live rate → no staking card".
+
+- **The card is shown without a rate.** "You have {amount} SOL available to stake. The live staking rate isn’t available right now. You can still stake it on Jupiter, while keeping 0.1 SOL available for wallet activity." No APY, no yearly estimate, no income chip. Still never a stale or written-in figure.
+- **The review** shows Stake, Validator, "Estimated APY — Not available" (tooltip: "The live staking rate isn’t available right now, so no estimate is shown."), Starts earning and Unstake. There is no "Estimated yearly rewards" line.
+- **The button is "Stake on Jupiter"** with the open-in-new icon. It opens https://jup.ag/stake in a new tab. There is no in-app stake without a rate.
+- **Footer buttons stay on one line and one row at phone width** (tighter side padding under 480px), so the longer label does not wrap or drop under Cancel.
+- The three new strings are drafted and not yet reviewed by Ashot.

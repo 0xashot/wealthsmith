@@ -389,6 +389,16 @@ export const SUGGESTION_STAKING_DESCRIPTION =
 /* When a protocol is selected (e.g. the JitoSOL read-only beta), the card names it. `{protocol}` is replaced
  * with the selected protocol name in the card mapper; the generic copy above is the no-protocol fallback. */
 export const SUGGESTION_STAKING_SELECTED_TITLE = "Stake SOL on {protocol}";
+/**
+ * NO LIVE RATE (Ashot, 2026-12-01): the staking card stays and says the rate is not available — no
+ * stale or written-in figure — and its review hands off to Jupiter. Drafted, not yet reviewed by Ashot.
+ */
+export const SUGGESTION_STAKING_NO_RATE_DETAIL =
+  "You have {amount} SOL available to stake. The live staking rate isn’t available right now. You can still stake it on {protocol}, while keeping {reserve} SOL available for wallet activity.";
+export const STAKE_RATE_UNAVAILABLE_VALUE = "Not available";
+export const STAKE_RATE_UNAVAILABLE_TOOLTIP = "The live staking rate isn’t available right now, so no estimate is shown.";
+/** The review's hand-off button when there is no live rate; opens Jupiter's staking page in a new tab. */
+export const stakeExternalCtaLabel = (protocol: string): string => `Stake on ${protocol}`;
 export const SUGGESTION_STAKING_SELECTED_DESCRIPTION =
   "You have liquid SOL that could earn staking rewards through {protocol}.";
 /* 24J — richer selected-protocol body naming the eligible amount, the estimated (real, sourced) APY, and the kept

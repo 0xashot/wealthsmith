@@ -107,7 +107,7 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     return below === null && justBelow === null && rollback != null && rollback.protocolSelection?.selectedProtocolName === "Jito";
   })(), "minimum");
 
-  add("NSS-5: the rate, the commission and the epoch's length are LIVE — with no live rate there is no staking card, and no figure is ever written in", (() => {
+  add("NSS-5: the rate, the commission and the epoch's length are LIVE — with no live rate the card says so and hands off to Jupiter, and no figure is ever written in", (() => {
     const heldStake = (apy: number | undefined, vote = NATIVE_STAKE_VOTE_ACCOUNT) => ({
       id: "stake-held", source: "wallet", type: "stake", symbol: "SOL", name: "Staked SOL", decimals: 9, amount: "5000000000", uiAmount: 5, priceUsd: 75, valueUsd: 375,
       detection: "native_stake", protocol: "Jupiter", ...(apy != null ? { apy } : {}), stake: { voteAccount: vote },
@@ -115,7 +115,7 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     const metric = (x: ReturnType<typeof stakingFor>, label: string) => x?.reviewDetails?.metrics.find((m) => m.label === label);
     // Whatever the server read is what the card says — another day, another rate.
     const other = stakingFor(10, [], { ...LIVE, nativeStaking: { ...LIVE.nativeStaking!, apyPct: 5.37, commissionPct: 7.5 }, network: { ...LIVE.network!, epochSeconds: 172_800 }, jitoSol: { ...LIVE.jitoSol!, apyPct: 6.02 } });
-    // Nothing live at all, and no stake held with the validator: no card. Same when nothing is supplied.
+    // Nothing live at all, and no stake held with the validator: the card stays, WITHOUT a rate (Ashot, 2026-12-01). Same when nothing is supplied.
     const none = stakingFor(10, [], NOTHING_LIVE);
     const unsupplied = stakingFor(10, [], null);
     // No server reading, but the wallet holds stake with THIS validator: that position's live reading stands in.
@@ -135,7 +135,16 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       (other.descriptionOverride ?? "").includes("an estimated 5.37% APY") &&
       metric(other, "Validator")?.subValue === "7.5% fee on staking rewards" && metric(other, "Unstake")?.value === "~2 days" &&
       metric(other, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 2 days." &&
-      none === null && unsupplied === null && heldNoApy === null && heldAbsurd === null && heldZero === null && heldElsewhere === null &&
+      // NO LIVE RATE: the card is shown, names no rate and no income, offers no in-app stake, and its review
+      // ends in "Stake on Jupiter" — a link to Jupiter's own staking page, opened in a new tab.
+      [none, unsupplied, heldNoApy, heldAbsurd, heldZero, heldElsewhere].every((x) =>
+        x != null && x.stakeExecution === undefined && x.apyIncomeChip === undefined &&
+        x.descriptionOverride === "You have 9.9 SOL available to stake. The live staking rate isn’t available right now. You can still stake it on Jupiter, while keeping 0.1 SOL available for wallet activity." &&
+        !/%/.test(x.descriptionOverride) && metric(x, "Estimated APY")?.value === "Not available" && metric(x, "Estimated yearly rewards") === undefined &&
+        metric(x, "Stake")?.value === "9.9 SOL" && metric(x, "Validator")?.value === "Jupiter" &&
+        x.reviewDetails?.externalLink?.url === "https://jup.ag/stake" && x.reviewDetails.externalLink.ctaLabel === "Stake on Jupiter" && x.reviewDetails.externalLink.opensInNewTab === true) &&
+      // A card WITH a rate never carries the hand-off link: its review ends in the in-app Stake.
+      other?.reviewDetails?.externalLink === undefined && fromHeld?.reviewDetails?.externalLink === undefined &&
       fromHeld?.stakeExecution?.apyPct === 5.11 && both?.stakeExecution?.apyPct === 4.82 &&
       metric(rateOnly, "Validator")?.subValue === undefined && metric(rateOnly, "Unstake")?.value === "Next epoch" &&
       metric(rateOnly, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends." &&

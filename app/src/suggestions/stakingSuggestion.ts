@@ -33,7 +33,10 @@ import {
   getJitoSolBetaMarketData,
   JITOSOL_BETA_LST_SYMBOL,
 } from "./jitoSolBetaActivation";
-import { SUGGESTION_STAKING_SELECTED_DETAIL, stakeValidatorFeeText } from "../state/approvedCopy";
+import { STAKE_RATE_UNAVAILABLE_TOOLTIP, STAKE_RATE_UNAVAILABLE_VALUE, SUGGESTION_STAKING_NO_RATE_DETAIL, SUGGESTION_STAKING_SELECTED_DETAIL, stakeExternalCtaLabel, stakeValidatorFeeText } from "../state/approvedCopy";
+
+/** Jupiter's own staking page — the approved hand-off link (the one the native-staking baseline review records). */
+export const NATIVE_STAKING_EXTERNAL_URL = "https://jup.ag/stake";
 import { buildMsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingMsolReadOnlyApproval";
 import { buildJupsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingJupsolReadOnlyApproval";
 import { buildBsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingBsolReadOnlyApproval";
@@ -157,13 +160,45 @@ export function deriveStakingSuggestion(
     const held = inputs.positions.find((p) => p.type === "stake" && p.stake?.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT);
     const heldApyPct = typeof held?.apy === "number" && Number.isFinite(held.apy) && held.apy >= STAKING_APY_SANITY_RANGE_PCT.min && held.apy <= STAKING_APY_SANITY_RANGE_PCT.max ? held.apy : null;
     const apyPct = live?.nativeStaking?.apyPct ?? heldApyPct;
-    if (apyPct == null) return null;
     const commissionPct = live?.nativeStaking?.commissionPct ?? null;
     // "about 1 day" — how long an epoch lasts now, measured. Unknown → the wording carries no duration.
     const epochAbout = epochLengthText(live?.network?.epochSeconds);
+    const stakeUsdText = `$${Math.round(stakeValueUsd).toLocaleString("en-US")}`;
+    const stakeMetric: ReviewMetric = { label: "Stake", value: `${stakeSolText} SOL`, kind: "count", subValue: stakeUsdText };
+    const validatorMetric: ReviewMetric = { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: stakeValidatorFeeText(commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })) } : {}) };
+    const startsEarningMetric: ReviewMetric = { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." };
+    const unstakeMetric: ReviewMetric = { label: "Unstake", value: epochAbout ? epochAbout.replace(/^about /, "~") : "Next epoch", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." };
+    if (apyPct == null) {
+      // NO LIVE RATE (Ashot, 2026-12-01). The card is NOT hidden: it says the rate is not available — still
+      // no recorded or assumed figure, no income estimate — and its review hands off to Jupiter's own
+      // staking page instead of the in-app stake. No `stakeExecution`, so nothing here builds a transaction.
+      protocolSelection = selectedProtocolSelection({
+        protocolId: NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
+        protocolName: NATIVE_STAKE_VALIDATOR_NAME,
+        strategyType: "staking",
+        evaluatedAt: new Date(generatedAt).toISOString(),
+        dataSources: [],
+      });
+      descriptionOverride = SUGGESTION_STAKING_NO_RATE_DETAIL
+        .replace("{amount}", stakeSolText)
+        .replace("{protocol}", NATIVE_STAKE_VALIDATOR_NAME)
+        .replace("{reserve}", String(SOL_FEE_RESERVE));
+      focusedStakingMetrics = [
+        stakeMetric,
+        validatorMetric,
+        { label: "Estimated APY", value: STAKE_RATE_UNAVAILABLE_VALUE, kind: "count", tooltip: STAKE_RATE_UNAVAILABLE_TOOLTIP },
+        startsEarningMetric,
+        unstakeMetric,
+      ];
+      externalLink = { label: "Open Jupiter Staking Page", url: NATIVE_STAKING_EXTERNAL_URL, opensInNewTab: true, ctaLabel: stakeExternalCtaLabel(NATIVE_STAKE_VALIDATOR_NAME) };
+      safetyNotesOverride = [
+        { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
+        { kind: "informational", text: "You choose whether to continue on Jupiter." },
+        { kind: "no_transaction", text: "No transaction is created from this suggestion." },
+      ];
+    } else {
     const apyText = apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 });
     const annualIncomeUsd = stakeValueUsd * (apyPct / 100);
-    const stakeUsdText = `$${Math.round(stakeValueUsd).toLocaleString("en-US")}`;
     protocolSelection = selectedProtocolSelection({
       protocolId: NATIVE_STAKING_EXECUTION_PROTOCOL_ID,
       protocolName: NATIVE_STAKE_VALIDATOR_NAME,
@@ -179,18 +214,19 @@ export function deriveStakingSuggestion(
       .replace("{reserve}", String(SOL_FEE_RESERVE));
     apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
     focusedStakingMetrics = [
-      { label: "Stake", value: `${stakeSolText} SOL`, kind: "count", subValue: stakeUsdText },
-      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: stakeValidatorFeeText(commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })) } : {}) },
+      stakeMetric,
+      validatorMetric,
       { label: "Estimated APY", value: `${apyText}%`, kind: "count" },
       { label: "Estimated yearly rewards", value: `~$${Math.round(annualIncomeUsd).toLocaleString("en-US")}`, kind: "count" },
-      { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." },
-      { label: "Unstake", value: epochAbout ? epochAbout.replace(/^about /, "~") : "Next epoch", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." },
+      startsEarningMetric,
+      unstakeMetric,
     ];
     safetyNotesOverride = [
       { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
       { kind: "informational", text: "You approve the stake in your own wallet." },
     ];
     stakeExecution = { amountLamports: nativeStakeLamports, apyPct };
+    }
   } else if (isJitoSolBetaReadOnlyEnabled()) {
     const betaSelection = selectJitoSolReadOnlyBeta({
       assetSymbol: "SOL",
