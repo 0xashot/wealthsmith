@@ -2538,3 +2538,10 @@ Decisions by Ashot, 2026-12-01.
 - **The title is "Earn Yield on USDC".** "Excess" was removed because it would no longer be true. The card's amount line reads "Estimated for $X eligible USDC".
 - **The review says where the money comes from.** When buffer money is in the deposit, two lines follow the amount and the rate: **From your Safety Buffer** (with a tooltip: "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.") and **Stays in your wallet**. A deposit of only above-buffer USDC shows neither. These three strings are drafted and not yet reviewed by Ashot.
 - **One card for the wallet's USDC.** When the Kamino deposit card shows, the older "Put Stablecoins to Work" review is not listed beside it. It returns whenever the deposit card cannot be shown (no measured rate yet, rates disagree, read too old). The Top Pick is chosen among the cards actually shown; the deposit card is never the Top Pick.
+
+## Staking review: the validator's fee and the button (2026-12-01)
+
+Ashot, 2026-12-01.
+
+- **"5% fee on staking rewards", not "5% commission".** The line under the validator's name says what the validator keeps in plain words. The figure is still read live from the validator's on-chain account; the rate shown is already after it.
+- **The button is plain "Stake".** Naming the amount on it ("Stake 59.9 SOL") was tried and dropped the same day: "let's have just Stake for now". The amount is on the review's "Stake" line.

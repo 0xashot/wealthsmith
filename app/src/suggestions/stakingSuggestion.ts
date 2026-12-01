@@ -33,7 +33,7 @@ import {
   getJitoSolBetaMarketData,
   JITOSOL_BETA_LST_SYMBOL,
 } from "./jitoSolBetaActivation";
-import { SUGGESTION_STAKING_SELECTED_DETAIL } from "../state/approvedCopy";
+import { SUGGESTION_STAKING_SELECTED_DETAIL, stakeValidatorFeeText } from "../state/approvedCopy";
 import { buildMsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingMsolReadOnlyApproval";
 import { buildJupsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingJupsolReadOnlyApproval";
 import { buildBsolReadOnlyReviewCandidateDisplay } from "./solLiquidStakingBsolReadOnlyApproval";
@@ -179,7 +179,7 @@ export function deriveStakingSuggestion(
     apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
     focusedStakingMetrics = [
       { label: "Stake", value: `${stakeSolText} SOL`, kind: "count", subValue: stakeUsdText },
-      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: `${commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })}% commission` } : {}) },
+      { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: stakeValidatorFeeText(commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })) } : {}) },
       { label: "Estimated APY", value: `${apyText}%`, kind: "count" },
       { label: "Estimated yearly rewards", value: `~$${Math.round(annualIncomeUsd).toLocaleString("en-US")}`, kind: "count" },
       { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." },

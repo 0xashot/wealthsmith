@@ -1601,8 +1601,13 @@ export type StakeCopyKind = "stake" | "unstake" | "withdraw";
 const stakeNoun = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake" : kind === "unstake" ? "Unstake" : "Withdrawal");
 const stakeLower = (kind: StakeCopyKind): string => stakeNoun(kind).toLowerCase();
 
-/** The review's primary button. Prepares the transaction and shows its exact terms. */
+/**
+ * The review's primary button. Prepares the transaction and shows its exact terms. Plain "Stake":
+ * naming the amount on it ("Stake 59.9 SOL") was tried and dropped the same day (Ashot, 2026-12-01).
+ */
 export const stakeContinueLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake" : kind === "unstake" ? "Unstake" : "Withdraw");
+/** Under the validator's name on the staking review: what the validator keeps. "Fee on staking rewards", not "commission" (Ashot, 2026-12-01). */
+export const stakeValidatorFeeText = (pctText: string): string => `${pctText}% fee on staking rewards`;
 export const stakeSubpageTitle = (kind: StakeCopyKind): string => `Review ${stakeNoun(kind)}`;
 export const stakeAmountLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You stake" : kind === "unstake" ? "You unstake" : "You withdraw");
 export const stakeVenueLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "With" : kind === "unstake" ? "From" : "To");

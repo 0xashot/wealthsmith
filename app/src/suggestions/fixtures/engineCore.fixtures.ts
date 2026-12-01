@@ -1225,7 +1225,7 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
     const ok =
       labels.join(",") === "Stake,Validator,Estimated APY,Estimated yearly rewards,Starts earning,Unstake" &&
       typeof stake?.subValue === "string" && stake!.subValue!.startsWith("$") &&
-      validator?.value === "Jupiter" && validator?.subValue === "5% commission" &&
+      validator?.value === "Jupiter" && validator?.subValue === "5% fee on staking rewards" &&
       // The epoch's length is the measured one (about 25.7 hours on 2026-11-30), not a written-in "2 days".
       unstake?.value === "~1 day" && unstake?.tooltip === "Unstaking takes until the current epoch ends. There is no unstaking fee." &&
       d?.summary.title === "Stake SOL on Jupiter" && d?.externalLink === undefined &&

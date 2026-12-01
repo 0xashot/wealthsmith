@@ -81,7 +81,7 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       d?.summary.title === "Stake SOL on Jupiter" && labels === "Stake,Validator,Estimated APY,Estimated yearly rewards,Starts earning,Unstake" &&
       d.focusedLayout === true && d.externalLink === undefined && !/Receive|JitoSOL/.test(labels) &&
       // Commission and the epoch's length are the live readings, in words.
-      d.metrics.find((m) => m.label === "Validator")?.subValue === "5% commission" &&
+      d.metrics.find((m) => m.label === "Validator")?.subValue === "5% fee on staking rewards" &&
       d.metrics.find((m) => m.label === "Unstake")?.value === "~1 day" &&
       d.metrics.find((m) => m.label === "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 1 day." &&
       // The review names no other protocol: no "Other protocols" section, no link out (Ashot, 2026-12-01).
@@ -133,7 +133,7 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     const nativeBranch = card.slice(card.indexOf("if (nativeStakeLamports != null) {"), card.indexOf("} else if (isJitoSolBetaReadOnlyEnabled())"));
     return other?.stakeExecution?.apyPct === 5.37 && /\(5\.37% APY\)$/.test(other.apyIncomeChip ?? "") &&
       (other.descriptionOverride ?? "").includes("an estimated 5.37% APY") &&
-      metric(other, "Validator")?.subValue === "7.5% commission" && metric(other, "Unstake")?.value === "~2 days" &&
+      metric(other, "Validator")?.subValue === "7.5% fee on staking rewards" && metric(other, "Unstake")?.value === "~2 days" &&
       metric(other, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 2 days." &&
       none === null && unsupplied === null && heldNoApy === null && heldAbsurd === null && heldZero === null && heldElsewhere === null &&
       fromHeld?.stakeExecution?.apyPct === 5.11 && both?.stakeExecution?.apyPct === 4.82 &&

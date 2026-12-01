@@ -258,7 +258,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // Without figures the sentence says the same and guesses nothing.
       !/\d/.test(stakeFailureCopy("stake", "insufficient_sol").desc) &&
       stakeFailureCopy("stake", "declined").title === "Stake Canceled" && stakeFailureCopy("withdraw", "expired").title === "Your Withdrawal Timed Out" &&
-      kinds.map(stakeContinueLabel).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
+      kinds.map((k) => stakeContinueLabel(k)).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
       kinds.map(stakeCompleteTitle).join() === "Stake Complete,Unstake Started,Withdrawal Complete" &&
       stakeCompleteNote("stake", "Jupiter", "about 35 hours") === "Your SOL is staked with Jupiter’s validator. It starts earning in about 35 hours." &&
       stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw when the current epoch ends." &&
