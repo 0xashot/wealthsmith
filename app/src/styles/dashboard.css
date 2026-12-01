@@ -668,6 +668,13 @@ td.vetting-scores-table__date {
 .stake-drawer__dot {
   font-weight: 700;
 }
+/* The chip and, to its right, the stake's More button — centred beside the two lines. */
+.stake-drawer__side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+}
 .stake-drawer__status {
   flex: none;
   white-space: nowrap;

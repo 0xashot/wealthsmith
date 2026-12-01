@@ -13,11 +13,11 @@ import {
   STAKE_FLOW_INITIAL, epochEndsInText, formatSolAmount, reduceStakeFlow, resolveStakePlan, sameShownTerms, stakeEventForTransition, stakeOffersRetry, stakeOffersReview,
   stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
 } from "../stakeExecution/stakeFlow";
-import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
+import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAccountReviews, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
 import { createConfirmationChecker } from "../../server/swapExecution/confirmationStatus";
 import { fetchConfirmationState } from "../swapExecution/confirmationPolling";
-import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
+import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListMoreLabel, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
 import { stakeAccountStatus, stakeAccountsDetail } from "../stakeExecution/stakeAccountsDetail";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
@@ -554,6 +554,27 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       stakeAccountsDetail(row([{ ...A, action: "unstake", state: "active" }], "lst")) === null && stakeAccountsDetail(row(undefined)) === null &&
       stakeAccountsDetail(row([])) === null && stakeAccountsDetail(row([{ address: "not an address", lamports: "5", action: "none" }])) === null;
 
+    // EACH STAKE'S MORE BUTTON: the row's rule, for one stake. Unstake while it is staked (active or activating), Withdraw
+    // once it has cooled down, nothing while it is cooling — and no in-app action at all with another validator.
+    const perStake = stakeAccountReviews(row([
+      { ...A, action: "unstake", state: "active" }, { ...B, action: "unstake", state: "activating" },
+      { ...C, action: "none", cooling: true, state: "deactivating" }, { ...D, action: "withdraw", state: "inactive" },
+    ]), { epochSeconds: 92_700 });
+    const one = (address: string) => perStake?.get(address) ?? null;
+    const actions =
+      perStake?.size === 4 &&
+      one(A.address)?.kind === "unstake" && one(A.address)?.accounts?.length === 1 && one(A.address)?.accounts?.[0].address === A.address && one(A.address)?.accounts?.[0].lamports === A.lamports &&
+      one(B.address)?.kind === "unstake" && one(B.address)?.accounts?.[0].address === B.address &&
+      one(C.address) === null && perStake?.has(C.address) === true &&
+      one(D.address)?.kind === "withdraw" && one(D.address)?.accounts?.length === 1 && one(D.address)?.accounts?.[0].address === D.address &&
+      // Each review has its own id, so two stakes' reviews are never confused.
+      new Set([one(A.address)?.id, one(B.address)?.id, one(D.address)?.id]).size === 3 &&
+      /estimated at about 1 day\.$/.test(one(A.address)?.description ?? "") &&
+      stakeAccountReviews(row([{ ...A, action: "unstake", state: "active" }], "stake", "Vote111111111111111111111111111111111111111")) === null &&
+      stakeAccountReviews(row([{ ...A, action: "unstake", state: "active" }], "lst")) === null && stakeAccountReviews(row(undefined)) === null &&
+      stakeListMoreLabel("5.6118", "SOL", A.address) === `More actions for the 5.6118 SOL stake ${stakeAccountShort(A.address)}` &&
+      stakeListActionLabel("Unstake", "5.6118", "SOL", A.address) === `Unstake the 5.6118 SOL stake ${stakeAccountShort(A.address)}`;
+
     const copy =
       stakeListStatusLabel("activating") === "Activating" && stakeListStatusLabel("active") === "Active" && stakeListStatusLabel("unstaking") === STAKE_COOLING_LABEL &&
       stakeListStatusLabel("ready") === "Ready to withdraw" && stakeListStatusLabel("inactive") === "Not staked" && stakeListStatusLabel("unknown") === null &&
@@ -575,10 +596,18 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       /if \(e\.target !== e\.currentTarget\) return;/.test(card) && /const tappable = detail == null && isMobile && !!manageUrl;/.test(card) &&
       // ONE component decides which rows open and what the list says; it holds the row's id, so a re-read shows new facts.
       /rowDetail=\{\(p\) => \(stakeAccountsDetail\(p\) \? \{/.test(staked) && /positions\.find\(\(p\) => p\.id === stakeListId\)/.test(staked) &&
-      /<StakeAccountsDrawer position=\{stakeListPosition\} stakes=\{stakeList\} endsIn=\{readyIn\} within=\{within\} onClose=\{closeStakeList\} \/>/.test(staked) &&
+      /<StakeAccountsDrawer\s+position=\{stakeListPosition\} stakes=\{stakeList\} endsIn=\{readyIn\} within=\{within\} onClose=\{closeStakeList\}/.test(staked) &&
       /stakeListTriggerRef\.current\?\.focus\(\);/.test(staked) &&
-      // The drawer only shows: no button but Close, no link, no wallet, no flow.
-      (drawer.match(/<button/g) ?? []).length === 1 && !/<a\s|href=|onClick=\{(?!onClose)/.test(drawer) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|fetch\(/.test(drawer) &&
+      // The drawer decides and does nothing itself: its own button is Close; no link, no wallet, no flow. What a stake's
+      // More button offers comes from the host, and the host opens the review.
+      (drawer.match(/<button/g) ?? []).length === 1 && !/<a\s|href=|onClick=\{(?!onClose)/.test(drawer) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|stakeAccountReviews|fetch\(/.test(drawer) &&
+      /const actions = stakeActions\?\.\(s\) \?\? null;/.test(drawer) && /\{actions && \(\s*<RowActionsMenu/.test(drawer) && /disabled=\{actions\.length === 0\}/.test(drawer) &&
+      /const stakeListReviews = stakeListPosition \? stakeAccountReviews\(stakeListPosition, \{ epochSeconds: epochSecondsNow \}\) : null;/.test(staked) &&
+      // One layer at a time: the list steps aside for the review and comes back when it closes.
+      /stakeListToReopenRef\.current = stakeListPosition\.id; setStakeListId\(null\); setStakeReview\(review\);/.test(staked) &&
+      /if \(stakeListToReopenRef\.current != null\) \{ setStakeListId\(stakeListToReopenRef\.current\); stakeListToReopenRef\.current = null; \}/.test(staked) &&
+      // The Total card is whole SOL, cut and never rounded up.
+      /\{wholeSolAmount\(totalLamports\) \?\? "—"\} \{position\.symbol\}/.test(drawer) && /const whole = BigInt\(lamports\) \/ 1_000_000_000n;/.test(drawer) &&
       /role="dialog"/.test(drawer) && /if \(e\.key === "Escape"\) onClose\(\);/.test(drawer) && /closeRef\.current\?\.focus\(\);/.test(drawer) &&
       // Ashot's review, 2026-12-01: three cards, no heading, and the time is a tooltip on the chip (hover or focus) — never a line of its own.
       (drawer.match(/className="stake-drawer__card"/g) ?? []).length === 3 && !/<h3/.test(drawer) &&
@@ -590,7 +619,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
     const shown = (p: typeof all) => (p ? (stakeAccountsDetail(p.staked.find((x) => x.id === p.openStakeList) as WalletPosition) ?? []).map((s) => s.status).sort().join(",") : "");
     const gallery = shown(all) === "activating,active,ready,unstaking" && shown(fresh) === "activating" &&
       /initialStakeListId=\{stakeState\.portfolio\.openStakeList \?\? null\}/.test(src("pages/SwapWalkthroughPage.tsx"));
-    return statuses && model && copy && wiring && gallery;
+    return statuses && model && actions && copy && wiring && gallery;
   })(), "stake list");
 
   return checks;

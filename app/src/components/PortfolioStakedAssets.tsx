@@ -15,11 +15,12 @@ import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import StakeAccountsDrawer from "./StakeAccountsDrawer";
 import { stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
-import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListOpenLabel } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListOpenLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -70,8 +71,17 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   };
   const stakeListPosition = stakeListId != null ? positions.find((p) => p.id === stakeListId) ?? null : null;
   const stakeList = stakeListPosition ? stakeAccountsDetail(stakeListPosition) : null;
+  // What each stake in the open list offers: the same reviews as the row's, for that ONE stake. null for a
+  // row the app cannot act on (another validator) — its stakes get no More button.
+  const stakeListReviews = stakeListPosition ? stakeAccountReviews(stakeListPosition, { epochSeconds: epochSecondsNow }) : null;
+  /**
+   * A review opened from the stake list: the list steps aside while the review is on screen (one layer at
+   * a time) and comes back when the review closes — by then showing what the wallet re-read finds.
+   */
+  const stakeListToReopenRef = useRef<string | null>(null);
   const closeStakeReview = () => {
     setStakeReview(null);
+    if (stakeListToReopenRef.current != null) { setStakeListId(stakeListToReopenRef.current); stakeListToReopenRef.current = null; }
     if (stakeSentRef.current) { stakeSentRef.current = false; onClosedAfterSend?.(); }
   };
   return (
@@ -108,7 +118,16 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         } : null)}
       />
       {stakeListPosition && stakeList && (
-        <StakeAccountsDrawer position={stakeListPosition} stakes={stakeList} endsIn={readyIn} within={within} onClose={closeStakeList} />
+        <StakeAccountsDrawer
+          position={stakeListPosition} stakes={stakeList} endsIn={readyIn} within={within} onClose={closeStakeList}
+          // The list steps aside for the review and returns when it closes (see stakeListToReopenRef).
+          {...(stakeListReviews ? { stakeActions: (s) => {
+            const review = stakeListReviews.get(s.address) ?? null;
+            if (!review) return [];
+            const label = stakeContinueLabel(review.kind);
+            return [{ label, accessibleName: stakeListActionLabel(label, formatSolAmount(s.lamports) ?? "", stakeListPosition.symbol, s.address), onClick: () => { stakeSentRef.current = false; stakeListToReopenRef.current = stakeListPosition.id; setStakeListId(null); setStakeReview(review); } }];
+          } } : {})}
+        />
       )}
       {stakeReview && (
         <StakeReviewModal

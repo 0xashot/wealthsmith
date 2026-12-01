@@ -8,13 +8,19 @@
  * The same drawer as the Trust → Vetting detail (its shell, header and close button are that drawer's
  * classes), so the two read as one pattern.
  *
- * READ-ONLY. It states what the wallet read found; it offers no action — Unstake and Withdraw stay in
- * the row's More menu. Closes on backdrop click, Escape, or the close button; focus lands on the close
- * button on open, and the host restores focus to the row that opened it.
+ * EACH STAKE HAS THE ROW'S MORE BUTTON (Ashot, 2026-12-01), to the right of its chip: what can be done
+ * with THAT stake — Unstake, or Withdraw. A stake with nothing to do right now (unstaking) has it
+ * disabled, as on the row; stake with a validator the app cannot act on has none. The drawer itself
+ * decides and does nothing: the host says what each stake offers, and an item opens the same review as
+ * the row's (the host closes the drawer for it and reopens it afterwards).
+ *
+ * Closes on backdrop click, Escape, or the close button; focus lands on the close button on open, and
+ * the host restores focus to the row that opened it.
  */
 import { useEffect, useRef } from "react";
 import AssetIdentity from "./AssetIdentity";
 import ButtonIcon from "./ButtonIcon";
+import RowActionsMenu from "./RowActionsMenu";
 import { useScrollLock } from "./useScrollLock";
 import { usd0 } from "./deployTable";
 import { formatFeeUsd } from "./swapExecution/swapConfirmPresentation";
@@ -25,8 +31,19 @@ import type { WalletPosition } from "../wallet/walletPosition";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import {
   STAKE_LIST_APY_LABEL, STAKE_LIST_CLOSE_LABEL, STAKE_LIST_TITLE, STAKE_LIST_TOTAL_LABEL, STAKE_LIST_VALUE_LABEL,
-  stakeAccountShort, stakeListStatusDetail, stakeListStatusLabel,
+  stakeAccountShort, stakeListMoreLabel, stakeListStatusDetail, stakeListStatusLabel,
 } from "../state/approvedCopy";
+
+/**
+ * The Total card: WHOLE SOL — "42" (Ashot, 2026-12-01). Cut, never rounded up, so it is never more than
+ * is really there; each stake below keeps its exact amount. Under 1 SOL the exact amount is kept, so the
+ * card never reads "0".
+ */
+function wholeSolAmount(lamports: string): string | null {
+  if (!/^[0-9]+$/.test(lamports)) return null;
+  const whole = BigInt(lamports) / 1_000_000_000n;
+  return whole > 0n ? whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") : formatSolAmount(lamports);
+}
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import closeUrl from "../../../assets/icons/ui/close.svg";
 
@@ -48,10 +65,16 @@ interface Props {
   endsIn: string | null;
   /** One epoch's length ("~1 day") — used when the time left is not known; null when neither is. */
   within: string | null;
+  /**
+   * What ONE stake's More button offers, by its address: the items (each opens a review — nothing acts by
+   * itself), an empty list when nothing can be done with it right now (the button is shown disabled), or
+   * null for no button. Left out, no stake has a More button.
+   */
+  stakeActions?: (stake: StakeAccountDetailRow) => Array<{ label: string; accessibleName: string; onClick: () => void }> | null;
   onClose: () => void;
 }
 
-export default function StakeAccountsDrawer({ position, stakes, endsIn, within, onClose }: Props) {
+export default function StakeAccountsDrawer({ position, stakes, endsIn, within, stakeActions, onClose }: Props) {
   useScrollLock();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -90,7 +113,7 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
         <dl className="stake-drawer__cards">
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_TOTAL_LABEL}</dt>
-            <dd className="stake-drawer__card-value">{formatSolAmount(totalLamports) ?? "—"} {position.symbol}</dd>
+            <dd className="stake-drawer__card-value">{wholeSolAmount(totalLamports) ?? "—"} {position.symbol}</dd>
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_VALUE_LABEL}</dt>
@@ -109,6 +132,7 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
               const label = stakeListStatusLabel(s.status);
               const detail = stakeListStatusDetail(s.status, endsIn, within);
               const usd = formatFeeUsd(lamportsToUsd(s.lamports, solPriceUsd));
+              const actions = stakeActions?.(s) ?? null;
               return (
                 <li key={s.address} className="stake-drawer__stake">
                   <div className="stake-drawer__text">
@@ -122,11 +146,21 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
                   </div>
                   {/* The chip, centred beside the two lines. A stake on its way says WHEN in a tooltip on the
                       chip (hover or keyboard focus) — "Active in ~16 hours" — never as a line of its own. */}
-                  {label && (detail ? (
-                    <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{label}</span>
-                  ) : (
-                    <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>
-                  ))}
+                  <span className="stake-drawer__side">
+                    {label && (detail ? (
+                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{label}</span>
+                    ) : (
+                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>
+                    ))}
+                    {/* The row's More button, for this one stake. Disabled when it offers nothing right now. */}
+                    {actions && (
+                      <RowActionsMenu
+                        label={stakeListMoreLabel(formatSolAmount(s.lamports) ?? "", position.symbol, s.address)}
+                        items={actions.map((a) => ({ kind: "button" as const, label: a.label, accessibleName: a.accessibleName, onClick: a.onClick }))}
+                        disabled={actions.length === 0}
+                      />
+                    )}
+                  </span>
                 </li>
               );
             })}

@@ -84,6 +84,30 @@ export function buildStakeWithdrawReview(opts: { id: string; accounts: readonly 
 export interface RailStakeAction { id: string; amountLamports: string; apyText: string | null; generatedAt: string }
 
 /**
+ * The in-app action ONE stake offers now — for the More button beside each stake in the Portfolio's stake
+ * list. The same rule as the row's: only native stake with THE APPROVED VALIDATOR has in-app actions.
+ *   null             — no in-app action exists for this row at all (another validator, not native stake,
+ *                      no per-account detail): its stakes get no More button.
+ *   address → review — the review that stake's action opens (Unstake, or Withdraw), for that stake alone.
+ *   address → null   — nothing can be done with that stake right now (cooling down, locked…): its More
+ *                      button is shown disabled.
+ */
+export function stakeAccountReviews(position: WalletPosition, live: { epochSeconds?: number | null } = {}): Map<string, StakeReviewModelData | null> | null {
+  if (position.type !== "stake" || position.stake?.voteAccount !== NATIVE_STAKE_VOTE_ACCOUNT) return null;
+  const accounts = position.stake.accounts ?? [];
+  if (accounts.length === 0) return null;
+  const solPriceUsd = typeof position.priceUsd === "number" && position.priceUsd > 0 ? position.priceUsd : null;
+  return new Map(accounts.map((a) => {
+    const one = [{ address: a.address, lamports: a.lamports }];
+    const review =
+      a.action === "unstake" ? buildUnstakeReview({ id: `unstake:${position.id}:${a.address}`, accounts: one, solPriceUsd, epochSeconds: live.epochSeconds ?? null })
+      : a.action === "withdraw" ? buildStakeWithdrawReview({ id: `withdraw:${position.id}:${a.address}`, accounts: one, solPriceUsd })
+      : null;
+    return [a.address, review] as const;
+  }));
+}
+
+/**
  * The in-app actions a Portfolio row offers: the reviews for Unstake and for Withdraw, each present
  * only when the row is native stake with THE APPROVED VALIDATOR and holds an account that can take
  * that action now. Stake with any other validator keeps its Manage link and nothing else — the

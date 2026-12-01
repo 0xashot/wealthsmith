@@ -2630,7 +2630,8 @@ Asked for by Ashot after his first real stake: the row could not say that newly 
   - **Not staked** (grey) — not staked and not withdrawable by this wallet now.
   - No chip when the wallet read did not establish the status. Nothing is guessed.
 - **The time** is the time left in the current epoch. When that is not known: "Active within ~1 day" (one epoch's length); when neither is known: "Active when the current epoch ends" — no number.
-- **The drawer only shows.** Unstake and Withdraw stay in the row's More menu.
+- **Each stake has the row's More button** (Ashot, 2026-12-01), to the right of its chip: **Unstake** for a stake that is active or activating, **Withdraw** for one that is ready. While a stake is unstaking the button is shown disabled, as on the row. Stake with a validator the app cannot act on has no More button. An item opens the review for that one stake; the list closes for it and reopens when the review closes.
+- **Total is whole SOL** — "42 SOL" (cut, never rounded up; under 1 SOL the exact amount). Each stake keeps its exact amount.
 - **Top of the drawer:** three cards — Total, Value, APY — the row's own figures. The list has no heading.
 - **The time is a tooltip, not a line** (Ashot's review, 2026-12-01): it shows on hover, and on keyboard focus of the chip.
 - Copy drafted, not yet reviewed by Ashot.

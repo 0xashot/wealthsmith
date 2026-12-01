@@ -1755,6 +1755,10 @@ export const STAKE_LIST_TOTAL_LABEL = "Total";
 export const STAKE_LIST_VALUE_LABEL = "Value";
 export const STAKE_LIST_APY_LABEL = "APY";
 export const STAKE_LIST_CLOSE_LABEL = "Close stakes";
+/** The More button beside one stake: "More actions for the 5.6118 SOL stake 2Qx9…emEK". */
+export const stakeListMoreLabel = (amount: string, symbol: string, address: string): string => `More actions for the ${amount} ${symbol} stake ${stakeAccountShort(address)}`;
+/** One of its items, named for assistive technology: "Unstake the 5.6118 SOL stake 2Qx9…emEK". */
+export const stakeListActionLabel = (action: string, amount: string, symbol: string, address: string): string => `${action} the ${amount} ${symbol} stake ${stakeAccountShort(address)}`;
 /** The row's accessible name as something that opens: "View stakes for SOL (Jupiter)". */
 export const stakeListOpenLabel = (asset: string, protocol?: string): string => `View stakes for ${asset}${protocol ? ` (${protocol})` : ""}`;
 export type StakeListStatusKey = "activating" | "active" | "unstaking" | "ready" | "inactive" | "unknown";
