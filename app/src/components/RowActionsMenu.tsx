@@ -1,0 +1,145 @@
+/**
+ * RowActionsMenu — a table row's "More" button and the menu of what can be done with that row.
+ *
+ * A Portfolio table shows what the wallet holds; acting on a row is not its primary purpose, so a row
+ * carries no buttons of its own — one More button opens its available actions (Ashot, 2026-12-01).
+ * It is the SAME button and popover as Smith AI's More menu (`.onboarding-undo.onboarding-more__btn`,
+ * `.onboarding-menu`, `.onboarding-menu__item`), without the icons on the left of each item.
+ *
+ * The popover is placed against the VIEWPORT (position: fixed): the table scrolls inside its own
+ * container, which would clip a popover anchored to the cell. It opens below the button, or above it
+ * when there is no room below, and closes on Escape, on a press outside, and when anything scrolls or
+ * the window resizes (its position would no longer be true).
+ *
+ * An item is either an in-app action (a button that opens a review — nothing is navigated to) or a
+ * hand-off to a protocol's own page (a link that opens in a new tab; never a transaction).
+ */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import ButtonIcon from "./ButtonIcon";
+import moreUrl from "../../../assets/icons/ui/more.svg";
+import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
+
+export type RowMenuItem =
+  | { kind: "button"; label: string; accessibleName?: string; onClick: () => void }
+  | { kind: "external-link"; label: string; href: string; accessibleName: string; onOpen?: () => void };
+
+interface Props {
+  /** The More button's accessible name, naming the row: "More actions for SOL (Jupiter)". */
+  label: string;
+  items: RowMenuItem[];
+}
+
+const GAP_PX = 8;
+/** One item's height plus the popover's padding — only to decide between opening below and above. */
+const estimatedHeight = (count: number) => count * 44 + 24;
+
+export default function RowActionsMenu({ label, items }: Props) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  };
+
+  // Where the popover goes: under the button, its right edge on the button's right edge.
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current) { setPlace(null); return; }
+    const r = buttonRef.current.getBoundingClientRect();
+    const right = Math.max(GAP_PX, window.innerWidth - r.right);
+    const need = estimatedHeight(items.length) + GAP_PX;
+    const roomBelow = window.innerHeight - r.bottom;
+    setPlace(roomBelow >= need || r.top < need ? { top: r.bottom + GAP_PX, right } : { bottom: window.innerHeight - r.top + GAP_PX, right });
+  }, [open, items.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node) && !buttonRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onMoved = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("scroll", onMoved, true);
+    window.addEventListener("resize", onMoved);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("scroll", onMoved, true);
+      window.removeEventListener("resize", onMoved);
+    };
+  }, [open]);
+
+  // Keyboard: the first item takes focus when the menu opens (without scrolling anything).
+  useEffect(() => {
+    if (open && place) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [open, place]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const all = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    if (all.length === 0) return;
+    e.preventDefault();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus({ preventScroll: true });
+  };
+
+  return (
+    <span
+      className="onboarding-more portfolio-table__more"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(true); }
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        className="onboarding-undo onboarding-more__btn"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); setOpen((was) => !was); }}
+      >
+        <ButtonIcon src={moreUrl} size={18} />
+      </button>
+      {open && place && (
+        <div
+          ref={menuRef}
+          className="onboarding-menu portfolio-table__menu"
+          role="menu"
+          style={{ position: "fixed", top: place.top ?? "auto", bottom: place.bottom ?? "auto", right: place.right, left: "auto" }}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={onMenuKeyDown}
+        >
+          {items.map((item) => item.kind === "external-link" ? (
+            <a
+              key={item.label}
+              role="menuitem"
+              className="onboarding-menu__item portfolio-table__menu-link"
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={item.accessibleName}
+              onClick={() => { item.onOpen?.(); setOpen(false); }}
+            >
+              <span>{item.label}</span>
+              {/* On the RIGHT: it says the item leaves the app. No item has an icon on its left. */}
+              <ButtonIcon src={externalLinkUrl} size={16} />
+            </a>
+          ) : (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className="onboarding-menu__item"
+              {...(item.accessibleName ? { "aria-label": item.accessibleName } : {})}
+              onClick={() => { setOpen(false); item.onClick(); }}
+            >
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}

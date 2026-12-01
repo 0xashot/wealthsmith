@@ -2893,21 +2893,27 @@ td.vetting-scores-table__date {
   cursor: not-allowed;
 }
 
-/* The info icon on the left of a row button ("Unstaking"): close to its button, centred on it. */
-.portfolio-table__action-info {
+/* A row's last cell: an optional state chip, then the row's More button — one line, flush right. */
+.portfolio-table__row-actions {
   display: inline-flex;
-  vertical-align: middle;
-  margin-inline-end: var(--spacing-inline-gap-xs);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-inline-gap-sm);
 }
-/* …and the button it sits beside is centred on the same line, so the two share a middle. */
-.portfolio-table__action-info + .portfolio-table__manage--action {
-  vertical-align: middle;
+/* The chip ("Unstaking • ~14 hours"): the Badge in its amber tone, on one line. */
+.portfolio-table__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-xs);
+  white-space: nowrap;
 }
-/* An in-app row action (Unstake / Withdraw): the same secondary button, with room between it and a
-   button that FOLLOWS it. The last button in the cell has no trailing space, so its right edge lines
-   up with the Manage buttons of the rows above and below. It is a button, not a link. */
-.portfolio-table__manage--action:not(:last-child) {
-  margin-inline-end: var(--spacing-inline-gap-sm);
+.portfolio-table__status-dot {
+  font-weight: 700;
+}
+/* The More menu's hand-off item is a link: it looks like every other item, with its icon at the far right. */
+.portfolio-table__menu-link {
+  text-decoration: none;
+  justify-content: space-between;
 }
 
 .portfolio-table__summary {

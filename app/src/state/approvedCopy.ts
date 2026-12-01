@@ -1735,6 +1735,9 @@ export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): s
 export const STAKE_COOLING_LABEL = "Unstaking";
 export const stakeCoolingInfo = (readyIn: string | null, within: string | null): string =>
   readyIn ? `Estimated ready in ${readyIn}` : within ? `Estimated ready within ${within}` : "Ready when the current epoch ends";
+/** What follows the dot on the row's chip: "Unstaking • ~14 hours". Unknown time left → "up to ~1 day"; neither → no detail. */
+export const stakeCoolingChipDetail = (readyIn: string | null, within: string | null): string | null =>
+  readyIn ?? (within ? `up to ${within}` : null);
 export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
 export const STAKE_SELECT_LEGEND = "Stake to unstake";
 /** One transaction holds at most this many; the rest can be unstaked right after. */

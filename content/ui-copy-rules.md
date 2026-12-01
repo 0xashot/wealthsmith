@@ -2592,3 +2592,14 @@ Ashot, 2026-12-01: "For cooling down, remove the manage button, let's show disab
 - **The info icon** sits on the button's left and opens on hover, focus or tap: **"Estimated ready in ~14 hours"**. The time is what is left of the current epoch, from our server. If the server has not sent it: "Estimated ready within ~1 day" (one epoch's length). With neither: "Ready when the current epoch ends". Never a written-in duration.
 - A row can show it beside Unstake or Withdraw when different stake accounts are in different states.
 - Stake with any other validator is unchanged.
+
+## Portfolio tables: no row buttons — a More menu and a state chip (2026-12-01)
+
+Ashot, 2026-12-01: "this is just a table showing my portfolio, and it's not a primary action… Let's remove buttons at all." This replaces the row buttons and the disabled "Unstaking" button with its info icon, both from earlier the same day.
+
+- **One More button per row** (the ⋮ button and popover Smith AI uses, without icons on the left of the items). It opens what is available for that row.
+- **Items:** **Unstake** and **Withdraw** when the row has stake they can act on; **Manage** only when nothing else is available. Manage opens the protocol's own page in a new tab and keeps the open-in-new icon at the item's right.
+- **A row with nothing to offer** (no in-app action and no page to manage it on) has no More button.
+- **Stake that is cooling down** shows an amber chip to the left of the More button: **"Unstaking • ~14 hours"** (bold dot). The time is what is left of the current epoch. If the server has not sent it: "Unstaking • up to ~1 day". With no timing at all: "Unstaking".
+- Applies to the Staked Assets and Yield Strategies tables, for a real wallet and in Demo Mode.
+- **Phones:** unchanged for now. The last column is hidden there and tapping a row opens the protocol's page.

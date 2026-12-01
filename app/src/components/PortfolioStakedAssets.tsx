@@ -14,7 +14,7 @@ import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stake
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingInfo } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -45,7 +45,10 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   // How long until the current epoch ends — when stake that is cooling down should be ready to withdraw.
   const epochEndsInNow = epochEndsInSeconds !== undefined ? epochEndsInSeconds : live.epochEndsInSeconds ?? null;
   const approx = (text: string | null): string | null => (text ? text.replace(/^about /, "~") : null);
-  const coolingInfo = stakeCoolingInfo(approx(epochEndsInText(epochEndsInNow)), approx(epochLengthText(epochSecondsNow)));
+  const readyIn = approx(epochEndsInText(epochEndsInNow));
+  const within = approx(epochLengthText(epochSecondsNow));
+  const coolingInfo = stakeCoolingInfo(readyIn, within);
+  const coolingDetail = stakeCoolingChipDetail(readyIn, within);
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
   const stakeSentRef = useRef(false);
   const closeStakeReview = () => {
@@ -69,17 +72,15 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
           const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
-          const actions: Array<{ label: string; accessibleName: string; onClick?: () => void; disabled?: boolean; info?: string }> =
-            [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
-              label: stakeContinueLabel(review.kind),
-              accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
-              onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
-            }] : []));
-          // Stake that is cooling down: nothing to press yet. A disabled "Unstaking" button says what is
-          // happening, and the info icon on its left says when it should be ready (Ashot, 2026-12-01).
-          if (reviews.cooling) actions.push({ label: STAKE_COOLING_LABEL, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}`, disabled: true, info: coolingInfo });
-          return actions;
+          return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
+            label: stakeContinueLabel(review.kind),
+            accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
+            onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
+          }] : []));
         }}
+        // Stake that is cooling down: nothing to do yet. An amber chip to the left of the More button says
+        // what is happening and how long is left — "Unstaking • ~14 hours" (Ashot, 2026-12-01).
+        rowStatus={(p) => (stakeRowReviews(p).cooling ? { label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` } : null)}
       />
       {stakeReview && (
         <StakeReviewModal

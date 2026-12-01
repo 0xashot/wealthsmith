@@ -15,7 +15,7 @@ import {
 } from "../stakeExecution/stakeFlow";
 import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
-import { STAKE_COOLING_LABEL, stakeCoolingInfo } from "../../state/approvedCopy";
+import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo } from "../../state/approvedCopy";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
@@ -382,6 +382,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
     const kaminoRow = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }], "protocol"));
     const src = (f: string) => readFileSync(join(root, f), "utf8");
     const card = src("components/EarningAssetsCard.tsx"), portfolio = src("components/RealWalletPortfolio.tsx"), staked = src("components/PortfolioStakedAssets.tsx");
+    const menu = src("components/RowActionsMenu.tsx");
     const gallery = src("pages/SwapWalkthroughPage.tsx");
     return perAccount &&
       // Exactly the accounts that can take each action; the rest are left alone.
@@ -393,9 +394,17 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       otherValidator.unstake === null && otherValidator.withdraw === null && noDetail.unstake === null && noDetail.withdraw === null &&
       kaminoRow.unstake === null && kaminoRow.withdraw === null &&
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
-      /<button type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label=\{action\.accessibleName\} disabled=\{action\.disabled === true\}/.test(card) &&
-      // COOLING DOWN (Ashot, 2026-12-01): stake that was unstaked and has not finished cooling shows a DISABLED
-      // "Unstaking" button with an info icon on its left — and, like any row with an in-app entry, no Manage link.
+      // NO BUTTONS IN THE ROW (Ashot, 2026-12-01): one More button opens the row's menu — its in-app actions, or
+      // "Manage" (a link out) only when there is nothing else. The menu is Smith AI's, placed against the viewport.
+      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick \}\)\)\s*: manageUrl\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
+      /\{menuItems\.length > 0 && <RowActionsMenu label=/.test(card) && !/ManageHandoff|portfolio-table__manage/.test(card) &&
+      /className="onboarding-undo onboarding-more__btn"/.test(menu) && /className="onboarding-menu portfolio-table__menu"/.test(menu) && /role="menuitem"/.test(menu) &&
+      /style=\{\{ position: "fixed"/.test(menu) && /target="_blank"\s+rel="noopener noreferrer"/.test(menu) &&
+      // COOLING DOWN: stake that was unstaked and has not finished cooling shows an AMBER chip to the left of the
+      // More button — "Unstaking • ~14 hours" — and nothing to press for it.
+      /<span className="badge badge--warning portfolio-table__status"/.test(card) && card.indexOf("portfolio-table__status\"") < card.indexOf("<RowActionsMenu label=") &&
+      /rowStatus=\{\(p\) => \(stakeRowReviews\(p\)\.cooling \? \{ label: STAKE_COOLING_LABEL, detail: coolingDetail,/.test(staked) &&
+      stakeCoolingChipDetail("~14 hours", "~1 day") === "~14 hours" && stakeCoolingChipDetail(null, "~1 day") === "up to ~1 day" && stakeCoolingChipDetail(null, null) === null &&
       cooling.cooling === true && onlyStaked.cooling === false && otherValidator.cooling === false && noDetail.cooling === false &&
       stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "none", cooling: true }])).cooling === false &&
       coolingOf({}) === false && coolingOf({ lifecycleState: "deactivating" }) === true && coolingOf({ lifecycleState: "inactive" }) === false &&
@@ -405,9 +414,6 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // The tooltip: the time LEFT in the current epoch when the server sent it; else one epoch's length; else no time at all.
       stakeCoolingInfo("~14 hours", "~1 day") === "Estimated ready in ~14 hours" && stakeCoolingInfo(null, "~1 day") === "Estimated ready within ~1 day" &&
       stakeCoolingInfo(null, null) === "Ready when the current epoch ends" &&
-      /if \(reviews\.cooling\) actions\.push\(\{ label: STAKE_COOLING_LABEL, accessibleName: `\$\{STAKE_COOLING_LABEL\}\. \$\{coolingInfo\}`, disabled: true, info: coolingInfo \}\);/.test(staked) &&
-      /<InfoPopover label=\{`\$\{action\.label\} — more info`\} strategy="fixed">\{action\.info\}<\/InfoPopover>/.test(card) &&
-      /\{manageUrl && inAppActions\.length === 0 && \(/.test(card) &&
       // The row reviews are given how long an epoch lasts now — the live figure, unless a review surface supplies its own —
       // so the Unstake description can estimate the unstaking period; with no figure it names no time.
       /const reviews = stakeRowReviews\(p, \{ epochSeconds: epochSecondsNow \}\);/.test(staked) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(staked) &&

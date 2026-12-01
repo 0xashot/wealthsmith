@@ -2,24 +2,27 @@
  * EarningAssetsCard — shared card for the earning categories of the Asset
  * Deployment Overview (Staked Assets / Yield Strategies): heading, the summed
  * sourced USD total of the category, a caption, and a 6-column table
- * (Asset / Amount / Value / APY / Est. Earnings / Manage).
+ * (Asset / Amount / Value / APY / Est. Earnings / Actions).
  *
  * Honest values only: the total sums SOURCED position values; APY renders only
  * when sourced (LST stake-pool math, on-chain epoch rewards, protocol SDK); Est.
  * Earnings is pure arithmetic on those two sourced inputs (valueUsd × APY, per
  * year) and shows "—" when either is missing — never an invented figure. Asset
- * names link to the token's Solscan page when a mint is known; Manage is the
- * review-only external handoff (ManageHandoff): a plain new-tab link to the
- * position's sourced destination or the approved protocol app page — no URL, no
- * button (never invented).
+ * names link to the token's Solscan page when a mint is known.
+ *
+ * A row has NO buttons of its own (Ashot, 2026-12-01): the table shows what is
+ * held, and acting on a row is not its main purpose. One More button opens the
+ * row's menu — its in-app actions (Unstake / Withdraw), or "Manage" when there
+ * is nothing else: a plain new-tab link to the position's sourced destination
+ * or the approved protocol app page (never invented; no URL and no action, no
+ * More button). A row's state ("Unstaking • ~14 hours") is a chip beside it.
  */
-import { Fragment, useId } from "react";
-import InfoPopover from "./InfoPopover";
+import { useId } from "react";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 import { positionCompletenessNote } from "./portfolioCompletenessUi";
 import { usd0, formatAmount, formatAmountWhole, explorerUrl, manageUrlFor } from "./deployTable";
-import ManageHandoff from "./ManageHandoff";
+import RowActionsMenu, { type RowMenuItem } from "./RowActionsMenu";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
@@ -57,18 +60,16 @@ interface Props {
   /** Step 17H.3 — the already-mounted completeness result (never recomputed here); drives per-row notes. */
   completeness?: PortfolioCompletenessResult | null;
   /**
-   * In-app actions for a row, shown before its Manage link (today: Unstake / Withdraw on native stake
-   * with the approved validator). Each opens a review; none acts by itself.
+   * In-app actions for a row (today: Unstake / Withdraw on native stake with the approved validator).
+   * Each opens a review; none acts by itself. They are the items of the row's More menu; a row with none
+   * gets "Manage" there instead, when it has a page to manage it on.
    */
-  rowActions?: (p: WalletPosition) => Array<{
-    label: string;
-    accessibleName: string;
-    onClick?: () => void;
-    /** Shown, greyed, and does nothing — a state the row is in, not something to press ("Unstaking"). */
-    disabled?: boolean;
-    /** An info icon on the button's left; its text opens on hover, focus or tap. */
-    info?: string;
-  }>;
+  rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
+  /**
+   * A state the row is in, shown as a chip to the left of its More button — "Unstaking • ~14 hours" for
+   * stake that is cooling down. `detail` follows a bold dot; without one the chip is the label alone.
+   */
+  rowStatus?: (p: WalletPosition) => { label: string; detail?: string | null; accessibleName?: string } | null;
 }
 
 export default function EarningAssetsCard({
@@ -82,6 +83,7 @@ export default function EarningAssetsCard({
   onManageOpen,
   completeness,
   rowActions,
+  rowStatus,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -147,7 +149,7 @@ export default function EarningAssetsCard({
                   Est. Earnings
                 </th>
                 <th scope="col" className="portfolio-table__cell portfolio-table__header">
-                  <span className="sr-only">Manage</span>
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -165,7 +167,16 @@ export default function EarningAssetsCard({
                 // column is hidden). Taps on an inner link/button (e.g. the
                 // asset's explorer link) keep their own behavior.
                 const tappable = isMobile && !!manageUrl;
+                // THE ROW'S MORE MENU (Ashot, 2026-12-01). A Portfolio table shows what is held; acting on a
+                // row is not its main purpose, so a row has no buttons — one More button opens what is
+                // available: the in-app actions, or "Manage" when there is nothing else.
                 const inAppActions = rowActions?.(p) ?? [];
+                const menuItems: RowMenuItem[] = inAppActions.length > 0
+                  ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick }))
+                  : manageUrl
+                    ? [{ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`, onOpen: () => onManageOpen?.() }]
+                    : [];
+                const status = rowStatus?.(p) ?? null;
                 return (
                   <tr
                     key={p.id}
@@ -229,29 +240,16 @@ export default function EarningAssetsCard({
                       )}
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
-                      {/* Opens a review inside the app. A real button, never a link: nothing is navigated to. */}
-                      {inAppActions.map((action) => (
-                        <Fragment key={action.label}>
-                          {action.info && (
-                            <span className="portfolio-table__action-info">
-                              <InfoPopover label={`${action.label} — more info`} strategy="fixed">{action.info}</InfoPopover>
-                            </span>
-                          )}
-                          <button type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label={action.accessibleName} disabled={action.disabled === true} onClick={(e) => { e.stopPropagation(); action.onClick?.(); }}>
-                            <span>{action.label}</span>
-                          </button>
-                        </Fragment>
-                      ))}
-                      {/* A row that can be acted on in the app (Unstake / Withdraw) shows only that: the Manage
-                          hand-off beside it was a second way to do the same thing (Ashot, 2026-12-01). */}
-                      {manageUrl && inAppActions.length === 0 && (
-                        <ManageHandoff
-                          label="Manage"
-                          href={manageUrl}
-                          accessibleName={`Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`}
-                          onOpen={() => onManageOpen?.()}
-                        />
-                      )}
+                      <span className="portfolio-table__row-actions">
+                        {/* The row's state, in amber, to the LEFT of the More button: "Unstaking • ~14 hours". */}
+                        {status && (
+                          <span className="badge badge--warning portfolio-table__status" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
+                            {status.label}
+                            {status.detail && <><span className="portfolio-table__status-dot" aria-hidden="true">•</span>{status.detail}</>}
+                          </span>
+                        )}
+                        {menuItems.length > 0 && <RowActionsMenu label={`More actions for ${primary}${sub ? ` (${sub})` : ""}`} items={menuItems} />}
+                      </span>
                     </td>
                   </tr>
                 );
