@@ -2567,3 +2567,10 @@ Ashot, 2026-12-01: "instead of hiding that card, we can just show that live rate
 - **The button is "Stake on Jupiter"** with the open-in-new icon. It opens https://jup.ag/stake in a new tab. There is no in-app stake without a rate.
 - **Footer buttons stay on one line and one row at phone width** (tighter side padding under 480px), so the longer label does not wrap or drop under Cancel.
 - The three new strings are drafted and not yet reviewed by Ashot.
+
+## No "Current comparison" on the staking review (2026-12-01)
+
+Ashot, 2026-12-01: remove "Current comparison — More market data is needed. We need at least two fresh eligible protocols before showing a current top protocol."
+
+- **The native staking review never shows the liquid-staking comparison,** with or without a live rate. It ranks liquid-staking tokens; the suggestion is native staking with Jupiter.
+- **When that comparison has nothing to show, it shows nothing.** The "More market data is needed" block is gone from every review; it described our data, not the user's money.

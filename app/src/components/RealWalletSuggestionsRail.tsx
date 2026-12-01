@@ -35,6 +35,8 @@ import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import LendReviewModal from "./lend/LendReviewModal";
 import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
 import type { RailStakeAction } from "../suggestions/stakeExecution/stakeReviewModels";
+import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
+import { isNativeStakingExecutionSuggestionEnabled } from "../suggestions/solNativeStakingExecutionApproval";
 import {
   REAL_WALLET_SUGGESTIONS_TITLE,
   SUGGESTIONS_RAIL_DESC,
@@ -250,9 +252,12 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const selectedCard = opened?.card;
   // Inject the current comparison into the SOL staking suggestion's modal details (read-only).
   const isStakingSelected = selectedCard != null && (selectedCard.type === "stake_idle_sol" || selectedCard.category === "staked_assets");
-  // Not on a review that ends in an in-app stake: that comparison ranks liquid-staking tokens, and the
-  // suggestion here is native staking — its review names Jito as the other option instead.
-  const detailsForModal = opened?.details && isStakingSelected && stakingPresentation && opened.stakeAction == null
+  // NEVER on the native-staking review — whether it ends in the in-app stake or, with no live rate, in
+  // the hand-off to Jupiter: that comparison ranks liquid-staking tokens, and the suggestion here is
+  // native staking. (Without this, the no-rate review showed "Current comparison — More market data is
+  // needed"; removed at Ashot's request, 2026-12-01.)
+  const nativeStakingReview = selectedCard?.id === STAKING_SUGGESTION_ID && isNativeStakingExecutionSuggestionEnabled();
+  const detailsForModal = opened?.details && isStakingSelected && stakingPresentation && opened.stakeAction == null && !nativeStakingReview
     ? { ...opened.details, selectorPresentation: stakingPresentation }
     : opened?.details;
   // Acknowledge an OBSERVATION from its own modal. Only observation cards carry a

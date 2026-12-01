@@ -15,16 +15,9 @@ const usdCompact = (n: number) => `$${(n / 1_000_000).toLocaleString("en-US", { 
 const solCompact = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} SOL`;
 
 export default function SolStakingLeaderExplanation({ presentation }: Props) {
-  // Non-available states: headline + supporting only (no leader, no explanation).
-  if (presentation.status !== "available" || !presentation.topProtocol) {
-    return (
-      <section className="review-modal__section review-modal__comparison" aria-label="Current comparison">
-        <h3 className="review-modal__section-title">Current comparison</h3>
-        <p className="review-modal__comparison-headline">{presentation.headline}</p>
-        <p className="review-modal__comparison-support">{presentation.supportingText}</p>
-      </section>
-    );
-  }
+  // Nothing to compare → nothing is shown. The "Current comparison — More market data is needed" block
+  // that used to stand here told the user about our data, not about their money (removed 2026-12-01).
+  if (presentation.status !== "available" || !presentation.topProtocol) return null;
 
   const top = presentation.topProtocol;
   const runnerUp = presentation.runnerUp;
