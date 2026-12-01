@@ -156,6 +156,7 @@ export default function EarningAssetsCard({
                 // column is hidden). Taps on an inner link/button (e.g. the
                 // asset's explorer link) keep their own behavior.
                 const tappable = isMobile && !!manageUrl;
+                const inAppActions = rowActions?.(p) ?? [];
                 return (
                   <tr
                     key={p.id}
@@ -220,12 +221,14 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {/* Opens a review inside the app. A real button, never a link: nothing is navigated to. */}
-                      {(rowActions?.(p) ?? []).map((action) => (
+                      {inAppActions.map((action) => (
                         <button key={action.label} type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label={action.accessibleName} onClick={(e) => { e.stopPropagation(); action.onClick(); }}>
                           <span>{action.label}</span>
                         </button>
                       ))}
-                      {manageUrl && (
+                      {/* A row that can be acted on in the app (Unstake / Withdraw) shows only that: the Manage
+                          hand-off beside it was a second way to do the same thing (Ashot, 2026-12-01). */}
+                      {manageUrl && inAppActions.length === 0 && (
                         <ManageHandoff
                           label="Manage"
                           href={manageUrl}
