@@ -7,7 +7,9 @@
  * they have signalled intent, not while they are still reading the review.
  *
  * WHAT IT NEVER DOES: build, alter or re-sign a transaction. It asks for a plan, checks it
- * (resolveLendPlan), and hands that exact transaction to the wallet once, on an explicit Approve.
+ * (resolveLendPlan), and hands a checked transaction to the wallet once, on an explicit Approve — the
+ * one shown, or one prepared at the press that states the same figures (a transaction lives about half a
+ * minute, and a hardware-wallet approval can take that long).
  */
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
@@ -18,7 +20,8 @@ import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
 import { lendEventForTransition } from "../../suggestions/lendExecution/lendEvents";
 import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
-import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, sameShownLendTerms, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import type { LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_WITHDRAW_ALL, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
 
@@ -104,17 +107,38 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   // APPROVE → the wallet is asked exactly once per plan. The ref closes the gap between the press
   // and the reducer's answer, so a double-click cannot reach the wallet twice.
   const sendingRef = useRef(false);
+  /** The plan that was actually handed to the wallet — its last valid block tells an expiry from a wait. */
+  const sentPlanRef = useRef<LendExecutionPlan | null>(null);
   const onApprove = () => {
     if (frozen || demo || sendingRef.current || state.phase !== "ready" || state.plan == null || submit == null) return;
     // A plan that has aged out between render and press is not sent.
     if (!(Date.parse(state.plan.expiresAt) > Date.now())) { dispatch({ type: "expire" }); return; }
     sendingRef.current = true;
-    const plan = state.plan;
+    const shown = state.plan;
+    const wallet = walletPublicKey;
     dispatch({ type: "approve" });
-    void submit(plan).then((outcome) => {
+    void (async () => {
+      // A FRESH TRANSACTION FOR THE WALLET. A transaction can land only for about 150 blocks after it is
+      // prepared — about half a minute — and the one on screen has been ageing while it was read. Signing
+      // on a hardware wallet takes time too. So the press prepares a new one, checked the same way; it is
+      // signed in place of the shown one only if it states the same figures (sameShownLendTerms). Different
+      // figures are shown first and approved again. If a new one cannot be had, the shown one (still
+      // unexpired) is sent.
+      let toSend = shown;
+      if (wallet != null) {
+        const fresh = resolveLendPlan(await planFetcher({ actionId, kind, amountRaw, walletPublicKey: wallet }), { kind, amountRaw, walletPublicKey: wallet, nowMs: Date.now() });
+        if (fresh.ok && !sameShownLendTerms(shown.terms, fresh.plan.terms)) {
+          sendingRef.current = false;
+          dispatch({ type: "replan", plan: fresh.plan });
+          return;
+        }
+        if (fresh.ok) { toSend = fresh.plan; dispatch({ type: "refreshed", plan: fresh.plan }); }
+      }
+      sentPlanRef.current = toSend;
+      const outcome = await submit(toSend);
       sendingRef.current = false;
       dispatch({ type: "submitted", outcome });
-    });
+    })();
   };
 
   // CONFIRMING → watch the signature until the chain answers or the deadline passes.
@@ -126,10 +150,13 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       if (stopped) return;
-      const result = await confirmationFetcher(signature);
+      const result = await confirmationFetcher(signature, { lastValidBlockHeight: sentPlanRef.current?.lastValidBlockHeight ?? null });
       if (stopped) return;
       if (result.ok && result.state === "confirmed") { dispatch({ type: "confirmation", state: "confirmed" }); return; }
       if (result.ok && result.state === "failed") { dispatch({ type: "confirmation", state: "failed" }); return; }
+      // Signed too late: the chain is past the transaction's last valid block and never saw it. A definite
+      // ending — nothing moved — instead of "Confirming" until the deadline and then "it may still complete".
+      if (result.ok && result.state === "expired") { dispatch({ type: "confirmation", state: "expired" }); return; }
       if (Date.now() - startedAt >= CONFIRMATION_DEADLINE_MS) { dispatch({ type: "confirm_timeout" }); return; }
       timer = setTimeout(() => void tick(), CONFIRMATION_POLL_INTERVAL_MS);
     };

@@ -1533,7 +1533,7 @@ const lower = (kind: LendCopyKind): string => (kind === "deposit" ? "deposit" : 
 
 export type LendFailureCopyKey =
   | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position" | "verification_failed"
-  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout" | "not_landed";
 
 /**
  * Title + body for every way a deposit or withdrawal can end without completing.
@@ -1583,6 +1583,13 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
       return {
         title: "Awaiting Confirmation",
         desc: `Confirmation is taking longer than expected. Your ${lower(kind)} may still complete. Check its status before starting another ${lower(kind)}.`,
+      };
+    // Signed too late — it expired without reaching the network. The same sentence as staking's.
+    // Drafted, not yet reviewed by Ashot.
+    case "not_landed":
+      return {
+        title: `Your ${noun(kind)} Expired`,
+        desc: "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away.",
       };
   }
 }

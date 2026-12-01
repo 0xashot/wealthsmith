@@ -47,6 +47,7 @@ export interface LendConfirmSheetProps {
 const MARK: Partial<Record<LendFailureKey, { kind: "warning" | "clock" | "cross"; glyph: string }>> = {
   expired: { kind: "clock", glyph: clockUrl },
   confirm_timeout: { kind: "clock", glyph: clockUrl },
+  not_landed: { kind: "clock", glyph: clockUrl },
   declined: { kind: "cross", glyph: xCircleUrl },
 };
 const WARNING = { kind: "warning" as const, glyph: alertCircleUrl };
@@ -109,8 +110,9 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
         </span>
         <p className="modal__intro">{copy.desc}</p>
         {/* A signature that survives into a failure is the only way to find out what became of the
-            money: a timeout may still land, and a revert was run by the chain. */}
-        {explorer && (
+            money: a timeout may still land, and a revert was run by the chain. A transaction that expired
+            never reached the chain: there is nothing to view, so it has no link. */}
+        {explorer && failure !== "not_landed" && (
           <p className="swap-confirm__transaction">
             <a href={explorer} target="_blank" rel="noopener noreferrer">{LEND_VIEW_TRANSACTION}</a>
           </p>

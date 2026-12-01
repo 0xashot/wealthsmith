@@ -101,6 +101,8 @@ function lendFailureEvent(kind: LendActionKind, failure: LendFailureKey | null):
     case "declined":
       return { name: "lend_declined", kind };
     case "confirm_timeout":
+    // An expired transaction is counted with the confirmations that did not arrive (no new event name).
+    case "not_landed":
       return { name: "lend_confirm_timeout", kind };
     case "submit_failed":
     case "reverted":

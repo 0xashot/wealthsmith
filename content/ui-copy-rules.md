@@ -2614,7 +2614,8 @@ Found by Ashot on a Ledger: a stake approved after its transaction's life had ru
 - **Approve prepares a fresh transaction.** The wallet is handed a transaction prepared at the moment of the press, checked the same way, and only if it states exactly the figures on screen. If any figure differs, the new figures are shown and approved again.
 - **A definite ending.** Once the chain has finalized past the transaction's last valid block and has never seen it, the flow ends: **"Your Stake Expired"** — "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away." with **Try Again**. No transaction link: it never existed on chain. (Copy drafted, not yet reviewed by Ashot.)
 - **"Awaiting Confirmation" stays** for the case where we stopped watching and it may still land.
-- **Scope today:** staking, unstaking and withdrawing. Swaps and Kamino deposits still use the earlier behaviour.
+- **Scope today:** staking, unstaking and withdrawing — and, since later the same day, Kamino deposits and withdrawals ("Your Deposit Expired" / "Your Withdrawal Expired", the same sentence). Swaps still use the earlier behaviour.
+- **Kamino, one allowance:** a withdrawal of everything states the position's value, which grows every second, so a fresh transaction never states the same figure to the last digit. It is signed in place of the shown one when it is not less than the amount shown and within the tolerance a withdrawal already has (0.1%).
 - **Not solved by this:** an approval that takes longer than about half a minute still expires. Removing the limit needs a different kind of transaction (a durable nonce).
 
 ## The stake list: a staked row opens its stakes (2026-12-01)

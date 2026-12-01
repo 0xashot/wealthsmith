@@ -45,7 +45,8 @@ import {
 } from "./realKaminoLendInstructions";
 import { fetchLendExecutionPlan, validateLendPlanShape, type LendExecutionClientResult } from "../lendExecution/lendExecutionClient";
 import { lendEventForTransition, lendEventPropertyValues, type LendEvent, type LendTransitionContext } from "../lendExecution/lendEvents";
-import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, deriveLendEntry, formatSolFromLamports, lamportsToUsd, lendOffersReview, lendOffersRetry, lendReachedChain, reduceLendFlow, resolveLendPlan, sameShownLendTerms, type LendFlowEvent, type LendFlowState } from "../lendExecution/lendFlow";
+import { stakeFailureCopy } from "../../state/approvedCopy";
 import type { LendExecutionPlan } from "../lendExecution/lendExecutionContracts";
 import { LEND_CARD_REVIEW_LABEL, LEND_REFRESH_LABEL, LEND_RETRY_LABEL, lendWithdrawAllText, LEND_SETUP_INFO, LEND_SETUP_LABEL, lendCompleteNote, lendCompleteTitle, lendContinueLabel, lendFailureCopy, lendSubpageTitle, type LendFailureCopyKey } from "../../state/approvedCopy";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -896,6 +897,68 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /firstTimeSetup: state\.plan\?\.terms\.firstTimeSetup === true,/.test(flow) && !/amountRaw|signature|walletPublicKey/.test(flow.slice(flow.indexOf("const event = lendEventForTransition"), flow.indexOf("if (event && emit) emit(event);")));
     return closed && clean && noSecret && all.every((n) => names.has(n as LendEvent["name"])) && names.size === all.length && wiring;
   })(), "lend event boundary");
+
+  add("KL-43: a deposit or withdrawal signed too late ends plainly, and Approve prepares a fresh transaction (the staking fix, here too)", (() => {
+    const SIG = "5pretendSignatureWalkthroughOnly1111111111111111111111111111111111111111111111111111111";
+    const base = walkthroughLendPlan(LEND_STATES[0].tx, NOW);
+    const run = (...events: LendFlowEvent[]) => events.reduce(reduceLendFlow, LEND_FLOW_INITIAL);
+    const toWallet: LendFlowEvent[] = [{ type: "prepare" }, { type: "plan", resolution: { ok: true, plan: base } }, { type: "approve" }];
+    const toConfirming: LendFlowEvent[] = [...toWallet, { type: "submitted", outcome: { kind: "submitted", signature: SIG } }];
+    const fresher = { ...base, planId: "fresher", lastValidBlockHeight: base.lastValidBlockHeight + 100 };
+    const other = { ...base, planId: "other", terms: { ...base.terms, networkFeeLamports: String(Number(base.terms.networkFeeLamports) + 1) } };
+    const expired = run(...toConfirming, { type: "confirmation", state: "expired" });
+    const replanned = run(...toWallet, { type: "replan", plan: other });
+    const refreshed = run(...toWallet, { type: "refreshed", plan: fresher });
+    const flow =
+      // "expired" is a definite ending that may be retried — the one failure after signing that may.
+      expired.phase === "failed" && expired.failure === "not_landed" && lendOffersRetry("not_landed") && !lendOffersRetry("confirm_timeout") && !lendOffersReview("not_landed") &&
+      run(...toConfirming, { type: "confirmation", state: "failed" }).failure === "reverted" &&
+      run(...toConfirming, { type: "confirmation", state: "expired" }, { type: "prepare" }).phase === "preparing" &&
+      // Different figures → shown first, approved again. Same figures → the fresh plan is the one signed.
+      replanned.phase === "ready" && replanned.plan?.planId === "other" &&
+      refreshed.phase === "awaiting_wallet" && refreshed.plan?.planId === "fresher" && refreshed.plan?.lastValidBlockHeight === base.lastValidBlockHeight + 100 &&
+      // Both are possible only between the press and the wallet — never once something was sent, never before the press.
+      run(...toConfirming, { type: "replan", plan: other }).phase === "confirming" && run(...toConfirming, { type: "refreshed", plan: fresher }).plan?.planId === base.planId &&
+      run({ type: "prepare" }, { type: "plan", resolution: { ok: true, plan: base } }, { type: "refreshed", plan: fresher }).plan?.planId === base.planId;
+
+    const t = base.terms;
+    const all = { ...t, withdrawAll: true, kind: "withdraw" as const, amountRaw: "15493198952" };
+    const same =
+      sameShownLendTerms(t, fresher.terms) && sameShownLendTerms(t, { ...t, solPriceUsd: 999 }) &&
+      !sameShownLendTerms(t, other.terms) && !sameShownLendTerms(t, { ...t, amountRaw: String(BigInt(t.amountRaw) + 1n) }) &&
+      !sameShownLendTerms(t, { ...t, solCostLamports: "1" }) && !sameShownLendTerms(t, { ...t, accountRentLamports: "1" }) &&
+      !sameShownLendTerms(t, { ...t, firstTimeSetup: !t.firstTimeSetup }) && !sameShownLendTerms(t, { ...t, kind: t.kind === "deposit" ? "withdraw" : "deposit" }) &&
+      !sameShownLendTerms(t, { ...t, withdrawAll: !t.withdrawAll }) && !sameShownLendTerms(t, { ...t, assetMint: "x" }) &&
+      // A withdrawal of EVERYTHING: the position grows every second, so the fresh figure may be a little MORE — never less, never beyond the tolerance.
+      sameShownLendTerms(all, all) && sameShownLendTerms(all, { ...all, amountRaw: "15493199400" }) &&
+      sameShownLendTerms(all, { ...all, amountRaw: String(15493198952n + (15493198952n * 10n) / 10_000n + 2n) }) &&
+      !sameShownLendTerms(all, { ...all, amountRaw: String(15493198952n + (15493198952n * 10n) / 10_000n + 3n) }) &&
+      !sameShownLendTerms(all, { ...all, amountRaw: "15493198951" }) && !sameShownLendTerms(all, { ...all, amountRaw: "abc" }) &&
+      // The allowance is ONLY for a withdrawal of everything: a stated amount must match to the last unit.
+      !sameShownLendTerms({ ...all, withdrawAll: false }, { ...all, withdrawAll: false, amountRaw: "15493198953" });
+
+    const ev = (failure: LendFlowState["failure"]) => JSON.stringify(lendEventForTransition("confirming", "failed", { kind: "deposit", failure, firstTimeSetup: false, sinceApprovalMs: 40_000, alreadyOpened: true, alreadyReady: true }));
+    const copy = lendFailureCopy("deposit", "not_landed"), copyW = lendFailureCopy("withdraw", "not_landed");
+    const root = join(process.cwd(), "src");
+    const section = readFileSync(join(root, "components/lend/LendFlowSection.tsx"), "utf8");
+    const sheet = readFileSync(join(root, "components/lend/LendConfirmSheet.tsx"), "utf8");
+    return flow && same &&
+      // Counted with the confirmations that did not arrive — no new event name, nothing new in an event.
+      ev("not_landed") === '{"name":"lend_confirm_timeout","kind":"deposit"}' &&
+      copy.title === "Your Deposit Expired" && copyW.title === "Your Withdrawal Expired" && /^Your funds haven’t moved\./.test(copy.desc) && copy.desc === copyW.desc &&
+      copy.desc === stakeFailureCopy("stake", "not_landed").desc &&
+      // The gallery shows it.
+      LEND_STATES.some((st) => st.key === "signed-late" && st.preset?.(walkthroughLendPlan(st.tx, NOW)).failure === "not_landed") &&
+      // The screen prepares a fresh plan on Approve, checks it the same way, sends the last valid block of the plan it
+      // actually signed, and shows no link for a transaction that never existed.
+      /const fresh = resolveLendPlan\(await planFetcher\(\{ actionId, kind, amountRaw, walletPublicKey: wallet \}\), \{ kind, amountRaw, walletPublicKey: wallet, nowMs: Date\.now\(\) \}\);/.test(section) &&
+      /if \(fresh\.ok && !sameShownLendTerms\(shown\.terms, fresh\.plan\.terms\)\) \{\s*sendingRef\.current = false;\s*dispatch\(\{ type: "replan", plan: fresh\.plan \}\);\s*return;/.test(section) &&
+      /if \(fresh\.ok\) \{ toSend = fresh\.plan; dispatch\(\{ type: "refreshed", plan: fresh\.plan \}\); \}/.test(section) &&
+      /sentPlanRef\.current = toSend;\s*const outcome = await submit\(toSend\);/.test(section) &&
+      /confirmationFetcher\(signature, \{ lastValidBlockHeight: sentPlanRef\.current\?\.lastValidBlockHeight \?\? null \}\)/.test(section) &&
+      /if \(result\.ok && result\.state === "expired"\) \{ dispatch\(\{ type: "confirmation", state: "expired" \}\); return; \}/.test(section) &&
+      /\{explorer && failure !== "not_landed" && \(/.test(sheet);
+  })(), "lend signed too late");
 
   return checks;
 }

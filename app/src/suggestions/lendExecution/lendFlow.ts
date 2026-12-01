@@ -14,14 +14,16 @@
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import type { SubmitOutcome } from "../swapExecution/submitResolution";
 import { LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
-import { judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
+import { LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
 import type { LendExecutionClientResult } from "./lendExecutionClient";
 
 export type LendPhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "confirming" | "confirmed" | "failed";
 
 export type LendFailureKey =
   | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position" | "verification_failed"
-  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout";
+  | "expired" | "declined" | "submit_failed" | "reverted" | "confirm_timeout"
+  /** Signed and handed to the network, but too late: it expired without landing. Nothing moved. */
+  | "not_landed";
 
 export interface LendFlowState {
   phase: LendPhase;
@@ -90,19 +92,44 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
   return { ok: true, plan };
 }
 
+/**
+ * PURE. Does a freshly prepared plan state exactly what the user was shown on the confirm step — what,
+ * where, how much, and every SOL figure? If so it can be signed in place of the one shown; if not, the
+ * new figures are shown first. (The SOL price is display-only and is not compared.)
+ *
+ * ONE ALLOWANCE: a withdrawal of EVERYTHING. Its amount is the position's value, which grows every
+ * second, so a fresh plan never states the same raw figure. It is accepted when it is NOT LESS than the
+ * one shown and within the same tolerance a withdrawal is allowed on chain — otherwise Approve could
+ * never be answered.
+ */
+export function sameShownLendTerms(a: LendExecutionPlan["terms"], b: LendExecutionPlan["terms"]): boolean {
+  if (a.kind !== b.kind || a.providerId !== b.providerId || a.assetMint !== b.assetMint || a.withdrawAll !== b.withdrawAll || a.firstTimeSetup !== b.firstTimeSetup) return false;
+  if (a.solCostLamports !== b.solCostLamports || a.networkFeeLamports !== b.networkFeeLamports || a.accountRentLamports !== b.accountRentLamports) return false;
+  if (!a.withdrawAll) return a.amountRaw === b.amountRaw;
+  if (!/^[0-9]+$/.test(a.amountRaw) || !/^[0-9]+$/.test(b.amountRaw)) return false;
+  const shown = BigInt(a.amountRaw), fresh = BigInt(b.amountRaw);
+  return fresh >= shown && fresh - shown <= (shown * LEND_WITHDRAW_TOLERANCE_BPS) / 10_000n + 2n;
+}
+
 export type LendFlowEvent =
   | { type: "prepare" }
   | { type: "plan"; resolution: LendPlanResolution }
   | { type: "expire" }
   | { type: "approve" }
   | { type: "submitted"; outcome: SubmitOutcome }
-  | { type: "confirmation"; state: "confirmed" | "failed" }
+  /** The fresh transaction prepared at Approve states different figures: show them, ask again. */
+  | { type: "replan"; plan: LendExecutionPlan }
+  /** The fresh transaction prepared at Approve states the same figures: it is the one the wallet signs. */
+  | { type: "refreshed"; plan: LendExecutionPlan }
+  | { type: "confirmation"; state: "confirmed" | "failed" | "expired" }
   | { type: "confirm_timeout" }
   | { type: "reset" };
 
 /** May the flow be started again from this failure? Never once a transaction may still land. */
 export function lendOffersRetry(failure: LendFailureKey | null): boolean {
-  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted";
+  // "not_landed" is the one failure AFTER signing that may be retried: the chain has finalized past the
+  // transaction's last valid block, so it is certain it can never land.
+  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted" || failure === "not_landed";
 }
 
 /**
@@ -134,9 +161,17 @@ export function reduceLendFlow(state: LendFlowState, event: LendFlowEvent): Lend
       if (state.phase !== "awaiting_wallet") return state;
       if (event.outcome.kind === "submitted") return { ...state, phase: "confirming", signature: event.outcome.signature };
       return { ...state, phase: "failed", failure: event.outcome.kind === "declined" ? "declined" : "submit_failed" };
+    case "replan":
+      // Only while the wallet has not been asked yet (the refresh happens between the press and the wallet).
+      return state.phase === "awaiting_wallet" ? { phase: "ready", plan: event.plan, failure: null, signature: null } : state;
+    case "refreshed":
+      // The plan the wallet signs replaces the one shown — same figures, a newer transaction. Its last valid
+      // block is the one the confirmation check needs, and its simulation is what the completed screen states.
+      return state.phase === "awaiting_wallet" && state.signature == null ? { ...state, plan: event.plan } : state;
     case "confirmation":
       if (state.phase !== "confirming") return state;
-      return event.state === "confirmed" ? { ...state, phase: "confirmed" } : { ...state, phase: "failed", failure: "reverted" };
+      if (event.state === "confirmed") return { ...state, phase: "confirmed" };
+      return { ...state, phase: "failed", failure: event.state === "expired" ? "not_landed" : "reverted" };
     case "confirm_timeout":
       return state.phase === "confirming" ? { ...state, phase: "failed", failure: "confirm_timeout" } : state;
     case "reset":
