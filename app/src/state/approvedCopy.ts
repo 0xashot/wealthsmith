@@ -1744,6 +1744,29 @@ export const stakeCoolingInfo = (readyIn: string | null, within: string | null):
 /** What follows the label on the row's chip: "Unstaking ~14 hours". Unknown time left → "up to ~1 day"; neither → no detail. */
 export const stakeCoolingChipDetail = (readyIn: string | null, within: string | null): string | null =>
   readyIn ?? (within ? `up to ${within}` : null);
+/**
+ * The Portfolio's stake list (Ashot, 2026-12-01): a staked row opens a drawer listing every stake behind
+ * it, each with its status and — while it is on its way somewhere — when it should get there.
+ * `endsIn` is the time left in the current epoch ("~14 hours"); `within` one epoch's length ("~1 day"),
+ * used when the time left is not known. Copy drafted, not yet reviewed by Ashot.
+ */
+export const STAKE_LIST_TITLE = "Stakes";
+export const STAKE_LIST_TOTAL_LABEL = "Total";
+export const STAKE_LIST_VALUE_LABEL = "Value";
+export const STAKE_LIST_APY_LABEL = "APY";
+export const STAKE_LIST_CLOSE_LABEL = "Close stakes";
+/** The row's accessible name as something that opens: "View stakes for SOL (Jupiter)". */
+export const stakeListOpenLabel = (asset: string, protocol?: string): string => `View stakes for ${asset}${protocol ? ` (${protocol})` : ""}`;
+export type StakeListStatusKey = "activating" | "active" | "unstaking" | "ready" | "inactive" | "unknown";
+/** The chip beside a stake. "unknown" has none: nothing is said that the read did not establish. */
+export const stakeListStatusLabel = (status: StakeListStatusKey): string | null =>
+  ({ activating: "Activating", active: "Active", unstaking: STAKE_COOLING_LABEL, ready: "Ready to withdraw", inactive: "Not staked", unknown: null })[status];
+/** Under the chip, only for a stake that is on its way: "Active in ~14 hours" / "Ready in ~14 hours" (the chip above it says Unstaking). */
+export const stakeListStatusDetail = (status: StakeListStatusKey, endsIn: string | null, within: string | null): string | null => {
+  if (status === "activating") return endsIn ? `Active in ${endsIn}` : within ? `Active within ${within}` : "Active when the current epoch ends";
+  if (status === "unstaking") return endsIn ? `Ready in ${endsIn}` : within ? `Ready within ${within}` : "Ready when the current epoch ends";
+  return null;
+};
 export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
 export const STAKE_SELECT_LEGEND = "Stake to unstake";
 /** One transaction holds at most this many; the rest can be unstaked right after. */

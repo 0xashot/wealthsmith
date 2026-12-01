@@ -17,7 +17,8 @@ import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAm
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
 import { createConfirmationChecker } from "../../server/swapExecution/confirmationStatus";
 import { fetchConfirmationState } from "../swapExecution/confirmationPolling";
-import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo } from "../../state/approvedCopy";
+import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
+import { stakeAccountStatus, stakeAccountsDetail } from "../stakeExecution/stakeAccountsDetail";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
@@ -518,6 +519,75 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
     return declared.length >= 6 && declared.includes("stakeActionById") && declared.includes("lendReviewById") && declared.includes("swapActionById") &&
       declared.every((name) => has(taken, name) && has(lifted, name));
   })(), "hook lifts every action");
+
+  add("NSF-14: a staked row opens the list of its stakes — each with its status, and when it will be active or ready", (() => {
+    const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;
+    const D = W.stakeAccounts[0];
+    type Acc = NonNullable<NonNullable<WalletPosition["stake"]>["accounts"]>[number];
+    const row = (accounts: Acc[] | undefined, type = "stake", vote: string = NATIVE_STAKE_VOTE_ACCOUNT) => ({
+      id: "stake-row", source: "wallet", type, symbol: "SOL", name: "Staked SOL", decimals: 9, priceUsd: 150, detection: "native_stake", protocol: "Jupiter",
+      stake: { voteAccount: vote, ...(accounts ? { accounts } : {}) },
+    }) as unknown as WalletPosition;
+    const status = (a: Partial<Acc>) => stakeAccountStatus({ address: A.address, lamports: A.lamports, action: "none", ...a });
+    const statuses =
+      // The state the wallet read established is what is shown — whoever controls the account.
+      status({ state: "activating", action: "unstake" }) === "activating" && status({ state: "active", action: "unstake" }) === "active" &&
+      status({ state: "active", action: "none" }) === "active" && status({ state: "deactivating", cooling: true }) === "unstaking" && status({ state: "deactivating" }) === "unstaking" &&
+      // "Ready to withdraw" only when THIS wallet can withdraw it now; otherwise it is just not staked.
+      status({ state: "inactive", action: "withdraw" }) === "ready" && status({ state: "inactive", action: "none" }) === "inactive" &&
+      status({ state: "initialized_not_delegated", action: "withdraw" }) === "ready" && status({ state: "unresolved", action: "unstake" }) === "unknown" &&
+      // A read from before the state was sent: only what the flags prove. "unstake" cannot tell active from activating, so it says neither.
+      status({ cooling: true }) === "unstaking" && status({ action: "withdraw" }) === "ready" && status({ action: "unstake" }) === "unknown" && status({}) === "unknown";
+
+    const list = stakeAccountsDetail(row([
+      { ...D, action: "withdraw", state: "inactive" }, { ...B, action: "unstake", state: "activating" },
+      { ...A, action: "unstake", state: "active" }, { ...C, action: "none", cooling: true, state: "deactivating" },
+    ])) ?? [];
+    const sizes = list.map((s) => BigInt(s.lamports));
+    const model =
+      list.length === 4 && sizes.every((n, i) => i === 0 || sizes[i - 1] >= n) &&
+      list.find((s) => s.address === B.address)?.status === "activating" && list.find((s) => s.address === C.address)?.status === "unstaking" &&
+      list.find((s) => s.address === D.address)?.status === "ready" && list.find((s) => s.address === A.address)?.status === "active" &&
+      // Any validator: a status is a fact about the account, not something the app does.
+      stakeAccountsDetail(row([{ ...A, action: "unstake", state: "active" }], "stake", "Vote111111111111111111111111111111111111111"))?.length === 1 &&
+      // Nothing to open: not native stake, no per-account detail, or nothing usable in it.
+      stakeAccountsDetail(row([{ ...A, action: "unstake", state: "active" }], "lst")) === null && stakeAccountsDetail(row(undefined)) === null &&
+      stakeAccountsDetail(row([])) === null && stakeAccountsDetail(row([{ address: "not an address", lamports: "5", action: "none" }])) === null;
+
+    const copy =
+      stakeListStatusLabel("activating") === "Activating" && stakeListStatusLabel("active") === "Active" && stakeListStatusLabel("unstaking") === STAKE_COOLING_LABEL &&
+      stakeListStatusLabel("ready") === "Ready to withdraw" && stakeListStatusLabel("inactive") === "Not staked" && stakeListStatusLabel("unknown") === null &&
+      // A time is named only for a stake that is on its way, and only a time we have: the time left, else one epoch's length, else none.
+      stakeListStatusDetail("activating", "~14 hours", "~1 day") === "Active in ~14 hours" && stakeListStatusDetail("activating", null, "~1 day") === "Active within ~1 day" &&
+      stakeListStatusDetail("activating", null, null) === "Active when the current epoch ends" && !/\d/.test(stakeListStatusDetail("activating", null, null) ?? "") &&
+      stakeListStatusDetail("unstaking", "~14 hours", "~1 day") === "Ready in ~14 hours" && stakeListStatusDetail("unstaking", null, "~1 day") === "Ready within ~1 day" &&
+      stakeListStatusDetail("unstaking", null, null) === "Ready when the current epoch ends" &&
+      (["active", "ready", "inactive", "unknown"] as const).every((s) => stakeListStatusDetail(s, "~14 hours", "~1 day") === null) &&
+      stakeListOpenLabel("SOL", "Jupiter") === "View stakes for SOL (Jupiter)" && stakeListOpenLabel("SOL") === "View stakes for SOL";
+
+    const src = (f: string) => readFileSync(join(root, f), "utf8");
+    const card = src("components/EarningAssetsCard.tsx"), staked = src("components/PortfolioStakedAssets.tsx"), drawer = src("components/StakeAccountsDrawer.tsx");
+    const wiring =
+      // The wallet read sends each account's state.
+      /state: r\.lifecycleState \}\)\),/.test(src("wallet/nativeStakePositionAssessment.ts")) &&
+      // The table opens a row only where the host says so, never from its own links, buttons or menu, and by keyboard from the row itself.
+      /const detail = rowDetail\?\.\(p\) \?\? null;/.test(card) && /if \(\(e\.target as HTMLElement\)\.closest\("a,button,\[role='menu'\]"\)\) return;\s*detail\.onOpen\(e\.currentTarget\);/.test(card) &&
+      /if \(e\.target !== e\.currentTarget\) return;/.test(card) && /const tappable = detail == null && isMobile && !!manageUrl;/.test(card) &&
+      // ONE component decides which rows open and what the list says; it holds the row's id, so a re-read shows new facts.
+      /rowDetail=\{\(p\) => \(stakeAccountsDetail\(p\) \? \{/.test(staked) && /positions\.find\(\(p\) => p\.id === stakeListId\)/.test(staked) &&
+      /<StakeAccountsDrawer position=\{stakeListPosition\} stakes=\{stakeList\} endsIn=\{readyIn\} within=\{within\} onClose=\{closeStakeList\} \/>/.test(staked) &&
+      /stakeListTriggerRef\.current\?\.focus\(\);/.test(staked) &&
+      // The drawer only shows: no button but Close, no link, no wallet, no flow.
+      (drawer.match(/<button/g) ?? []).length === 1 && !/<a\s|href=|onClick=\{(?!onClose)/.test(drawer) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|fetch\(/.test(drawer) &&
+      /role="dialog"/.test(drawer) && /if \(e\.key === "Escape"\) onClose\(\);/.test(drawer) && /closeRef\.current\?\.focus\(\);/.test(drawer);
+
+    // The gallery shows it: every status in one list, and a newly staked one, both open from the start.
+    const all = STAKE_STATES.find((s) => s.key === "p-stakes")?.portfolio, fresh = STAKE_STATES.find((s) => s.key === "p-stakes-new")?.portfolio;
+    const shown = (p: typeof all) => (p ? (stakeAccountsDetail(p.staked.find((x) => x.id === p.openStakeList) as WalletPosition) ?? []).map((s) => s.status).sort().join(",") : "");
+    const gallery = shown(all) === "activating,active,ready,unstaking" && shown(fresh) === "activating" &&
+      /initialStakeListId=\{stakeState\.portfolio\.openStakeList \?\? null\}/.test(src("pages/SwapWalkthroughPage.tsx"));
+    return statuses && model && copy && wiring && gallery;
+  })(), "stake list");
 
   return checks;
 }

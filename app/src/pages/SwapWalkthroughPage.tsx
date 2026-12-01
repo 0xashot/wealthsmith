@@ -403,6 +403,7 @@ export default function SwapWalkthroughPage() {
                   // The walkthrough has no server: the epoch length comes from the sample figures.
                   epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
                   epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
+                  initialStakeListId={stakeState.portfolio.openStakeList ?? null}
                 />
                 <EarningAssetsCard
                   title={PORT_YIELD_TITLE}

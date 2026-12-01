@@ -6,15 +6,20 @@
  * ONE component so the Portfolio and the walkthrough gallery show exactly the same thing: which rows
  * get which buttons is decided here (through `stakeRowReviews`) and nowhere else. It decides nothing
  * about wallets and never reaches a submitter — the review it opens does that, behind its own seam.
+ *
+ * A native-stake row also OPENS ITS STAKE LIST when clicked (Ashot, 2026-12-01): a drawer with every
+ * stake behind the row, each with its status and when it should be active / ready to withdraw.
  */
 import { useRef, useState } from "react";
 import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
+import StakeAccountsDrawer from "./StakeAccountsDrawer";
+import { stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
 import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListOpenLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -35,9 +40,11 @@ interface Props {
   epochSeconds?: number | null;
   /** Seconds until the current epoch ends — for the walkthrough, like `epochSeconds`. */
   epochEndsInSeconds?: number | null;
+  /** A row whose stake list is open from the start — for the walkthrough, which shows each state directly. */
+  initialStakeListId?: string | null;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
@@ -51,6 +58,18 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const coolingDetail = stakeCoolingChipDetail(readyIn, within);
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
   const stakeSentRef = useRef(false);
+  // THE STAKE LIST. Held by the row's id, not a copy of the row: a wallet re-read while it is open
+  // shows the new facts, and a row that is gone closes it.
+  const [stakeListId, setStakeListId] = useState<string | null>(initialStakeListId ?? null);
+  /** The row element that opened the list — focus returns here on close. */
+  const stakeListTriggerRef = useRef<HTMLElement | null>(null);
+  const closeStakeList = () => {
+    setStakeListId(null);
+    stakeListTriggerRef.current?.focus();
+    stakeListTriggerRef.current = null;
+  };
+  const stakeListPosition = stakeListId != null ? positions.find((p) => p.id === stakeListId) ?? null : null;
+  const stakeList = stakeListPosition ? stakeAccountsDetail(stakeListPosition) : null;
   const closeStakeReview = () => {
     setStakeReview(null);
     if (stakeSentRef.current) { stakeSentRef.current = false; onClosedAfterSend?.(); }
@@ -81,7 +100,16 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // Stake that is cooling down: nothing to do yet. An amber chip to the left of the More button says
         // what is happening and how long is left — "Unstaking ~14 hours" (Ashot, 2026-12-01).
         rowStatus={(p) => (stakeRowReviews(p).cooling ? { label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` } : null)}
+        // Native stake: the row opens the list of its stakes. Any validator — a stake's status is a fact
+        // about the account, whether or not the app can act on it. No list when the read carried none.
+        rowDetail={(p) => (stakeAccountsDetail(p) ? {
+          accessibleName: stakeListOpenLabel(p.symbol, p.protocol),
+          onOpen: (trigger) => { stakeListTriggerRef.current = trigger; setStakeListId(p.id); },
+        } : null)}
       />
+      {stakeListPosition && stakeList && (
+        <StakeAccountsDrawer position={stakeListPosition} stakes={stakeList} endsIn={readyIn} within={within} onClose={closeStakeList} />
+      )}
       {stakeReview && (
         <StakeReviewModal
           review={stakeReview}

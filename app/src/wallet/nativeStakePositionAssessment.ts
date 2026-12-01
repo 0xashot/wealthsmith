@@ -383,7 +383,7 @@ export function toNativeStakeWalletFields(g: NativeStakeGroup, solPriceUsd: numb
       anyUnresolved: g.anyUnresolved,
       accountCount: g.accounts.length,
       stakeAccounts: g.accounts.map((r) => r.stakeAccount),
-      accounts: g.accounts.map((r) => ({ address: r.stakeAccount, lamports: String(Math.trunc(r.totalLamports)), action: nativeStakeAccountAction(r), ...(nativeStakeAccountCooling(r) ? { cooling: true } : {}) })),
+      accounts: g.accounts.map((r) => ({ address: r.stakeAccount, lamports: String(Math.trunc(r.totalLamports)), action: nativeStakeAccountAction(r), ...(nativeStakeAccountCooling(r) ? { cooling: true } : {}), state: r.lifecycleState })),
     },
   };
 }

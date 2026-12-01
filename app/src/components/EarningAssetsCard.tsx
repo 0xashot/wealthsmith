@@ -17,6 +17,10 @@
  * or the approved protocol app page (never invented; no URL and no action, no
  * More button). A row's state ("Unstaking ~14 hours") is a chip beside it, and
  * a row that is only in a state has its More button disabled.
+ *
+ * A row with more behind it than its one line (native stake: several stakes, each
+ * with its own status) OPENS A DETAIL when clicked — the host says which rows, and
+ * what opens (`rowDetail`). Clicks on the row's own links and buttons keep theirs.
  */
 import { useId } from "react";
 import type { WalletPosition } from "../wallet/walletPosition";
@@ -72,6 +76,12 @@ interface Props {
    * A row in a state with no in-app action offers nothing: its More button is shown disabled.
    */
   rowStatus?: (p: WalletPosition) => { label: string; detail?: string | null; accessibleName?: string } | null;
+  /**
+   * What clicking the row opens (Ashot, 2026-12-01: a staked row opens the list of its stakes), or null
+   * for a row with nothing more to show. `onOpen` receives the row element, so focus can return to it.
+   * On every screen size; on a phone it takes the place of the row's tap-to-manage.
+   */
+  rowDetail?: (p: WalletPosition) => { accessibleName: string; onOpen: (trigger: HTMLElement) => void } | null;
 }
 
 export default function EarningAssetsCard({
@@ -86,6 +96,7 @@ export default function EarningAssetsCard({
   completeness,
   rowActions,
   rowStatus,
+  rowDetail,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -168,7 +179,10 @@ export default function EarningAssetsCard({
                 // Mobile: the row itself opens the protocol page (the Manage
                 // column is hidden). Taps on an inner link/button (e.g. the
                 // asset's explorer link) keep their own behavior.
-                const tappable = isMobile && !!manageUrl;
+                // A row that opens a detail (its stake list) does that on every screen size — on a phone it
+                // replaces the tap-to-manage, since the detail is what the row cannot show there.
+                const detail = rowDetail?.(p) ?? null;
+                const tappable = detail == null && isMobile && !!manageUrl;
                 // THE ROW'S MORE MENU (Ashot, 2026-12-01). A Portfolio table shows what is held; acting on a
                 // row is not its main purpose, so a row has no buttons — one More button opens what is
                 // available: the in-app actions, or "Manage" when there is nothing else.
@@ -185,14 +199,22 @@ export default function EarningAssetsCard({
                 return (
                   <tr
                     key={p.id}
-                    className={tappable ? "deploy-row--tappable" : undefined}
+                    className={detail ? "portfolio-table__row--opens" : tappable ? "deploy-row--tappable" : undefined}
                     // Keyboard access: the Manage column is hidden on mobile, so the row itself
                     // must be reachable and activatable (Enter/Space) — not pointer-only.
-                    tabIndex={tappable ? 0 : undefined}
+                    tabIndex={detail || tappable ? 0 : undefined}
                     role={tappable ? "link" : undefined}
-                    aria-label={tappable ? `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab` : undefined}
+                    aria-label={detail ? detail.accessibleName : tappable ? `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab` : undefined}
                     onKeyDown={
-                      tappable
+                      detail
+                        ? (e) => {
+                            // Only the row itself: Enter on its asset link or its More button is theirs.
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            detail.onOpen(e.currentTarget);
+                          }
+                        : tappable
                         ? (e) => {
                             if (e.key !== "Enter" && e.key !== " ") return;
                             if ((e.target as HTMLElement).closest("a,button")) return;
@@ -203,7 +225,13 @@ export default function EarningAssetsCard({
                         : undefined
                     }
                     onClick={
-                      tappable
+                      detail
+                        ? (e) => {
+                            // The asset's explorer link, the More button and its menu keep their own clicks.
+                            if ((e.target as HTMLElement).closest("a,button,[role='menu']")) return;
+                            detail.onOpen(e.currentTarget);
+                          }
+                        : tappable
                         ? (e) => {
                             if ((e.target as HTMLElement).closest("a,button")) return;
                             window.open(manageUrl, "_blank", "noopener,noreferrer");

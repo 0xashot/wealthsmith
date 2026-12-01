@@ -598,6 +598,66 @@ td.vetting-scores-table__date {
   font-weight: 600;
 }
 
+/* ---------- Stake list drawer (the Vetting drawer's shell; one entry per stake) ---------- */
+
+.stake-drawer__stake {
+  padding: var(--spacing-inline-gap-md) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-inline-gap-xs);
+}
+.stake-drawer__stake + .stake-drawer__stake {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.stake-drawer__stake:first-child {
+  padding-top: var(--spacing-inline-gap-xs);
+}
+/* Amount ↔ status on the first line; address + value ↔ "Active in ~14 hours" on the second. */
+.stake-drawer__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-inline-gap-md);
+}
+.stake-drawer__line--sub {
+  align-items: baseline;
+}
+.stake-drawer__amount {
+  font: var(--typography-label-md-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+.stake-drawer__status {
+  white-space: nowrap;
+}
+.stake-drawer__sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+  font: var(--typography-body-sm-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+/* "Active in ~14 hours" stays on one line; the address and value beside it wrap first. */
+.stake-drawer__when {
+  flex: none;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+/* A Portfolio row that opens its stake list — the same affordance as a Vetting row. */
+.portfolio-table__row--opens {
+  cursor: pointer;
+}
+.portfolio-table__row--opens:hover .portfolio-table__cell {
+  background: var(--color-subdued-neutral-background-default);
+}
+.portfolio-table__row--opens:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus) inset;
+}
+
 /* Trust dropdown anchor (the popover modifiers live beside .wallet-menu below). */
 .global-nav__trust {
   position: relative;

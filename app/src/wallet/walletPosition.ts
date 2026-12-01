@@ -241,6 +241,14 @@ export interface NativeStakeAccountSummary {
    * the current epoch ends (`action` is "none"). The Portfolio shows it as "Unstaking".
    */
   cooling?: boolean;
+  /**
+   * Where this account is in its life, as the wallet read established it: "activating" (staked, not yet
+   * active — it becomes active when the current epoch ends), "active", "deactivating" (unstaked, still
+   * cooling down), "inactive" / "initialized_not_delegated" (not staked), or "unresolved". A plain fact
+   * about the account, whoever controls it. Drives the status shown beside each stake in the Portfolio's
+   * stake list. Absent from a read made before the server sent it.
+   */
+  state?: "active" | "activating" | "deactivating" | "inactive" | "initialized_not_delegated" | "unresolved";
 }
 
 /** SPL Token programs (constants — @solana/spl-token is not a dependency). */

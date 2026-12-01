@@ -85,7 +85,7 @@ export interface StakeWalkthroughState {
    * uses, so which rows get Unstake / Withdraw is the app's decision, not the gallery's; pressing one
    * runs the real flow against the pretend server and wallet.
    */
-  portfolio?: { staked: WalletPosition[]; yieldRows: WalletPosition[] };
+  portfolio?: { staked: WalletPosition[]; yieldRows: WalletPosition[]; /** The id of a staked row whose stake list is open from the start. */ openStakeList?: string };
 }
 
 const failed = (failure: StakeFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: StakeExecutionPlan): StakeFlowPreset =>
@@ -116,9 +116,12 @@ const RATE_ONLY: LiveMarketFigures = { network: null, nativeStaking: DEMO_LIVE_M
 const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;
 const D = WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS[0];
 type Account = { address: string; lamports: string };
-const unstakeable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "unstake" });
-const withdrawable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "withdraw" });
-const cooling = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "none", cooling: true });
+const unstakeable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "unstake", state: "active" });
+/** Staked this epoch: it can already be unstaked, and it becomes active when the epoch ends. */
+const activating = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "unstake", state: "activating" });
+const withdrawable = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "withdraw", state: "inactive" });
+const cooling = (a: Account): NativeStakeAccountSummary => ({ ...a, action: "none", cooling: true, state: "deactivating" });
+const JUPITER_ROW_ID = `native-stake:${NATIVE_STAKE_VOTE_ACCOUNT}`;
 const stakeRow = (voteAccount: string, protocol: string, accounts: NativeStakeAccountSummary[] | null): WalletPosition => {
   const listed = accounts ?? [unstakeable(A), unstakeable(B), unstakeable(C)];
   const lamports = listed.reduce((sum, a) => sum + BigInt(a.lamports), 0n);
@@ -160,6 +163,8 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "p-withdraw", group: PORTFOLIO, label: "Withdraw", note: "Stake that was unstaked earlier and has finished cooling down. The row’s More menu offers Withdraw; it returns the SOL to the wallet.", tx: W, walletConnected: true, portfolio: { staked: [jupiterStake([withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
   { key: "p-both", group: PORTFOLIO, label: "Unstake and Withdraw", note: "Two accounts still staked, one cooled down, one still cooling. The More menu offers both Unstake and Withdraw; each lists only the accounts it can act on, and the cooling one is in neither — the amber chip beside the menu stands for it.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), cooling(C), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
   { key: "p-cooling", group: PORTFOLIO, label: "Still cooling down", note: "Unstaked this epoch: nothing can be done until the epoch ends. An amber chip to the left of the More button says so and how long is left — “Unstaking ~14 hours”. With nothing else available the More button is shown disabled: it offers nothing, not even Manage.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([cooling(A)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-stakes", group: PORTFOLIO, label: "Stake list: every status", note: "Click a staked SOL row and a drawer opens with every stake behind it (open here from the start). Each stake shows its amount, the start and end of its address, its value and its status: Active, Activating (staked this epoch — “Active in ~14 hours”), Unstaking (“Ready in ~14 hours”) and Ready to withdraw. The times are the time left in the current epoch. The drawer only shows; Unstake and Withdraw stay in the row’s More menu. Close it and click the row to open it again; the JitoSOL row has no stakes and does not open.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), activating(B), cooling(C), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS, openStakeList: JUPITER_ROW_ID } },
+  { key: "p-stakes-new", group: PORTFOLIO, label: "Stake list: newly staked", note: "Right after a first stake: one stake, Activating, with when it becomes active. This is what was missing on 2026-12-01 — the row alone could not say the SOL was not active yet.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([activating(A)]), JITOSOL_ROW], yieldRows: YIELD_ROWS, openStakeList: JUPITER_ROW_ID } },
   { key: "p-other-validator", group: PORTFOLIO, label: "Another validator", note: "Stake with a validator we have not approved: no in-app Unstake or Withdraw, even though the accounts could be unstaked. (This sample row has no page to manage it on, so it has no More button at all.)", tx: U1, walletConnected: true, portfolio: { staked: [otherValidatorStake([unstakeable(A), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
   { key: "p-no-detail", group: PORTFOLIO, label: "Before the server update", note: "What production shows until the backend sends each stake account’s detail: the staked row’s More menu offers Manage only.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake(null), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
   { key: "p-apy", group: PORTFOLIO, label: "APYs on the rows", note: "Staking APYs as measured (native stake 4.82%, JitoSOL 4.92%), the Kamino USDC position at Kamino’s own rate, a Kamino vault whose published APY the SDK agrees with (3.94%), and one where they disagree — that row shows “—”, never one of the two numbers.", tx: U3, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), unstakeable(C)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
