@@ -5,7 +5,7 @@
  *   1. what the card and its review say, and the exact amount they carry to the Stake button;
  *   2. no staking card below Solana's 1 SOL minimum — and no fallback to another protocol;
  *   3. the rail hands the review an in-app stake for exactly the card's amount, in place of a link out;
- *   4. Jito stays in the review as another option, with a link out, and is never the suggestion;
+ *   4. the review offers no other protocol beside it (the "Other protocols" section was removed 2026-12-01);
  *   5. rollback: switched off, the suggestion is the Jito read-only recommendation, untouched;
  *   6. every market figure on it is LIVE — and with no live rate there is no staking card.
  *
@@ -84,7 +84,8 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       d.metrics.find((m) => m.label === "Validator")?.subValue === "5% commission" &&
       d.metrics.find((m) => m.label === "Unstake")?.value === "~1 day" &&
       d.metrics.find((m) => m.label === "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 1 day." &&
-      d.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL) · ~4.93% APY" &&
+      // The review names no other protocol: no "Other protocols" section, no link out (Ashot, 2026-12-01).
+      !("focusedAlternatives" in d) && !/Jito/.test(JSON.stringify(d)) &&
       // What it says about custody is still true with transactions on: the user's own wallet approves.
       (d.safetyNotes ?? []).map((n) => n.text).join(" | ") === "WealthSmith does not move funds for you. | You approve the stake in your own wallet.";
   })(), "live suggestion");
@@ -134,19 +135,17 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       (other.descriptionOverride ?? "").includes("an estimated 5.37% APY") &&
       metric(other, "Validator")?.subValue === "7.5% commission" && metric(other, "Unstake")?.value === "~2 days" &&
       metric(other, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends, within about 2 days." &&
-      other.reviewDetails?.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL) · ~6.02% APY" &&
       none === null && unsupplied === null && heldNoApy === null && heldAbsurd === null && heldZero === null && heldElsewhere === null &&
       fromHeld?.stakeExecution?.apyPct === 5.11 && both?.stakeExecution?.apyPct === 4.82 &&
       metric(rateOnly, "Validator")?.subValue === undefined && metric(rateOnly, "Unstake")?.value === "Next epoch" &&
       metric(rateOnly, "Starts earning")?.tooltip === "A new stake starts earning when the current epoch ends." &&
-      rateOnly?.reviewDetails?.focusedAlternatives?.[0].note === "Liquid staking (JitoSOL)" &&
       // Staked SOL is never counted as idle: the amount is still the liquid SOL less the reserve.
       both?.stakeExecution?.amountLamports === "9900000000" &&
       // The native branch contains no percentage, no "N days" and no recorded-figure lookup of its own.
       !/\d+(\.\d+)?\s*%|\d\s*(days?|hours?)|getJitoSolBetaMarketData|RECORDED/.test(nativeBranch.replace(/\/\/.*$/gm, ""));
   })(), "live figures");
 
-  add("NSS-6: the rail hands the review an in-app stake for exactly the card's amount — in place of a link out — and Jito stays as another option", (() => {
+  add("NSS-6: the rail hands the review an in-app stake for exactly the card's amount — in place of a link out — and no other protocol is offered beside it", (() => {
     const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
     const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
     const rail = buildDemoContributionRail(DEMO_GOAL, [sol, usdc]);
@@ -159,14 +158,15 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
     return card?.title === "Stake SOL on Jupiter" && card.impact_text === "Stake 59.9 SOL" &&
       action != null && action.id === STAKING_SUGGESTION_ID && action.amountLamports === "59900000000" && action.apyText === "~4.82%" && !Number.isNaN(Date.parse(action.generatedAt)) &&
       details?.externalLink === undefined &&
-      (details?.focusedAlternatives ?? []).length === 1 && details?.focusedAlternatives?.[0].name === "Jito" && /^https:\/\//.test(details?.focusedAlternatives?.[0].link.url ?? "") &&
+      !/Jito/.test(JSON.stringify(details)) &&
       // Rollback: the Jito recommendation with its link out, and no in-app action.
       off.cards.find((c) => c.id === STAKING_SUGGESTION_ID)?.title === "Stake SOL on Jito" && off.stakeActionById?.[STAKING_SUGGESTION_ID] === undefined &&
       off.reviewDetailsById[STAKING_SUGGESTION_ID]?.externalLink != null &&
       // The review's footer is the stake section, for the rail's amount; the link out yields to it.
       /\{stakeAction && !swapLeg && !lendAction && \(\s*<StakeExecutionSection\s+action=\{\{ kind: "stake", amountLamports: stakeAction\.amountLamports \}\}/.test(modal) &&
       /\{details\.externalLink && !swapLeg && !lendAction && !stakeAction && \(/.test(modal) &&
-      /details\.focusedLayout && details\.focusedAlternatives && details\.focusedAlternatives\.length > 0/.test(modal) &&
+      // The focused review has no "Other protocols" section at all.
+      !/focusedAlternatives/.test(modal) && !/aria-label="Other protocols"/.test(modal) &&
       /stakeAction=\{opened\?\.stakeAction\}\s*onStakeProgress=\{onSwapProgress\}/.test(railUi) && /stakeAction: rail\.stakeActionById\?\.\[card\.id\],/.test(railUi);
   })(), "rail");
 

@@ -547,12 +547,6 @@ export interface SuggestionReviewDetails {
    */
   otherProtocolsToReview?: ProtocolReviewCandidateDisplay[];
   /**
-   * Other ways to do the same thing, for a FOCUSED review (which hides the full "Other protocols to
-   * review" section): one line each, with a link out to the protocol's own page. Never selected,
-   * never executed here — e.g. Jito beside the in-app native stake.
-   */
-  focusedAlternatives?: Array<{ name: string; note: string; link: { label: string; url: string } }>;
-  /**
    * Optional READ-ONLY dynamic "Top protocol to review right now" (Step 14Y). A display of the
    * current Step 14W comparison leader — never an activation, never changes selectedProtocolId,
    * never the suggestion-engine Top Pick. Rendered only when the display gate is available; may

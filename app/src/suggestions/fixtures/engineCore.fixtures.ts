@@ -1229,10 +1229,10 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
       // The epoch's length is the measured one (about 25.7 hours on 2026-11-30), not a written-in "2 days".
       unstake?.value === "~1 day" && unstake?.tooltip === "Unstaking takes until the current epoch ends. There is no unstaking fee." &&
       d?.summary.title === "Stake SOL on Jupiter" && d?.externalLink === undefined &&
-      (d?.focusedAlternatives ?? []).map((a) => a.name).join() === "Jito" &&
+      !/Jito/.test(JSON.stringify(d)) &&
       d?.focusedLayout === true &&
       (d?.guardrailSummary.checked ?? []).includes("Protocol selection");
-    add("10A-D: staking modal → focused card set (Stake/Validator/APY/yearly rewards/starts earning/unstake), focusedLayout, Jito as the other option", ok, `labels=${labels.join(",")}`);
+    add("10A-D: staking modal → focused card set (Stake/Validator/APY/yearly rewards/starts earning/unstake), focusedLayout, no other protocol offered", ok, `labels=${labels.join(",")}`);
   }
   // 10A-E. Stable Yield details: liquid stable value, buffer-support note, protocol not evaluated.
   {

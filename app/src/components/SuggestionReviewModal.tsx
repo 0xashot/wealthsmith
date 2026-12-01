@@ -609,24 +609,6 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             </section>
           )}
 
-          {/* A focused review's other options: one line each and a link out. Never the suggestion,
-              never executed here (e.g. Jito beside the in-app native stake). */}
-          {details.focusedLayout && details.focusedAlternatives && details.focusedAlternatives.length > 0 && (
-            <section className="review-modal__section review-modal__alternatives" aria-label="Other protocols">
-              <h3 className="review-modal__section-title">Other protocols</h3>
-              {details.focusedAlternatives.map((a) => (
-                <div key={a.name} className="review-modal__alt-card">
-                  <p className="review-modal__alt-name">{a.name}</p>
-                  <p className="review-modal__alt-note">{a.note}</p>
-                  <a className="review-modal__external" href={a.link.url} target="_blank" rel="noopener noreferrer" aria-label={`${a.link.label}. Opens the protocol page in a new tab. No transaction is created.`}>
-                    <span>{a.link.label}</span>
-                    <ButtonIcon src={externalLinkUrl} />
-                  </a>
-                </div>
-              ))}
-            </section>
-          )}
-
           {involvedAssets.length > 0 && !details.focusedLayout && (
             /* Every review modal presents involved assets like the Portfolio "Liquid Assets" table: a header
                row (Asset / Amount / USD Value) then a token icon + a symbol linking to the read-only Solscan

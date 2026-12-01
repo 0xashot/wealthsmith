@@ -144,7 +144,6 @@ export function deriveStakingSuggestion(
   // exact lamports, so the card, the review and the transaction can never disagree.
   let stakeSolText = eligibleSolText;
   let stakeExecution: EngineSuggestion["stakeExecution"];
-  let focusedAlternatives: SuggestionReviewDetails["focusedAlternatives"] | undefined;
 
   if (nativeStakeLamports != null) {
     const stakeSol = Number(BigInt(nativeStakeLamports)) / 1_000_000_000;
@@ -186,14 +185,6 @@ export function deriveStakingSuggestion(
       { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." },
       { label: "Unstake", value: epochAbout ? epochAbout.replace(/^about /, "~") : "Next epoch", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." },
     ];
-    // Jito stays in the review as another way to stake — a link out, never the suggestion. Its rate is
-    // shown only when it is live; otherwise the line carries no rate.
-    const jitoApyPct = live?.jitoSol?.apyPct ?? null;
-    focusedAlternatives = [{
-      name: "Jito",
-      note: `Liquid staking (${JITOSOL_BETA_LST_SYMBOL})${jitoApyPct != null ? ` · ~${jitoApyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}% APY` : ""}`,
-      link: { label: "Open Jito", url: getJitoSolExternalStakingLink().url },
-    }];
     safetyNotesOverride = [
       { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
       { kind: "informational", text: "You approve the stake in your own wallet." },
@@ -288,7 +279,6 @@ export function deriveStakingSuggestion(
     ...(routeEvaluationDisplay ? { routeEvaluationDisplay } : {}),
     ...(externalLink ? { externalLink } : {}),
     ...(otherProtocolsToReview ? { otherProtocolsToReview } : {}),
-    ...(focusedAlternatives ? { focusedAlternatives } : {}),
     // 24J — a selected protocol with sourced APY drives the focused modal (description + a self-explanatory card set,
     // no ancillary sections). The full metric/protocol/route data stays on the object; the focused layout just hides it.
     ...(focusedStakingMetrics ? { focusedLayout: true } : {}),
