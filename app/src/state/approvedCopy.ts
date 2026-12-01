@@ -1611,8 +1611,8 @@ export const stakeValidatorFeeText = (pctText: string): string => `${pctText}% f
 export const stakeSubpageTitle = (kind: StakeCopyKind): string => `Review ${stakeNoun(kind)}`;
 export const stakeAmountLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You stake" : kind === "unstake" ? "You unstake" : "You withdraw");
 export const stakeVenueLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "With" : kind === "unstake" ? "From" : "To");
-/** `validator` is the plan's own name for the one approved validator ("Jupiter"). */
-export const stakeVenueValue = (kind: StakeCopyKind, validator: string): string => (kind === "withdraw" ? "Your wallet" : `${validator} validator`);
+/** `validator` is the plan's own name for the one approved validator ("Jupiter"). Shown as the name alone — "Jupiter", not "Jupiter validator" (Ashot, 2026-12-01). */
+export const stakeVenueValue = (kind: StakeCopyKind, validator: string): string => (kind === "withdraw" ? "Your wallet" : validator);
 export const STAKE_APY_LABEL = "Estimated APY";
 /** When a new stake begins earning: at the end of the current epoch. */
 export const STAKE_STARTS_EARNING_LABEL = "Starts earning";
@@ -1624,10 +1624,12 @@ export const STAKE_ACCOUNTS_LABEL = "Stake accounts";
 /** The stake account's rent-exempt reserve: locked on top of the stake, returned on withdrawal. */
 export const STAKE_RENT_LABEL = "Stake account rent";
 export const STAKE_RENT_INFO_LABEL = "What is stake account rent?";
-export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana. It’s returned when you withdraw your stake. It isn’t a WealthSmith fee.";
+/** "It isn’t a WealthSmith fee." was removed at Ashot's request, 2026-12-01. */
+export const STAKE_RENT_INFO = "This SOL keeps your stake account open on Solana. It’s returned when you withdraw your stake.";
 
 /** An unstake is not finished when its transaction lands — the SOL is still cooling down — so it is "Started", never "Complete". */
-export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Stake Complete" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
+/** A landed stake reads "Staking Confirmed" — not "Stake Complete" (Ashot, 2026-12-01). */
+export const stakeCompleteTitle = (kind: StakeCopyKind): string => (kind === "stake" ? "Staking Confirmed" : kind === "unstake" ? "Unstake Started" : "Withdrawal Complete");
 export const stakeCompleteLabel = (kind: StakeCopyKind): string => (kind === "stake" ? "You staked" : kind === "unstake" ? "You’re unstaking" : "You withdrew");
 export function stakeCompleteNote(kind: StakeCopyKind, validator: string, about: string | null): string {
   if (kind === "stake") return `Your SOL is staked with ${validator}’s validator. It starts earning ${about ? `in ${about}` : "when the current epoch ends"}.`;

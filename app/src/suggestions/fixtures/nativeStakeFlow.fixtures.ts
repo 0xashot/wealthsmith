@@ -259,13 +259,13 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       !/\d/.test(stakeFailureCopy("stake", "insufficient_sol").desc) &&
       stakeFailureCopy("stake", "declined").title === "Stake Canceled" && stakeFailureCopy("withdraw", "expired").title === "Your Withdrawal Timed Out" &&
       kinds.map((k) => stakeContinueLabel(k)).join() === "Stake,Unstake,Withdraw" && kinds.map(stakeSubpageTitle).join() === "Review Stake,Review Unstake,Review Withdrawal" &&
-      kinds.map(stakeCompleteTitle).join() === "Stake Complete,Unstake Started,Withdrawal Complete" &&
+      kinds.map(stakeCompleteTitle).join() === "Staking Confirmed,Unstake Started,Withdrawal Complete" &&
       stakeCompleteNote("stake", "Jupiter", "about 35 hours") === "Your SOL is staked with Jupiter’s validator. It starts earning in about 35 hours." &&
       stakeCompleteNote("unstake", "Jupiter", null) === "Your SOL will be ready to withdraw when the current epoch ends." &&
       // No duration is written in anywhere: without a measured one, the copy names the event only.
       stakeCompleteNote("stake", "Jupiter", null) === "Your SOL is staked with Jupiter’s validator. It starts earning when the current epoch ends." &&
       !/\d\s*days?\b/.test(stakeUnstakeIntro(1) + stakeUnstakeIntro(3) + STAKE_REVIEW_COPY.stakeFacts.join(" ")) &&
-      stakeVenueValue("stake", "Jupiter") === "Jupiter validator" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
+      stakeVenueValue("stake", "Jupiter") === "Jupiter" && stakeVenueValue("unstake", "Jupiter") === "Jupiter" && stakeVenueValue("withdraw", "Jupiter") === "Your wallet" &&
       stakeEpochValue("about 35 hours") === "In about 35 hours" && stakeEpochValue(null) === "When the current epoch ends" &&
       /nothing|This unstakes your full stake/.test(stakeUnstakeIntro(1)) && /Choose which stake/.test(stakeUnstakeIntro(3)) &&
       stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
