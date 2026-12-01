@@ -5790,6 +5790,16 @@ td.vetting-scores-table__date {
 /* The walkthrough's outcome picker: one link per ending, the current one marked.
    Internal tooling, so it borrows the shared control tokens rather than earning
    a surface of its own. */
+/* The testing bar above a walkthrough state that is shown as a whole product page (Portfolio rows):
+   this group's states, the state's note and the way back — clearly not part of the page below it. */
+.swap-walkthrough__testbar {
+  padding: var(--spacing-inline-gap-sm) var(--spacing-inline-gap-lg);
+  border-bottom: 1px dashed var(--color-border-subtle);
+  background: var(--color-surface-main);
+}
+.swap-walkthrough__testbar .modal__intro {
+  margin: var(--spacing-inline-gap-xs) 0 0;
+}
 .swap-walkthrough__outcomes {
   display: flex;
   flex-wrap: wrap;

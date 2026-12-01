@@ -64,6 +64,7 @@ import GlobalNav from "../components/GlobalNav";
 import PageHeader from "../components/PageHeader";
 import DashboardBody from "../components/DashboardBody";
 import { dashboardState } from "../state/dashboardState";
+import { portfolioState } from "../state/portfolioState";
 import { DEMO_GOAL, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
 import { demoWalletPositions, DEMO_NET_CONTRIBUTIONS_USD } from "../state/demoWalletPositions";
 
@@ -205,10 +206,8 @@ export default function SwapWalkthroughPage() {
   // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
   const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market) : null), [stakeState]);
   const stakeCardInRail = stakeRail?.cards.some((c) => c.id === STAKING_SUGGESTION_ID) === true;
-  // A Portfolio state's tables sit below the long list of states: bring them into view.
-  useEffect(() => {
-    if (stakeState?.portfolio) document.getElementById("walkthrough-portfolio")?.scrollIntoView({ block: "start" });
-  }, [stakeState]);
+  // (A Portfolio state used to scroll its tables into view below the long list of states. It is now a
+  // Portfolio page of its own — see the branch before the gallery's return — so nothing needs scrolling.)
   // A state whose whole point is that NO card is shown opens no review, and its explanation sits below
   // the long list of states — so the page looked as if nothing had happened. Bring the note (and the
   // rail under it) into view instead.
@@ -347,6 +346,85 @@ export default function SwapWalkthroughPage() {
     );
   }
 
+  // PORTFOLIO ROWS are shown on a Portfolio PAGE — the app's own shell, navigation, page header and
+  // two-column layout — because full-width tables on the gallery page looked nothing like the product
+  // (Ashot, 2026-12-01). Still the testing environment: a testing bar on top keeps this group's states,
+  // the note and the way back, and the tables run on the stake seam (pretend server, pretend wallet).
+  if (stakeState?.portfolio && stakeSeam) {
+    const s = dashboardState;
+    return (
+      <div className="app-shell">
+        <div className="swap-walkthrough__testbar" role="region" aria-label="Testing environment">
+          <nav className="swap-walkthrough__outcomes" aria-label={`Staking states: ${stakeState.group}`}>
+            <span className="swap-walkthrough__group">Testing · {stakeState.group}</span>
+            {STAKE_STATES.filter((x) => x.group === stakeState.group).map((x) => (
+              <a
+                key={x.key}
+                href={`?stake=${x.key}`}
+                className={`swap-walkthrough__outcome${x.key === stakeState.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === stakeState.key ? "page" : undefined}
+              >
+                {x.label}
+              </a>
+            ))}
+            <a href="?" className="swap-walkthrough__outcome">All states</a>
+          </nav>
+          <p className="modal__intro">
+            <strong>{stakeState.label}.</strong> {stakeState.note}
+            {stakeHostLog.length > 0 && <>{" "}<em>Reported to the page — shown here only; the app shows no message for these:</em> {stakeHostLog.join(" → ")}.</>}
+          </p>
+        </div>
+        <GlobalNav
+          mode="connected"
+          nav={s.global_nav}
+          wallet={s.wallet}
+          navLabel={s.accessibility.global_nav_label}
+          walletPillLabel={s.accessibility.wallet_pill_label}
+          askSmithAiLabel={s.global_nav.right_actions.ask_smith_ai.accessibility_label}
+          askAvailable
+          activePage="portfolio"
+          onRefreshPortfolio={() => {}}
+        />
+        <div className="dashboard">
+          <main className="dashboard__main">
+            <PageHeader header={portfolioState.page_header} />
+            {/* The Portfolio's own tables. The staked one is the component the Portfolio itself renders, on
+                the stake seam: its Unstake / Withdraw run the real flow against the pretend server and wallet. */}
+            <StakeExecutionSeamContext.Provider value={stakeSeam}>
+             <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+              <section id="walkthrough-portfolio" className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
+                <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
+                <PortfolioStakedAssets
+                  positions={stakeState.portfolio.staked}
+                  onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
+                  onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+                  onClosedAfterSend={() => setStakeHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
+                />
+                <EarningAssetsCard
+                  title={PORT_YIELD_TITLE}
+                  caption={PORT_YIELD_CAPTION}
+                  valueHeader="Value"
+                  positions={stakeState.portfolio.yieldRows}
+                  onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
+                />
+              </section>
+             </SwapFlowEventsContext.Provider>
+            </StakeExecutionSeamContext.Provider>
+            {eventsPanel}
+          </main>
+          <RealWalletSuggestionsRail
+            rail={rail}
+            railLabel={s.accessibility.right_rail_label}
+            demo
+            demoOutcome={outcome.outcome}
+            onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
+          />
+        </div>
+        <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+      </div>
+    );
+  }
+
   return (
     <div className="dashboard-page">
       <main className="dashboard-page__main">
@@ -463,30 +541,6 @@ export default function SwapWalkthroughPage() {
             {swapActions === 0 && " — no swap action means the derivation is broken."}
           </p>
         </header>}
-        {stakeState?.portfolio && stakeSeam && (
-          // The Portfolio's own tables. The staked one is the component the Portfolio itself renders, on
-          // the stake seam: its Unstake / Withdraw run the real flow against the pretend server and wallet.
-          <StakeExecutionSeamContext.Provider value={stakeSeam}>
-           <SwapFlowEventsContext.Provider value={recordFlowEvent}>
-            <section id="walkthrough-portfolio" className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
-              <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
-              <PortfolioStakedAssets
-                positions={stakeState.portfolio.staked}
-                onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
-                onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
-                onClosedAfterSend={() => setStakeHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
-              />
-              <EarningAssetsCard
-                title={PORT_YIELD_TITLE}
-                caption={PORT_YIELD_CAPTION}
-                valueHeader="Value"
-                positions={stakeState.portfolio.yieldRows}
-                onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
-              />
-            </section>
-           </SwapFlowEventsContext.Provider>
-          </StakeExecutionSeamContext.Provider>
-        )}
       </main>
       <aside className="dashboard-page__rail">
         {stakeState?.rail && stakeRail && stakeSeam ? (
