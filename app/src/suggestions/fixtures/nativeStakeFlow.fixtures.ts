@@ -579,7 +579,11 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       /stakeListTriggerRef\.current\?\.focus\(\);/.test(staked) &&
       // The drawer only shows: no button but Close, no link, no wallet, no flow.
       (drawer.match(/<button/g) ?? []).length === 1 && !/<a\s|href=|onClick=\{(?!onClose)/.test(drawer) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|fetch\(/.test(drawer) &&
-      /role="dialog"/.test(drawer) && /if \(e\.key === "Escape"\) onClose\(\);/.test(drawer) && /closeRef\.current\?\.focus\(\);/.test(drawer);
+      /role="dialog"/.test(drawer) && /if \(e\.key === "Escape"\) onClose\(\);/.test(drawer) && /closeRef\.current\?\.focus\(\);/.test(drawer) &&
+      // Ashot's review, 2026-12-01: three cards, no heading, and the time is a tooltip on the chip (hover or focus) — never a line of its own.
+      (drawer.match(/className="stake-drawer__card"/g) ?? []).length === 3 && !/<h3/.test(drawer) &&
+      /tabIndex=\{0\} data-tooltip=\{detail\} aria-label=\{`\$\{label\}\. \$\{detail\}`\}/.test(drawer) && !/\{detail\}<\//.test(drawer) &&
+      /\.stake-drawer__status--timed:hover::after,\s*\.stake-drawer__status--timed:focus-visible::after \{\s*opacity: 1;/.test(src("styles/dashboard.css"));
 
     // The gallery shows it: every status in one list, and a newly staked one, both open from the start.
     const all = STAKE_STATES.find((s) => s.key === "p-stakes")?.portfolio, fresh = STAKE_STATES.find((s) => s.key === "p-stakes-new")?.portfolio;

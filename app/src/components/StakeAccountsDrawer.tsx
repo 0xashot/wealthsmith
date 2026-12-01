@@ -1,11 +1,12 @@
 /**
  * StakeAccountsDrawer — right-side drawer opened by clicking a native-stake row of the Portfolio's
- * Staked Assets table (Ashot, 2026-12-01). Lists EVERY stake behind the row, each with its amount, its
- * status (Activating / Active / Unstaking / Ready to withdraw) and — while it is on its way somewhere —
- * when it should get there.
+ * Staked Assets table (Ashot, 2026-12-01). Three cards — Total, Value, APY — then EVERY stake behind the
+ * row: its amount in bold over "~$446.31 • 2Qx9…emEK", and its status chip (Activating / Active /
+ * Unstaking / Ready to withdraw) centred beside the two lines. A stake that is on its way somewhere says
+ * when it should get there in a tooltip on its chip ("Active in ~16 hours") — not as a line of its own.
  *
- * The same drawer as the Trust → Vetting detail (its shell, header, close button and summary line are
- * that drawer's classes), so the two read as one pattern.
+ * The same drawer as the Trust → Vetting detail (its shell, header and close button are that drawer's
+ * classes), so the two read as one pattern.
  *
  * READ-ONLY. It states what the wallet read found; it offers no action — Unstake and Withdraw stay in
  * the row's More menu. Closes on backdrop click, Escape, or the close button; focus lands on the close
@@ -85,24 +86,24 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
           </button>
         </header>
 
-        {/* The row's own figures, so the list below can be checked against them. */}
-        <div className="vetting-drawer__meta">
-          <span className="vetting-drawer__meta-item">
-            <span className="vetting-drawer__meta-label">{STAKE_LIST_TOTAL_LABEL}</span>
-            <span className="vetting-drawer__meta-value">{formatSolAmount(totalLamports) ?? "—"} {position.symbol}</span>
-          </span>
-          <span className="vetting-drawer__meta-item">
-            <span className="vetting-drawer__meta-label">{STAKE_LIST_VALUE_LABEL}</span>
-            <span className="vetting-drawer__meta-value">{typeof position.valueUsd === "number" ? usd0(position.valueUsd) : "—"}</span>
-          </span>
-          <span className="vetting-drawer__meta-item">
-            <span className="vetting-drawer__meta-label">{STAKE_LIST_APY_LABEL}</span>
-            <span className="vetting-drawer__meta-value">{typeof position.apy === "number" ? `${position.apy.toFixed(2)}%` : "—"}</span>
-          </span>
-        </div>
+        {/* The row's own figures as three cards, so the list below can be checked against them. */}
+        <dl className="stake-drawer__cards">
+          <div className="stake-drawer__card">
+            <dt className="stake-drawer__card-label">{STAKE_LIST_TOTAL_LABEL}</dt>
+            <dd className="stake-drawer__card-value">{formatSolAmount(totalLamports) ?? "—"} {position.symbol}</dd>
+          </div>
+          <div className="stake-drawer__card">
+            <dt className="stake-drawer__card-label">{STAKE_LIST_VALUE_LABEL}</dt>
+            <dd className="stake-drawer__card-value">{typeof position.valueUsd === "number" ? usd0(position.valueUsd) : "—"}</dd>
+          </div>
+          <div className="stake-drawer__card">
+            <dt className="stake-drawer__card-label">{STAKE_LIST_APY_LABEL}</dt>
+            <dd className="stake-drawer__card-value">{typeof position.apy === "number" ? `${position.apy.toFixed(2)}%` : "—"}</dd>
+          </div>
+        </dl>
 
+        {/* No heading: the list is the drawer. It keeps its name for assistive technology. */}
         <section className="vetting-drawer__section" aria-label={STAKE_LIST_TITLE}>
-          <h3 className="vetting-drawer__section-title">{STAKE_LIST_TITLE}</h3>
           <ul className="vetting-drawer__dims stake-drawer__list">
             {stakes.map((s) => {
               const label = stakeListStatusLabel(s.status);
@@ -110,18 +111,22 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
               const usd = formatFeeUsd(lamportsToUsd(s.lamports, solPriceUsd));
               return (
                 <li key={s.address} className="stake-drawer__stake">
-                  <div className="stake-drawer__line">
+                  <div className="stake-drawer__text">
                     <span className="stake-drawer__amount">{formatSolAmount(s.lamports) ?? "—"} {position.symbol}</span>
-                    {label && <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>}
-                  </div>
-                  <div className="stake-drawer__line stake-drawer__line--sub">
-                    {/* Enough of the stake account's address to tell two apart, and its value. */}
+                    {/* Its value, then enough of the stake account's address to tell two apart. */}
                     <span className="stake-drawer__sub">
-                      <span title={s.address}>{stakeAccountShort(s.address)}</span>
                       {usd && <span>{usd}</span>}
+                      {usd && <span className="stake-drawer__dot" aria-hidden="true">•</span>}
+                      <span title={s.address}>{stakeAccountShort(s.address)}</span>
                     </span>
-                    {detail && <span className="stake-drawer__when">{detail}</span>}
                   </div>
+                  {/* The chip, centred beside the two lines. A stake on its way says WHEN in a tooltip on the
+                      chip (hover or keyboard focus) — "Active in ~16 hours" — never as a line of its own. */}
+                  {label && (detail ? (
+                    <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{label}</span>
+                  ) : (
+                    <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>
+                  ))}
                 </li>
               );
             })}

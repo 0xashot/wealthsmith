@@ -600,11 +600,48 @@ td.vetting-scores-table__date {
 
 /* ---------- Stake list drawer (the Vetting drawer's shell; one entry per stake) ---------- */
 
-.stake-drawer__stake {
-  padding: var(--spacing-inline-gap-md) 0;
+/* Total / Value / APY — three cards in a row, the review modal's metric card at the drawer's size. */
+.stake-drawer__cards {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-inline-gap-sm);
+}
+.stake-drawer__card {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-inline-gap-xs);
+  padding: var(--spacing-inline-gap-md);
+  background: var(--color-surface-canvas);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface-sm);
+}
+.stake-drawer__card-label {
+  font: var(--typography-label-sm-font);
+  color: var(--color-text-secondary);
+}
+.stake-drawer__card-value {
+  margin: 0;
+  font: var(--typography-label-md-font);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* One stake: two lines of text on the left, its status chip centred beside both. */
+.stake-drawer__stake {
+  padding: var(--spacing-inline-gap-md) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-inline-gap-md);
+}
+.stake-drawer__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .stake-drawer__stake + .stake-drawer__stake {
   border-top: 1px solid var(--color-border-subtle);
@@ -612,38 +649,58 @@ td.vetting-scores-table__date {
 .stake-drawer__stake:first-child {
   padding-top: var(--spacing-inline-gap-xs);
 }
-/* Amount ↔ status on the first line; address + value ↔ "Active in ~14 hours" on the second. */
-.stake-drawer__line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-inline-gap-md);
-}
-.stake-drawer__line--sub {
-  align-items: baseline;
-}
 .stake-drawer__amount {
   font: var(--typography-label-md-font);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-primary);
 }
-.stake-drawer__status {
-  white-space: nowrap;
-}
+/* "~$446.31 • 2Qx9…emEK" — grey and smaller, close under the amount. */
 .stake-drawer__sub {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
-  font: var(--typography-body-sm-font);
+  align-items: baseline;
+  gap: 0 var(--spacing-inline-gap-xs);
+  font: var(--typography-caption-default-font);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
-/* "Active in ~14 hours" stays on one line; the address and value beside it wrap first. */
-.stake-drawer__when {
+.stake-drawer__dot {
+  font-weight: 700;
+}
+.stake-drawer__status {
   flex: none;
-  font: var(--typography-body-sm-font);
-  color: var(--color-text-primary);
   white-space: nowrap;
+}
+/* A chip that knows WHEN ("Active in ~16 hours"): the app's hover/focus tooltip, under the chip and
+   anchored to its right edge so it never leaves the drawer. */
+.stake-drawer__status--timed {
+  position: relative;
+  cursor: default;
+}
+.stake-drawer__status--timed:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+.stake-drawer__status--timed::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+  border-radius: var(--radius-control-sm);
+  background: var(--color-text-primary);
+  color: var(--color-surface-card);
+  font: var(--typography-caption-default-font);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 1;
+}
+.stake-drawer__status--timed:hover::after,
+.stake-drawer__status--timed:focus-visible::after {
+  opacity: 1;
 }
 
 /* A Portfolio row that opens its stake list — the same affordance as a Vetting row. */

@@ -2622,14 +2622,15 @@ Found by Ashot on a Ledger: a stake approved after its transaction's life had ru
 Asked for by Ashot after his first real stake: the row could not say that newly staked SOL was still activating, or when it would be active.
 
 - **A native-stake row is clickable.** A click (or Enter / Space on the row) opens a drawer — the same drawer as Trust → Vetting — listing every stake behind the row. Stake with any validator opens it; a liquid staking token row (JitoSOL) has no stakes and does not. Clicks on the row's asset link and its More menu keep their own behaviour. On a phone the tap opens the list instead of the protocol's page.
-- **Each stake shows** its amount, the start and end of its address, its value, and a status chip:
-  - **Activating** (amber) — staked, not active yet. Under it: **"Active in ~14 hours"**.
+- **Each stake shows** its amount in bold; under it, grey and smaller, its value and the start and end of its address ("~$446.31 • 2Qx9…emEK"); and a status chip centred beside the two lines:
+  - **Activating** (amber) — staked, not active yet. Tooltip on the chip: **"Active in ~14 hours"**.
   - **Active** (green).
-  - **Unstaking** (amber, the same word as the row's chip). Under it: **"Ready in ~14 hours"**.
+  - **Unstaking** (amber, the same word as the row's chip). Tooltip on the chip: **"Ready in ~14 hours"**.
   - **Ready to withdraw** (blue) — said only when this wallet can withdraw it now.
   - **Not staked** (grey) — not staked and not withdrawable by this wallet now.
   - No chip when the wallet read did not establish the status. Nothing is guessed.
 - **The time** is the time left in the current epoch. When that is not known: "Active within ~1 day" (one epoch's length); when neither is known: "Active when the current epoch ends" — no number.
 - **The drawer only shows.** Unstake and Withdraw stay in the row's More menu.
-- **Top of the drawer:** Total, Value, APY — the row's own figures. Section title: **"Stakes"**.
+- **Top of the drawer:** three cards — Total, Value, APY — the row's own figures. The list has no heading.
+- **The time is a tooltip, not a line** (Ashot's review, 2026-12-01): it shows on hover, and on keyboard focus of the chip.
 - Copy drafted, not yet reviewed by Ashot.
