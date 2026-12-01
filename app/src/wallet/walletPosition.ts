@@ -236,6 +236,11 @@ export interface NativeStakeAccountSummary {
   address: string;
   lamports: string;
   action: "unstake" | "withdraw" | "none";
+  /**
+   * Unstaked and still cooling down, in an account this wallet fully controls: nothing can be done until
+   * the current epoch ends (`action` is "none"). The Portfolio shows it as "Unstaking".
+   */
+  cooling?: boolean;
 }
 
 /** SPL Token programs (constants — @solana/spl-token is not a dependency). */

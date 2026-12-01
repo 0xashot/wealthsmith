@@ -14,7 +14,8 @@ import {
   stakeReachedChain, type StakeEvent, type StakeFailureKey, type StakeFlowEvent, type StakeFlowState, type StakePhase, type StakePlanContext, type StakeTransitionContext,
 } from "../stakeExecution/stakeFlow";
 import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAmountLamportsFromSol, stakeApyText, stakeRowReviews, STAKE_REVIEW_COPY } from "../stakeExecution/stakeReviewModels";
-import { nativeStakeAccountAction } from "../../wallet/nativeStakePositionAssessment";
+import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
+import { STAKE_COOLING_LABEL, stakeCoolingInfo } from "../../state/approvedCopy";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
@@ -366,7 +367,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       act({ freshness: "stale" }) === "none" && act({ owned: false }) === "none";
     const [A, B, C] = WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS;
     const D = W.stakeAccounts[0];
-    const row = (vote: string | null, accounts: Array<{ address: string; lamports: string; action: "unstake" | "withdraw" | "none" }> | undefined, type = "stake") => ({
+    const row = (vote: string | null, accounts: Array<{ address: string; lamports: string; action: "unstake" | "withdraw" | "none"; cooling?: boolean }> | undefined, type = "stake") => ({
       id: "stake-row", source: "wallet", type, symbol: "SOL", name: "Staked SOL", decimals: 9, priceUsd: 150, detection: "native_stake", protocol: "Jupiter",
       stake: { voteAccount: vote, ...(accounts ? { accounts } : {}) },
     }) as unknown as WalletPosition;
@@ -374,7 +375,8 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       { ...A, action: "unstake" }, { ...B, action: "unstake" }, { ...C, action: "none" }, { ...D, action: "withdraw" },
     ]));
     const onlyStaked = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }]));
-    const cooling = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "none" }]));
+    const cooling = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "none", cooling: true }]));
+    const coolingOf = (over: Partial<typeof base>) => nativeStakeAccountCooling({ ...base, ...over });
     const otherValidator = stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "unstake" }, { ...D, action: "withdraw" }]));
     const noDetail = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, undefined));
     const kaminoRow = stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }], "protocol"));
@@ -391,7 +393,21 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       otherValidator.unstake === null && otherValidator.withdraw === null && noDetail.unstake === null && noDetail.withdraw === null &&
       kaminoRow.unstake === null && kaminoRow.withdraw === null &&
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
-      /<button key=\{action\.label\} type="button" className="portfolio-table__manage portfolio-table__manage--action"/.test(card) &&
+      /<button type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label=\{action\.accessibleName\} disabled=\{action\.disabled === true\}/.test(card) &&
+      // COOLING DOWN (Ashot, 2026-12-01): stake that was unstaked and has not finished cooling shows a DISABLED
+      // "Unstaking" button with an info icon on its left — and, like any row with an in-app entry, no Manage link.
+      cooling.cooling === true && onlyStaked.cooling === false && otherValidator.cooling === false && noDetail.cooling === false &&
+      stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "none", cooling: true }])).cooling === false &&
+      coolingOf({}) === false && coolingOf({ lifecycleState: "deactivating" }) === true && coolingOf({ lifecycleState: "inactive" }) === false &&
+      coolingOf({ lifecycleState: "deactivating", authorizedStaker: OTHER }) === false && coolingOf({ lifecycleState: "deactivating", freshness: "stale" }) === false &&
+      coolingOf({ lifecycleState: "deactivating", lockupState: "locked_by_epoch" }) === false && coolingOf({ lifecycleState: "deactivating", totalLamports: 0 }) === false &&
+      STAKE_COOLING_LABEL === "Unstaking" &&
+      // The tooltip: the time LEFT in the current epoch when the server sent it; else one epoch's length; else no time at all.
+      stakeCoolingInfo("~14 hours", "~1 day") === "Estimated ready in ~14 hours" && stakeCoolingInfo(null, "~1 day") === "Estimated ready within ~1 day" &&
+      stakeCoolingInfo(null, null) === "Ready when the current epoch ends" &&
+      /if \(reviews\.cooling\) actions\.push\(\{ label: STAKE_COOLING_LABEL, accessibleName: `\$\{STAKE_COOLING_LABEL\}\. \$\{coolingInfo\}`, disabled: true, info: coolingInfo \}\);/.test(staked) &&
+      /<InfoPopover label=\{`\$\{action\.label\} — more info`\} strategy="fixed">\{action\.info\}<\/InfoPopover>/.test(card) &&
+      /\{manageUrl && inAppActions\.length === 0 && \(/.test(card) &&
       // The row reviews are given how long an epoch lasts now — the live figure, unless a review surface supplies its own —
       // so the Unstake description can estimate the unstaking period; with no figure it names no time.
       /const reviews = stakeRowReviews\(p, \{ epochSeconds: epochSecondsNow \}\);/.test(staked) && /<StakeReviewModal\s+review=\{stakeReview\}/.test(staked) &&

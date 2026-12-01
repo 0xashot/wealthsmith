@@ -2893,6 +2893,16 @@ td.vetting-scores-table__date {
   cursor: not-allowed;
 }
 
+/* The info icon on the left of a row button ("Unstaking"): close to its button, centred on it. */
+.portfolio-table__action-info {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: var(--spacing-inline-gap-xs);
+}
+/* …and the button it sits beside is centred on the same line, so the two share a middle. */
+.portfolio-table__action-info + .portfolio-table__manage--action {
+  vertical-align: middle;
+}
 /* An in-app row action (Unstake / Withdraw): the same secondary button, with room between it and a
    button that FOLLOWS it. The last button in the cell has no trailing space, so its right edge lines
    up with the Manage buttons of the rows above and below. It is a button, not a link. */

@@ -2583,3 +2583,12 @@ Ashot, 2026-12-01. This replaces the earlier "Choose which stake to unstake…" 
 - **One stake:** nothing to select, so the first line reads "Your stake will be unstaked in full." (my wording, not yet reviewed by Ashot).
 - **No card when stakes are ticked.** The selected total sits at the left of the modal footer, opposite the buttons: "17.6135 SOL ~$2,642.03". Nothing ticked shows no figure, and the line keeps its place so the footer never changes height. On a phone the total has a row of its own above the buttons.
 - A review with one fixed amount (a stake, a single unstake, a withdrawal) keeps its amount card.
+
+## Portfolio: a stake that is cooling down shows "Unstaking" (2026-12-01)
+
+Ashot, 2026-12-01: "For cooling down, remove the manage button, let's show disabled button showing Unstaking. And on the left from it, add info icon … that on hover will show: 'Estimated ready in ~X days'".
+
+- **The row** (stake with Jupiter that was unstaked and has not finished cooling) has no Manage link. It shows a disabled **Unstaking** button, flush right like every other row button.
+- **The info icon** sits on the button's left and opens on hover, focus or tap: **"Estimated ready in ~14 hours"**. The time is what is left of the current epoch, from our server. If the server has not sent it: "Estimated ready within ~1 day" (one epoch's length). With neither: "Ready when the current epoch ends". Never a written-in duration.
+- A row can show it beside Unstake or Withdraw when different stake accounts are in different states.
+- Stake with any other validator is unchanged.

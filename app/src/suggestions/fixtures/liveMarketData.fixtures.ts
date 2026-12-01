@@ -304,5 +304,27 @@ export async function runLiveMarketDataFixtureChecks(): Promise<FixtureCheck[]> 
       DEMO_LIVE_MARKET_FIGURES.nativeStaking?.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT && epochLengthText(DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds) === "about 1 day";
   })(), "no written-in rate");
 
+  add("LMD-9: the server says WHEN the current epoch ends, and the app turns that into time left — only while it is still ahead", (() => {
+    const net = (over: Record<string, unknown>) => parseMarketData(doc({ network: { slotMs: 214.6, epoch: 1101, epochSeconds: 92_700, observedAt: iso(NOW), ...over } }));
+    const endsIn14h = net({ epochEndsAt: iso(NOW + 14 * HOUR) });
+    // A server that does not send it yet: the reading stands, with no end time and no time left.
+    const older = net({});
+    return endsIn14h?.network?.epochEndsAt === iso(NOW + 14 * HOUR) &&
+      liveMarketFigures(endsIn14h, NOW).epochEndsInSeconds === 14 * 3600 &&
+      // The same reading an hour later: an hour less. Past the end: the epoch has turned — no figure, never a negative one.
+      liveMarketFigures(endsIn14h, NOW + HOUR).epochEndsInSeconds === 13 * 3600 &&
+      liveMarketFigures(endsIn14h, NOW + 5.9 * HOUR).epochEndsInSeconds === Math.round(8.1 * 3600) &&
+      older?.network != null && older.network.epochEndsAt === undefined && liveMarketFigures(older, NOW).epochEndsInSeconds === undefined &&
+      // An end before the reading, more than an epoch after it, or not a time: left out; the rest of the reading is kept.
+      net({ epochEndsAt: iso(NOW - HOUR) })?.network?.epochEndsAt === undefined && net({ epochEndsAt: iso(NOW - HOUR) })?.network?.epochSeconds === 92_700 &&
+      net({ epochEndsAt: iso(NOW + 40 * HOUR) })?.network?.epochEndsAt === undefined && net({ epochEndsAt: "soon" })?.network?.epochEndsAt === undefined &&
+      net({ epochEndsAt: 50_400 })?.network?.epochEndsAt === undefined &&
+      // An end that has passed while the reading is still within its age window gives no time left.
+      liveMarketFigures(net({ epochEndsAt: iso(NOW + HOUR) }), NOW + 2 * HOUR).epochEndsInSeconds === undefined &&
+      liveMarketFigures(null, NOW).epochEndsInSeconds === undefined &&
+      // The server writes it as a TIME, from its own measurement of the time left.
+      /epochEndsAt: new Date\(Date\.parse\(timing\.observedAt\) \+ Math\.round\(timing\.epochEndsInSeconds \* 1000\)\)\.toISOString\(\)/.test(readFileSync(join(process.cwd(), "src/server/marketData/marketDataService.ts"), "utf8"));
+  })(), "epoch end");
+
   return checks;
 }

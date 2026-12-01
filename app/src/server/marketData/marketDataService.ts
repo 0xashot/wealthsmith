@@ -168,7 +168,11 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamin
     const previous = snapshot;
     const timing = await safely(() => measureEpochTiming(activeRpc, now));
     const network: NetworkTimingFigure | null = timing
-      ? { slotMs: timing.slotMs, epoch: timing.epoch, epochSeconds: timing.epochSeconds, observedAt: timing.observedAt }
+      ? {
+          slotMs: timing.slotMs, epoch: timing.epoch, epochSeconds: timing.epochSeconds, observedAt: timing.observedAt,
+          // When the current epoch ends, as a TIME (not "seconds left"): it stays true while the reading ages.
+          epochEndsAt: new Date(Date.parse(timing.observedAt) + Math.round(timing.epochEndsInSeconds * 1000)).toISOString(),
+        }
       : null;
     // A staking rate needs the measured pace. Without it nothing new is derived this round.
     const [nativeStaking, jitosol] = await Promise.all([

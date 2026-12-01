@@ -42,6 +42,8 @@ export interface NetworkTimingFigure {
   /** How long one whole epoch lasts at the measured pace. */
   epochSeconds: number;
   observedAt: string;
+  /** When the CURRENT epoch ends, at the measured pace. Absent from a server that does not send it yet. */
+  epochEndsAt?: string;
 }
 
 /** The approved validator: what its stakers earned, as a yearly rate, and what it keeps. */
@@ -98,13 +100,17 @@ const saneApy = (v: unknown): v is number => finite(v) && v >= STAKING_APY_SANIT
 
 function readNetwork(v: unknown): NetworkTimingFigure | null {
   if (!isObject(v)) return null;
-  const { slotMs, epoch, epochSeconds, observedAt } = v;
+  const { slotMs, epoch, epochSeconds, observedAt, epochEndsAt } = v;
   if (!finite(slotMs) || slotMs < 50 || slotMs > 2_000) return null;
   if (!finite(epoch) || epoch < 0 || !Number.isInteger(epoch)) return null;
   // An epoch between an hour and a week: anything else is a fault in the reading.
   if (!finite(epochSeconds) || epochSeconds < 3_600 || epochSeconds > 7 * 86_400) return null;
   if (!isoTime(observedAt)) return null;
-  return { slotMs, epoch, epochSeconds, observedAt };
+  // The epoch's end is optional, and kept only when it lies within one epoch after the reading — anything
+  // else is a fault in it, and the figure is simply not carried (the rest of the reading stands).
+  const endsAfterMs = isoTime(epochEndsAt) ? Date.parse(epochEndsAt) - Date.parse(observedAt) : Number.NaN;
+  const ends = Number.isFinite(endsAfterMs) && endsAfterMs >= 0 && endsAfterMs <= epochSeconds * 1000 * 1.05;
+  return { slotMs, epoch, epochSeconds, observedAt, ...(ends ? { epochEndsAt: epochEndsAt as string } : {}) };
 }
 
 function readNativeStaking(v: unknown): NativeStakingFigure | null {
@@ -238,15 +244,21 @@ export interface LiveMarketFigures {
   network: NetworkTimingFigure | null;
   nativeStaking: NativeStakingFigure | null;
   jitoSol: LiquidStakingFigure | null;
+  /** Seconds until the current epoch ends, at `checkedAt` — null/absent when unknown or already past. */
+  epochEndsInSeconds?: number | null;
 }
 
 export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null };
 
 export function liveMarketFigures(data: MarketData | null | undefined, checkedAtMs: number): LiveMarketFigures {
+  const network = liveNetworkTiming(data, checkedAtMs);
+  const endsInMs = network?.epochEndsAt ? Date.parse(network.epochEndsAt) - checkedAtMs : Number.NaN;
   return {
-    network: liveNetworkTiming(data, checkedAtMs),
+    network,
     nativeStaking: liveNativeStaking(data, checkedAtMs),
     jitoSol: liveJitoSolStaking(data, checkedAtMs),
+    // Past its end (an older reading): the epoch has turned, and how long the new one has left is not known.
+    ...(Number.isFinite(endsInMs) && endsInMs > 0 ? { epochEndsInSeconds: Math.round(endsInMs / 1000) } : {}),
   };
 }
 

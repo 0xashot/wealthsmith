@@ -15,4 +15,6 @@ export const DEMO_LIVE_MARKET_FIGURES: LiveMarketFigures = {
   network: { slotMs: 214.6, epoch: 1101, epochSeconds: 92_700, observedAt: DEMO_OBSERVED_AT },
   nativeStaking: { voteAccount: NATIVE_STAKE_VOTE_ACCOUNT, apyPct: 4.82, commissionPct: 5, rewardEpoch: 1100, observedAt: DEMO_OBSERVED_AT },
   jitoSol: { mint: JITOSOL_MINT, apyPct: 4.93, observedAt: DEMO_OBSERVED_AT },
+  // 14 hours left in the sample epoch — the same figure the walkthrough's sample plans carry.
+  epochEndsInSeconds: 50_400,
 };

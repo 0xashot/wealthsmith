@@ -402,6 +402,7 @@ export default function SwapWalkthroughPage() {
                   onClosedAfterSend={() => setStakeHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
                   // The walkthrough has no server: the epoch length comes from the sample figures.
                   epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
+                  epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
                 />
                 <EarningAssetsCard
                   title={PORT_YIELD_TITLE}

@@ -12,7 +12,9 @@ import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import { stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel } from "../state/approvedCopy";
+import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
+import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingInfo } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -31,13 +33,19 @@ interface Props {
    * Left out, the component reads the live figure itself; null means "not known" and names no time.
    */
   epochSeconds?: number | null;
+  /** Seconds until the current epoch ends — for the walkthrough, like `epochSeconds`. */
+  epochEndsInSeconds?: number | null;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
   const epochSecondsNow = epochSeconds !== undefined ? epochSeconds : live.network?.epochSeconds ?? null;
+  // How long until the current epoch ends — when stake that is cooling down should be ready to withdraw.
+  const epochEndsInNow = epochEndsInSeconds !== undefined ? epochEndsInSeconds : live.epochEndsInSeconds ?? null;
+  const approx = (text: string | null): string | null => (text ? text.replace(/^about /, "~") : null);
+  const coolingInfo = stakeCoolingInfo(approx(epochEndsInText(epochEndsInNow)), approx(epochLengthText(epochSecondsNow)));
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
   const stakeSentRef = useRef(false);
   const closeStakeReview = () => {
@@ -61,11 +69,16 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
           const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
-          return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
-            label: stakeContinueLabel(review.kind),
-            accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
-            onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
-          }] : []));
+          const actions: Array<{ label: string; accessibleName: string; onClick?: () => void; disabled?: boolean; info?: string }> =
+            [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
+              label: stakeContinueLabel(review.kind),
+              accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
+              onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
+            }] : []));
+          // Stake that is cooling down: nothing to press yet. A disabled "Unstaking" button says what is
+          // happening, and the info icon on its left says when it should be ready (Ashot, 2026-12-01).
+          if (reviews.cooling) actions.push({ label: STAKE_COOLING_LABEL, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}`, disabled: true, info: coolingInfo });
+          return actions;
         }}
       />
       {stakeReview && (

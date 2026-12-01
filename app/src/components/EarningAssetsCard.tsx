@@ -13,7 +13,8 @@
  * position's sourced destination or the approved protocol app page — no URL, no
  * button (never invented).
  */
-import { useId } from "react";
+import { Fragment, useId } from "react";
+import InfoPopover from "./InfoPopover";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 import { positionCompletenessNote } from "./portfolioCompletenessUi";
@@ -59,7 +60,15 @@ interface Props {
    * In-app actions for a row, shown before its Manage link (today: Unstake / Withdraw on native stake
    * with the approved validator). Each opens a review; none acts by itself.
    */
-  rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
+  rowActions?: (p: WalletPosition) => Array<{
+    label: string;
+    accessibleName: string;
+    onClick?: () => void;
+    /** Shown, greyed, and does nothing — a state the row is in, not something to press ("Unstaking"). */
+    disabled?: boolean;
+    /** An info icon on the button's left; its text opens on hover, focus or tap. */
+    info?: string;
+  }>;
 }
 
 export default function EarningAssetsCard({
@@ -222,9 +231,16 @@ export default function EarningAssetsCard({
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {/* Opens a review inside the app. A real button, never a link: nothing is navigated to. */}
                       {inAppActions.map((action) => (
-                        <button key={action.label} type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label={action.accessibleName} onClick={(e) => { e.stopPropagation(); action.onClick(); }}>
-                          <span>{action.label}</span>
-                        </button>
+                        <Fragment key={action.label}>
+                          {action.info && (
+                            <span className="portfolio-table__action-info">
+                              <InfoPopover label={`${action.label} — more info`} strategy="fixed">{action.info}</InfoPopover>
+                            </span>
+                          )}
+                          <button type="button" className="portfolio-table__manage portfolio-table__manage--action" aria-label={action.accessibleName} disabled={action.disabled === true} onClick={(e) => { e.stopPropagation(); action.onClick?.(); }}>
+                            <span>{action.label}</span>
+                          </button>
+                        </Fragment>
                       ))}
                       {/* A row that can be acted on in the app (Unstake / Withdraw) shows only that: the Manage
                           hand-off beside it was a second way to do the same thing (Ashot, 2026-12-01). */}

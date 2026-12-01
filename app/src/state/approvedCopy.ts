@@ -1727,6 +1727,14 @@ export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): s
     : "Your SOL will become available after the unstaking period.";
   return `${first}\n${second}`;
 };
+/**
+ * A staked row that is cooling down (Ashot, 2026-12-01): a disabled button, and an info icon beside it.
+ * `readyIn` — the time left in the current epoch ("~14 hours"); `within` — one epoch's length ("~1 day"),
+ * used when the time left is not known. With neither, no time is named.
+ */
+export const STAKE_COOLING_LABEL = "Unstaking";
+export const stakeCoolingInfo = (readyIn: string | null, within: string | null): string =>
+  readyIn ? `Estimated ready in ${readyIn}` : within ? `Estimated ready within ${within}` : "Ready when the current epoch ends";
 export const STAKE_WITHDRAW_INTRO = "Your unstaked SOL has finished cooling down. Withdrawing returns it to your wallet.";
 export const STAKE_SELECT_LEGEND = "Stake to unstake";
 /** One transaction holds at most this many; the rest can be unstaked right after. */

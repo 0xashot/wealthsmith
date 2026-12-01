@@ -128,6 +128,15 @@ export function nativeStakeAccountAction(r: Pick<NativeStakePositionResult, "aut
   return "none";
 }
 
+/**
+ * Unstaked and still cooling down, in an account this wallet fully controls (the same conditions as an
+ * action): it will be withdrawable when the current epoch ends, and until then nothing can be done.
+ */
+export function nativeStakeAccountCooling(r: Pick<NativeStakePositionResult, "authorizedStaker" | "authorizedWithdrawer" | "wallet" | "lockupState" | "freshness" | "lifecycleState" | "totalLamports" | "owned">): boolean {
+  const bothAuthorities = r.authorizedStaker !== null && r.authorizedStaker === r.wallet && r.authorizedWithdrawer === r.wallet;
+  return r.owned && bothAuthorities && r.lockupState === "unlocked" && r.freshness === "fresh" && r.lifecycleState === "deactivating" && r.totalLamports > 0;
+}
+
 /** Canonical economic-position dedupe key — bound to the STAKE ACCOUNT ADDRESS (never validator alone). */
 export function nativeStakeDedupeKey(stakeAccount: string): string {
   return `native-stake:${stakeAccount}`;
@@ -374,7 +383,7 @@ export function toNativeStakeWalletFields(g: NativeStakeGroup, solPriceUsd: numb
       anyUnresolved: g.anyUnresolved,
       accountCount: g.accounts.length,
       stakeAccounts: g.accounts.map((r) => r.stakeAccount),
-      accounts: g.accounts.map((r) => ({ address: r.stakeAccount, lamports: String(Math.trunc(r.totalLamports)), action: nativeStakeAccountAction(r) })),
+      accounts: g.accounts.map((r) => ({ address: r.stakeAccount, lamports: String(Math.trunc(r.totalLamports)), action: nativeStakeAccountAction(r), ...(nativeStakeAccountCooling(r) ? { cooling: true } : {}) })),
     },
   };
 }
