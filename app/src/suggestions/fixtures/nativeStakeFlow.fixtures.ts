@@ -429,7 +429,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // SHORT times on chips ("~14h"); tooltips and screen readers keep the long form. The drawer's chip shows it too.
       stakeShortDuration("~14 hours") === "~14h" && stakeShortDuration("~1 hour") === "~1h" && stakeShortDuration("~1.5 days") === "~1.5d" &&
       stakeShortDuration("up to ~1 day") === "up to ~1d" && stakeShortDuration("less than an hour") === "<1h" && stakeShortDuration(null) === null &&
-      /\{chipTime \? `\$\{label\} \$\{chipTime\}` : label\}/.test(src("components/StakeAccountsDrawer.tsx")) && /data-tooltip=\{detail\}/.test(src("components/StakeAccountsDrawer.tsx")) &&
+      /\{chipTime \? `\$\{label\} \$\{chipTime\}` : label\}/.test(src("components/StakeAccountsDrawer.tsx")) && !/data-tooltip/.test(src("components/StakeAccountsDrawer.tsx")) &&
       /onClick=\{\(e\) => status\.onClick\?\.\(e\.currentTarget\)\}/.test(card) && !/badge--warning/.test(card) &&
       card.indexOf("portfolio-table__updates") < card.indexOf("<RowActionsMenu label=") &&
       /const kinds = \(\["activating", "unstaking", "ready"\] as const\)\.filter\(\(k\) => statuses\.includes\(k\)\);/.test(staked) &&
@@ -644,8 +644,9 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       /role="dialog"/.test(drawer) && /if \(e\.key === "Escape"\) onClose\(\);/.test(drawer) && /closeRef\.current\?\.focus\(\);/.test(drawer) &&
       // Ashot's review, 2026-12-01: three cards, no heading, and the time is a tooltip on the chip (hover or focus) — never a line of its own.
       (drawer.match(/className="stake-drawer__card"/g) ?? []).length === 3 && !/<h3/.test(drawer) &&
-      /tabIndex=\{0\} data-tooltip=\{detail\} aria-label=\{`\$\{label\}\. \$\{detail\}`\}/.test(drawer) && !/\{detail\}<\//.test(drawer) &&
-      /\.stake-drawer__status--timed:hover::after,\s*\.stake-drawer__status--timed:focus-visible::after \{\s*opacity: 1;/.test(src("styles/dashboard.css"));
+      // No tooltip (Ashot, 2026-12-02): the time is on the chip; screen readers hear the whole sentence.
+      /\{\.\.\.\(detail \? \{ "aria-label": `\$\{label\}\. \$\{detail\}` \} : \{\}\)\}/.test(drawer) && !/data-tooltip|tabIndex=\{0\}/.test(drawer) &&
+      !/stake-drawer__status--timed/.test(src("styles/dashboard.css"));
 
     // The gallery shows it: every status in one list, and a newly staked one, both open from the start.
     const all = STAKE_STATES.find((s) => s.key === "p-stakes")?.portfolio, fresh = STAKE_STATES.find((s) => s.key === "p-stakes-new")?.portfolio;

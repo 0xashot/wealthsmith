@@ -2663,5 +2663,5 @@ Ashot, the same day: "instead of having several chips, let's have only 1 … on 
 - A row that is **only unstaking** with nothing to do in the app still shows its More button disabled.
 - Any validator: a stake's status is a fact about the account. (A "Ready to withdraw" stake with another validator has no in-app Withdraw; the chip only tells.)
 - **Colours (Ashot, later the same day):** "Unstaking" and "Activating" are **grey** — Gray 100 (`#F3F4F6`, token `color.subdued.neutral.background.solid`) with primary text — on the row and in the stake list; amber read as an error. "Ready to withdraw" and "N updates" keep the Top Pick blue. The chip has **no hover** look.
-- **Short times on chips:** "Unstaking ~14h", "Activating ~14h" ("~1.5d", "<1h", "up to ~1d"). The stake list's chips show the time too; their tooltips and screen readers keep the long form ("Active in ~14 hours").
+- **Short times on chips:** "Unstaking ~14h", "Activating ~14h" ("~1.5d", "<1h", "up to ~1d"). The stake list's chips show the time too, with **no tooltip** (removed the same day); screen readers hear the long form ("Activating. Active in ~14 hours").
 - It needs each stake's state from the wallet read (backend `43b3c73`). It replaces the amber "Unstaking" chip (2026-12-01) and the amber "Activating" chip (earlier on 2026-12-02).

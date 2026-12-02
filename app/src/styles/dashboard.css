@@ -679,36 +679,6 @@ td.vetting-scores-table__date {
   flex: none;
   white-space: nowrap;
 }
-/* A chip that knows WHEN ("Active in ~16 hours"): the app's hover/focus tooltip, under the chip and
-   anchored to its right edge so it never leaves the drawer. */
-.stake-drawer__status--timed {
-  position: relative;
-  cursor: default;
-}
-.stake-drawer__status--timed:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-control-focus);
-}
-.stake-drawer__status--timed::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
-  border-radius: var(--radius-control-sm);
-  background: var(--color-text-primary);
-  color: var(--color-surface-card);
-  font: var(--typography-caption-default-font);
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.12s ease;
-  z-index: 1;
-}
-.stake-drawer__status--timed:hover::after,
-.stake-drawer__status--timed:focus-visible::after {
-  opacity: 1;
-}
 
 /* A Portfolio row that opens its stake list — the same affordance as a Vetting row. */
 .portfolio-table__row--opens {

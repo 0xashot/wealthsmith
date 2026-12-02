@@ -3,7 +3,7 @@
  * Staked Assets table (Ashot, 2026-12-01). Three cards — Total, Value, APY — then EVERY stake behind the
  * row: its amount in bold over "~$446.31 • 2Qx9…emEK", and its status chip (Activating / Active /
  * Unstaking / Ready to withdraw) centred beside the two lines. A stake that is on its way somewhere says
- * when it should get there in a tooltip on its chip ("Active in ~16 hours") — not as a line of its own.
+ * how long is left on its chip, short: "Activating ~14h" (no tooltip since 2026-12-02).
  *
  * The same drawer as the Trust → Vetting detail (its shell, header and close button are that drawer's
  * classes), so the two read as one pattern.
@@ -147,13 +147,14 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
                     </span>
                   </div>
                   {/* The chip, centred beside the two lines. A stake on its way says how long is left ON the chip,
-                      short — "Activating ~14h" (Ashot, 2026-12-02) — and in full in its tooltip: "Active in ~14 hours". */}
+                      short — "Activating ~14h" — and nowhere else: no tooltip (Ashot, 2026-12-02). Screen readers
+                      hear the whole sentence: "Activating. Active in ~14 hours". */}
                   <span className="stake-drawer__side">
-                    {label && (detail ? (
-                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{chipTime ? `${label} ${chipTime}` : label}</span>
-                    ) : (
-                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>
-                    ))}
+                    {label && (
+                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status`} {...(detail ? { "aria-label": `${label}. ${detail}` } : {})}>
+                        {chipTime ? `${label} ${chipTime}` : label}
+                      </span>
+                    )}
                     {/* The row's More button, for this one stake. Disabled when it offers nothing right now. */}
                     {actions && (
                       <RowActionsMenu
