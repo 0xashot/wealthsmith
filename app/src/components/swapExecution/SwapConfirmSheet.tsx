@@ -101,6 +101,11 @@ export interface SwapConfirmSheetProps {
   /** Dismiss a FINISHED swap. Distinct from Cancel, which abandons one that has not happened. */
   onDone?: () => void;
   /**
+   * One more step offered on the success screen, with a line saying why (the Sell card: close the account the sale
+   * emptied). Done stays beside it; the Solscan link moves under the figures.
+   */
+  followUp?: { label: string; note: string; onClick: () => void };
+  /**
    * What the chain charged, when a transaction landed. Lamports and USD, already read from
    * the transaction itself — never the quote's disclosed estimate, which described a
    * different moment and cannot follow the words "was charged".
@@ -128,7 +133,7 @@ export interface SwapConfirmSheetProps {
 export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   const {
     phase, terms, failure, signature, receivedTokens = null,
-    onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false,
+    onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false, followUp,
   } = props;
   const demoTipId = useId();
 
@@ -176,7 +181,18 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
             <p className="swap-confirm__settled-swapped">{swapConfirmSwapped(swapped, terms.inputSymbol)}</p>
           )}
         </div>
-        <ModalActionsFooter
+        {followUp ? (
+          <>
+            <p className="modal__intro">{followUp.note}</p>
+            {explorer && (
+              <p className="swap-confirm__transaction"><a href={explorer} target="_blank" rel="noopener noreferrer">{SWAP_CONFIRM_VIEW_TRANSACTION}</a></p>
+            )}
+            <ModalActionsFooter
+              secondary={{ kind: "button", label: SWAP_CONFIRM_DONE_LABEL, onClick: onDone ?? onCancel }}
+              primary={{ kind: "button", label: followUp.label, onClick: followUp.onClick }}
+            />
+          </>
+        ) : <ModalActionsFooter
           secondary={
             explorer
               ? {
@@ -189,7 +205,7 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
               : { kind: "button", label: SWAP_CONFIRM_CLOSE_LABEL, onClick: onDone ?? onCancel }
           }
           primary={{ kind: "button", label: SWAP_CONFIRM_DONE_LABEL, onClick: onDone ?? onCancel }}
-        />
+        />}
       </section>
     );
   }

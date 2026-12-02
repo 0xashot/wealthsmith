@@ -2632,7 +2632,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // The review closes before the dialog opens — a new sign-in may be a different wallet.
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
     // Three reviews can leave for the dialog: the two swap reviews and the Kamino deposit review.
-    const closesFirst = (rail.match(/onConnectWallet=\{leaveToConnectWallet\}/g) ?? []).length === 3 &&
+    // Every review that can leave for Connect Wallet does it this way; the Burn review joined them 2026-12-02.
+    const closesFirst = (rail.match(/onConnectWallet=\{leaveToConnectWallet\}/g) ?? []).length === 4 &&
       /const id = opened\?\.id \?\? null;\s*close\(\);\s*onConnectWallet\(/.test(rail);
     // And the real pages supply it.
     const wired = /<RealWalletSuggestionsRail[\s\S]{0,300}onConnectWallet=\{onConnectWallet\}/.test(readSrc("src/pages/DashboardPage.tsx")) &&

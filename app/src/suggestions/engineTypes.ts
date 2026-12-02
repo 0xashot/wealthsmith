@@ -512,6 +512,13 @@ export interface SuggestionReviewDetails {
   /** When true the modal suppresses the read-only "Swap Route" section (e.g. a frozen asset that can't be swapped). */
   hideSwapRoute?: boolean;
   /**
+   * The Sell card for tokens we do not count (Long Tail hackathon, 2026-12-02): after the sale(s) its review offers
+   * one more step that closes the accounts the sales emptied. See leftOutCleanupRail.
+   */
+  sellLeftOut?: boolean;
+  /** Demo Mode's Sell card: its steps run on demo quotes and nothing can be approved (the demo pages do not pass `demo`). */
+  demoCard?: boolean;
+  /**
    * "Focused" modal layout (description + a self-explanatory metric-card set + footer only). Suppresses the
    * Key-metrics heading, Guardrails, How-this-was-calculated, Involved-assets, protocol-selection, route-evaluation,
    * and other-protocols sections — the underlying data stays on the object; it just isn't rendered.

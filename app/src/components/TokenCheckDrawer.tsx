@@ -82,12 +82,14 @@ interface DrawerProps {
   kind?: TokenCheckKind;
   /** Demo Mode: the facts were recorded earlier — no "checked … ago" line (Ashot, 2026-12-02). */
   recorded?: boolean;
+  /** A token we do not count: Sell or Burn, bottom-right in the footer (Ashot, 2026-12-02). */
+  action?: { label: string; onClick: () => void };
   onClose: () => void;
 }
 
 const FACT_TONE_LABEL: Record<TokenCheckFactTone, string> = { risk: "Risk", caution: "Caution", info: "Note", ok: "OK", unknown: "Unknown" };
 
-export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts, kind = "token", recorded, verified, onClose }: DrawerProps) {
+export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts, kind = "token", recorded, verified, action, onClose }: DrawerProps) {
   useScrollLock();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -169,6 +171,11 @@ export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts
               {TOKEN_CHECK_ATTRIBUTION}
             </a>
           </span>
+          {action && (
+            <button type="button" className="review-modal__primary-action token-check__action" onClick={action.onClick}>
+              <span>{action.label}</span>
+            </button>
+          )}
         </footer>
       </div>
     </div>

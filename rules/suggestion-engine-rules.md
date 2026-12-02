@@ -1104,7 +1104,7 @@ This rule is followed when:
 
 ---
 
-## Amendment — tokens left out of the totals (decided by Ashot 2026-12-02; NOT YET BUILT)
+## Amendment — tokens left out of the totals (decided by Ashot 2026-12-02; built 2026-12-02)
 
 Until now a token WealthSmith does not count (not in the approved registry, not Jupiter-verified) was never part of
 any suggestion. Decided 2026-12-02, to be built after the Long Tail hackathon port:
@@ -1119,3 +1119,13 @@ any suggestion. Decided 2026-12-02, to be built after the Long Tail hackathon po
 - Both are reviews first: nothing is sold or burned until the user approves and signs. Burning cannot be undone, and
   the review says so.
 - Never for SOL, stablecoins, or any token WealthSmith counts.
+
+**As built (2026-12-02), and what changed while building it:**
+- Because the emptied account is always closed, its rent comes back whether the token is sold or burned. So a token
+  is sold whenever its live quote passes the usual Trim checks; otherwise it is burned. A quote that cannot be had
+  gives no suggestion at all — never burn on a guess. NFTs (0 decimals) and empty tokens are never candidates.
+- The Trim card ("Trim N tokens we don't count") is its own card; the existing Trim is untouched. One token goes
+  straight to its terms; several use the selector. After the sales, ONE more transaction closes every emptied account.
+- The drawer's button says **Trim** or **Burn**. The Burn review no longer carries "This can't be undone" (Ashot).
+- Burn and close: `POST /api/burn-execute`, kill switch `BURN_EXECUTION_ENABLED` (default off). The app checks the
+  transaction's bytes: only BurnChecked + CloseAccount of the named tokens, rent to the signing wallet.

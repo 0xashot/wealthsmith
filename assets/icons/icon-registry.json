@@ -215,6 +215,19 @@
         "Do not use as token, wallet, protocol, or chart legend identity."
       ]
     },
+    "flame": {
+      "category": "ui",
+      "path": "assets/icons/ui/flame.svg",
+      "defaultSize": "sm",
+      "labelRequired": false,
+      "decorativeAllowed": true,
+      "colorSource": "semantic-icon-token",
+      "usage": "The Burn suggestion card: tokens we do not count that cannot be sold are burned and their accounts closed (Lucide flame, 2026-12-02).",
+      "rules": [
+        "Only for burning tokens; never as a warning, a trend or a token identity.",
+        "Always beside the card's title in words; never the only signal."
+      ]
+    },
     "goal": {
       "category": "ui",
       "path": "assets/icons/ui/goal.svg",

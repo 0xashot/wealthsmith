@@ -32,6 +32,7 @@ import trendingUpUrl from "../../../assets/icons/ui/trending-up.svg";
 import calendarSyncUrl from "../../../assets/icons/ui/calendar-sync.svg";
 import slidersHorizontalUrl from "../../../assets/icons/ui/sliders-horizontal.svg";
 import trimUrl from "../../../assets/icons/ui/trim.svg";
+import flameUrl from "../../../assets/icons/ui/flame.svg";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 import hubbleUrl from "../../../assets/icons/protocol/hubble.svg";
 import jitoUrl from "../../../assets/icons/protocol/jito.svg";
@@ -83,6 +84,8 @@ const GENERIC_ICONS_BY_CATEGORY: Record<string, string> = {
  */
 const GENERIC_ICONS_BY_TYPE: Record<string, string> = {
   trim_long_tail: trimUrl, // Trim (shares the "portfolio_health" category with Position Optimization)
+  sell_left_out: trimUrl, // Sell tokens we do not count — a Trim of them
+  burn_left_out: flameUrl, // Burn tokens we do not count that cannot be sold
   review_yield_strategy: slidersHorizontalUrl, // Position Optimization
   // On Track multi-card set: goal check / expense benchmark / safety buffer status.
   on_track_goal_check: goalUrl,

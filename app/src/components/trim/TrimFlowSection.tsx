@@ -28,6 +28,8 @@ import { deriveTrimRows, isTrimRetryable, sumTokenStrings, type TrimResult } fro
 import type { SwapPlanState } from "../swapQuote/SwapQuoteComparisonSection";
 import { useSwapQuoteComparison } from "../swapQuote/useSwapQuoteComparison";
 import SwapExecutionSection, { type SwapProgress, type SwapSettled } from "../swapExecution/SwapExecutionSection";
+import TokenCleanupFlowSection, { type CleanupStepHeader } from "../tokenCleanup/TokenCleanupFlowSection";
+import { CLOSE_ACTION_LABEL, closeAfterSellIntro, closeAfterSellTitle } from "../../suggestions/tokenCleanup/tokenCleanupCopy";
 import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
 import { trimFinishedEvent } from "../../suggestions/swapExecution/trimEvents";
 import { failureCopy, formatSettledAmount, formatUsd, solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
@@ -105,6 +107,11 @@ export interface TrimFlowSectionProps {
    * Trim to reach it. Applied once, when the routes have answered. Never set by the app.
    */
   preset?: TrimFlowPreset;
+  /**
+   * The Sell card for tokens we do not count (Ashot, 2026-12-02): when some sales landed, the summary offers ONE
+   * more transaction that closes every account those sales emptied, returning the SOL each held.
+   */
+  closeEmptiedAfter?: boolean;
 }
 
 export interface TrimFlowPreset {
@@ -115,7 +122,7 @@ export interface TrimFlowPreset {
   results?: Record<string, TrimResult>;
 }
 
-type Stage = "review" | "select" | "run" | "summary";
+type Stage = "review" | "select" | "run" | "summary" | "close";
 const iconUrlFor = (icon: string | null): string => (icon ? resolveTokenIcon(icon).url : fallbackTokenUrl);
 
 /**
@@ -148,6 +155,9 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
   const [results, setResults] = useState<Record<string, TrimResult>>({});
   /** Every token chosen since the selector, across retries — what the summary accounts for. */
   const [chosen, setChosen] = useState<string[]>([]);
+  /** The close step's own header (Sell card only). */
+  const [closeHeader, setCloseHeader] = useState<CleanupStepHeader | null>(null);
+  const [closed, setClosed] = useState(false);
 
   const assessments = useMemo(() => {
     const out: Record<string, SwapQuoteComparisonAssessment | null> = {};
@@ -176,9 +186,15 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
     if (stage === "review") { onStepChange({ active: false, title: TRIM_SELECT_TITLE }); return; }
     if (stage === "select") { onStepChange({ active: true, title: TRIM_SELECT_TITLE, onBack: backToReview }); return; }
     // A Trim under way cannot be left, so its back control is shown disabled — not removed.
+    // The Sell card's last step: closing the accounts its sales emptied — its own title and back control.
+    if (stage === "close") {
+      const h = closeHeader;
+      onStepChange({ active: true, title: h?.title ?? summaryTitle, ...(h?.back === "available" ? { onBack: () => setStage("summary") } : h?.back === "disabled" ? { backDisabled: true } : {}) });
+      return;
+    }
     if (stage === "run") { onStepChange({ active: true, title: trimRunTitle(Math.min(index + 1, queue.length), queue.length), backDisabled: true }); return; }
     onStepChange({ active: true, title: summaryTitle });
-  }, [stage, index, queue.length, summaryTitle, onStepChange, backToReview]);
+  }, [stage, index, queue.length, summaryTitle, onStepChange, backToReview, closeHeader]);
   // Leaving the review entirely must not leave it hidden behind a step that is gone.
   useEffect(() => () => onStepChange(null), [onStepChange]);
 
@@ -435,12 +451,31 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
     );
   }
 
+  // ---- close the emptied accounts (Sell card only) ----------------------------
+  const emptied = swappedKeys.map((k) => legs.find((l) => l.legId === k)).filter((l): l is SwapActionContext => l != null);
+  if (stage === "close") {
+    return (
+      <TokenCleanupFlowSection
+        kind="close"
+        actionId={`${legs[0]?.suggestionId ?? "sell"}:close`}
+        tokens={emptied.map((l) => ({ mint: l.inputAsset.mint, symbol: l.inputAsset.symbol }))}
+        onBack={() => setStage("summary")}
+        onClose={onClose}
+        onProgress={(p) => { if (p === "landed") setClosed(true); }}
+        onHeader={setCloseHeader}
+        demo={props.demo}
+      />
+    );
+  }
+
   // ---- summary ------------------------------------------------------------
   const received = swappedKeys.map((k) => (results[k] as Extract<TrimResult, { status: "confirmed" }>).receivedTokens);
   const allRead = received.every((v): v is string => v != null);
   const total = allRead && received.length > 0 ? formatSettledAmount(sumTokenStrings(received as string[], 6)) : null;
   const retryable = chosen.filter((k) => isTrimRetryable(results[k]));
   const pending = chosen.some((k) => { const r = results[k]; return r?.status === "failed" && r.failure === "confirm_timeout"; });
+  // Offered once, after the last sale, while nothing is left to retry and the accounts are not closed yet.
+  const offerClose = props.closeEmptiedAfter === true && !closed && emptied.length > 0 && retryable.length === 0;
   return (
     <section className="review-modal__section swap-confirm swap-confirm--settled trim-step" aria-label={summaryTitle}>
       {swappedKeys.length > 0 && (
@@ -462,8 +497,19 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
       )}
       {tokenList(chosen, undefined)}
       {pending && swappedKeys.length > 0 && <p className="review-modal__guardrail-hint">{TRIM_SUMMARY_PENDING_NOTE}</p>}
+      {offerClose && <p className="modal__intro">{closeAfterSellIntro(emptied.length)}</p>}
       <div className="review-modal__footer review-modal__footer--actions">
-        {retryable.length > 0 ? (
+        {offerClose ? (
+          // The sales landed: one more approval closes the accounts they emptied. Done leaves them open.
+          <>
+            <button type="button" className="review-modal__tertiary-action" onClick={onClose}>
+              {SWAP_CONFIRM_DONE_LABEL}
+            </button>
+            <button type="button" className="review-modal__primary-action" aria-label={closeAfterSellTitle(emptied.length)} onClick={() => setStage("close")}>
+              <span>{CLOSE_ACTION_LABEL}</span>
+            </button>
+          </>
+        ) : retryable.length > 0 ? (
           <>
             <button type="button" className="review-modal__tertiary-action" onClick={onClose}>
               {SWAP_CONFIRM_DONE_LABEL}

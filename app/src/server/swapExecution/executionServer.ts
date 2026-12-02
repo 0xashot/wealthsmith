@@ -27,6 +27,8 @@ import { createStakeExecuteHandler } from "../stakeExecution/stakeExecutionHandl
 import { createMarketDataHandler, createMarketDataService } from "../marketData/marketDataService";
 import { createKaminoUsdcSourceFromEnv, createMarketDataRpcFromEnv } from "../marketData/connectionMarketDataRpc";
 import { createStakeRpcFromEnv } from "../stakeExecution/connectionStakeRpc";
+import { createTokenCleanupHandler } from "../tokenCleanup/tokenCleanupHandler";
+import { createTokenCleanupRpcFromEnv } from "../tokenCleanup/connectionTokenCleanupRpc";
 import { createConfirmationChecker } from "./confirmationStatus";
 // TOKEN CHECK (hackathon feature, removable): its own service and switch.
 import { createTokenCheckHandler, createTokenCheckService } from "../tokenCheck/tokenCheckService";
@@ -131,6 +133,9 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   // NATIVE STAKING (stake / unstake / withdraw through the approved validator) shares the listener the same
   // way: its own handler and its own kill switch (STAKE_EXECUTION_ENABLED, default off). It calls no provider.
   const stakeHandler = createStakeExecuteHandler({ env, rpc: createStakeRpcFromEnv(env), now: opts.now, solUsdPrice });
+  // BURN / CLOSE of tokens we do not count: its own handler and its own kill switch (BURN_EXECUTION_ENABLED, default
+  // off). It calls no provider.
+  const cleanupHandler = createTokenCleanupHandler({ env, rpc: createTokenCleanupRpcFromEnv(env), now: opts.now, solUsdPrice });
   // LIVE MARKET FIGURES (staking rates, commission, epoch length). A read of public data: no wallet, no
   // transaction and so no kill switch. Read at most every few minutes and answered from memory.
   const marketData = createMarketDataService({ rpc: createMarketDataRpcFromEnv(env), kamino: createKaminoUsdcSourceFromEnv(env, opts.fetchImpl, opts.now), now: opts.now });
@@ -203,7 +208,8 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
 
     const isLend = req.method === "POST" && req.url?.startsWith("/api/lend-execute") === true;
     const isStake = req.method === "POST" && req.url?.startsWith("/api/stake-execute") === true;
-    if (!isLend && !isStake && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
+    const isCleanup = req.method === "POST" && req.url?.startsWith("/api/burn-execute") === true;
+    if (!isLend && !isStake && !isCleanup && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
       send(404, { error: "not_found" });
       return;
     }
@@ -227,7 +233,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       let body: unknown;
       try { body = JSON.parse(raw); } catch { limiter.release(); send(400, { error: "invalid_json" }); return; }
       try {
-        const result = isStake ? await stakeHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
+        const result = isCleanup ? await cleanupHandler({ method: "POST", body }) : isStake ? await stakeHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
         send(result.status, result.body);
       } catch {
         // Never a stack trace, never a provider error. The client has one correct response to all

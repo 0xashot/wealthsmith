@@ -32,11 +32,19 @@ const DEMO_SLIPPAGE_PCT = 0.5;       // minimum-out protection, never a cost
  *  output tokens agree with the Send/Receive figures above them in the modal. */
 const DEMO_SOL_PRICE_USD = 250;
 
+/**
+ * Demo Mode's uncounted tokens that CAN be sold (the Sell card): the price a real Jupiter quote gave on 2026-12-02
+ * (310,000 Chubby → about $0.62, via Pump.fun). Only these; any other token still fails closed.
+ */
+const DEMO_LEFT_OUT_PRICES_USD: Record<string, number> = {
+  "8GgEJE1ujS52C6TeStRSauqLYa5HFxFUUx2s7Lzkpump": 0.62 / 310_000,
+};
+
 /** USD per whole token for the demo pair. Null for anything else (fails closed). */
 function demoPriceUsd(mint: string): number | null {
   if (mint === USDC) return 1;
   if (mint === WSOL) return DEMO_SOL_PRICE_USD;
-  return null;
+  return DEMO_LEFT_OUT_PRICES_USD[mint] ?? null;
 }
 
 /** Whole-token decimal string from a raw integer amount, at the asset's decimals. */
@@ -120,7 +128,9 @@ export function demoAssessment(action: SwapActionContext, nowMs: number): SwapQu
 export const demoSwapQuoteFetcher: SwapQuoteFetcher = async (action): Promise<SwapQuoteClientResult> => {
   // Only produce a route for the SOL/USDC major pair (the only demo-relevant pair); otherwise fail closed.
   const pair = [action.inputAsset.mint, action.outputAsset.mint];
-  if (!(pair.includes(USDC) && pair.includes(WSOL))) return { ok: false, error: "unavailable" };
+  // …and the sale of Demo Mode's one sellable uncounted token for USDC (the Sell card, 2026-12-02).
+  const demoSale = action.outputAsset.mint === USDC && DEMO_LEFT_OUT_PRICES_USD[action.inputAsset.mint] != null;
+  if (!(pair.includes(USDC) && pair.includes(WSOL)) && !demoSale) return { ok: false, error: "unavailable" };
   const built = demoAssessment(action, Date.now());
   if (!built) return { ok: false, error: "unavailable" };
   const assessment = validateSanitizedAssessment(built);

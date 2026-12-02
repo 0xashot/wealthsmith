@@ -147,7 +147,7 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
     lines.push({ key: "score", tone: low ? "caution" : "ok", ...C.score(facts.trustScore) });
     if (low) caution = true;
   }
-  if (verified) lines.push({ key: "verified", tone: "ok", ...C.verified });
+  // No "CoinGecko · Verified" row (Ashot, 2026-12-02): the drawer's own "Verified token" chip says what matters.
 
   // SOL and stablecoins never get a caution (Ashot, 2026-12-02); what they show is information.
   if (kind !== "token") {

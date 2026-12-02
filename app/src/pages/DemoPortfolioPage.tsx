@@ -42,6 +42,7 @@ import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
 import AskSmithAiPanel from "../components/AskSmithAiPanel";
 import type { SavedGoal } from "../types/goal";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
+import { withDemoLeftOutCleanup } from "../tokenCleanup/demoLeftOutCleanup";
 import { buildDemoContributionRail } from "../suggestions/demoContributionScenario";
 
 interface Props {
@@ -161,7 +162,7 @@ export default function DemoPortfolioPage({
           />
         ) : (
           <RealWalletSuggestionsRail
-            rail={{ ...demoContributionRail, swapQuoteFetcher: demoSwapQuoteFetcher }}
+            rail={{ ...withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions), swapQuoteFetcher: demoSwapQuoteFetcher }}
             railLabel={d.accessibility.right_rail_label}
           />
         )}

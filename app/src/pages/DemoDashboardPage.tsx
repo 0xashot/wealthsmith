@@ -25,6 +25,7 @@ import PageHeader from "../components/PageHeader";
 import DashboardBody from "../components/DashboardBody";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
+import { withDemoLeftOutCleanup } from "../tokenCleanup/demoLeftOutCleanup";
 import AskSmithAiPanel from "../components/AskSmithAiPanel";
 import type { SavedGoal } from "../types/goal";
 import { buildDemoContributionRail, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
@@ -116,7 +117,7 @@ export default function DemoDashboardPage({
           />
         ) : (
           <RealWalletSuggestionsRail
-            rail={{ ...demoContributionRail, swapQuoteFetcher: demoSwapQuoteFetcher }}
+            rail={{ ...withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions), swapQuoteFetcher: demoSwapQuoteFetcher }}
             railLabel={d.accessibility.right_rail_label}
           />
         )}

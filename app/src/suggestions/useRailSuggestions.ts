@@ -59,6 +59,9 @@ import { deriveDirectLendingDepositCapital, deriveDirectLendingSuitability } fro
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
+import { TOKEN_CLEANUP_SUGGESTIONS_ENABLED, type BurnReview } from "./tokenCleanup/tokenCleanupContracts";
+import { buildLeftOutCleanupRail, solPriceFromPositions, withLeftOutCleanup } from "../tokenCleanup/leftOutCleanupRail";
+import { useLeftOutDispositions } from "../tokenCleanup/leftOutDispositions";
 import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import { useMarketData } from "./marketData/useMarketData";
 import { DEMO_LIVE_MARKET_FIGURES } from "./marketData/demoMarketFigures";
@@ -112,6 +115,11 @@ export interface RailSuggestionsData {
    * amount — instead of a link out. Absent for callers that don't derive it.
    */
   stakeActionById?: Record<string, RailStakeAction>;
+  /**
+   * The Burn review per card (today: the Burn card for tokens we do not count — Long Tail hackathon). Added by
+   * withLeftOutCleanup, never by the engine. Absent for callers that don't add it.
+   */
+  burnReviewById?: Record<string, BurnReview>;
   notice?: string;
   /** True when the engine produced at least one card. */
   available: boolean;
@@ -747,8 +755,15 @@ export function useRailSuggestions(args: {
   klendMarketSnapshot?: KlendDirectUsdcMarketSnapshot | null;
   /** Manually added External Holdings — allocation MEASUREMENT only (see deriveRailSuggestions). */
   externalMeasurementPositions?: WalletPosition[];
+  /**
+   * The wallet's tokens WealthSmith does not count. Never reach the engine: they only feed the Sell and Burn cards
+   * (Long Tail hackathon, 2026-12-02), each decided by a live quote.
+   */
+  leftOutPositions?: WalletPosition[];
 }): { portfolioCompleteness?: PortfolioCompletenessResult; targetSummary?: RailTargetSummary; marketSummary?: RailMarketSummary } {
-  const { positions, pricedAsOf, goal, loading, onSuggestions, klendMarketSnapshot, externalMeasurementPositions } = args;
+  const { positions, pricedAsOf, goal, loading, onSuggestions, klendMarketSnapshot, externalMeasurementPositions, leftOutPositions } = args;
+  // SELL / BURN of tokens we do not count: one live quote per token, then two cards after the engine's own.
+  const dispositions = useLeftOutDispositions(leftOutPositions ?? [], { enabled: TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading });
   // Step 22F (slice 2) — load the published, same-origin market-conditions cache (real-wallet path only; the hook
   // never calls CoinMarketCap and holds no key). The parsed artifact + state feed the pure rail, which derives the
   // ONE shared target context. Nothing consumes it yet, so no user-facing behavior changes.
@@ -761,7 +776,7 @@ export function useRailSuggestions(args: {
   // EVERY `…ById` the pure rail returns must be lifted below. `stakeActionById` was left out until
   // 2026-12-01: a real wallet's staking review then opened with no footer at all (no Cancel, no Stake) —
   // while the walkthrough, which builds its rail with the pure function, looked fine. NSF-12 pins this.
-  const { cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, notice, available, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
+  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -772,6 +787,12 @@ export function useRailSuggestions(args: {
     targetGeneratedAt: pricedAsOf ?? undefined,
     liveMarket,
   });
+  // The Sell and Burn cards for tokens we do not count, after the engine's own (never part of the engine's input).
+  const cleanup = TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading
+    ? buildLeftOutCleanupRail({ leftOut: leftOutPositions ?? [], dispositions, solPriceUsd: solPriceFromPositions(positions), generatedAt: new Date(pricedAsOf ?? 0).toISOString() })
+    : null;
+  const engine = { cards: engineCards, reviewDetailsById: engineDetailsById, swapActionById: engineSwapActionById, burnReviewById: engineBurnReviewById, available: engineAvailable };
+  const { cards, reviewDetailsById, swapActionById, burnReviewById, available } = cleanup ? withLeftOutCleanup(engine, cleanup) : engine;
 
   const signature = JSON.stringify({
     cards: cards.map((c) => ({
@@ -788,6 +809,8 @@ export function useRailSuggestions(args: {
     // Include review details so a details-only change (same card display) still
     // lifts a fresh payload for the modal. The rail has ≤5 cards, so this stays small.
     reviewDetailsById,
+    // The Burn card's tokens and amounts: a different set lifts a fresh review even under the same title.
+    burn: burnReviewById ?? null,
     notice: notice ?? "",
     loading,
     // Slice 5 — a target-state/percentage change lifts a fresh payload so the dashboard summary updates once.
@@ -800,7 +823,7 @@ export function useRailSuggestions(args: {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);

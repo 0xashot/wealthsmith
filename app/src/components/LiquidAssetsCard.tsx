@@ -32,6 +32,14 @@ import {
 import { useTokenChecks } from "../suggestions/tokenCheck/useTokenChecks";
 import { tokenCheckSubject } from "../suggestions/tokenCheck/tokenCheckRules";
 import { TokenCheckChip, TokenCheckDrawer, tokenCheckRowName } from "./TokenCheckDrawer";
+import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
+import SuggestionReviewModal from "./SuggestionReviewModal";
+import { TOKEN_CLEANUP_SUGGESTIONS_ENABLED } from "../suggestions/tokenCleanup/tokenCleanupContracts";
+import { useLeftOutDispositions } from "../tokenCleanup/leftOutDispositions";
+import { SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, burnReviewForToken, solPriceFromPositions } from "../tokenCleanup/leftOutCleanupRail";
+import { BURN_ACTION_LABEL, SELL_ACTION_LABEL } from "../suggestions/tokenCleanup/tokenCleanupCopy";
+import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
+import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
 const DEFAULT_ROWS_PER_PAGE = 5;
@@ -64,16 +72,24 @@ interface Props {
   leftOut?: WalletPosition[];
   /** TOKEN CHECK: Demo Mode reads the recorded facts and never asks the server. */
   tokenCheckDemo?: boolean;
+  /**
+   * REVIEW SURFACES ONLY (the walkthrough): the drawers' Trim / Burn run the LIVE flow on the surface's pretend
+   * wallet and server (its seams) instead of Demo Mode's unavailable Approve. Never set by the app.
+   */
+  cleanupOnSeam?: boolean;
 }
 
 const NO_POSITIONS: WalletPosition[] = [];
 
-export default function LiquidAssetsCard({ positions, loading, completeness, leftOut = [], tokenCheckDemo }: Props) {
+export default function LiquidAssetsCard({ positions, loading, completeness, leftOut = [], tokenCheckDemo, cleanupOnSeam }: Props) {
   // TOKEN CHECK — before the loading return, so the hooks run in the same order on every render. A row gets a chip
   // only once its facts are in (a token CoinGecko does not know comes back as such; a failed read shows nothing).
   const tokenChecks = useTokenChecks(loading ? NO_POSITIONS : [...positions, ...leftOut], { demo: tokenCheckDemo });
   const [tokenCheckOpen, setTokenCheckOpen] = useState<WalletPosition | null>(null);
   const tokenCheckTriggerRef = useRef<HTMLElement | null>(null);
+  // SELL / BURN from a drawer: the same live answer the Smith AI cards use (shared, so it is asked once).
+  const dispositions = useLeftOutDispositions(leftOut, { demo: tokenCheckDemo === true, enabled: TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading });
+  const [cleanupOpen, setCleanupOpen] = useState<{ kind: "sell" | "burn"; position: WalletPosition } | null>(null);
   // While the portfolio is still loading, skeleton the whole card rather than
   // flashing "—" values or a premature "none detected" empty state.
   if (loading) {
@@ -299,12 +315,37 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
           kind={tokenCheckSubject(tokenCheckOpen)?.kind}
           recorded={tokenCheckDemo === true}
           verified={!leftOutIds.has(tokenCheckOpen.id)}
+          action={(() => {
+            if (!TOKEN_CLEANUP_SUGGESTIONS_ENABLED || !leftOutIds.has(tokenCheckOpen.id) || typeof tokenCheckOpen.mint !== "string") return undefined;
+            const d = dispositions.get(tokenCheckOpen.mint);
+            if (d == null) return undefined;
+            const position = tokenCheckOpen;
+            return { label: d.kind === "sell" ? SELL_ACTION_LABEL : BURN_ACTION_LABEL, onClick: () => { setTokenCheckOpen(null); setCleanupOpen({ kind: d.kind, position }); } };
+          })()}
           onClose={() => {
             setTokenCheckOpen(null);
             tokenCheckTriggerRef.current?.focus();
           }}
         />
       )}
+      {cleanupOpen && (() => {
+        const p = cleanupOpen.position;
+        const close = () => { setCleanupOpen(null); tokenCheckTriggerRef.current?.focus(); };
+        const landed = (progress: string) => { if (progress === "landed") requestWalletPortfolioRefresh(); };
+        const demo = tokenCheckDemo === true && cleanupOnSeam !== true;
+        const solPriceUsd = solPriceFromPositions(positions);
+        const iconUrl = p.listing?.iconUrl ?? null;
+        if (cleanupOpen.kind === "burn") {
+          const review = burnReviewForToken(p, dispositions.get(p.mint as string), solPriceUsd, iconUrl);
+          return review ? <BurnReviewModal review={{ ...review, ...(demo ? { demo: true } : {}) }} onClose={close} onProgress={landed} /> : null;
+        }
+        const rail = buildLeftOutCleanupRail({ leftOut: [p], dispositions, solPriceUsd, generatedAt: new Date().toISOString(), iconUrlFor: () => iconUrl, demo });
+        const details = rail.reviewDetailsById[SELL_LEFT_OUT_SUGGESTION_ID];
+        const swapAction = rail.swapActionById[SELL_LEFT_OUT_SUGGESTION_ID];
+        return details && swapAction
+          ? <SuggestionReviewModal details={details} swapAction={swapAction} swapQuoteFetcher={tokenCheckDemo === true ? demoSwapQuoteFetcher : undefined} onClose={close} onSwapProgress={landed} />
+          : null;
+      })()}
     </section>
   );
 }

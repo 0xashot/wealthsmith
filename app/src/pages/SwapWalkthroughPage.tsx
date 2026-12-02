@@ -68,6 +68,11 @@ import { dashboardState } from "../state/dashboardState";
 import { portfolioState } from "../state/portfolioState";
 import { DEMO_GOAL, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
 import { demoWalletPositions, DEMO_NET_CONTRIBUTIONS_USD } from "../state/demoWalletPositions";
+import LiquidAssetsCard from "../components/LiquidAssetsCard";
+import { TokenCleanupSeamContext } from "../components/tokenCleanup/tokenCleanupSeam";
+import { CLEANUP_STATES, buildCleanupWalkthroughRail, cleanupWalkthroughQuoteFetcher, cleanupWalkthroughSeam } from "./cleanupWalkthroughFixtures";
+import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCheckPositions";
+import { getLiquidPositions } from "../wallet/walletSummary";
 
 /** The live-simulation variants. Each runs the real (non-demo) flow against stand-ins. */
 const SIMULATIONS = [
@@ -283,6 +288,17 @@ export default function SwapWalkthroughPage() {
     });
   }, [innerFetcher, simulation, trimState, startsUnlinked, walletLinked]);
 
+  // TRIM / BURN OF UNCOUNTED TOKENS (`?cleanup=…`): the live flow on a pretend wallet, server and chain. The sales
+  // run on the swap walkthrough's pretend swap server; the burn / close step on its own seam.
+  const cleanupKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("cleanup");
+  const cleanupState = CLEANUP_STATES.find((x) => x.key === cleanupKey) ?? null;
+  const cleanupSeam = useMemo(() => (cleanupState ? cleanupWalkthroughSeam(cleanupState) : null), [cleanupState]);
+  const cleanupSwapSeam = useMemo(
+    () => (cleanupState ? buildLiveSimulationSeam({ quoteFetcher: cleanupWalkthroughQuoteFetcher, walletConnected: true }) : null),
+    [cleanupState],
+  );
+  const cleanupRail = useMemo(() => (cleanupState?.card ? buildCleanupWalkthroughRail(cleanupState.card) : null), [cleanupState]);
+
   // What the flow WOULD send to analytics, in order. Nothing leaves the page: the walkthrough has no
   // analytics, so this list is the only receiver. It is here so the events can be read — and their
   // contents checked — alongside the screens. Hidden in the recording view.
@@ -297,6 +313,57 @@ export default function SwapWalkthroughPage() {
       </ol>
     </details>
   );
+
+  // A Trim / Burn state of uncounted tokens: the Portfolio's chrome, its Liquid Assets table (each uncounted token's
+  // drawer has Trim or Burn) and, for a card state, the Smith AI rail with that card's review opened by itself.
+  if (cleanupState && cleanupSeam && cleanupSwapSeam) {
+    const s = dashboardState;
+    return (
+      <div className="app-shell">
+        <div className="swap-walkthrough__testbar" role="region" aria-label="Testing environment">
+          {[...new Set(CLEANUP_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Uncounted tokens: ${group}`}>
+              <span className="swap-walkthrough__group">Testing · {group}</span>
+              {CLEANUP_STATES.filter((x) => x.group === group).map((x) => (
+                <a key={x.key} href={`?cleanup=${x.key}`} className={`swap-walkthrough__outcome${x.key === cleanupState.key ? " swap-walkthrough__outcome--current" : ""}`} aria-current={x.key === cleanupState.key ? "page" : undefined}>
+                  {x.label}
+                </a>
+              ))}
+            </nav>
+          ))}
+          <nav className="swap-walkthrough__outcomes" aria-label="Back"><a href="?" className="swap-walkthrough__outcome">All states</a></nav>
+          <p className="modal__intro"><strong>{cleanupState.label}.</strong> {cleanupState.note} The pretend wallet never signs and nothing is sent anywhere.</p>
+        </div>
+        <GlobalNav
+          mode="connected"
+          nav={s.global_nav}
+          wallet={s.wallet}
+          navLabel={s.accessibility.global_nav_label}
+          walletPillLabel={s.accessibility.wallet_pill_label}
+          askSmithAiLabel={s.global_nav.right_actions.ask_smith_ai.accessibility_label}
+          askAvailable
+          activePage="portfolio"
+          onRefreshPortfolio={() => {}}
+        />
+        <SwapExecutionSeamContext.Provider value={cleanupSwapSeam}>
+          <TokenCleanupSeamContext.Provider value={cleanupSeam}>
+            <div className="dashboard">
+              <main className="dashboard__main">
+                <PageHeader header={portfolioState.page_header} />
+                <section className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
+                  <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
+                  <LiquidAssetsCard positions={getLiquidPositions(demoWalletPositions)} leftOut={[...DEMO_TOKEN_CHECK_LEFT_OUT]} tokenCheckDemo cleanupOnSeam />
+                </section>
+              </main>
+              {cleanupRail && (
+                <RealWalletSuggestionsRail key={cleanupState.key} rail={cleanupRail.rail} railLabel="Smith AI Suggestions" autoOpenId={cleanupRail.openId} />
+              )}
+            </div>
+          </TokenCleanupSeamContext.Provider>
+        </SwapExecutionSeamContext.Provider>
+      </div>
+    );
+  }
 
   if (rail == null) {
     return <p className="modal__intro">The e2e-crypto-heavy scenario is missing — it was renamed or removed.</p>;
@@ -524,6 +591,18 @@ export default function SwapWalkthroughPage() {
                 >
                   {x.label}
                 </a>
+              ))}
+            </nav>
+          ))}
+          <p className="modal__intro">
+            <strong>Trim and Burn of uncounted tokens</strong> — the Smith AI cards and the token drawers' buttons, run live
+            on a pretend wallet, server and chain.
+          </p>
+          {[...new Set(CLEANUP_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Uncounted tokens: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {CLEANUP_STATES.filter((x) => x.group === group).map((x) => (
+                <a key={x.key} href={`?cleanup=${x.key}`} className="swap-walkthrough__outcome">{x.label}</a>
               ))}
             </nav>
           ))}

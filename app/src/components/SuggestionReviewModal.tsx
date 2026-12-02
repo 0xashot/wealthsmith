@@ -36,6 +36,8 @@ import type { DemoExecutionOutcome } from "../suggestions/swapExecution/demoOutc
 import type { SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient";
 import SwapQuoteComparisonSection, { type SwapQuoteState, type SwapPlanState } from "./swapQuote/SwapQuoteComparisonSection";
 import TrimFlowSection, { type TrimFlowPreset } from "./trim/TrimFlowSection";
+import TokenCleanupFlowSection from "./tokenCleanup/TokenCleanupFlowSection";
+import { CLOSE_ACTION_LABEL, closeAfterSellIntro } from "../suggestions/tokenCleanup/tokenCleanupCopy";
 import SwapExecutionSection, { type SwapProgress } from "./swapExecution/SwapExecutionSection";
 import InfoBanner from "./InfoBanner";
 import AssetIdentity from "./AssetIdentity";
@@ -207,6 +209,8 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
    * fetched, so Back does not pay for a refetch.
    */
   const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; backDisabled?: boolean; title: string } | null>(null);
+  /** The Sell card's close step, after a one-token sale landed. */
+  const [closeStep, setCloseStep] = useState(false);
   /**
    * A TRIM NAMING SEVERAL TOKENS. Each token is its own sale, so there is no single swap for
    * this review to offer; instead its footer is "Trim", which opens a token selector and then
@@ -256,7 +260,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
   // none. Null only when this review has no single swap to offer.
   const executionSection = swapLeg ? (
     <SwapExecutionSection
-      demo={demo}
+      demo={demo || details?.demoCard === true}
       demoOutcome={demoOutcome}
       action={swapLeg}
       assessment={quoteState?.assessment ?? null}
@@ -269,6 +273,19 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onSwapProgress={onSwapProgress}
       onStepChange={setSwapStep}
       continueLabel={swapLeg.suggestionCategory === "trim" ? TRIM_ACTION_LABEL : undefined}
+      followUp={details?.sellLeftOut === true ? { label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: () => setCloseStep(true) } : undefined}
+    />
+  ) : null;
+  // The Sell card's last step (one token): close the account the sale emptied, for its SOL.
+  const closeSection = closeStep && swapLeg ? (
+    <TokenCleanupFlowSection
+      kind="close"
+      actionId={`${swapLeg.suggestionId}:close`}
+      tokens={[{ mint: swapLeg.inputAsset.mint, symbol: swapLeg.inputAsset.symbol }]}
+      onBack={() => setCloseStep(false)}
+      onClose={onClose}
+      onHeader={(h) => setSwapStep({ active: true, title: h.title, ...(h.back === "available" ? { onBack: () => setCloseStep(false) } : h.back === "disabled" ? { backDisabled: true } : {}) })}
+      demo={demo || details?.demoCard === true}
     />
   ) : null;
 
@@ -280,7 +297,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       assets={details.involvedAssets}
       fetcher={swapQuoteFetcher}
       nowMs={swapQuoteNowMs}
-      demo={demo}
+      demo={demo || details.demoCard === true}
       onClose={onClose}
       onConnectWallet={onConnectWallet}
       onSwapProgress={onSwapProgress}
@@ -288,6 +305,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onStepChange={setSwapStep}
       // The gallery's fixed presets have nothing to run against; its selector is for looking at.
       canRun={swapQuotePresetAssessments == null}
+      closeEmptiedAfter={details.sellLeftOut === true}
     />
   ) : null;
 
@@ -1004,7 +1022,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
           />
         )}
         {/* The Swap footer (Rebalance / single-token Trim; DCA uses its own branch). */}
-        {executionSection}
+        {closeSection ?? executionSection}
         {/* A Trim naming several tokens: Trim → choose tokens → one at a time. */}
         {trimFlow}
         {/* Sticky footer for an OBSERVATION. There is no action to hand off here —

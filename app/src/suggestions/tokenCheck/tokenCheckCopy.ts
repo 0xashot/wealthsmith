@@ -73,7 +73,6 @@ export const TOKEN_CHECK_FACT_COPY = {
   trades: (buys: number, sells: number, selling: boolean) =>
     w("Last 24h", `${count(buys)} buys · ${count(sells)} sells`, selling ? "Mostly selling." : undefined),
   score: (s: number) => w("CoinGecko trust score", `${Math.round(s)}/100`),
-  verified: w("CoinGecko", "Verified"),
   // SOL, USDC, USDT — CoinGecko's market data for the coin itself (2026-12-02).
   coinMarket: (rank: number, cap: number) => w("Market value", usd(cap), `Ranked #${rank} of all coins.`),
   coinVolume: (v: number) => w("24h volume", usd(v), "Across all exchanges."),

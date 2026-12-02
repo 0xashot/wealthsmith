@@ -89,6 +89,10 @@
   justify-content: space-between;
   gap: var(--spacing-inline-gap-md);
 }
+/* Sell / Burn: bottom-right, opposite the source line. */
+.token-check__action {
+  flex: none;
+}
 .token-check__source {
   display: flex;
   flex-direction: column;

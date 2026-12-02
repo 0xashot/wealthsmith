@@ -33,6 +33,8 @@ import type { SwapProgress } from "./swapExecution/SwapExecutionSection";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import LendReviewModal from "./lend/LendReviewModal";
+import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
+import type { BurnReview } from "../suggestions/tokenCleanup/tokenCleanupContracts";
 import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
 import type { RailStakeAction } from "../suggestions/stakeExecution/stakeReviewModels";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
@@ -108,6 +110,8 @@ interface OpenedReview {
   lendReview?: RailLendReview;
   /** The in-app native stake this card's review ends in, when it carries one. */
   stakeAction?: RailStakeAction;
+  /** The Burn review (tokens we do not count), when this card carries one. */
+  burnReview?: BurnReview;
 }
 
 /**
@@ -178,7 +182,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     const contributionReview = rail.contributionReviewById[card.id];
     const stableYieldReview = rail.stableYieldReviewById[card.id];
     const lendReview = rail.lendReviewById?.[card.id];
-    if (!details && !contributionReview && !stableYieldReview && !lendReview) return;
+    const burnReview = rail.burnReviewById?.[card.id];
+    if (!details && !contributionReview && !stableYieldReview && !lendReview && !burnReview) return;
     const snapshot: OpenedReview = {
       id: card.id,
       card,
@@ -189,6 +194,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       swapQuoteFetcher: rail.swapQuoteFetcher,
       lendReview,
       stakeAction: rail.stakeActionById?.[card.id],
+      burnReview,
     };
 
     // THE REVIEW OPENS WITH ITS ROUTE ALREADY CHOSEN. A suggestion that carries a swap fetches
@@ -318,6 +324,16 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onConnectWallet={leaveToConnectWallet}
       onSwapProgress={onSwapProgress}
       trimPreset={trimPreset}
+    />
+  ) : opened?.burnReview ? (
+    // The Burn card (tokens we do not count) carries no other review. A burn that landed is reported like a swap
+    // that landed: the card goes when the review closes, and the wallet is read again.
+    <BurnReviewModal
+      review={opened.burnReview}
+      onConnectWallet={leaveToConnectWallet}
+      onProgress={onSwapProgress}
+      onClose={close}
+      demo={demo}
     />
   ) : null;
 

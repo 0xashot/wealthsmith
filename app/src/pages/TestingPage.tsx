@@ -38,6 +38,7 @@ import { getPositionOptimizationTestingFixtures } from "./positionOptimizationTe
 import { getSafetyBufferTestingFixtures } from "./safetyBufferTestingFixtures";
 import { getOnTrackTestingFixtures } from "./onTrackTestingFixtures";
 import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixtures";
+import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
 import "./testingPage.css";
 
 /** The mounted suggestion categories, in the existing product order. Step 24A — the generic Capital
@@ -55,6 +56,8 @@ const TABS = [
   { id: "end_to_end", label: "End-to-End" },
   // Phase 4: every state of the in-app confirm sheet, rendered directly from props.
   { id: "swap_confirm", label: "Swap Confirm" },
+  // Trim and Burn of tokens WealthSmith does not count (2026-12-02): rails, steps and the token drawers.
+  { id: "left_out", label: "Uncounted Tokens" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -258,6 +261,8 @@ export default function TestingPage() {
     end_to_end: [],
     // Swap Confirm renders the sheet directly, likewise no suggestion cards.
     swap_confirm: [],
+    // Uncounted Tokens renders its own cases (rails, steps, the table), likewise no gallery cards.
+    left_out: [],
     safety_buffer: safetyBufferEntries,
     rebalance: rebalanceEntries,
     trim: trimEntries,
@@ -338,7 +343,14 @@ export default function TestingPage() {
         tabIndex={0}
         className="testing-page__grid testing-page__tabpanel"
       >
-        {active === "swap_confirm" ? (
+        {active === "left_out" ? (
+          LEFT_OUT_GALLERY_CASES.map((c) => (
+            <div key={c.key} className="testing-page__cell" style={c.wide ? { gridColumn: "1 / -1" } : undefined}>
+              <p className="testing-page__cell-label">{c.label}</p>
+              {c.node}
+            </div>
+          ))
+        ) : active === "swap_confirm" ? (
           // Rendered from props rather than driven by the machine: states like `confirm_timeout`
           // only occur after a real submission, and waiting for one is how they go unreviewed.
           SWAP_CONFIRM_GALLERY_CASES.map((c) => (

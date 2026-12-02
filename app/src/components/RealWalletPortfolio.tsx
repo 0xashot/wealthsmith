@@ -68,7 +68,7 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
   // SAME shared hook + engine the Dashboard uses — no Portfolio-specific
   // suggestion logic. It reuses THIS component's single wallet read.
   const klendMarket = useKlendDirectUsdcMarketSnapshot();
-  const rail = useRailSuggestions({ positions, pricedAsOf, goal, loading: railLoading, onSuggestions, klendMarketSnapshot: freshSnapshotOrNull(klendMarket), externalMeasurementPositions: manual.positions });
+  const rail = useRailSuggestions({ positions, pricedAsOf, goal, loading: railLoading, onSuggestions, klendMarketSnapshot: freshSnapshotOrNull(klendMarket), externalMeasurementPositions: manual.positions, leftOutPositions: leftOutTokens });
 
   // These join the DISPLAY arrays below; the rail above receives them only as an
   // allocation MEASUREMENT input (never as positions, never as a sell source).

@@ -152,6 +152,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
     // Allocation MEASUREMENT only — so the card below and the Rebalance
     // suggestion always agree about how much crypto the user holds.
     externalMeasurementPositions: manual.positions,
+    leftOutPositions: wallet.leftOutTokens,
   });
 
   // Effective data source: Demo sample data, else the live read-only wallet read.

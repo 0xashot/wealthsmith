@@ -131,6 +131,8 @@ export interface SwapExecutionSectionProps {
    */
   perLegApproval?: boolean;
   autoStart?: boolean;
+  /** One more step offered on the success screen (see SwapConfirmSheet). */
+  followUp?: { label: string; note: string; onClick: () => void };
   onSettled?: (result: SwapSettled) => void;
   /**
    * Told when this review's swap has left the wallet ("sent") and when the chain has confirmed
@@ -550,6 +552,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
             : null
         }
         onDone={onClose}
+        followUp={props.followUp}
         // A sample fee, so the revert screen can be reviewed with its figures in place. The
         // live screen reads the real one off the transaction.
         fee={activeOutcome?.feeLamports != null && !activeOutcome.chainReadFailed
@@ -597,6 +600,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
           : null
       }
       onDone={onClose}
+      followUp={props.followUp}
       // Read from the landed transaction, so the revert screen states a charge that actually
       // happened rather than the conservative estimate the quote disclosed beforehand.
       fee={
