@@ -1841,3 +1841,5 @@ export const STAKE_SELECT_LEGEND = "Stake to unstake";
 export const stakeSelectLimitNote = (max: number): string => `You can unstake up to ${max} at a time.`;
 /** "2Qx9…emEK" — enough of a stake account's address to tell two apart. */
 export const stakeAccountShort = (address: string): string => (address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address);
+/** The stake list's address link: "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". */
+export const stakeAccountSolscanLabel = (address: string): string => `View stake account ${stakeAccountShort(address)} on Solscan (opens in a new tab)`;

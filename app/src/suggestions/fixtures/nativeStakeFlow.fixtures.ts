@@ -23,7 +23,7 @@ import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../stakeExecution/nativeStakeVerification";
 import {
-  stakeAccountShort, stakeCompleteNote, stakeCompleteTitle, stakeContinueLabel, stakeEpochValue, stakeFailureCopy, stakeSubpageTitle, stakeUnstakeIntro, stakeVenueValue,
+  stakeAccountShort, stakeAccountSolscanLabel, stakeCompleteNote, stakeCompleteTitle, stakeContinueLabel, stakeEpochValue, stakeFailureCopy, stakeSubpageTitle, stakeUnstakeIntro, stakeVenueValue,
   type StakeFailureCopyKey,
 } from "../../state/approvedCopy";
 import { STAKE_STATES, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "../../pages/stakeWalkthroughFixtures";
@@ -633,7 +633,11 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       /stakeListTriggerRef\.current\?\.focus\(\);/.test(staked) &&
       // The drawer decides and does nothing itself: its own button is Close; no link, no wallet, no flow. What a stake's
       // More button offers comes from the host, and the host opens the review.
-      (drawer.match(/<button/g) ?? []).length === 1 && !/<a\s|href=|onClick=\{(?!onClose)/.test(drawer) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|stakeAccountReviews|fetch\(/.test(drawer) &&
+      (drawer.match(/<button/g) ?? []).length === 1 && !/onClick=\{(?!onClose)/.test(drawer) &&
+      // Its ONE link (Ashot, 2026-12-02): each stake's address opens that stake account on Solscan, in a new tab.
+      (drawer.match(/<a\b/g) ?? []).length === 1 && /href=\{solscanAccountUrl\(s\.address\)\}\s*target="_blank"\s*rel="noopener noreferrer"/.test(drawer) &&
+      /return `https:\/\/solscan\.io\/account\/\$\{encodeURIComponent\(address\)\}`;/.test(drawer) &&
+      stakeAccountSolscanLabel("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "View stake account 2Qx9…emEK on Solscan (opens in a new tab)" && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|stakeAccountReviews|fetch\(/.test(drawer) &&
       /const actions = stakeActions\?\.\(s\) \?\? null;/.test(drawer) && /\{actions && \(\s*<RowActionsMenu/.test(drawer) && /disabled=\{actions\.length === 0\}/.test(drawer) &&
       /const stakeListReviews = stakeListPosition \? stakeAccountReviews\(stakeListPosition, \{ epochSeconds: epochSecondsNow \}\) : null;/.test(staked) &&
       // One layer at a time: the list steps aside for the review and comes back when it closes.

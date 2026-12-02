@@ -665,6 +665,23 @@ td.vetting-scores-table__date {
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
+/* The stake's address, a link to Solscan: it stays quiet in the grey line — underlined so it reads as a link —
+   and turns primary on hover. */
+.stake-drawer__address {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 2px;
+  border-radius: 4px;
+}
+.stake-drawer__address:hover {
+  color: var(--color-text-primary);
+  text-decoration-color: currentColor;
+}
+.stake-drawer__address:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
 .stake-drawer__dot {
   font-weight: 700;
 }

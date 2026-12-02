@@ -2665,3 +2665,7 @@ Ashot, the same day: "instead of having several chips, let's have only 1 … on 
 - **Colours (Ashot, later the same day):** "Unstaking" and "Activating" are **grey** — Gray 100 (`#F3F4F6`, token `color.subdued.neutral.background.solid`) with primary text — on the row and in the stake list; amber read as an error. "Ready to withdraw" and "N updates" keep the Top Pick blue. The chip has **no hover** look.
 - **Short times on chips:** "Unstaking ~14h", "Activating ~14h" ("~1.5d", "<1h", "up to ~1d"). The stake list's chips show the time too, with **no tooltip** (removed the same day); screen readers hear the long form ("Activating. Active in ~14 hours").
 - It needs each stake's state from the wallet read (backend `43b3c73`). It replaces the amber "Unstaking" chip (2026-12-01) and the amber "Activating" chip (earlier on 2026-12-02).
+
+## Stake list: each address opens Solscan (2026-12-02)
+
+Ashot's list, item 4. In the stake list, each stake's short address ("2Qx9…emEK") is a link to that stake account on Solscan (`https://solscan.io/account/<address>`), in a new tab. It stays in the grey line, underlined so it reads as a link, and turns primary on hover. Screen readers hear "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". It is the stake list's only link; it never starts anything.

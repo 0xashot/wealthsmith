@@ -8,6 +8,8 @@
  * The same drawer as the Trust → Vetting detail (its shell, header and close button are that drawer's
  * classes), so the two read as one pattern.
  *
+ * EACH STAKE'S ADDRESS links to that stake account on Solscan, in a new tab (2026-12-02).
+ *
  * EACH STAKE HAS THE ROW'S MORE BUTTON (Ashot, 2026-12-01), to the right of its chip: what can be done
  * with THAT stake — Unstake, or Withdraw. A stake with nothing to do right now (unstaking) has it
  * disabled, as on the row; stake with a validator the app cannot act on has none. The drawer itself
@@ -31,8 +33,13 @@ import type { WalletPosition } from "../wallet/walletPosition";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import {
   STAKE_LIST_APY_LABEL, STAKE_LIST_CLOSE_LABEL, STAKE_LIST_TITLE, STAKE_LIST_TOTAL_LABEL, STAKE_LIST_VALUE_LABEL,
-  stakeAccountShort, stakeListMoreLabel, stakeListStatusDetail, stakeListStatusLabel, stakeShortDuration,
+  stakeAccountShort, stakeAccountSolscanLabel, stakeListMoreLabel, stakeListStatusDetail, stakeListStatusLabel, stakeShortDuration,
 } from "../state/approvedCopy";
+
+/** A stake account's public page on Solscan. The address was checked as base58 by `stakeAccountsDetail`. */
+export function solscanAccountUrl(address: string): string {
+  return `https://solscan.io/account/${encodeURIComponent(address)}`;
+}
 
 /**
  * The Total card: WHOLE SOL — "42" (Ashot, 2026-12-01). Cut, never rounded up, so it is never more than
@@ -143,7 +150,18 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
                     <span className="stake-drawer__sub">
                       {usd && <span>{usd}</span>}
                       {usd && <span className="stake-drawer__dot" aria-hidden="true">•</span>}
-                      <span title={s.address}>{stakeAccountShort(s.address)}</span>
+                      {/* The address opens that stake account on Solscan, in a new tab (Ashot, 2026-12-02): a read-only
+                          public page — the one place to check a stake's activation and history independently. */}
+                      <a
+                        className="stake-drawer__address"
+                        href={solscanAccountUrl(s.address)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={s.address}
+                        aria-label={stakeAccountSolscanLabel(s.address)}
+                      >
+                        {stakeAccountShort(s.address)}
+                      </a>
                     </span>
                   </div>
                   {/* The chip, centred beside the two lines. A stake on its way says how long is left ON the chip,
