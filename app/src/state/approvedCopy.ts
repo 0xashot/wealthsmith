@@ -1773,6 +1773,8 @@ export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): s
  * used when the time left is not known. With neither, no time is named.
  */
 export const STAKE_COOLING_LABEL = "Unstaking";
+/** The row's chip for stake that is not active yet: "Activating ~14 hours" (Ashot, 2026-12-02). The stake list's word too. */
+export const STAKE_ACTIVATING_LABEL = "Activating";
 export const stakeCoolingInfo = (readyIn: string | null, within: string | null): string =>
   readyIn ? `Estimated ready in ${readyIn}` : within ? `Estimated ready within ${within}` : "Ready when the current epoch ends";
 /** What follows the label on the row's chip: "Unstaking ~14 hours". Unknown time left → "up to ~1 day"; neither → no detail. */
@@ -1798,7 +1800,7 @@ export const stakeListOpenLabel = (asset: string, protocol?: string): string => 
 export type StakeListStatusKey = "activating" | "active" | "unstaking" | "ready" | "inactive" | "unknown";
 /** The chip beside a stake. "unknown" has none: nothing is said that the read did not establish. */
 export const stakeListStatusLabel = (status: StakeListStatusKey): string | null =>
-  ({ activating: "Activating", active: "Active", unstaking: STAKE_COOLING_LABEL, ready: "Ready to withdraw", inactive: "Not staked", unknown: null })[status];
+  ({ activating: STAKE_ACTIVATING_LABEL, active: "Active", unstaking: STAKE_COOLING_LABEL, ready: "Ready to withdraw", inactive: "Not staked", unknown: null })[status];
 /** Under the chip, only for a stake that is on its way: "Active in ~14 hours" / "Ready in ~14 hours" (the chip above it says Unstaking). */
 export const stakeListStatusDetail = (status: StakeListStatusKey, endsIn: string | null, within: string | null): string | null => {
   if (status === "activating") return endsIn ? `Active in ${endsIn}` : within ? `Active within ${within}` : "Active when the current epoch ends";

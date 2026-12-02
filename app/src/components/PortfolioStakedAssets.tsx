@@ -20,7 +20,7 @@ import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListOpenLabel } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListOpenLabel, stakeListStatusDetail, STAKE_ACTIVATING_LABEL } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -107,9 +107,17 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
             onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
           }] : []));
         }}
-        // Stake that is cooling down: nothing to do yet. An amber chip to the left of the More button says
-        // what is happening and how long is left — "Unstaking ~14 hours" (Ashot, 2026-12-01).
-        rowStatus={(p) => (stakeRowReviews(p).cooling ? { label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` } : null)}
+        // Amber chips to the left of the More button say what is happening and how long is left:
+        //   stake cooling down — "Unstaking ~14 hours" (Ashot, 2026-12-01);
+        //   stake not active yet — "Activating ~14 hours" (Ashot, 2026-12-02), so newly staked SOL is visible
+        //   without opening the stake list. Both end when the current epoch ends, so both name the same time.
+        rowStatus={(p) => {
+          const r = stakeRowReviews(p);
+          return [
+            ...(r.cooling ? [{ label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` }] : []),
+            ...(r.activating ? [{ label: STAKE_ACTIVATING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_ACTIVATING_LABEL}. ${stakeListStatusDetail("activating", readyIn, within)}` }] : []),
+          ];
+        }}
         // Native stake: the row opens the list of its stakes. Any validator — a stake's status is a fact
         // about the account, whether or not the app can act on it. No list when the read carried none.
         rowDetail={(p) => (stakeAccountsDetail(p) ? {

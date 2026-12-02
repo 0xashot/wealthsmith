@@ -113,8 +113,8 @@ export function stakeAccountReviews(position: WalletPosition, live: { epochSecon
  * that action now. Stake with any other validator keeps its Manage link and nothing else — the
  * confirm step names the validator, and it must be the true one.
  */
-export function stakeRowReviews(position: WalletPosition, live: { epochSeconds?: number | null } = {}): { unstake: StakeReviewModelData | null; withdraw: StakeReviewModelData | null; cooling: boolean } {
-  const none = { unstake: null, withdraw: null, cooling: false };
+export function stakeRowReviews(position: WalletPosition, live: { epochSeconds?: number | null } = {}): { unstake: StakeReviewModelData | null; withdraw: StakeReviewModelData | null; cooling: boolean; activating: boolean } {
+  const none = { unstake: null, withdraw: null, cooling: false, activating: false };
   if (position.type !== "stake" || position.stake?.voteAccount !== NATIVE_STAKE_VOTE_ACCOUNT) return none;
   const accounts = position.stake.accounts ?? [];
   const solPriceUsd = typeof position.priceUsd === "number" && position.priceUsd > 0 ? position.priceUsd : null;
@@ -124,5 +124,8 @@ export function stakeRowReviews(position: WalletPosition, live: { epochSeconds?:
     withdraw: buildStakeWithdrawReview({ id: `withdraw:${position.id}`, accounts: pick("withdraw"), solPriceUsd }),
     // Unstaked and still cooling down: nothing to do yet — the row says "Unstaking" and when it should be ready.
     cooling: accounts.some((a) => a.cooling === true),
+    // Staked, not active yet (it becomes active when the current epoch ends): the row says "Activating" and when
+    // (Ashot, 2026-12-02). Needs each account's state, which reads before the server sent it do not carry.
+    activating: accounts.some((a) => a.state === "activating"),
   };
 }

@@ -2648,3 +2648,12 @@ Ashot, reviewing the staking card without a rate: "Do the same for Kamino."
 - **Still hidden** when a FRESH read says no: the reserve or market is in emergency mode, deposits are off, or the market is too full for the amount. Then the older "Put Stablecoins to Work" card shows instead. A read of the wrong reserve counts as no read.
 - The older card stays aside while the Kamino card shows, with or without a rate.
 - Wording drafted from the staking card's, not yet seen by Ashot.
+
+## "Activating" on the Portfolio row (2026-12-02)
+
+Ashot's list, item 3: newly staked SOL was visible only inside the stake list.
+
+- A staked SOL row with the approved validator that holds stake **not active yet** shows an amber chip **"Activating ~14 hours"** to the left of its More button, beside "Unstaking ~14 hours" when both apply (Unstaking first).
+- The time is the time left in the current epoch, the same as the Unstaking chip (both end with the epoch); unknown → "up to ~1 day"; neither → the word alone. Screen readers hear "Activating. Active in ~14 hours".
+- It never disables the More menu: activating stake can be unstaked.
+- Only when the wallet read carries each stake's state (the backend sends it since `43b3c73`).

@@ -48,6 +48,9 @@ function estimateYearlyUsd(p: WalletPosition): number | null {
   return (p.valueUsd * p.apy) / 100;
 }
 
+/** One chip beside a row's More button. */
+export interface RowStatus { label: string; detail?: string | null; accessibleName?: string }
+
 interface Props {
   title: string;
   caption: string;
@@ -71,11 +74,12 @@ interface Props {
    */
   rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
   /**
-   * A state the row is in, shown as a chip to the left of its More button — "Unstaking • ~14 hours" for
-   * stake that is cooling down. `detail` follows the label; without one the chip is the label alone.
-   * A row in a state with no in-app action offers nothing: its More button is shown disabled.
+   * The states the row is in, each shown as a chip to the left of its More button — "Unstaking ~14 hours"
+   * for stake that is cooling down, "Activating ~14 hours" for stake not active yet. `detail` follows the
+   * label; without one the chip is the label alone. A row in a state with no in-app action offers nothing:
+   * its More button is shown disabled.
    */
-  rowStatus?: (p: WalletPosition) => { label: string; detail?: string | null; accessibleName?: string } | null;
+  rowStatus?: (p: WalletPosition) => RowStatus | RowStatus[] | null;
   /**
    * What clicking the row opens (Ashot, 2026-12-01: a staked row opens the list of its stakes), or null
    * for a row with nothing more to show. `onOpen` receives the row element, so focus can return to it.
@@ -187,10 +191,11 @@ export default function EarningAssetsCard({
                 // row is not its main purpose, so a row has no buttons — one More button opens what is
                 // available: the in-app actions, or "Manage" when there is nothing else.
                 const inAppActions = rowActions?.(p) ?? [];
-                const status = rowStatus?.(p) ?? null;
+                const given = rowStatus?.(p) ?? null;
+                const statuses: RowStatus[] = given == null ? [] : Array.isArray(given) ? given : [given];
                 // A row that is only in a state (unstaking) and has nothing to do in the app offers nothing —
                 // not even Manage: its More button is shown, DISABLED, so the row keeps its shape.
-                const nothingWhileInState = status != null && inAppActions.length === 0;
+                const nothingWhileInState = statuses.length > 0 && inAppActions.length === 0;
                 const menuItems: RowMenuItem[] = inAppActions.length > 0
                   ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick }))
                   : manageUrl && !nothingWhileInState
@@ -274,12 +279,13 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       <span className="portfolio-table__row-actions">
-                        {/* The row's state, in amber, to the LEFT of the More button: "Unstaking ~14 hours". */}
-                        {status && (
-                          <span className="badge badge--warning portfolio-table__status" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
+                        {/* The row's states, in amber, to the LEFT of the More button: "Unstaking ~14 hours",
+                            "Activating ~14 hours". */}
+                        {statuses.map((status) => (
+                          <span key={status.label} className="badge badge--warning portfolio-table__status" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
                             {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </span>
-                        )}
+                        ))}
                         {(menuItems.length > 0 || nothingWhileInState) && (
                           <RowActionsMenu label={`More actions for ${primary}${sub ? ` (${sub})` : ""}`} items={menuItems} disabled={nothingWhileInState} />
                         )}

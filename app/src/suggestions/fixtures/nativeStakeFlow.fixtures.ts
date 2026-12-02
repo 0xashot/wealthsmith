@@ -17,7 +17,7 @@ import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAc
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
 import { createConfirmationChecker } from "../../server/swapExecution/confirmationStatus";
 import { fetchConfirmationState } from "../swapExecution/confirmationPolling";
-import { STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListMoreLabel, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
+import { STAKE_ACTIVATING_LABEL, STAKE_COOLING_LABEL, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListMoreLabel, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
 import { stakeAccountStatus, stakeAccountsDetail } from "../stakeExecution/stakeAccountsDetail";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
@@ -403,7 +403,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // "Manage" (a link out) only when there is nothing else. The menu is Smith AI's, placed against the viewport.
       /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
       // A row that is ONLY unstaking offers nothing, not even Manage: its More button is shown, disabled.
-      /const nothingWhileInState = status != null && inAppActions\.length === 0;/.test(card) &&
+      /const nothingWhileInState = statuses\.length > 0 && inAppActions\.length === 0;/.test(card) &&
       /\{\(menuItems\.length > 0 \|\| nothingWhileInState\) && \(\s*<RowActionsMenu label=\{[\s\S]{0,120}\} items=\{menuItems\} disabled=\{nothingWhileInState\} \/>/.test(card) &&
       /disabled=\{disabled\}/.test(menu) && !/ManageHandoff|portfolio-table__manage/.test(card) &&
       // While its menu is open the More button keeps its active look — hover does not replace it.
@@ -413,8 +413,19 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // COOLING DOWN: stake that was unstaked and has not finished cooling shows an AMBER chip to the left of the
       // More button — "Unstaking ~14 hours", no dot — and nothing to press for it.
       /\{status\.detail \? `\$\{status\.label\} \$\{status\.detail\}` : status\.label\}/.test(card) && !/status-dot|•/.test(card.slice(card.indexOf("<span className=\"portfolio-table__row-actions\">"))) &&
-      /<span className="badge badge--warning portfolio-table__status"/.test(card) && card.indexOf("portfolio-table__status\"") < card.indexOf("<RowActionsMenu label=") &&
-      /rowStatus=\{\(p\) => \(stakeRowReviews\(p\)\.cooling \? \{ label: STAKE_COOLING_LABEL, detail: coolingDetail,/.test(staked) &&
+      /<span key=\{status\.label\} className="badge badge--warning portfolio-table__status"/.test(card) && card.indexOf("portfolio-table__status\"") < card.indexOf("<RowActionsMenu label=") &&
+      /\.\.\.\(r\.cooling \? \[\{ label: STAKE_COOLING_LABEL, detail: coolingDetail,/.test(staked) &&
+      // ACTIVATING (Ashot, 2026-12-02): stake not active yet gets its own amber chip on the row, "Activating ~14 hours" —
+      // the same time as Unstaking (both end with the epoch), approved validator only, and it never disables the menu
+      // (activating stake can be unstaked). Needs each account's state.
+      /\.\.\.\(r\.activating \? \[\{ label: STAKE_ACTIVATING_LABEL, detail: coolingDetail, accessibleName: `\$\{STAKE_ACTIVATING_LABEL\}\. \$\{stakeListStatusDetail\("activating", readyIn, within\)\}` \}\] : \[\]\),/.test(staked) &&
+      STAKE_ACTIVATING_LABEL === "Activating" && stakeListStatusLabel("activating") === STAKE_ACTIVATING_LABEL &&
+      stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake", state: "activating" } as never])).activating === true &&
+      stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake", state: "active" } as never])).activating === false &&
+      stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake" }])).activating === false &&
+      stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "unstake", state: "activating" } as never])).activating === false &&
+      (stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake", state: "activating" } as never])).unstake?.accounts?.length ?? 0) === 1 &&
+      /statuses\.map\(\(status\) => \(/.test(card) &&
       stakeCoolingChipDetail("~14 hours", "~1 day") === "~14 hours" && stakeCoolingChipDetail(null, "~1 day") === "up to ~1 day" && stakeCoolingChipDetail(null, null) === null &&
       cooling.cooling === true && onlyStaked.cooling === false && otherValidator.cooling === false && noDetail.cooling === false &&
       stakeRowReviews(row("Vote111111111111111111111111111111111111111", [{ ...A, action: "none", cooling: true }])).cooling === false &&
