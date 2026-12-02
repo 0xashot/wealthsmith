@@ -11,6 +11,7 @@ import { runNativeStakeFlowFixtureChecks } from "./fixtures/nativeStakeFlow.fixt
 import { runNativeStakeSuggestionFixtureChecks } from "./fixtures/nativeStakeSuggestion.fixtures";
 import { runEpochTimingFixtureChecks } from "./fixtures/epochTiming.fixtures";
 import { runLiveMarketDataFixtureChecks } from "./fixtures/liveMarketData.fixtures";
+import { runTokenCheckFixtureChecks } from "./fixtures/tokenCheck.fixtures";
 import { runKaminoLiveRateFixtureChecks } from "./fixtures/kaminoLiveRate.fixtures";
 import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { runKaminoVaultApyFixtureChecks } from "./fixtures/kaminoVaultApy.fixtures";
@@ -89,6 +90,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runNativeStakeSuggestionFixtureChecks(),
     ...(await runEpochTimingFixtureChecks()),
     ...(await runLiveMarketDataFixtureChecks()),
+    ...(await runTokenCheckFixtureChecks()),
     ...(await runKaminoLiveRateFixtureChecks()),
     ...runStakeActivationFixtureChecks(),
     ...(await runKaminoVaultApyFixtureChecks()),

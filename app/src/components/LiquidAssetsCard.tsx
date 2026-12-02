@@ -10,7 +10,7 @@
  * for its sign. Asset names link out to the token's Solscan address page in a new
  * tab (read-only block-explorer view, rel="noopener noreferrer").
  */
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { TrendIcon } from "./TrendBadge";
 import { positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
@@ -19,14 +19,19 @@ import { usd0, formatAmount, explorerUrl } from "./deployTable";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
+import ButtonIcon from "./ButtonIcon";
+import chevronDownUrl from "../../../assets/icons/ui/chevron-down.svg";
 import AssetIdentity from "./AssetIdentity";
 import {
   PORT_LIQUID_TITLE,
   PORT_LIQUID_CAPTION,
   VALUE_EXCLUDES_UNPRICED,
-  LEFT_OUT_TOKEN_ROW_NOTE,
   leftOutTokensNote,
 } from "../state/approvedCopy";
+// TOKEN CHECK (hackathon feature, removable): the verdict chip on each checked row, and its drawer.
+import { useTokenChecks } from "../suggestions/tokenCheck/useTokenChecks";
+import { tokenCheckSubject } from "../suggestions/tokenCheck/tokenCheckRules";
+import { TokenCheckChip, TokenCheckDrawer, tokenCheckRowName } from "./TokenCheckDrawer";
 
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
 const DEFAULT_ROWS_PER_PAGE = 5;
@@ -57,9 +62,18 @@ interface Props {
    * value. Listed after everything that counts, with no value and a note; never part of the total.
    */
   leftOut?: WalletPosition[];
+  /** TOKEN CHECK: Demo Mode reads the recorded facts and never asks the server. */
+  tokenCheckDemo?: boolean;
 }
 
-export default function LiquidAssetsCard({ positions, loading, completeness, leftOut = [] }: Props) {
+const NO_POSITIONS: WalletPosition[] = [];
+
+export default function LiquidAssetsCard({ positions, loading, completeness, leftOut = [], tokenCheckDemo }: Props) {
+  // TOKEN CHECK — before the loading return, so the hooks run in the same order on every render. A row gets a chip
+  // only once its facts are in (a token CoinGecko does not know comes back as such; a failed read shows nothing).
+  const tokenChecks = useTokenChecks(loading ? NO_POSITIONS : [...positions, ...leftOut], { demo: tokenCheckDemo });
+  const [tokenCheckOpen, setTokenCheckOpen] = useState<WalletPosition | null>(null);
+  const tokenCheckTriggerRef = useRef<HTMLElement | null>(null);
   // While the portfolio is still loading, skeleton the whole card rather than
   // flashing "—" values or a premature "none detected" empty state.
   if (loading) {
@@ -112,7 +126,15 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
       {rows.length === 0 ? null : (
         <>
           <div className="portfolio-table__scroll">
-            <table className="portfolio-table" aria-labelledby={headingId}>
+            <table className="portfolio-table portfolio-table--liquid" aria-labelledby={headingId}>
+              {/* Fixed column widths (table-layout: fixed): every page of the list puts its columns in the same
+                  place, whatever the names, chips or amounts on it (Ashot, 2026-12-02). */}
+              <colgroup>
+                <col className="portfolio-table__col--asset" />
+                <col className="portfolio-table__col--amount" />
+                <col className="portfolio-table__col--value" />
+                <col className="portfolio-table__col--change" />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col" className="portfolio-table__cell portfolio-table__header">
@@ -137,20 +159,52 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                   // (a remote image — it falls back to the generic one if it fails to load).
                   const iconUrl = p.icon ? resolveTokenIcon(p.icon).url : p.listing?.iconUrl ?? fallbackTokenUrl;
                   const url = explorerUrl(p);
+                  const subject = tokenCheckSubject(p);
+                  const checked = subject ? tokenChecks.get(subject.mint) : undefined;
+                  // TOKEN CHECK: a checked row opens its drawer — the whole row, hover and keyboard, as a Staked
+                  // Assets row opens its stake list. The asset's Solscan link keeps its own click.
+                  const openCheck = (trigger: HTMLElement) => {
+                    tokenCheckTriggerRef.current = trigger;
+                    setTokenCheckOpen(p);
+                  };
                   return (
-                    <tr key={p.id}>
+                    <tr
+                      key={p.id}
+                      {...(checked
+                        ? {
+                            className: "portfolio-table__row--opens",
+                            tabIndex: 0,
+                            "aria-label": tokenCheckRowName(positionDisplaySymbol(p), checked, subject?.kind),
+                            onClick: (e: React.MouseEvent<HTMLTableRowElement>) => {
+                              if ((e.target as HTMLElement).closest("a,button")) return;
+                              openCheck(e.currentTarget);
+                            },
+                            onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+                              if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                              e.preventDefault();
+                              openCheck(e.currentTarget);
+                            },
+                          }
+                        : {})}
+                    >
                       <td className="portfolio-table__cell">
+                        {/* The name, then (token check) its chip on the same line. */}
+                        <span className="portfolio-table__asset-line">
                         <AssetIdentity
                           iconUrl={iconUrl}
                           iconFallbackUrl={fallbackTokenUrl}
                           label={positionDisplaySymbol(p)}
                           {...(url ? { href: url } : {})}
                           {...(() => {
-                            if (leftOutIds.has(p.id)) return { note: LEFT_OUT_TOKEN_ROW_NOTE };
+                            // An uncounted token has no note on its row (Ashot, 2026-12-02): its "—" value and the caption
+                            // above the table ("N tokens we couldn't verify aren't included in your totals") say it.
+                            if (leftOutIds.has(p.id)) return {};
                             const note = positionCompletenessNote(completeness, p.id);
                             return note ? { note } : {};
                           })()}
                         />
+                        {checked && <TokenCheckChip facts={checked} kind={subject?.kind} />}
+                        </span>
                       </td>
                       <td className="portfolio-table__cell portfolio-table__cell--right">
                         <span className="portfolio-table__value">{formatAmount(p)}</span>
@@ -174,6 +228,8 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
             <nav className="table-pagination" aria-label={`${PORT_LIQUID_TITLE} pagination`}>
               <label className="table-pagination__size">
                 Rows per page
+                {/* Our own chevron, inset from the right edge — the browser's sat against the border (Ashot, 2026-12-02). */}
+                <span className="table-pagination__select-wrap">
                 <select
                   className="table-pagination__select"
                   value={rowsPerPage}
@@ -188,6 +244,10 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                     </option>
                   ))}
                 </select>
+                <span className="table-pagination__chevron">
+                  <ButtonIcon src={chevronDownUrl} size={14} />
+                </span>
+                </span>
               </label>
               <div className="table-pagination__pages">
                 <button
@@ -225,6 +285,24 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
             </nav>
           )}
         </>
+      )}
+      {tokenCheckOpen && (
+        <TokenCheckDrawer
+          symbol={positionDisplaySymbol(tokenCheckOpen)}
+          iconUrl={tokenCheckOpen.icon ? resolveTokenIcon(tokenCheckOpen.icon).url : tokenCheckOpen.listing?.iconUrl ?? fallbackTokenUrl}
+          iconFallbackUrl={fallbackTokenUrl}
+          facts={(() => {
+            const s = tokenCheckSubject(tokenCheckOpen);
+            return s ? tokenChecks.get(s.mint) : undefined;
+          })()}
+          kind={tokenCheckSubject(tokenCheckOpen)?.kind}
+          recorded={tokenCheckDemo === true}
+          verified={!leftOutIds.has(tokenCheckOpen.id)}
+          onClose={() => {
+            setTokenCheckOpen(null);
+            tokenCheckTriggerRef.current?.focus();
+          }}
+        />
       )}
     </section>
   );

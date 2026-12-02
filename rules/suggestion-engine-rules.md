@@ -1101,3 +1101,21 @@ This rule is followed when:
 - APY/earnings values are sourced.
 - Demo suggestions are separate from real wallet suggestions.
 - Smith AI explains suggestions without creating or changing them.
+
+---
+
+## Amendment — tokens left out of the totals (decided by Ashot 2026-12-02; NOT YET BUILT)
+
+Until now a token WealthSmith does not count (not in the approved registry, not Jupiter-verified) was never part of
+any suggestion. Decided 2026-12-02, to be built after the Long Tail hackathon port:
+
+- For each such token a live Jupiter quote decides what to offer:
+  - **Sell when worth it** — Jupiter has a route and the sale returns more than its fees plus the ~0.002 SOL a burn
+    would reclaim. Swap to USDC through the existing swap flow, then close the token account.
+  - **Otherwise burn** — no route, a worthless sale, or no market data. Burn the tokens and close the account, which
+    returns its rent (~0.002 SOL).
+- Two separate suggestions: a **Trim** suggestion for the sellable tokens and a **Burn** suggestion for the rest.
+- The token's detail drawer offers one button, Sell or Burn, by the same rule.
+- Both are reviews first: nothing is sold or burned until the user approves and signs. Burning cannot be undone, and
+  the review says so.
+- Never for SOL, stablecoins, or any token WealthSmith counts.

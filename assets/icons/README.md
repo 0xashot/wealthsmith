@@ -73,6 +73,7 @@ assets/icons/
     move-right.svg
     rotate-ccw.svg
     shield-check.svg
+    triangle-alert.svg
     shield.svg
     sparkle.svg
     thumbs-down.svg
@@ -343,6 +344,7 @@ check.svg -> selected / completed
 info.svg -> info
 shield-check.svg -> protected / verified context
 close.svg -> close / dismiss / error context
+triangle-alert.svg -> high risk / danger warning (token check chips)
 trending-up.svg -> positive trend context
 trending-down.svg -> negative trend context
 ```

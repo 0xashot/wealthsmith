@@ -667,6 +667,12 @@ export const PORT_BALANCE_EMPTY = "Your split between crypto and stablecoins wil
 export const PORT_ALLOCATION_EMPTY = "Here you will see your portfolio breakdown.";
 export const PORT_DEPLOYMENT_TITLE = "Asset Deployment Overview";
 export const PORT_LIQUID_TITLE = "Liquid Assets";
+/**
+ * The green chip in a token's detail drawer saying WealthSmith counts it (Ashot, 2026-12-02; it was first a badge on the
+ * table row with this on hover, then moved into the drawer). "Verified" = our approved tokens and Jupiter-verified
+ * ones; never a token left out of the totals.
+ */
+export const VERIFIED_TOKEN_LABEL = "Verified token";
 export const PORT_LIQUID_CAPTION =
   "Assets sitting in connected wallet, not earning passive income.";
 export const PORT_STAKED_TITLE = "Staked Assets";
@@ -695,7 +701,6 @@ export const leftOutTokensNote = (count: number): string =>
     ? "1 token we couldn\u2019t verify isn\u2019t included in your totals."
     : `${count} tokens we couldn\u2019t verify aren\u2019t included in your totals.`;
 /** Under a left-out token's name in the list. */
-export const LEFT_OUT_TOKEN_ROW_NOTE = "Not included in totals";
 /** Current vs Recommended Allocation — current is live; recommended is unavailable. */
 export const ALLOCATION_CURRENT_CAPTION =
   "Your current mix by USD value. A recommended target mix needs your plan's allocation logic.";

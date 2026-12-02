@@ -1,0 +1,45 @@
+/**
+ * useTokenChecks — the token-check facts for the wallet rows on screen, by mint.
+ *
+ * Asks our server once per distinct set of tokens (most valuable first, at most TOKEN_CHECK_MAX_MINTS). Demo Mode
+ * never asks: it reads the real facts recorded for its tokens (demoTokenChecks.ts). With the app switch off it
+ * returns an empty map and makes no request.
+ */
+import { useEffect, useMemo, useState } from "react";
+import type { WalletPosition } from "../../wallet/walletPosition";
+import { TOKEN_CHECK_ENABLED, TOKEN_CHECK_MAX_MINTS, type TokenCheckFacts } from "./tokenCheckContracts";
+import { tokenCheckSubject } from "./tokenCheckRules";
+import { fetchTokenChecks } from "./tokenCheckClient";
+import { DEMO_TOKEN_CHECKS } from "./demoTokenChecks";
+
+const EMPTY: ReadonlyMap<string, TokenCheckFacts> = new Map();
+const DEMO: ReadonlyMap<string, TokenCheckFacts> = new Map(DEMO_TOKEN_CHECKS.map((f) => [f.mint, f]));
+
+/** The mints to ask about, most valuable first. Exported for the fixture checks. */
+export function tokenCheckMints(positions: readonly WalletPosition[]): string[] {
+  const seen = new Set<string>();
+  return [...positions]
+    .sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1))
+    .map((p) => tokenCheckSubject(p)?.mint)
+    .filter((m): m is string => typeof m === "string")
+    .filter((m) => (seen.has(m) ? false : (seen.add(m), true)))
+    .slice(0, TOKEN_CHECK_MAX_MINTS);
+}
+
+export function useTokenChecks(positions: readonly WalletPosition[], opts: { demo?: boolean } = {}): ReadonlyMap<string, TokenCheckFacts> {
+  const mints = useMemo(() => (TOKEN_CHECK_ENABLED ? tokenCheckMints(positions) : []), [positions]);
+  const key = mints.join(",");
+  const [facts, setFacts] = useState<ReadonlyMap<string, TokenCheckFacts>>(EMPTY);
+
+  useEffect(() => {
+    if (opts.demo || key.length === 0) return;
+    const controller = new AbortController();
+    void fetchTokenChecks(key.split(","), { signal: controller.signal }).then((m) => {
+      if (!controller.signal.aborted) setFacts(m ?? EMPTY);
+    });
+    return () => controller.abort();
+  }, [key, opts.demo]);
+
+  if (!TOKEN_CHECK_ENABLED) return EMPTY;
+  return opts.demo ? DEMO : facts;
+}

@@ -36,7 +36,7 @@ import { deriveTrimAssessment } from "../trimAssessment";
 import { buildTrimCardFromAssessment } from "../trimSuggestion";
 import { deriveTrimRows } from "../swapExecution/trimFlow";
 import { getTrimTestingFixtures } from "../../pages/trimTestingFixtures";
-import { LEFT_OUT_TOKEN_ROW_NOTE, leftOutTokensNote } from "../../state/approvedCopy";
+import { leftOutTokensNote, VERIFIED_TOKEN_LABEL } from "../../state/approvedCopy";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const PYUSD = "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo";
@@ -257,11 +257,11 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const readers = matching(/\.listing\b/);
     const display = matching(/positionDisplaySymbol|positionDisplayName/).filter((f) => f.startsWith("suggestions/"));
     return JSON.stringify(readers) === JSON.stringify(["wallet/assetAllocation.ts", "wallet/tokenListings.ts", "wallet/verifiedTokenIdentity.ts", "wallet/walletPosition.ts"]) &&
-      // counted → completeness (its value counts) and Trim (known, but out of scope unless a meme coin);  Trim identity → Trim;  stables side → the three places that draw the crypto/stables line;
+      // counted → completeness (its value counts) and Trim (known, but out of scope unless a meme coin);  Trim identity → Trim;  stables side → the three places that draw the crypto/stables line, plus the token check (skips verified stables);
       // left out → the wallet hook.  A new reader has to be added here on purpose.
       JSON.stringify(asks("isCountedVerifiedToken")) === JSON.stringify(["suggestions/trimAssessment.ts", "wallet/portfolioCompleteness.ts"]) &&
       JSON.stringify(asks("verifiedMemeIdentity")) === JSON.stringify(["suggestions/trimAssessment.ts"]) &&
-      JSON.stringify(asks("isVerifiedStableToken")) === JSON.stringify(["suggestions/rebalanceAssessment.ts", "wallet/assetAllocation.ts", "wallet/walletSummary.ts"]) &&
+      JSON.stringify(asks("isVerifiedStableToken")) === JSON.stringify(["suggestions/rebalanceAssessment.ts", "suggestions/tokenCheck/tokenCheckRules.ts", "wallet/assetAllocation.ts", "wallet/walletSummary.ts"]) &&
       JSON.stringify(asks("splitCountedPositions")) === JSON.stringify(["wallet/useWalletPortfolio.ts"]) &&
       display.length === 0;
   })(), "static");
@@ -429,12 +429,21 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const split = /const split = useMemo\(\(\) => splitCountedPositions\(state\.positions\), \[state\.positions\]\);\s*return \{ \.\.\.state, positions: split\.counted, leftOutTokens: split\.leftOut, refresh \};/.test(hook);
     // The total is the COUNTED rows' sum; left-out rows are appended after it is taken.
     const total = /const priced = counted\.filter\(\(p\) => typeof p\.valueUsd === "number"\);/.test(card) && /const rows = \[\.\.\.counted, \.\.\.leftOut\];/.test(card) &&
-      /leftOut\.length > 0 \? ` \$\{leftOutTokensNote\(leftOut\.length\)\}` : ""/.test(card) && /if \(leftOutIds\.has\(p\.id\)\) return \{ note: LEFT_OUT_TOKEN_ROW_NOTE \};/.test(card);
+      /leftOut\.length > 0 \? ` \$\{leftOutTokensNote\(leftOut\.length\)\}` : ""/.test(card) && /if \(leftOutIds\.has\(p\.id\)\) return \{\};/.test(card) && !/Not included in totals/.test(card);
     const passed = /<LiquidAssetsCard positions=\{liquid\} leftOut=\{settled \? leftOutTokens : \[\]\}/.test(page);
     return split && total && passed &&
       leftOutTokensNote(1) === "1 token we couldn\u2019t verify isn\u2019t included in your totals." &&
-      leftOutTokensNote(12) === "12 tokens we couldn\u2019t verify aren\u2019t included in your totals." && LEFT_OUT_TOKEN_ROW_NOTE === "Not included in totals";
-  })(), "wiring + copy");
+      leftOutTokensNote(12) === "12 tokens we couldn\u2019t verify aren\u2019t included in your totals.";
+  })(), "wiring + copy; no per-row note since 2026-12-02 (the caption says it)");
+
+  add("TL-VM-1: a counted token's detail drawer says 'Verified token' in a green chip; a left-out token's never does — and the table rows carry no mark", (() => {
+    const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8");
+    const drawer = readFileSync(join(process.cwd(), "src/components/TokenCheckDrawer.tsx"), "utf8");
+    return /verified=\{!leftOutIds\.has\(tokenCheckOpen\.id\)\}/.test(card) && !/verified-mark/.test(card)
+      && /\{verified && <span className="badge badge--success token-check__chip">\{VERIFIED_TOKEN_LABEL\}<\/span>\}/.test(drawer)
+      && /verdict !== "no_red_flags" && \(/.test(drawer)
+      && VERIFIED_TOKEN_LABEL === "Verified token";
+  })(), "Ashot, 2026-12-02");
 
   add("TL-23: the Trim rows and the gallery carry the listed icon; a registry token keeps its own", (() => {
     const { card } = trimOf([{ ...usdc1000, valueUsd: 3000, uiAmount: 3000, amount: "3000000000" }, memePos]);

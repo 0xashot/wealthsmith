@@ -33,6 +33,8 @@ import DemoBanner from "../components/DemoBanner";
 import PageHeader from "../components/PageHeader";
 import PortfolioAllocationDonuts from "../components/PortfolioAllocationDonuts";
 import LiquidAssetsCard from "../components/LiquidAssetsCard";
+import { TOKEN_CHECK_ENABLED } from "../suggestions/tokenCheck/tokenCheckContracts";
+import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCheckPositions";
 import EarningAssetsCard from "../components/EarningAssetsCard";
 import ExternalHoldingsSection from "../components/ExternalHoldingsSection";
 import { useManualAssets } from "../wallet/manualAssetPositions";
@@ -123,7 +125,8 @@ export default function DemoPortfolioPage({
               Portfolio, from the sample holdings. */}
           <section className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
             <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
-            <LiquidAssetsCard positions={liquid} />
+            {/* TOKEN CHECK: the extra uncounted demo tokens and the recorded facts (removable). */}
+            <LiquidAssetsCard positions={liquid} leftOut={TOKEN_CHECK_ENABLED ? [...DEMO_TOKEN_CHECK_LEFT_OUT] : []} tokenCheckDemo />
             <EarningAssetsCard
               title={PORT_STAKED_TITLE}
               caption={PORT_STAKED_CAPTION}

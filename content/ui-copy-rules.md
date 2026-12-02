@@ -1207,11 +1207,10 @@ Assets sitting in connected wallet, not earning passive income. 2 tokens we
 couldn't verify aren't included in your totals.
 
 9xQe…VFin                      1,200 9xQe…VFin        —
-Not included in totals
 ```
 
-Left-out tokens are listed after everything that counts, with no value, and the
-note under the name. The sentence is singular for one ("1 token we couldn't
+Left-out tokens are listed after everything that counts, with no value. Since
+2026-12-02 (Ashot) there is no note under the name — the "—" and the caption say it. The sentence is singular for one ("1 token we couldn't
 verify isn't included in your totals.").
 
 ### Raydium is an executable route
@@ -2670,3 +2669,15 @@ Ashot, the same day: "instead of having several chips, let's have only 1 … on 
 
 Ashot's list, item 4. In the stake list, each stake's short address ("2Qx9…emEK") is a link to that stake account on Solscan (`https://solscan.io/account/<address>`), in a new tab. It stays **grey** (the colour of its line), **underlined** so it reads as a link, and turns primary on hover. Briefly the Link blue (#003DFF); Ashot put it back to grey the same day — "too many colors" beside the blue and grey chips. Screen readers hear "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". It is the stake list's only link; it never starts anything.
 - **Separator (2026-12-02):** the stake list's grey line uses a middle dot "·", not a bullet "•" — smaller, as in Jupiter's own stake list.
+
+## "Verified token" in the token's drawer (2026-12-02)
+
+Every token WealthSmith counts — our approved tokens and Jupiter-verified ones — shows a green chip at the top of its
+detail drawer:
+
+```text
+Verified token
+```
+
+A token left out of the totals never shows it. (It was first a check badge on the table row with this on hover; Ashot
+moved it into the drawer the same day.) The drawer shows no "No red flags" chip — the sentence under it says so.

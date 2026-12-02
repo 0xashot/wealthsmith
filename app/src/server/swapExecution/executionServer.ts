@@ -28,6 +28,8 @@ import { createMarketDataHandler, createMarketDataService } from "../marketData/
 import { createKaminoUsdcSourceFromEnv, createMarketDataRpcFromEnv } from "../marketData/connectionMarketDataRpc";
 import { createStakeRpcFromEnv } from "../stakeExecution/connectionStakeRpc";
 import { createConfirmationChecker } from "./confirmationStatus";
+// TOKEN CHECK (hackathon feature, removable): its own service and switch.
+import { createTokenCheckHandler, createTokenCheckService } from "../tokenCheck/tokenCheckService";
 import { createJupiterPriceSource } from "../swapQuote/jupiterPriceSource";
 import { createResilientPriceSource } from "../swapQuote/resilientPriceSource";
 import { readJupiterApiKey, withJupiterApiKey } from "../../wallet/jupiterApi";
@@ -137,6 +139,8 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   // first visitor. Skipped under a supplied clock — that is a test driving time by hand.
   if (!opts.now) marketData.startBackground();
   const checkConfirmation = createConfirmationChecker({ env, solUsdPrice });
+  // TOKEN CHECK: public CoinGecko facts per token. Off unless TOKEN_CHECK_ENABLED="true" and COINGECKO_API_KEY set.
+  const tokenCheckHandler = createTokenCheckHandler({ env, service: createTokenCheckService({ env, fetchImpl: opts.fetchImpl, now: opts.now }) });
   const limiter = new SwapRateLimiter();
 
   return (req, res) => {
@@ -183,6 +187,15 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       void (async () => {
         const result = await marketDataHandler();
         // Never cached: the document carries the server's clock, and the app dates every figure against it.
+        send(result.status, result.body);
+      })();
+      return;
+    }
+
+    // TOKEN CHECK: a READ, so GET, before the POST-only gate.
+    if (req.method === "GET" && req.url?.startsWith("/api/token-check")) {
+      void (async () => {
+        const result = await tokenCheckHandler(new URL(req.url ?? "", "http://localhost").searchParams);
         send(result.status, result.body);
       })();
       return;

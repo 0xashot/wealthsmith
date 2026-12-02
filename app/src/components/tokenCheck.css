@@ -1,0 +1,78 @@
+/* Token check (hackathon feature, removable with TokenCheckDrawer.tsx). Design-system tokens only. */
+
+/* Doubled class: the shared .badge rules load after this file and would otherwise win. */
+.badge.token-check__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* The verdict block under the drawer's header. */
+.token-check__verdict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-inline-gap-sm);
+}
+
+/* The drawer's chips side by side: the verdict, then "Verified token". */
+.token-check__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-inline-gap-xs);
+}
+
+/* Every fact as a plain sentence, with a small marker in its tone. */
+.token-check__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.token-check__fact {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-inline-gap-sm);
+  padding: var(--spacing-inline-gap-sm) 0;
+  font: var(--typography-body-md-font);
+  color: var(--color-text-primary);
+}
+.token-check__fact + .token-check__fact {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.token-check__marker {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-1px);
+  background: var(--color-border-strong);
+}
+.token-check__fact--risk .token-check__marker { background: var(--color-feedback-danger-background-solid); }
+.token-check__fact--caution .token-check__marker { background: var(--color-feedback-warning-background-solid); }
+.token-check__fact--info .token-check__marker { background: var(--color-feedback-info-background-solid); }
+.token-check__fact--ok .token-check__marker { background: var(--color-feedback-success-background-solid); }
+.token-check__fact--unknown { color: var(--color-text-secondary); }
+
+/* When it was checked, and the attribution CoinGecko asks for. */
+.token-check__footer {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spacing-inline-gap-sm);
+  font: var(--typography-caption-default-font);
+  color: var(--color-text-secondary);
+}
+.token-check__attribution {
+  color: var(--color-action-link-default);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: 4px;
+}
+.token-check__attribution:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}

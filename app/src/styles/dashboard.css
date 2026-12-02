@@ -2889,6 +2889,27 @@ td.vetting-scores-table__date {
   border-collapse: collapse;
 }
 
+/* A Liquid Assets name with what follows it on the same line (the token check's chip). */
+.portfolio-table__asset-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+}
+/* Liquid Assets paginates, so its columns are fixed: page 2 lines up with page 1 (Ashot, 2026-12-02). A minimum
+   width keeps the fixed grid from squeezing on a phone — the table scrolls inside .portfolio-table__scroll instead. */
+.portfolio-table--liquid {
+  table-layout: fixed;
+  min-width: 560px;
+}
+.portfolio-table__col--asset { width: 40%; }
+.portfolio-table__col--amount { width: 24%; }
+.portfolio-table__col--value { width: 16%; }
+.portfolio-table__col--change { width: 20%; }
+.portfolio-table--liquid .portfolio-table__cell {
+  overflow-wrap: anywhere;
+}
+
 .portfolio-table__cell {
   text-align: left;
   padding: var(--spacing-table-cell-paddingY-default) var(--spacing-table-cell-paddingX-default);
@@ -5167,7 +5188,23 @@ td.vetting-scores-table__date {
   background: var(--color-surface-canvas);
   border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
-  padding: 2px 6px;
+  /* Room on the right for our chevron, set 8px in from the border (the browser's own arrow sat against it). */
+  padding: 2px 28px 2px 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.table-pagination__select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.table-pagination__chevron {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  color: var(--color-text-secondary);
+  pointer-events: none;
 }
 
 .table-pagination__select:focus-visible {
