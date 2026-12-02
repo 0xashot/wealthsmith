@@ -1,5 +1,5 @@
 /**
- * tokenCleanupBuilder — SERVER-ONLY. Builds the UNSIGNED transaction that burns tokens WealthSmith does not count and
+ * tokenCleanupBuilder — Builds the UNSIGNED transaction that burns tokens WealthSmith does not count and
  * closes their accounts (kind "burn"), or closes accounts a sale has just emptied (kind "close").
  *
  * NO PROVIDER. Like native staking there is nobody to ask for this transaction: this file reads the chain, decides
@@ -17,14 +17,14 @@
  */
 import { ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_REGISTRY } from "../../wallet/walletPosition";
-import { TOKEN_CLEANUP_MAX_MINTS, type TokenCleanupAccount, type TokenCleanupKind } from "../../suggestions/tokenCleanup/tokenCleanupContracts";
+import { TOKEN_CLEANUP_MAX_MINTS, type TokenCleanupAccount, type TokenCleanupKind } from "./tokenCleanupContracts";
 import {
   SPL_TOKEN_INSTRUCTION,
   TOKEN_CLEANUP_PROGRAM_IDS,
   encodeBurnChecked,
   verifyTokenCleanupTransaction,
   type TokenCleanupExpectation,
-} from "../../suggestions/tokenCleanup/tokenCleanupVerification";
+} from "./tokenCleanupVerification";
 
 /** Priority fee, in micro-lamports per compute unit — the same as staking's. */
 export const TOKEN_CLEANUP_COMPUTE_UNIT_PRICE = 10_000;

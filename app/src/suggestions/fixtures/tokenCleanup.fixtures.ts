@@ -5,7 +5,7 @@
  * matters — a different destination for the rent, an extra account, a different amount, a token not asked for.
  */
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { buildTokenCleanupTransaction, isProtectedFromBurn, type TokenCleanupBuildRpc, type TokenCleanupChainAccount } from "../../server/tokenCleanup/tokenCleanupBuilder";
+import { buildTokenCleanupTransaction, isProtectedFromBurn, type TokenCleanupBuildRpc, type TokenCleanupChainAccount } from "../tokenCleanup/tokenCleanupBuilder";
 import { createTokenCleanupHandler, judgeTokenCleanupSimulation, type TokenCleanupSimulationRpc } from "../../server/tokenCleanup/tokenCleanupHandler";
 import { resolveTokenCleanupPlan, sameCleanupTerms, type TokenCleanupClientResult } from "../tokenCleanup/tokenCleanupClient";
 import type { TokenCleanupPlan } from "../tokenCleanup/tokenCleanupContracts";

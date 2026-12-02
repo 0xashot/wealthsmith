@@ -16,7 +16,7 @@
 import { VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_CLEANUP_MAX_MINTS, type TokenCleanupPlan } from "../../suggestions/tokenCleanup/tokenCleanupContracts";
 import { TOKEN_CLEANUP_VERIFICATION_VERSION, decodeTokenCleanupTransaction, tokenCleanupNetworkFeeLamports } from "../../suggestions/tokenCleanup/tokenCleanupVerification";
-import { buildTokenCleanupTransaction, type TokenCleanupBuildRpc, type TokenCleanupRefusal } from "./tokenCleanupBuilder";
+import { buildTokenCleanupTransaction, type TokenCleanupBuildRpc, type TokenCleanupRefusal } from "../../suggestions/tokenCleanup/tokenCleanupBuilder";
 import type { EnvReader } from "../swapQuote/providerConfig";
 
 export const BURN_EXECUTION_ENABLED_KEY = "BURN_EXECUTION_ENABLED" as const;

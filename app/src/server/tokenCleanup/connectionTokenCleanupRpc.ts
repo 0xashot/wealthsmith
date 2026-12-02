@@ -3,7 +3,7 @@
  * connection. The RPC URL comes from the server's environment (SOLANA_RPC_URL); a caller never supplies one.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
-import type { TokenCleanupBuildRpc, TokenCleanupChainAccount } from "./tokenCleanupBuilder";
+import type { TokenCleanupBuildRpc, TokenCleanupChainAccount } from "../../suggestions/tokenCleanup/tokenCleanupBuilder";
 import type { TokenCleanupSimulationRpc } from "./tokenCleanupHandler";
 
 interface ParsedTokenAccountInfo {

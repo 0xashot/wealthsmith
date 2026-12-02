@@ -10,7 +10,7 @@
  */
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import type { TokenCleanupSeam } from "../components/tokenCleanup/tokenCleanupSeam";
-import { buildTokenCleanupTransaction, type TokenCleanupChainAccount } from "../server/tokenCleanup/tokenCleanupBuilder";
+import { buildTokenCleanupTransaction, type TokenCleanupChainAccount } from "../suggestions/tokenCleanup/tokenCleanupBuilder";
 import type { TokenCleanupClientResult } from "../suggestions/tokenCleanup/tokenCleanupClient";
 import type { TokenCleanupPlan, TokenCleanupRequest } from "../suggestions/tokenCleanup/tokenCleanupContracts";
 import { decodeTokenCleanupTransaction, tokenCleanupNetworkFeeLamports } from "../suggestions/tokenCleanup/tokenCleanupVerification";
