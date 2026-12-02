@@ -12,12 +12,12 @@ export const TOKEN_CHECK_VERDICT_LABEL: Record<TokenCheckVerdict, string> = {
   no_data: "No market data",
 };
 
-/** One sentence under the drawer's title, saying what the verdict means. */
-export const TOKEN_CHECK_VERDICT_SUMMARY: Record<TokenCheckVerdict, string> = {
+/** One sentence under the drawer's title, saying what the verdict means. None for "No red flags" (Ashot, 2026-12-02):
+ *  the rows below say it. */
+export const TOKEN_CHECK_VERDICT_SUMMARY: Record<Exclude<TokenCheckVerdict, "no_red_flags">, string> = {
   cant_sell: "CoinGecko flags this token as one that can be bought but not sold.",
   high_risk: "Something about this token can work against the people who hold it. See why below.",
   caution: "Nothing here is a hard stop, but some of it is worth knowing before you add more.",
-  no_red_flags: "Nothing in its public onchain data stands out.",
   no_data: "CoinGecko has no market for this token, so there is nothing to check it against.",
 };
 
@@ -28,7 +28,7 @@ const millions = (n: number): string => `${(n / 1_000_000).toFixed(1)}M`;
 const dollars = (n: number): string => `$${n.toFixed(n >= 10 ? 2 : 4)}`;
 
 const ageText = (days: number): string => {
-  if (days < 1) return "less than a day ago";
+  if (days < 1) return "Less than a day ago";
   if (days < 2) return "1 day ago";
   if (days < 60) return `${Math.floor(days)} days ago`;
   const months = Math.floor(days / 30.4);
@@ -36,45 +36,56 @@ const ageText = (days: number): string => {
   return `${Math.floor(days / 365)} years ago`;
 };
 
+/**
+ * A fact as one row of the drawer (2026-12-02, after the Mobbin review — Base's "Asset Statistics", Coinbase's stats):
+ * the LABEL on the left, the VALUE on the right, and an optional NOTE in small grey type under the label saying why
+ * it matters. The note never repeats the value.
+ */
+export interface TokenCheckFactWords { label: string; value: string; note?: string }
+const w = (label: string, value: string, note?: string): TokenCheckFactWords => (note ? { label, value, note } : { label, value });
+
+const ISSUER_NORMAL = "Normal for stablecoins and tokenized assets.";
+
 export const TOKEN_CHECK_FACT_COPY = {
-  noData: "CoinGecko doesn't list this token or any market for it.",
-  honeypot: "Flagged as a honeypot: it may be impossible to sell.",
+  noData: w("Market data", "None", "CoinGecko doesn't list this token or any market for it."),
+  honeypot: w("Selling", "May be blocked", "CoinGecko flags it as a honeypot."),
   mint: {
-    activeUnverified: "Its creator can still create more of it, which can dilute what you hold.",
-    activeVerified: "Its issuer can still create more of it — normal for stablecoins and tokenized assets.",
-    revoked: "No one can create more of it.",
-    unknown: "Not known whether more of it can be created.",
+    activeUnverified: w("New supply", "Creator can add", "More of it can dilute what you hold."),
+    activeVerified: w("New supply", "Issuer can add", ISSUER_NORMAL),
+    revoked: w("New supply", "Locked"),
+    unknown: w("New supply", "Not known"),
   },
   freeze: {
-    activeUnverified: "Its creator can freeze holders' tokens, so they couldn't be moved or sold.",
-    activeVerified: "Its issuer can freeze tokens — normal for stablecoins and tokenized assets.",
-    revoked: "No one can freeze it.",
-    unknown: "Not known whether it can be frozen.",
+    activeUnverified: w("Freezing", "Creator can freeze", "Your tokens could be stopped from moving or selling."),
+    activeVerified: w("Freezing", "Issuer can freeze", ISSUER_NORMAL),
+    revoked: w("Freezing", "Not possible"),
+    unknown: w("Freezing", "Not known"),
   },
-  liquidityTiny: (n: number) => `Only ${usd(n)} in its main pool — almost any sale moves the price.`,
-  liquiditySmall: (n: number) => `${usd(n)} in its main pool — a larger sale could move the price.`,
-  liquidityOk: (n: number) => `${usd(n)} in its main pool.`,
-  liquidityUnknown: "Its liquidity isn't known.",
-  age: (days: number) => `First traded ${ageText(days)}.`,
-  ageUnknown: "When it started trading isn't known.",
+  liquidityTiny: (n: number) => w("Main pool", usd(n), "Almost any sale moves the price."),
+  liquiditySmall: (n: number) => w("Main pool", usd(n), "A larger sale could move the price."),
+  liquidityOk: (n: number) => w("Main pool", usd(n)),
+  liquidityUnknown: w("Main pool", "Not known"),
+  age: (days: number) => w("First traded", ageText(days)),
+  ageUnknown: w("First traded", "Not known"),
   holders: (pct: number, holders: number | null) =>
-    `Top 10 holders own ${pct.toFixed(pct < 10 ? 1 : 0)}%${holders != null ? ` of the supply (${count(holders)} holders)` : " of the supply"}.`,
-  holdersUnknown: "Holder data isn't available yet.",
+    w("Top 10 holders", `${pct.toFixed(pct < 10 ? 1 : 0)}% of supply`, holders != null ? `${count(holders)} holders in all.` : undefined),
+  holdersUnknown: w("Top 10 holders", "Not available yet"),
   trades: (buys: number, sells: number, selling: boolean) =>
-    `Last 24h: ${count(buys)} buys, ${count(sells)} sells${selling ? " — mostly selling" : ""}.`,
-  score: (s: number) => `CoinGecko trust score ${Math.round(s)}/100.`,
-  verified: "Verified by CoinGecko.",
+    w("Last 24h", `${count(buys)} buys · ${count(sells)} sells`, selling ? "Mostly selling." : undefined),
+  score: (s: number) => w("CoinGecko trust score", `${Math.round(s)}/100`),
+  verified: w("CoinGecko", "Verified"),
   // SOL, USDC, USDT — CoinGecko's market data for the coin itself (2026-12-02).
-  solMarket: (rank: number, cap: number) => `Solana's own coin — #${rank} by market value (${usd(cap)}).`,
-  coinMarket: (rank: number, cap: number) => `#${rank} by market value (${usd(cap)}).`,
-  coinVolume: (v: number) => `${usd(v)} traded in the last 24 hours, across all exchanges.`,
+  coinMarket: (rank: number, cap: number) => w("Market value", usd(cap), `Ranked #${rank} of all coins.`),
+  coinVolume: (v: number) => w("24h volume", usd(v), "Across all exchanges."),
   solSupply: (circulating: number, total: number) =>
-    `${millions(circulating)} SOL in circulation, of ${millions(total)} in total. New SOL is created every epoch as staking rewards.`,
-  peg: (low: number, high: number) => `Traded between ${dollars(low)} and ${dollars(high)} in the last 24 hours.`,
-  coinUnavailable: "Its market figures aren't available right now.",
+    w("In circulation", `${millions(circulating)} SOL`, `Of ${millions(total)} in total. New SOL is created every epoch as staking rewards.`),
+  peg: (low: number, high: number) => w("24h range", `${dollars(low)} – ${dollars(high)}`),
+  coinUnavailable: w("Market data", "Not available right now"),
 } as const;
 
 export const TOKEN_CHECK_TITLE = "Token check";
+/** SOL's name under its ticker, like "USD Coin" under USDC. CoinGecko's onchain name for it is "Wrapped SOL". */
+export const TOKEN_CHECK_SOL_NAME = "Solana";
 export const TOKEN_CHECK_ATTRIBUTION = "Data by CoinGecko API";
 export const TOKEN_CHECK_ATTRIBUTION_URL = "https://www.coingecko.com/en/api";
 /** Shown under the facts: when they were read. */

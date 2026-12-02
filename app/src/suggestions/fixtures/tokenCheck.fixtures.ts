@@ -65,8 +65,8 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     // An unverified token whose creator can still mint and freeze (no demo meme has that — launchpads revoke both).
     const ant = assessTokenCheck({ ...bySymbol("CHUBBY")!, mintAuthority: "active", freezeAuthority: "active" }, NOW).facts;
     const trump = assessTokenCheck(bySymbol("TRUMP"), NOW).facts;
-    return ant[0]?.tone === "risk" && /create more/.test(ant[0].text) && ant[1]?.tone === "risk" && /freeze/.test(ant[1].text)
-      && trump[0]?.tone === "caution" && /Top 10 holders own 88%/.test(trump[0].text);
+    return ant[0]?.tone === "risk" && ant[0].key === "mint" && /dilute/.test(ant[0].note ?? "") && ant[1]?.tone === "risk" && ant[1].key === "freeze"
+      && trump[0]?.tone === "caution" && trump[0].label === "Top 10 holders" && trump[0].value === "88% of supply";
   })(), "an unverified token that can be minted and frozen leads with mint then freeze; TRUMP leads with holder concentration");
 
   add("TK-5: a VERIFIED token whose issuer can still mint or freeze shows it as information, not a risk", (() => {
@@ -190,8 +190,8 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     const asToken = assessTokenCheck({ ...usdt, coin: undefined }, NOW, "token");
     const keys = (a: { facts: { key: string }[] }) => a.facts.map((f) => f.key).join(",");
     return s.verdict === "no_red_flags" && keys(s) === "market,volume,supply,freeze"
-      && /^Solana's own coin — #\d+ by market value \(\$[\d.]+B\)\.$/.test(s.facts[0]!.text)
-      && /New SOL is created every epoch as staking rewards\./.test(s.facts[2]!.text)
+      && s.facts[0]!.label === "Market value" && /^\$[\d.]+B$/.test(s.facts[0]!.value) && /^Ranked #\d+ of all coins\.$/.test(s.facts[0]!.note ?? "")
+      && /New SOL is created every epoch as staking rewards\./.test(s.facts[2]!.note ?? "")
       && u.verdict === "no_red_flags" && keys(u).startsWith("market,volume,peg,") && !/liquidity|trades|score|age/.test(keys(u))
       && u.facts.find((f) => f.key === "holders")?.tone === "info" && !u.facts.some((f) => f.tone === "caution")
       && asToken.verdict === "caution";
@@ -225,7 +225,7 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     const upUsdt = up.tokens.find((f) => f.mint === USDT);
     const upBonk = up.tokens.find((f) => f.mint === MINT);
     add("TK-19: SOL, USDC and USDT share ONE coin-data call, kept like the rest; when it fails SOL says its figures aren't available, and other tokens never carry it",
-      downSol?.coin === null && assessTokenCheck(downSol, NOW, "sol").facts[0]?.text === "Its market figures aren't available right now."
+      downSol?.coin === null && assessTokenCheck(downSol, NOW, "sol").facts[0]?.value === "Not available right now"
         && downBonk !== undefined && !("coin" in downBonk)
         && marketCalls.length === 2 && /ids=solana,usd-coin,tether/.test(marketCalls[1]!)
         && upSol?.coin?.rank === 7 && upUsdt?.coin?.rank === 3 && upBonk !== undefined && !("coin" in upBonk)

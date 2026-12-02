@@ -23,7 +23,8 @@
   gap: var(--spacing-inline-gap-xs);
 }
 
-/* Every fact as a plain sentence, with a small marker in its tone. */
+/* Every fact as a row: marker, label, value on the right; the short note under them spans the label AND value columns,
+   so every note has the same width whatever the value (Ashot, 2026-12-02). */
 .token-check__facts {
   margin: 0;
   padding: 0;
@@ -32,12 +33,12 @@
   flex-direction: column;
 }
 .token-check__fact {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: var(--spacing-inline-gap-sm);
-  padding: var(--spacing-inline-gap-sm) 0;
-  font: var(--typography-body-md-font);
-  color: var(--color-text-primary);
+  column-gap: var(--spacing-inline-gap-sm);
+  row-gap: 2px;
+  padding: var(--spacing-inline-gap-md) 0;
 }
 .token-check__fact + .token-check__fact {
   border-top: 1px solid var(--color-border-subtle);
@@ -54,15 +55,44 @@
 .token-check__fact--caution .token-check__marker { background: var(--color-feedback-warning-background-solid); }
 .token-check__fact--info .token-check__marker { background: var(--color-feedback-info-background-solid); }
 .token-check__fact--ok .token-check__marker { background: var(--color-feedback-success-background-solid); }
-.token-check__fact--unknown { color: var(--color-text-secondary); }
+.token-check__fact-label {
+  font: var(--typography-body-md-font);
+  color: var(--color-text-primary);
+}
+.token-check__fact-note {
+  grid-column: 2 / -1;
+  font: var(--typography-caption-default-font);
+  color: var(--color-text-secondary);
+}
+/* The value never wraps ("592.7M SOL" on one line, Ashot 2026-12-02); the label column gives way instead. */
+.token-check__fact-value {
+  white-space: nowrap;
+  text-align: right;
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.token-check__fact--unknown .token-check__fact-label,
+.token-check__fact--unknown .token-check__fact-value { color: var(--color-text-secondary); }
 
-/* When it was checked, and the attribution CoinGecko asks for. */
+/* Stays at the bottom edge of the drawer while the facts scroll; edge to edge, with a hairline above. The drawer's own
+   padding is undone so it sits flush. The right side is kept for the Sell / Burn button. */
 .token-check__footer {
-  margin-top: auto;
+  position: sticky;
+  bottom: calc(-1 * var(--spacing-card-padding-md));
+  margin: auto calc(-1 * var(--spacing-card-padding-md)) calc(-1 * var(--spacing-card-padding-md));
+  padding: var(--spacing-inline-gap-md) var(--spacing-card-padding-md);
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-card);
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-inline-gap-sm);
+  gap: var(--spacing-inline-gap-md);
+}
+.token-check__source {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   font: var(--typography-caption-default-font);
   color: var(--color-text-secondary);
 }

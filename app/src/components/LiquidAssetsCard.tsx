@@ -12,7 +12,7 @@
  */
 import { useId, useRef, useState } from "react";
 import { TrendIcon } from "./TrendBadge";
-import { positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
+import { positionDisplayName, positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 import { positionCompletenessNote } from "./portfolioCompletenessUi";
 import { usd0, formatAmount, explorerUrl } from "./deployTable";
@@ -289,6 +289,7 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
       {tokenCheckOpen && (
         <TokenCheckDrawer
           symbol={positionDisplaySymbol(tokenCheckOpen)}
+          name={positionDisplayName(tokenCheckOpen)}
           iconUrl={tokenCheckOpen.icon ? resolveTokenIcon(tokenCheckOpen.icon).url : tokenCheckOpen.listing?.iconUrl ?? fallbackTokenUrl}
           iconFallbackUrl={fallbackTokenUrl}
           facts={(() => {
