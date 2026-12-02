@@ -2668,4 +2668,4 @@ Ashot, the same day: "instead of having several chips, let's have only 1 … on 
 
 ## Stake list: each address opens Solscan (2026-12-02)
 
-Ashot's list, item 4. In the stake list, each stake's short address ("2Qx9…emEK") is a link to that stake account on Solscan (`https://solscan.io/account/<address>`), in a new tab. It stays in the grey line, underlined so it reads as a link, and turns primary on hover. Screen readers hear "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". It is the stake list's only link; it never starts anything.
+Ashot's list, item 4. In the stake list, each stake's short address ("2Qx9…emEK") is a link to that stake account on Solscan (`https://solscan.io/account/<address>`), in a new tab. It uses the **Link colour token** (`color.action.link.default`, #003DFF), underlined — Ashot: links use the Link colour — like the asset links in the Portfolio tables. Screen readers hear "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". It is the stake list's only link; it never starts anything.
