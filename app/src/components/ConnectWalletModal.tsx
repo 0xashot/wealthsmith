@@ -17,6 +17,12 @@
  * (no invented install URL). Connection failures show approved, non-blaming copy;
  * a real failure never fake-connects. On success, App detects useWallet().connected
  * and closes the modal.
+ *
+ * NEVER STUCK (2026-12-02). A wallet that never answers used to leave the dialog on
+ * "Connecting..." with every exit disabled — a reload was the only way out. Now a connect
+ * that has not settled within CONNECT_TIMEOUT_MS ends as a failed connection (the user can
+ * pick a wallet again), and the dialog can be closed at any time. 60 s, as in the production
+ * dialog: long enough never to cut short someone unlocking a Ledger or reading the prompt.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -61,6 +67,9 @@ interface Props {
   /** Close the modal without connecting (Escape / close button / scrim). */
   onClose: () => void;
 }
+
+/** How long a connect may stay unanswered before it is treated as failed (the production dialog's figure). */
+export const CONNECT_TIMEOUT_MS = 60_000;
 
 /** Map a wallet-adapter error to approved, non-blaming copy. Never a raw stack. */
 function mapError(e: unknown): ErrState {
@@ -115,6 +124,26 @@ export default function ConnectWalletModal({ onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingName, wallet, connected, connecting]);
 
+  // A connect that never settles (a hung extension, a prompt left unanswered) must not hold the
+  // dialog forever. Keyed on the attempt itself (`pendingName`), so a re-render does not restart the
+  // clock; cleared as soon as the attempt ends either way, or the dialog closes.
+  useEffect(() => {
+    if (!pendingName) return;
+    const timer = window.setTimeout(() => {
+      setError({ title: WALLET_CONNECT_FAILED_TITLE, desc: WALLET_CONNECT_FAILED_DESC });
+      setPendingName(null);
+      // Deselect, so picking the same wallet again starts a fresh connect (select(sameWallet) is a no-op).
+      select(null);
+    }, CONNECT_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingName]);
+
+  // Connected: the attempt is over (App closes the dialog).
+  useEffect(() => {
+    if (connected && pendingName) setPendingName(null);
+  }, [connected, pendingName]);
+
   const pick = (key: string, url: string) => {
     if (busy) return;
     const adapter = adapterFor(key);
@@ -129,13 +158,12 @@ export default function ConnectWalletModal({ onClose }: Props) {
     select(adapter.adapter.name as WalletName);
   };
 
-  // Focus trap + Escape (Escape only when idle).
+  // Focus trap + Escape. Escape always closes, even while connecting: abandoning a pending
+  // connect costs nothing, and a dialog with no way out is the bug this replaced.
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
-      if (!busy) {
-        e.preventDefault();
-        onClose();
-      }
+      e.preventDefault();
+      onClose();
       return;
     }
     if (e.key !== "Tab") return;
@@ -158,7 +186,7 @@ export default function ConnectWalletModal({ onClose }: Props) {
     <div
       className="modal-scrim"
       onMouseDown={(e) => {
-        if (!busy && e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -180,7 +208,6 @@ export default function ConnectWalletModal({ onClose }: Props) {
             className="modal__close"
             aria-label={WALLET_CONNECT_CLOSE_LABEL}
             onClick={onClose}
-            disabled={busy}
           >
             <ButtonIcon src={closeUrl} size={18} />
           </button>

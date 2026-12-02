@@ -1187,5 +1187,15 @@ export function runRebalanceStep18GFixtureChecks(): FixtureCheck[] {
   add("RG-34: card id/category/title immutable across both directions", (() => { const a = byId("full")!.card; const b = byId("crypto_full")!.card; return a?.id === "rebalance_to_plan" && b?.id === "rebalance_to_plan" && a?.title_key === "suggestion.rebalance.title" && b?.title_key === "suggestion.rebalance.title"; })(), "identity");
   add("RG-35: no risk-score/governance change referenced by the Rebalance path", (() => { const blob = read("src/suggestions/rebalanceAssessment.ts") + rebSuggSrc; return !/riskGovernance|getApprovedRiskRubricV1|riskReviewerRegistry/.test(blob); })(), "no governance");
 
+
+  add("WC-1: the Connect Wallet dialog never hangs — a connect unanswered for 60 s ends as a failed connection, and the dialog can always be closed", (() => {
+    const src = (() => { try { return readFileSync(`${process.cwd()}/src/components/ConnectWalletModal.tsx`, "utf8"); } catch { return ""; } })();
+    // The production dialog's figure (Vahan's frontend): long enough never to cut short a Ledger unlock.
+    return /export const CONNECT_TIMEOUT_MS = 60_000;/.test(src) &&
+      /const timer = window\.setTimeout\(\(\) => \{\s*setError\(\{ title: WALLET_CONNECT_FAILED_TITLE, desc: WALLET_CONNECT_FAILED_DESC \}\);\s*setPendingName\(null\);[\s\S]{0,200}?select\(null\);\s*\}, CONNECT_TIMEOUT_MS\);\s*return \(\) => window\.clearTimeout\(timer\);/.test(src) &&
+      // Every exit works while connecting: Escape, the scrim and the close button (no `disabled={busy}` on it).
+      /if \(e\.key === "Escape"\) \{\s*e\.preventDefault\(\);\s*onClose\(\);\s*return;\s*\}/.test(src) &&
+      /if \(e\.target === e\.currentTarget\) onClose\(\);/.test(src) && !/disabled=\{busy\}/.test(src);
+  })(), "connect never hangs");
   return checks;
 }
