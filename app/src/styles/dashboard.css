@@ -665,13 +665,16 @@ td.vetting-scores-table__date {
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
-/* The stake's address, a link to Solscan: the Link colour token, underlined — the same as the asset links in the
-   Portfolio tables (Ashot, 2026-12-02: links use the Link colour). */
+/* The stake's address, a link to Solscan: the grey of its line, underlined so it reads as a link — not the Link
+   blue, which put too many colours in the list beside the blue and grey chips (Ashot, 2026-12-02). Primary on hover. */
 .stake-drawer__address {
-  color: var(--color-action-link-default);
+  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
   border-radius: 4px;
+}
+.stake-drawer__address:hover {
+  color: var(--color-text-primary);
 }
 .stake-drawer__address:focus-visible {
   outline: none;

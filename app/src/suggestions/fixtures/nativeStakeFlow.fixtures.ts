@@ -638,8 +638,8 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       (drawer.match(/<a\b/g) ?? []).length === 1 && /href=\{solscanAccountUrl\(s\.address\)\}\s*target="_blank"\s*rel="noopener noreferrer"/.test(drawer) &&
       /return `https:\/\/solscan\.io\/account\/\$\{encodeURIComponent\(address\)\}`;/.test(drawer) &&
       stakeAccountSolscanLabel("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "View stake account 2Qx9…emEK on Solscan (opens in a new tab)" &&
-      // Links use the Link colour token (#003DFF), like every other link in the app.
-      /\.stake-drawer__address \{\s*color: var\(--color-action-link-default\);\s*text-decoration: underline;/.test(src("styles/dashboard.css")) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|stakeAccountReviews|fetch\(/.test(drawer) &&
+      // Grey, underlined — the stake list keeps the Link blue out: too many colours beside its chips (Ashot, 2026-12-02).
+      /\.stake-drawer__address \{\s*color: inherit;\s*text-decoration: underline;/.test(src("styles/dashboard.css")) && !/useWallet|Submitter|StakeReviewModal|stakeRowReviews|stakeAccountReviews|fetch\(/.test(drawer) &&
       /const actions = stakeActions\?\.\(s\) \?\? null;/.test(drawer) && /\{actions && \(\s*<RowActionsMenu/.test(drawer) && /disabled=\{actions\.length === 0\}/.test(drawer) &&
       /const stakeListReviews = stakeListPosition \? stakeAccountReviews\(stakeListPosition, \{ epochSeconds: epochSecondsNow \}\) : null;/.test(staked) &&
       // One layer at a time: the list steps aside for the review and comes back when it closes.
