@@ -24,6 +24,8 @@ import {
   SWAP_CONFIRM_SUBMIT_FAILED_DESC,
   SWAP_CONFIRM_SUBMIT_FAILED_TITLE,
   SWAP_CONFIRM_TIMEOUT_DESC,
+  SWAP_CONFIRM_NOT_LANDED_TITLE,
+  SWAP_CONFIRM_NOT_LANDED_DESC,
   SWAP_CONFIRM_TIMEOUT_TITLE,
   SWAP_CONFIRM_UNAVAILABLE_DESC,
   SWAP_CONFIRM_UNAVAILABLE_TITLE,
@@ -245,6 +247,8 @@ export function failureCopy(
         : { title: SWAP_CONFIRM_SUBMIT_FAILED_TITLE, desc: SWAP_CONFIRM_SUBMIT_FAILED_DESC };
     case "confirm_timeout":
       return { title: SWAP_CONFIRM_TIMEOUT_TITLE, desc: SWAP_CONFIRM_TIMEOUT_DESC };
+    case "not_landed":
+      return { title: SWAP_CONFIRM_NOT_LANDED_TITLE, desc: SWAP_CONFIRM_NOT_LANDED_DESC };
     case "plan_unavailable":
       return { title: SWAP_CONFIRM_UNAVAILABLE_TITLE, desc: SWAP_CONFIRM_UNAVAILABLE_DESC };
     case "cancelled":
@@ -341,7 +345,8 @@ export function showsExplorerLink(phase: ExecutionPhase, signature: string | nul
  * user would be agreeing to now, which is also why the note says "review a new quote".
  */
 export function offersRetry(failure: ExecutionFailureKey | null, _reachedChain: boolean): boolean {
-  return failure === "submit_failed" || failure === "plan_unavailable";
+  // "not_landed" is the one ending after signing that may be retried: it is certain it can never land.
+  return failure === "submit_failed" || failure === "plan_unavailable" || failure === "not_landed";
 }
 
 /**
@@ -358,6 +363,7 @@ export function failureMarkFor(failure: ExecutionFailureKey | null): FailureMark
       return "warning";
     case "expired":
     case "confirm_timeout":
+    case "not_landed":
       return "clock";
     case "declined":
       return "cross";

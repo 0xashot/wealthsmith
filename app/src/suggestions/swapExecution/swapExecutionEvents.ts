@@ -113,6 +113,8 @@ function failureEvent(
     case "declined":
       return { name: "swap_declined", provider };
     case "confirm_timeout":
+    // An expired transaction is counted with the confirmations that did not arrive (no new event name).
+    case "not_landed":
       return { name: "swap_confirm_timeout", provider };
     case "cancelled":
       // Leaving a sheet is not an outcome worth a row of its own; the absence of an approval

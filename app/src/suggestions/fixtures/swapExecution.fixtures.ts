@@ -50,6 +50,7 @@ import {
   type SwapExecutionEvent,
 } from "../swapExecution/swapExecutionEvents";
 import { outcomeFor } from "../swapExecution/executionLifecycle";
+import { stakeFailureCopy } from "../../state/approvedCopy";
 import type { SwapActionContext } from "../swapQuote/swapQuoteContracts";
 import {
   CONFIRMATION_DEADLINE_MS,
@@ -2993,5 +2994,32 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     return once && opensOnce && !/trimPreset|autoOpenId/.test(appPages);
   })(), "review surfaces only");
 
+
+  add("SX-EXP-1: a swap signed too late ends plainly — \"Your Swap Expired\", nothing moved, Try Again, no Solscan link", (() => {
+    const SIG = "4kzo5uPyt1o1cejrdywHoQSYUPH8oMynFnyKUsW8p1xWrfR2PwdsupyuL6ApTR6fsbpykNkFfFmeYCtr4SvEsFt3";
+    // The status answer "expired" is a definite ending, decided once — never "keep waiting".
+    const decision = decideFromConfirmation({ ok: true, state: "expired", deliveredRaw: null, feeLamports: null, feeUsd: null } as Parameters<typeof decideFromConfirmation>[0]);
+    const stops = decision.action === "stop" && decision.events.length === 1 && decision.events[0].type === "not_landed";
+    // The machine: from confirming it fails as not_landed, keeping the signature; from nowhere else does the event do anything.
+    const confirming = { ...initialExecutionState, phase: "confirming" as const, signature: SIG };
+    const ended = executionReducer(confirming, { type: "not_landed" });
+    const machine = ended.phase === "failed" && ended.failure === "not_landed" && ended.signature === SIG && outcomeFor(ended) === "expired" &&
+      executionReducer({ ...initialExecutionState, phase: "ready" }, { type: "not_landed" }).phase === "ready" &&
+      executionReducer({ ...initialExecutionState, phase: "confirmed", signature: SIG }, { type: "not_landed" }).phase === "confirmed";
+    // The screen: its own title and the reviewed sentence, the clock mark, Try Again, and no link.
+    const copy = failureCopy("not_landed", true, null);
+    const screen = copy?.title === "Your Swap Expired" && /^Your funds haven’t moved\./.test(copy.desc) && copy.desc === stakeFailureCopy("stake", "not_landed").desc &&
+      failureMarkFor("not_landed") === "clock" && offersRetry("not_landed", true) && !offersRetry("confirm_timeout", true) &&
+      /\{signature && failure !== "not_landed" && solscanTransactionUrl\(signature\) && \(/.test(readSrc("src/components/swapExecution/SwapConfirmSheet.tsx")) &&
+      /signature: res\.failure === "not_landed" \? null : res\.signature/.test(readSrc("src/components/trim/TrimFlowSection.tsx")) &&
+      // Trim may retry it (it can never land), unlike a swap still pending.
+      isTrimRetryable({ status: "failed", failure: "not_landed", signature: SIG } as Parameters<typeof isTrimRetryable>[0]) &&
+      !isTrimRetryable({ status: "failed", failure: "confirm_timeout", signature: SIG } as Parameters<typeof isTrimRetryable>[0]);
+    // The hook sends the SIGNED plan's last valid block with every status read; analytics count it as a timeout, nothing new.
+    const hook = readSrc("src/components/swapExecution/useSwapExecutionPlan.ts");
+    const wiring = /const lastValidBlockHeight = planRef\.current\?\.lastValidBlockHeight \?\? null;/.test(hook) && /delivery: deliveryRef\.current,\s*lastValidBlockHeight,\s*signal: controller\.signal,/.test(hook) &&
+      JSON.stringify(swapEventForTransition("confirming", "failed", { provider: "jupiter", failure: "not_landed" } as Parameters<typeof swapEventForTransition>[2])) === '{"name":"swap_confirm_timeout","provider":"jupiter"}';
+    return stops && machine && screen && wiring;
+  })(), "swap signed too late");
   return checks;
 }

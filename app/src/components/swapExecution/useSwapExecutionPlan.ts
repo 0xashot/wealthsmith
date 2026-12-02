@@ -296,6 +296,9 @@ export function useSwapExecutionPlan(opts: UseSwapExecutionPlanOptions): UseSwap
           ? { owner: takerPublicKey, mint: planRef.current.terms.outputMint }
           : null,
     };
+    // The last block the SIGNED transaction may land in (the plan on screen is the plan that was signed — terms are
+    // not renewed after Approve). With it the status service can answer "expired" for one signed too late.
+    const lastValidBlockHeight = planRef.current?.lastValidBlockHeight ?? null;
     let stopped = false;
     let cancelled = false;
     let timer: number | undefined;
@@ -309,6 +312,7 @@ export function useSwapExecutionPlan(opts: UseSwapExecutionPlanOptions): UseSwap
         // and the taker we submitted for — so the figure the success screen shows is the
         // delta on the exact account and mint these terms promised.
         delivery: deliveryRef.current,
+        lastValidBlockHeight,
         signal: controller.signal,
       });
       if (stopped) return;

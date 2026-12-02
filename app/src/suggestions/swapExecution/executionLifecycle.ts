@@ -44,6 +44,11 @@ export type ExecutionFailureKey =
   | "expired"
   | "submit_failed"
   | "confirm_timeout"
+  /**
+   * Signed and handed to the network, but too late: the chain finalized past the transaction's last valid block
+   * and never saw it. Nothing moved, and it can never land — so, unlike `confirm_timeout`, it may be retried.
+   */
+  | "not_landed"
   | "cancelled";
 
 export interface ExecutionState {
@@ -106,6 +111,8 @@ export type ExecutionEvent =
    */
   | { type: "figures"; deliveredRaw?: string | null; feeLamports?: string | null; feeUsd?: number | null }
   | { type: "confirm_timeout" }
+  /** The status service says the signed transaction can no longer land (it was signed too late). */
+  | { type: "not_landed" }
   | { type: "expire" }
   | { type: "cancel" }
   /**
@@ -285,6 +292,10 @@ export function executionReducer(state: ExecutionState, event: ExecutionEvent): 
       // kept so the user can look it up; claiming failure for something still in flight would be
       // the worst lie this flow could tell.
       if (event.type === "confirm_timeout") return fail(state, "confirm_timeout");
+      // SIGNED TOO LATE (2026-12-01, found on a Ledger). Unlike a timeout we DO know: the chain is past the
+      // transaction's last valid block and never saw it. Nothing moved. The signature is kept for the record,
+      // but there is nothing on chain to link to.
+      if (event.type === "not_landed") return fail(state, "not_landed");
       // THE CHAIN RAN IT AND IT REVERTED. `decideFromConfirmation` calls this "the ONE failure
       // confirmation may report", and the transition to receive it was never added — so the
       // event was dropped and a transaction the chain had definitively rejected sat in
@@ -373,6 +384,9 @@ export function outcomeFor(state: ExecutionState): SwapExecutionOutcome | null {
       return "submit_failed";
     case "confirm_timeout":
       return "confirm_timeout";
+    // Expired before reaching the network — the same reportable outcome as terms that expired before signing.
+    case "not_landed":
+      return "expired";
     case "verification_failed":
       return "verification_failed";
     default:

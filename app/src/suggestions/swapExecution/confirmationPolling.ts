@@ -95,9 +95,9 @@ export function decideFromConfirmation(result: ConfirmationFetchResult): PollDec
     case "pending":
       return { action: "keep_waiting" };
     case "expired":
-      // The swap flow never sends the last valid block, so the service never answers this here. Were it
-      // ever to arrive, it is treated exactly as before this state existed: keep waiting.
-      return { action: "keep_waiting" };
+      // Signed too late: the service has seen the chain finalize past the transaction's last valid block and
+      // the signature is still unknown (it says this only to a caller that sent that block). A definite ending.
+      return { action: "stop", events: [{ type: "not_landed" }] };
   }
 }
 

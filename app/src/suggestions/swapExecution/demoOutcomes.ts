@@ -172,6 +172,12 @@ export const DEMO_OUTCOMES: DemoOutcomeChoice[] = [
     outcome: { phase: "failed", failure: "confirm_timeout", signature: DEMO_SIGNATURE },
   },
   {
+    key: "signed-late",
+    label: "Signed too late",
+    note: "Approved in the wallet after the transaction’s life (about half a minute) had run out — a slow hardware-wallet approval. It never reached the network: nothing moved, there is no Solscan link, and Try Again prepares a new quote. The same ending as staking and Kamino.",
+    outcome: { phase: "failed", failure: "not_landed", signature: DEMO_SIGNATURE },
+  },
+  {
     key: "gave-up",
     label: "Quote gave up",
     note: "The quote renewed its full allowance with the modal open and still had no decision, so the review closes itself and a toast says what happened. Press Swap to see it. The real ending needs several real expiries, which Demo Mode has none of — this is the review surface short-circuiting to the toast, not a change to the behaviour.",

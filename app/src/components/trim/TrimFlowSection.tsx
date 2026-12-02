@@ -365,7 +365,8 @@ export default function TrimFlowSection(props: TrimFlowSectionProps) {
     const title = failureCopy(res.failure, res.signature != null)?.title ?? TRIM_BLOCKED_REASON_DEFAULT;
     // A decline is the user's own choice and a timeout is not a failure — neither is drawn as an error.
     const calm = res.failure === "confirm_timeout" || res.failure === "declined" || res.failure === "cancelled";
-    return { text: title, tone: calm ? "muted" : "failed", signature: res.signature };
+    // A swap signed too late never reached the chain: nothing to link to.
+    return { text: title, tone: calm ? "muted" : "failed", signature: res.failure === "not_landed" ? null : res.signature };
   };
   const tokenList = (keys: string[], activeKey: string | undefined) => (
     <ul className="trim-list trim-list--status">

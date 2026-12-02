@@ -1341,6 +1341,14 @@ export const SWAP_CONFIRM_TIMEOUT_TITLE = "Awaiting Confirmation";
  */
 export const SWAP_CONFIRM_TIMEOUT_DESC =
   "Confirmation is taking longer than expected. Your swap may still complete. Check its status before starting another swap.";
+/**
+ * SIGNED TOO LATE (Ashot's list, 2026-12-02): approved in the wallet after the transaction's life (about half a minute)
+ * had run out. It never reached the network and never can — so, unlike the timeout above, we KNOW nothing moved, and
+ * Try Again is safe. The same sentence as the staking and Kamino endings Ashot reviewed on 2026-12-01.
+ */
+export const SWAP_CONFIRM_NOT_LANDED_TITLE = "Your Swap Expired";
+export const SWAP_CONFIRM_NOT_LANDED_DESC =
+  "Your funds haven’t moved. The transaction wasn’t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away.";
 
 /**
  * In-flight states, after Approve and before an outcome.

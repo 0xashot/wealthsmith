@@ -231,7 +231,8 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
             success: a confirm timeout means we stopped watching something that may well have
             landed, and a revert means the chain ran it. In both cases this link is the only
             way the user can find out what became of their money. */}
-        {signature && solscanTransactionUrl(signature) && (
+        {/* A transaction that expired unsent never reached the chain: there is nothing to view, so no link. */}
+        {signature && failure !== "not_landed" && solscanTransactionUrl(signature) && (
           <p className="swap-confirm__transaction">
             <a href={solscanTransactionUrl(signature) as string} target="_blank" rel="noopener noreferrer">
               {SWAP_CONFIRM_VIEW_TRANSACTION}
