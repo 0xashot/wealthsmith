@@ -20,7 +20,7 @@ import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel, stakeCoolingChipDetail, stakeListActionLabel, stakeListOpenLabel, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel, stakeCoolingChipDetail, stakeListActionLabel, stakeListOpenLabel, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel, stakeShortDuration } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -116,10 +116,13 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
           const kinds = (["activating", "unstaking", "ready"] as const).filter((k) => statuses.includes(k));
           if (kinds.length === 0) return null;
           const single = kinds.length === 1 ? kinds[0] : null;
+          // Unstaking / activating: waiting on the network, so GREY with a short time ("Unstaking ~14h"); ready to
+          // withdraw and "N updates" keep the Top Pick blue (Ashot, 2026-12-02).
           const timed = single === "activating" || single === "unstaking";
           return {
             label: single ? stakeRowUpdateLabel(single) : stakeRowUpdatesLabel(kinds.length),
-            detail: timed ? coolingDetail : null,
+            detail: timed ? stakeShortDuration(coolingDetail) : null,
+            tone: timed ? "grey" : "info",
             accessibleName: stakeRowUpdatesAccessibleName(statuses, readyIn, within),
             onClick: (trigger) => { stakeListTriggerRef.current = trigger; setStakeListId(p.id); },
             // Only unstaking, nothing to do yet: the More menu offers nothing (Ashot, 2026-12-01).

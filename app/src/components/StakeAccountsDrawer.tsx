@@ -31,7 +31,7 @@ import type { WalletPosition } from "../wallet/walletPosition";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import {
   STAKE_LIST_APY_LABEL, STAKE_LIST_CLOSE_LABEL, STAKE_LIST_TITLE, STAKE_LIST_TOTAL_LABEL, STAKE_LIST_VALUE_LABEL,
-  stakeAccountShort, stakeListMoreLabel, stakeListStatusDetail, stakeListStatusLabel,
+  stakeAccountShort, stakeListMoreLabel, stakeListStatusDetail, stakeListStatusLabel, stakeShortDuration,
 } from "../state/approvedCopy";
 
 /**
@@ -48,12 +48,12 @@ import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg"
 import closeUrl from "../../../assets/icons/ui/close.svg";
 
 /**
- * Chip tone per status. Amber is "waiting on the network" — the same amber as the row's "Unstaking"
- * chip; green is earning; blue is something the user can now do. Never the only signal: the chip says
- * the status in words.
+ * Chip tone per status. Grey is "waiting on the network" (Ashot, 2026-12-02: amber read as an error) — the same grey
+ * as the row's "Unstaking" / "Activating" chip; green is earning; blue is something the user can now do. Never the only
+ * signal: the chip says the status in words.
  */
-const TONE: Record<StakeAccountStatus, "warning" | "success" | "info" | "neutral"> = {
-  activating: "warning", unstaking: "warning", active: "success", ready: "info", inactive: "neutral", unknown: "neutral",
+const TONE: Record<StakeAccountStatus, "grey" | "success" | "info" | "neutral"> = {
+  activating: "grey", unstaking: "grey", active: "success", ready: "info", inactive: "neutral", unknown: "neutral",
 };
 
 interface Props {
@@ -131,6 +131,8 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
             {stakes.map((s) => {
               const label = stakeListStatusLabel(s.status);
               const detail = stakeListStatusDetail(s.status, endsIn, within);
+              // The same short time as the row's chip: "~14h", or "up to ~1d" when only the epoch's length is known.
+              const chipTime = s.status === "activating" || s.status === "unstaking" ? stakeShortDuration(endsIn ?? (within ? `up to ${within}` : null)) : null;
               const usd = formatFeeUsd(lamportsToUsd(s.lamports, solPriceUsd));
               const actions = stakeActions?.(s) ?? null;
               return (
@@ -144,11 +146,11 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
                       <span title={s.address}>{stakeAccountShort(s.address)}</span>
                     </span>
                   </div>
-                  {/* The chip, centred beside the two lines. A stake on its way says WHEN in a tooltip on the
-                      chip (hover or keyboard focus) — "Active in ~16 hours" — never as a line of its own. */}
+                  {/* The chip, centred beside the two lines. A stake on its way says how long is left ON the chip,
+                      short — "Activating ~14h" (Ashot, 2026-12-02) — and in full in its tooltip: "Active in ~14 hours". */}
                   <span className="stake-drawer__side">
                     {label && (detail ? (
-                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{label}</span>
+                      <span className={`badge badge--${TONE[s.status]} stake-drawer__status stake-drawer__status--timed`} tabIndex={0} data-tooltip={detail} aria-label={`${label}. ${detail}`}>{chipTime ? `${label} ${chipTime}` : label}</span>
                     ) : (
                       <span className={`badge badge--${TONE[s.status]} stake-drawer__status`}>{label}</span>
                     ))}

@@ -411,6 +411,11 @@
             "value": "rgba(255, 255, 255, 0.08)",
             "type": "color",
             "description": "Muted neutral background in dark mode"
+          },
+          "solid": {
+            "value": "{color.neutral.gray.100}",
+            "type": "color",
+            "description": "Solid light neutral fill (Gray 100) — calm chips for states that are waiting, e.g. Unstaking / Activating"
           }
         }
       }

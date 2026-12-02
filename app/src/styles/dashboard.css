@@ -2014,6 +2014,12 @@ td.vetting-scores-table__date {
   color: var(--color-text-secondary);
 }
 
+/* Waiting on the network (unstaking, activating): Gray 100 (#F3F4F6) with primary text — calm, not an error. */
+.badge--grey {
+  background: var(--color-subdued-neutral-background-solid);
+  color: var(--color-text-primary);
+}
+
 /* ---------- Suggestion rail ---------- */
 
 .suggestion-rail {
@@ -3020,17 +3026,14 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-sm);
 }
 /* The chip ("Unstaking ~14 hours"): the Badge in its amber tone, on one line. */
-/* The row's one chip — the Top Pick chip exactly (.badge .badge--info), on one line. As a button it keeps that look,
-   gains a pointer and a focus ring, and darkens its border on hover. */
+/* The row's one chip — the Top Pick chip exactly (.badge .badge--info), or grey while waiting — on one line. As a button
+   it keeps that look with no hover change (Ashot, 2026-12-02), and gains a pointer and a focus ring. */
 .portfolio-table__updates {
   white-space: nowrap;
 }
 .portfolio-table__updates--button {
   cursor: pointer;
   line-height: inherit;
-}
-.portfolio-table__updates--button:hover {
-  border-color: var(--color-feedback-info-text-tint);
 }
 .portfolio-table__updates--button:focus-visible {
   outline: none;

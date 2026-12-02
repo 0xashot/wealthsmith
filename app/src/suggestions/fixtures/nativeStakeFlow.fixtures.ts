@@ -17,7 +17,7 @@ import { buildStakeReview, buildStakeWithdrawReview, buildUnstakeReview, stakeAc
 import { nativeStakeAccountAction, nativeStakeAccountCooling } from "../../wallet/nativeStakePositionAssessment";
 import { createConfirmationChecker } from "../../server/swapExecution/confirmationStatus";
 import { fetchConfirmationState } from "../swapExecution/confirmationPolling";
-import { STAKE_ACTIVATING_LABEL, STAKE_COOLING_LABEL, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListMoreLabel, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
+import { STAKE_ACTIVATING_LABEL, STAKE_COOLING_LABEL, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel, stakeShortDuration, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListMoreLabel, stakeListOpenLabel, stakeListStatusDetail, stakeListStatusLabel } from "../../state/approvedCopy";
 import { isStakeUpdate, stakeAccountStatus, stakeAccountsDetail } from "../stakeExecution/stakeAccountsDetail";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../stakeExecution/nativeStakeVerification";
@@ -418,12 +418,23 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       (stakeRowReviews(row(NATIVE_STAKE_VOTE_ACCOUNT, [{ ...A, action: "unstake", state: "activating" } as never])).unstake?.accounts?.length ?? 0) === 1 &&
       // ONE CHIP, the Top Pick chip's look (Ashot, 2026-12-02): badge badge--info, a button that opens the stake list.
       // One KIND of update → its own words ("Unstaking ~14 hours"); two or three kinds → "2 updates" / "3 updates".
-      /className="badge badge--info portfolio-table__updates portfolio-table__updates--button"/.test(card) &&
+      /className=\{`badge badge--\$\{status\.tone \?\? "info"\} portfolio-table__updates portfolio-table__updates--button`\}/.test(card) &&
+      // Not hoverable (Ashot, 2026-12-02): the chip has no hover look of its own.
+      !/\.portfolio-table__updates--button:hover/.test(src("styles/dashboard.css")) &&
+      // GREY while waiting (unstaking, activating): the lightest grey fill with primary text — not amber, which read as
+      // an error; blue (Top Pick) for "Ready to withdraw" and "N updates". Same grey in the drawer.
+      /\.badge--grey \{\s*background: var\(--color-subdued-neutral-background-solid\);\s*color: var\(--color-text-primary\);/.test(src("styles/dashboard.css")) &&
+      /tone: timed \? "grey" : "info",/.test(staked) &&
+      /activating: "grey", unstaking: "grey", active: "success", ready: "info"/.test(src("components/StakeAccountsDrawer.tsx")) &&
+      // SHORT times on chips ("~14h"); tooltips and screen readers keep the long form. The drawer's chip shows it too.
+      stakeShortDuration("~14 hours") === "~14h" && stakeShortDuration("~1 hour") === "~1h" && stakeShortDuration("~1.5 days") === "~1.5d" &&
+      stakeShortDuration("up to ~1 day") === "up to ~1d" && stakeShortDuration("less than an hour") === "<1h" && stakeShortDuration(null) === null &&
+      /\{chipTime \? `\$\{label\} \$\{chipTime\}` : label\}/.test(src("components/StakeAccountsDrawer.tsx")) && /data-tooltip=\{detail\}/.test(src("components/StakeAccountsDrawer.tsx")) &&
       /onClick=\{\(e\) => status\.onClick\?\.\(e\.currentTarget\)\}/.test(card) && !/badge--warning/.test(card) &&
       card.indexOf("portfolio-table__updates") < card.indexOf("<RowActionsMenu label=") &&
       /const kinds = \(\["activating", "unstaking", "ready"\] as const\)\.filter\(\(k\) => statuses\.includes\(k\)\);/.test(staked) &&
       /label: single \? stakeRowUpdateLabel\(single\) : stakeRowUpdatesLabel\(kinds\.length\),/.test(staked) &&
-      /detail: timed \? coolingDetail : null,/.test(staked) &&
+      /detail: timed \? stakeShortDuration\(coolingDetail\) : null,/.test(staked) &&
       /onClick: \(trigger\) => \{ stakeListTriggerRef\.current = trigger; setStakeListId\(p\.id\); \},/.test(staked) &&
       /blocksMenu: stakeRowReviews\(p\)\.cooling,/.test(staked) &&
       stakeRowUpdateLabel("unstaking") === STAKE_COOLING_LABEL && stakeRowUpdateLabel("activating") === STAKE_ACTIVATING_LABEL && stakeRowUpdateLabel("ready") === "Ready to withdraw" &&

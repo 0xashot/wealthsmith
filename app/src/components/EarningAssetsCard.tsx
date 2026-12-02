@@ -57,6 +57,8 @@ export interface RowStatus {
   onClick?: (trigger: HTMLElement) => void;
   /** The row is only waiting (unstaking) — with no in-app action its More menu is shown disabled. */
   blocksMenu?: boolean;
+  /** "info" — the Top Pick chip's blue (default); "grey" — waiting on the network (unstaking, activating). */
+  tone?: "info" | "grey";
 }
 
 interface Props {
@@ -291,14 +293,14 @@ export default function EarningAssetsCard({
                         {status && (status.onClick ? (
                           <button
                             type="button"
-                            className="badge badge--info portfolio-table__updates portfolio-table__updates--button"
+                            className={`badge badge--${status.tone ?? "info"} portfolio-table__updates portfolio-table__updates--button`}
                             {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}
                             onClick={(e) => status.onClick?.(e.currentTarget)}
                           >
                             {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </button>
                         ) : (
-                          <span className="badge badge--info portfolio-table__updates" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
+                          <span className={`badge badge--${status.tone ?? "info"} portfolio-table__updates`} {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
                             {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </span>
                         ))}

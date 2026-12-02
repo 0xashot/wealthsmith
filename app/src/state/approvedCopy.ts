@@ -1782,6 +1782,12 @@ export const STAKE_ACTIVATING_LABEL = "Activating";
 export type StakeRowUpdateKey = "activating" | "unstaking" | "ready";
 export const stakeRowUpdateLabel = (key: StakeRowUpdateKey): string =>
   key === "activating" ? STAKE_ACTIVATING_LABEL : key === "unstaking" ? STAKE_COOLING_LABEL : "Ready to withdraw";
+/**
+ * A time on a chip, short (Ashot, 2026-12-02): "~14 hours" → "~14h", "~1.5 days" → "~1.5d", "up to ~1 day" → "up to ~1d",
+ * "less than an hour" → "<1h". Tooltips and screen readers keep the long form.
+ */
+export const stakeShortDuration = (text: string | null | undefined): string | null =>
+  text ? text.replace(/less than an hour/, "<1h").replace(/ hours?\b/, "h").replace(/ days?\b/, "d") : null;
 /** Two or three KINDS of update: "2 updates", "3 updates". */
 export const stakeRowUpdatesLabel = (count: number): string => `${count} ${count === 1 ? "update" : "updates"}`;
 /** "3 updates: 1 activating, 2 unstaking, 1 ready to withdraw. View stakes" (a count per KIND), or — one kind — its words and time. */
