@@ -14,13 +14,13 @@ import { useRef, useState } from "react";
 import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import StakeAccountsDrawer from "./StakeAccountsDrawer";
-import { stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
+import { isStakeUpdate, stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
 import { stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_COOLING_LABEL, stakeContinueLabel, stakeCoolingChipDetail, stakeCoolingInfo, stakeListActionLabel, stakeListOpenLabel, stakeListStatusDetail, STAKE_ACTIVATING_LABEL } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel, stakeCoolingChipDetail, stakeListActionLabel, stakeListOpenLabel, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -55,7 +55,6 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const approx = (text: string | null): string | null => (text ? text.replace(/^about /, "~") : null);
   const readyIn = approx(epochEndsInText(epochEndsInNow));
   const within = approx(epochLengthText(epochSecondsNow));
-  const coolingInfo = stakeCoolingInfo(readyIn, within);
   const coolingDetail = stakeCoolingChipDetail(readyIn, within);
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
   const stakeSentRef = useRef(false);
@@ -107,16 +106,25 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
             onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
           }] : []));
         }}
-        // Amber chips to the left of the More button say what is happening and how long is left:
-        //   stake cooling down — "Unstaking ~14 hours" (Ashot, 2026-12-01);
-        //   stake not active yet — "Activating ~14 hours" (Ashot, 2026-12-02), so newly staked SOL is visible
-        //   without opening the stake list. Both end when the current epoch ends, so both name the same time.
+        // ONE chip, the Top Pick chip's look (Ashot, 2026-12-02): what has changed among the row's stakes — the KINDS
+        // of update: activating, unstaking, ready to withdraw. One kind (however many stakes) → its own words,
+        // "Unstaking ~14 hours"; two or three kinds → "2 updates" / "3 updates". Clicking it opens the stake list,
+        // where each stake says what and when. Any validator: a stake's status is a fact about the account. The
+        // time is the time left in the epoch (activating and unstaking both end there).
         rowStatus={(p) => {
-          const r = stakeRowReviews(p);
-          return [
-            ...(r.cooling ? [{ label: STAKE_COOLING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_COOLING_LABEL}. ${coolingInfo}` }] : []),
-            ...(r.activating ? [{ label: STAKE_ACTIVATING_LABEL, detail: coolingDetail, accessibleName: `${STAKE_ACTIVATING_LABEL}. ${stakeListStatusDetail("activating", readyIn, within)}` }] : []),
-          ];
+          const statuses = (stakeAccountsDetail(p) ?? []).map((s) => s.status).filter(isStakeUpdate);
+          const kinds = (["activating", "unstaking", "ready"] as const).filter((k) => statuses.includes(k));
+          if (kinds.length === 0) return null;
+          const single = kinds.length === 1 ? kinds[0] : null;
+          const timed = single === "activating" || single === "unstaking";
+          return {
+            label: single ? stakeRowUpdateLabel(single) : stakeRowUpdatesLabel(kinds.length),
+            detail: timed ? coolingDetail : null,
+            accessibleName: stakeRowUpdatesAccessibleName(statuses, readyIn, within),
+            onClick: (trigger) => { stakeListTriggerRef.current = trigger; setStakeListId(p.id); },
+            // Only unstaking, nothing to do yet: the More menu offers nothing (Ashot, 2026-12-01).
+            blocksMenu: stakeRowReviews(p).cooling,
+          };
         }}
         // Native stake: the row opens the list of its stakes. Any validator — a stake's status is a fact
         // about the account, whether or not the app can act on it. No list when the read carried none.

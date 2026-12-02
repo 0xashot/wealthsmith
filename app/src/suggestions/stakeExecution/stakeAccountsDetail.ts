@@ -25,6 +25,11 @@ export type StakeAccountStatus = "activating" | "active" | "unstaking" | "ready"
 
 export interface StakeAccountDetailRow { address: string; lamports: string; status: StakeAccountStatus }
 
+/** A status worth telling the user about on the row (Ashot, 2026-12-02): it is on its way somewhere, or can be acted on. */
+export function isStakeUpdate(status: StakeAccountStatus): status is "activating" | "unstaking" | "ready" {
+  return status === "activating" || status === "unstaking" || status === "ready";
+}
+
 export function stakeAccountStatus(a: NativeStakeAccountSummary): StakeAccountStatus {
   switch (a.state) {
     case "activating": return "activating";

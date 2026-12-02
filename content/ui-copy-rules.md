@@ -2649,11 +2649,17 @@ Ashot, reviewing the staking card without a rate: "Do the same for Kamino."
 - The older card stays aside while the Kamino card shows, with or without a rate.
 - Wording drafted from the staking card's, not yet seen by Ashot.
 
-## "Activating" on the Portfolio row (2026-12-02)
+## One chip on the Portfolio row (2026-12-02)
 
-Ashot's list, item 3: newly staked SOL was visible only inside the stake list.
+Ashot, the same day: "instead of having several chips, let's have only 1 … on clicking we will show the drawer … make it the same as our Top pick chip, including colors", and "if there [is] only 1 status, like unstaking, show just 'Unstaking ~14 hours', in blue as well".
 
-- A staked SOL row with the approved validator that holds stake **not active yet** shows an amber chip **"Activating ~14 hours"** to the left of its More button, beside "Unstaking ~14 hours" when both apply (Unstaking first).
-- The time is the time left in the current epoch, the same as the Unstaking chip (both end with the epoch); unknown → "up to ~1 day"; neither → the word alone. Screen readers hear "Activating. Active in ~14 hours".
-- It never disables the More menu: activating stake can be unstaked.
-- Only when the wallet read carries each stake's state (the backend sends it since `43b3c73`).
+- A staked SOL row has at most **one chip**, to the left of its More button, styled exactly like **Top Pick** (`badge badge--info`, its blue text and tint).
+- It counts **kinds** of update among the row's stakes: **activating**, **unstaking**, **ready to withdraw**.
+  - One kind (however many stakes): its own words — **"Activating ~14 hours"**, **"Unstaking ~14 hours"**, **"Ready to withdraw"**.
+  - Two or three kinds: **"2 updates"**, **"3 updates"**.
+  - No update (all stake active): no chip.
+- **Clicking the chip opens the stake list**, where each stake says what and when. Screen readers hear e.g. "3 updates: 1 activating, 2 unstaking, 1 ready to withdraw. View stakes".
+- The time is the time left in the current epoch (activating and unstaking both end there).
+- A row that is **only unstaking** with nothing to do in the app still shows its More button disabled.
+- Any validator: a stake's status is a fact about the account. (A "Ready to withdraw" stake with another validator has no in-app Withdraw; the chip only tells.)
+- It needs each stake's state from the wallet read (backend `43b3c73`). It replaces the amber "Unstaking" chip (2026-12-01) and the amber "Activating" chip (earlier on 2026-12-02).

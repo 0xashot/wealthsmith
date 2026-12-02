@@ -48,8 +48,16 @@ function estimateYearlyUsd(p: WalletPosition): number | null {
   return (p.valueUsd * p.apy) / 100;
 }
 
-/** One chip beside a row's More button. */
-export interface RowStatus { label: string; detail?: string | null; accessibleName?: string }
+/** The chip beside a row's More button. */
+export interface RowStatus {
+  label: string;
+  detail?: string | null;
+  accessibleName?: string;
+  /** Makes the chip a button; receives it, so focus can return there. */
+  onClick?: (trigger: HTMLElement) => void;
+  /** The row is only waiting (unstaking) — with no in-app action its More menu is shown disabled. */
+  blocksMenu?: boolean;
+}
 
 interface Props {
   title: string;
@@ -74,12 +82,12 @@ interface Props {
    */
   rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void }>;
   /**
-   * The states the row is in, each shown as a chip to the left of its More button — "Unstaking ~14 hours"
-   * for stake that is cooling down, "Activating ~14 hours" for stake not active yet. `detail` follows the
-   * label; without one the chip is the label alone. A row in a state with no in-app action offers nothing:
-   * its More button is shown disabled.
+   * The row's ONE chip, to the left of its More button, styled exactly like the Top Pick chip (Ashot,
+   * 2026-12-02): what has changed for the row — "Activating ~14 hours", or "3 updates". With `onClick` it is a
+   * button (it opens the row's detail). `detail` follows the label. A row whose chip `blocksMenu` and that has
+   * no in-app action offers nothing: its More button is shown disabled.
    */
-  rowStatus?: (p: WalletPosition) => RowStatus | RowStatus[] | null;
+  rowStatus?: (p: WalletPosition) => RowStatus | null;
   /**
    * What clicking the row opens (Ashot, 2026-12-01: a staked row opens the list of its stakes), or null
    * for a row with nothing more to show. `onOpen` receives the row element, so focus can return to it.
@@ -191,11 +199,10 @@ export default function EarningAssetsCard({
                 // row is not its main purpose, so a row has no buttons — one More button opens what is
                 // available: the in-app actions, or "Manage" when there is nothing else.
                 const inAppActions = rowActions?.(p) ?? [];
-                const given = rowStatus?.(p) ?? null;
-                const statuses: RowStatus[] = given == null ? [] : Array.isArray(given) ? given : [given];
-                // A row that is only in a state (unstaking) and has nothing to do in the app offers nothing —
+                const status = rowStatus?.(p) ?? null;
+                // A row that is only waiting (unstaking) and has nothing to do in the app offers nothing —
                 // not even Manage: its More button is shown, DISABLED, so the row keeps its shape.
-                const nothingWhileInState = statuses.length > 0 && inAppActions.length === 0;
+                const nothingWhileInState = status?.blocksMenu === true && inAppActions.length === 0;
                 const menuItems: RowMenuItem[] = inAppActions.length > 0
                   ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick }))
                   : manageUrl && !nothingWhileInState
@@ -279,10 +286,19 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       <span className="portfolio-table__row-actions">
-                        {/* The row's states, in amber, to the LEFT of the More button: "Unstaking ~14 hours",
-                            "Activating ~14 hours". */}
-                        {statuses.map((status) => (
-                          <span key={status.label} className="badge badge--warning portfolio-table__status" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
+                        {/* The row's one chip, to the LEFT of the More button — the Top Pick chip's look.
+                            A button when it opens something (the stake list). */}
+                        {status && (status.onClick ? (
+                          <button
+                            type="button"
+                            className="badge badge--info portfolio-table__updates portfolio-table__updates--button"
+                            {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}
+                            onClick={(e) => status.onClick?.(e.currentTarget)}
+                          >
+                            {status.detail ? `${status.label} ${status.detail}` : status.label}
+                          </button>
+                        ) : (
+                          <span className="badge badge--info portfolio-table__updates" {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
                             {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </span>
                         ))}

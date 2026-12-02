@@ -1775,6 +1775,28 @@ export const stakeUnstakeIntro = (count: number, periodAbout?: string | null): s
 export const STAKE_COOLING_LABEL = "Unstaking";
 /** The row's chip for stake that is not active yet: "Activating ~14 hours" (Ashot, 2026-12-02). The stake list's word too. */
 export const STAKE_ACTIVATING_LABEL = "Activating";
+/**
+ * The Portfolio row's ONE chip (Ashot, 2026-12-02): one stake with an update → its own words; several → "N updates".
+ * Clicking it opens the stake list. Drafted wording for the count and the screen-reader sentence.
+ */
+export type StakeRowUpdateKey = "activating" | "unstaking" | "ready";
+export const stakeRowUpdateLabel = (key: StakeRowUpdateKey): string =>
+  key === "activating" ? STAKE_ACTIVATING_LABEL : key === "unstaking" ? STAKE_COOLING_LABEL : "Ready to withdraw";
+/** Two or three KINDS of update: "2 updates", "3 updates". */
+export const stakeRowUpdatesLabel = (count: number): string => `${count} ${count === 1 ? "update" : "updates"}`;
+/** "3 updates: 1 activating, 2 unstaking, 1 ready to withdraw. View stakes" (a count per KIND), or — one kind — its words and time. */
+export const stakeRowUpdatesAccessibleName = (keys: readonly StakeRowUpdateKey[], endsIn: string | null, within: string | null): string => {
+  const kinds = (["activating", "unstaking", "ready"] as const).filter((k) => keys.includes(k));
+  if (kinds.length === 1) {
+    const k = kinds[0];
+    const when = k === "activating" ? stakeListStatusDetail("activating", endsIn, within) : k === "unstaking" ? stakeListStatusDetail("unstaking", endsIn, within) : null;
+    return `${stakeRowUpdateLabel(k)}${when ? `. ${when}` : ""}. View stakes`;
+  }
+  const n = (k: StakeRowUpdateKey) => keys.filter((x) => x === k).length;
+  const parts = ([["activating", "activating"], ["unstaking", "unstaking"], ["ready", "ready to withdraw"]] as const)
+    .filter(([k]) => n(k) > 0).map(([k, words]) => `${n(k)} ${words}`);
+  return `${stakeRowUpdatesLabel(kinds.length)}: ${parts.join(", ")}. View stakes`;
+};
 export const stakeCoolingInfo = (readyIn: string | null, within: string | null): string =>
   readyIn ? `Estimated ready in ${readyIn}` : within ? `Estimated ready within ${within}` : "Ready when the current epoch ends";
 /** What follows the label on the row's chip: "Unstaking ~14 hours". Unknown time left → "up to ~1 day"; neither → no detail. */

@@ -2924,11 +2924,6 @@ td.vetting-scores-table__date {
   color: var(--color-text-primary);
 }
 
-.portfolio-table__status {
-  font: var(--typography-body-sm-font);
-  color: var(--color-text-secondary);
-}
-
 .portfolio-table__type {
   font: var(--typography-body-sm-font);
   color: var(--color-text-secondary);
@@ -3025,8 +3020,21 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-sm);
 }
 /* The chip ("Unstaking ~14 hours"): the Badge in its amber tone, on one line. */
-.portfolio-table__status {
+/* The row's one chip — the Top Pick chip exactly (.badge .badge--info), on one line. As a button it keeps that look,
+   gains a pointer and a focus ring, and darkens its border on hover. */
+.portfolio-table__updates {
   white-space: nowrap;
+}
+.portfolio-table__updates--button {
+  cursor: pointer;
+  line-height: inherit;
+}
+.portfolio-table__updates--button:hover {
+  border-color: var(--color-feedback-info-text-tint);
+}
+.portfolio-table__updates--button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
 }
 /* The More menu's hand-off item is a link: it looks like every other item, with its icon at the far right. */
 .portfolio-table__menu-link {
