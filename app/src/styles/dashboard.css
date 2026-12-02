@@ -677,6 +677,7 @@ td.vetting-scores-table__date {
   outline: none;
   box-shadow: var(--shadow-control-focus);
 }
+/* The separator: a middle dot "·" (not a bullet "•") — small, kept bold so it stays visible in the grey line. */
 .stake-drawer__dot {
   font-weight: 700;
 }

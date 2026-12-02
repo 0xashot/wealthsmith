@@ -2624,7 +2624,7 @@ Found by Ashot on a Ledger: a stake approved after its transaction's life had ru
 Asked for by Ashot after his first real stake: the row could not say that newly staked SOL was still activating, or when it would be active.
 
 - **A native-stake row is clickable.** A click (or Enter / Space on the row) opens a drawer — the same drawer as Trust → Vetting — listing every stake behind the row. Stake with any validator opens it; a liquid staking token row (JitoSOL) has no stakes and does not. Clicks on the row's asset link and its More menu keep their own behaviour. On a phone the tap opens the list instead of the protocol's page.
-- **Each stake shows** its amount in bold; under it, grey and smaller, its value and the start and end of its address ("~$446.31 • 2Qx9…emEK"); and a status chip centred beside the two lines:
+- **Each stake shows** its amount in bold; under it, grey and smaller, its value and the start and end of its address ("~$446.31 · 2Qx9…emEK"); and a status chip centred beside the two lines:
   - **Activating** (amber) — staked, not active yet. Tooltip on the chip: **"Active in ~14 hours"**.
   - **Active** (green).
   - **Unstaking** (amber, the same word as the row's chip). Tooltip on the chip: **"Ready in ~14 hours"**.
@@ -2669,3 +2669,4 @@ Ashot, the same day: "instead of having several chips, let's have only 1 … on 
 ## Stake list: each address opens Solscan (2026-12-02)
 
 Ashot's list, item 4. In the stake list, each stake's short address ("2Qx9…emEK") is a link to that stake account on Solscan (`https://solscan.io/account/<address>`), in a new tab. It uses the **Link colour token** (`color.action.link.default`, #003DFF), underlined — Ashot: links use the Link colour — like the asset links in the Portfolio tables. Screen readers hear "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". It is the stake list's only link; it never starts anything.
+- **Separator (2026-12-02):** the stake list's grey line uses a middle dot "·", not a bullet "•" — smaller, as in Jupiter's own stake list.

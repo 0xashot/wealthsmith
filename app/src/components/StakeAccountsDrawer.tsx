@@ -149,7 +149,8 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
                     {/* Its value, then enough of the stake account's address to tell two apart. */}
                     <span className="stake-drawer__sub">
                       {usd && <span>{usd}</span>}
-                      {usd && <span className="stake-drawer__dot" aria-hidden="true">•</span>}
+                      {/* A middle dot, not a bullet (Ashot, 2026-12-02, after Jupiter's stake list): small, but bold enough to see. */}
+                      {usd && <span className="stake-drawer__dot" aria-hidden="true">·</span>}
                       {/* The address opens that stake account on Solscan, in a new tab (Ashot, 2026-12-02): a read-only
                           public page — the one place to check a stake's activation and history independently. */}
                       <a
