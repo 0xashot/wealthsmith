@@ -24,6 +24,7 @@ import {
 } from "../wallet/walletSummary";
 import { deriveProjection } from "../wallet/projectedGrowth";
 import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
+import { recommendedAllocation } from "../suggestions/recommendedAllocationDisplay";
 import { useRailSuggestions, type RailSuggestions, type RailTargetSummary } from "../suggestions/useRailSuggestions";
 import { useKlendDirectUsdcMarketSnapshot, freshSnapshotOrNull } from "../suggestions/useKlendDirectUsdcMarketSnapshot";
 import { dashboardState as s } from "../state/dashboardState";
@@ -213,11 +214,19 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   // Percentages appear only for a usable (full/degraded) target; every non-usable state shows a safe treatment
   // (loading/unresolved → loading; unavailable/blocked → unavailable) with NO legacy percentages and no risk-only flash.
   const targetState = targetSummary?.state ?? "unresolved";
-  const targetCryptoPct = targetSummary?.targetCryptoPct ?? null;
-  const targetStablePct = targetSummary?.targetStablePct ?? null;
-  const targetUsable = (targetState === "full" || targetState === "degraded_market_excluded") && targetCryptoPct != null && targetStablePct != null;
-  const targetCryptoUsd = targetUsable && showAllocation ? total * ((targetCryptoPct as number) / 100) : null;
-  const targetStableUsd = targetUsable && showAllocation ? total * ((targetStablePct as number) / 100) : null;
+  const canonicalCryptoPct = targetSummary?.targetCryptoPct ?? null;
+  const canonicalStablePct = targetSummary?.targetStablePct ?? null;
+  const targetUsable = (targetState === "full" || targetState === "degraded_market_excluded") && canonicalCryptoPct != null && canonicalStablePct != null;
+  // NEVER BELOW THE SAFETY BUFFER (Ashot, 2026-12-02): the recommended stablecoins are the larger of the canonical
+  // percentage of the portfolio and the Safety Buffer's target — the same rule Rebalance already follows (it never
+  // moves the buffer). Bars, amounts, percentages and the hover figures all show the floored split.
+  const recommended = targetUsable && showAllocation
+    ? recommendedAllocation({ totalUsd: total, targetStablePct: canonicalStablePct as number, bufferTargetUsd: buffer?.targetUsd ?? null })
+    : null;
+  const targetCryptoPct = recommended ? recommended.cryptoPct : canonicalCryptoPct;
+  const targetStablePct = recommended ? recommended.stablePct : canonicalStablePct;
+  const targetCryptoUsd = recommended ? recommended.cryptoUsd : null;
+  const targetStableUsd = recommended ? recommended.stableUsd : null;
   const targetMarketExcluded = targetState === "degraded_market_excluded";
   const targetLoadingTreatment = targetState === "loading" || targetState === "unresolved";
   const allocationSummary =

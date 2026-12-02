@@ -5,6 +5,7 @@
  * The monolith aggregates these checks in printFixtureResults; behavior and check
  * names are unchanged.
  */
+import { recommendedAllocation } from "../recommendedAllocationDisplay";
 import { getDisposition as dlGetDispo } from "../directUsdcLendingDispositions";
 import { computeSafetyBufferCoverage as sbCoverage, type SafetyBufferCoverage } from "../../wallet/safetyBufferCoverage";
 import { deriveSafetyBufferAssessment as sbAssess, type SafetyBufferContributionPlanInput } from "../safetyBufferAssessment";
@@ -1197,5 +1198,26 @@ export function runRebalanceStep18GFixtureChecks(): FixtureCheck[] {
       /if \(e\.key === "Escape"\) \{\s*e\.preventDefault\(\);\s*onClose\(\);\s*return;\s*\}/.test(src) &&
       /if \(e\.target === e\.currentTarget\) onClose\(\);/.test(src) && !/disabled=\{busy\}/.test(src);
   })(), "connect never hangs");
+
+  add("RA-1: the Recommended allocation never shows fewer stablecoins than the Safety Buffer target", (() => {
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+    // Ashot's case, 2026-12-02: the percentage gave $8,789 against an $11,088 buffer → the buffer wins, crypto is the rest.
+    const low = recommendedAllocation({ totalUsd: 20_000, targetStablePct: 43.945, bufferTargetUsd: 11_088 });
+    // Percentage above the buffer → unchanged.
+    const high = recommendedAllocation({ totalUsd: 40_000, targetStablePct: 40, bufferTargetUsd: 11_088 });
+    // Buffer larger than the whole portfolio → all stablecoins, never more than there is.
+    const over = recommendedAllocation({ totalUsd: 8_000, targetStablePct: 30, bufferTargetUsd: 11_088 });
+    // No buffer known (no expenses yet) → the percentage alone.
+    const none = recommendedAllocation({ totalUsd: 20_000, targetStablePct: 43.945, bufferTargetUsd: null });
+    const src = (() => { try { return readFileSync(`${process.cwd()}/src/components/DashboardBody.tsx`, "utf8"); } catch { return ""; } })();
+    return low != null && near(low.stableUsd, 11_088) && near(low.cryptoUsd, 8_912) && near(low.stablePct, 55.44) && near(low.stablePct + low.cryptoPct, 100) && low.bufferFloorApplied &&
+      high != null && near(high.stableUsd, 16_000) && near(high.cryptoUsd, 24_000) && !high.bufferFloorApplied &&
+      over != null && near(over.stableUsd, 8_000) && near(over.cryptoUsd, 0) && over.bufferFloorApplied &&
+      none != null && near(none.stableUsd, 8_789) && !none.bufferFloorApplied &&
+      recommendedAllocation({ totalUsd: 0, targetStablePct: 40, bufferTargetUsd: 11_088 }) === null &&
+      // The card shows the floored split everywhere (bars, amounts, percentages, hovers): one source, from the buffer's own target.
+      /recommendedAllocation\(\{ totalUsd: total, targetStablePct: canonicalStablePct as number, bufferTargetUsd: buffer\?\.targetUsd \?\? null \}\)/.test(src) &&
+      /const targetStableUsd = recommended \? recommended\.stableUsd : null;/.test(src) && /const targetStablePct = recommended \? recommended\.stablePct : canonicalStablePct;/.test(src);
+  })(), "buffer floor");
   return checks;
 }

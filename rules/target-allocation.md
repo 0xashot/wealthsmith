@@ -275,6 +275,8 @@ _Approved by the product owner on 2026-07-22 (checklist §20 item 8)._
 ### Safety Buffer
 Completely independent, unchanged, always highest priority. Market fear cannot reduce required buffer months; market greed cannot increase deployment before the buffer is complete; no volatile deployment while the buffer is incomplete/unresolved/unavailable; market never overrides the buffer.
 
+**Display addendum (Ashot, 2026-12-02 — the rule above is unchanged).** The "Current vs Recommended Allocation" card never shows fewer recommended stablecoins than the Safety Buffer target: recommended stablecoins = max(portfolio × target stable %, buffer target), capped at the portfolio, and crypto is the rest (`suggestions/recommendedAllocationDisplay.ts`, check RA-1). Found when a $8,789 recommendation sat beside an $11,088 buffer. Rebalance already behaved this way (it never treats the buffer as movable), so only the card changed.
+
 ### Rebalance
 - **Full target** → eligible under existing canonical rules (±10pp, $50, verified source capacity, read-only, no route/transaction).
 - **Degraded (market-excluded)** → may be used **if this policy is approved**; the review details must disclose that market data was unavailable. Existing thresholds unchanged.
