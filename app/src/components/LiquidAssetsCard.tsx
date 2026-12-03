@@ -90,6 +90,12 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
   // SELL / BURN from a drawer: the same live answer the Smith AI cards use (shared, so it is asked once).
   const dispositions = useLeftOutDispositions(leftOut, { demo: tokenCheckDemo === true, enabled: TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading });
   const [cleanupOpen, setCleanupOpen] = useState<{ kind: "sell" | "burn"; position: WalletPosition } | null>(null);
+  // EVERY hook above the loading return (2026-12-03): with the token check's hooks before it, a hook after it made the
+  // first render after loading call more hooks than the one before — React error #310, a blank Portfolio page for any
+  // real wallet. Demo Mode never loads, so it never showed.
+  const headingId = useId();
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
   // While the portfolio is still loading, skeleton the whole card rather than
   // flashing "—" values or a premature "none detected" empty state.
   if (loading) {
@@ -102,9 +108,6 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
       />
     );
   }
-  const headingId = useId();
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   // Priced rows first (largest value on top), unpriced after in detected order.
   const counted = [...positions].sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));

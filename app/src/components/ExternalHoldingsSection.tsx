@@ -92,6 +92,10 @@ interface Props {
 }
 
 export default function ExternalHoldingsSection({ amounts, prices, onSetAmount, onClearAmount, pushToast, loading }: Props) {
+  // Every hook above the loading return, so each render calls the same hooks (React error #310 — 2026-12-03).
+  const headingId = useId();
+  const isMobile = useIsMobileViewport();
+  const [modalChain, setModalChain] = useState<ManualAssetChain | null>(null);
   // While the portfolio is still loading, skeleton the card (same lifecycle as the
   // deployment tables) rather than flashing "—" values or a premature $0 total.
   if (loading) {
@@ -107,9 +111,6 @@ export default function ExternalHoldingsSection({ amounts, prices, onSetAmount, 
       </section>
     );
   }
-  const headingId = useId();
-  const isMobile = useIsMobileViewport();
-  const [modalChain, setModalChain] = useState<ManualAssetChain | null>(null);
 
   /** Sourced USD value of a stated amount, or null when the price is unavailable. */
   const valueOf = (chain: ManualAssetChain): number | null => {

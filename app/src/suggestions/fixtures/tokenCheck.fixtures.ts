@@ -11,6 +11,7 @@ import type { WalletPosition } from "../../wallet/walletPosition";
 import { tokenCheckMints } from "../tokenCheck/useTokenChecks";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import type { FixtureCheck } from "./fixtureCheck";
 
 const NOW = Date.parse(DEMO_TOKEN_CHECK_RECORDED_AT);
@@ -250,5 +251,67 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
       && /className: "portfolio-table__row--opens"/.test(card);
   })(), "chip renders from the facts map only");
 
+  add("TK-18: no component or hook calls a hook after an early return — the Portfolio page went blank for real wallets (React #310) when the token check put hooks above Liquid Assets' loading return", (() => {
+    const offenders = hooksAfterEarlyReturn(join(process.cwd(), "src"));
+    if (offenders.length > 0) console.log(`  TK-18 offenders:\n    ${offenders.join("\n    ")}`);
+    return offenders.length === 0;
+  })(), "2026-12-03 production incident");
+
   return checks;
+}
+
+/** Every `useX(...)` called directly in a component or hook body after one of that body's own `return` statements. */
+function hooksAfterEarlyReturn(root: string): string[] {
+  const files: string[] = [];
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(e.name) && !e.name.endsWith(".d.ts")) files.push(p);
+    }
+  };
+  walk(root);
+  const isHook = (n: string): boolean => /^use[A-Z0-9]/.test(n);
+  const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration =>
+    ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
+  const nameOf = (n: ts.FunctionLikeDeclaration): string | null => {
+    if (n.name && ts.isIdentifier(n.name)) return n.name.text;
+    const p = n.parent;
+    if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name)) return p.name.text;
+    if (ts.isCallExpression(p) && ts.isVariableDeclaration(p.parent) && ts.isIdentifier(p.parent.name)) return p.parent.name.text;
+    return null;
+  };
+  /** Visits this body's own nodes, not those of functions nested inside it. */
+  const own = (body: ts.Node, f: (n: ts.Node) => void): void => {
+    const visit = (n: ts.Node): void => { if (n !== body && isFn(n)) return; f(n); ts.forEachChild(n, visit); };
+    visit(body);
+  };
+  const out: string[] = [];
+  for (const file of files) {
+    const src = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const visit = (n: ts.Node): void => {
+      if (isFn(n) && n.body && ts.isBlock(n.body)) {
+        const name = nameOf(n);
+        if (name && (/^[A-Z]/.test(name) || isHook(name))) {
+          const body = n.body;
+          const returnEnds: number[] = [];
+          own(body, (x) => { if (ts.isReturnStatement(x)) returnEnds.push(x.getEnd()); });
+          if (returnEnds.length > 0) {
+            const firstEnd = Math.min(...returnEnds);
+            own(body, (x) => {
+              if (!ts.isCallExpression(x)) return;
+              const e = x.expression;
+              const hook = ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : null;
+              if (hook && isHook(hook) && x.getStart() > firstEnd) {
+                out.push(`${file.slice(root.length + 1)}:${src.getLineAndCharacterOfPosition(x.getStart()).line + 1} ${name} calls ${hook}() after a return`);
+              }
+            });
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(src);
+  }
+  return out;
 }
