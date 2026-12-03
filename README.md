@@ -91,7 +91,8 @@ Code: [`app/src/server/tokenCleanup/`](app/src/server/tokenCleanup/),
 **Live** — [app.wealthsmith.ai](https://app.wealthsmith.ai): connect a wallet, open **Portfolio → Liquid Assets**, and
 click any token row. *(Or press **Try Demo Mode** on the first screen — no wallet needed.)*
 
-**Locally, no keys** — Demo Mode has four real long-tail tokens with recorded CoinGecko answers:
+**Locally, no keys** — Demo Mode has three real long-tail tokens ($CAT, $AURA, Chubby) with recorded CoinGecko
+answers, plus a placeholder address that shows the "No market data" case:
 
 ```bash
 cd app
@@ -122,6 +123,8 @@ With `npm run dev` running too, a connected wallet's tokens are checked live (th
 - `http://localhost:5173/testing` → *Uncounted Tokens* — every state side by side.
 
 ### Screenshots
+
+*Screenshots are from Demo Mode: a sample wallet, with CoinGecko data recorded on 3 December 2026.*
 
 **The token check.** Each uncounted token in *Liquid Assets* carries its verdict; $CAT's drawer shows why it is High
 risk, with every fact from CoinGecko and a Burn button.
