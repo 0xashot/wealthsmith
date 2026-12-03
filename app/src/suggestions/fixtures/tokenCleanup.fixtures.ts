@@ -213,8 +213,10 @@ export async function runTokenCleanupFixtureChecks(): Promise<FixtureCheck[]> {
       const noRoute = dispositionFromQuote(priced, leg, { ok: true, assessment: { ...good, status: "no_valid_route", selectedProviderId: null, candidates: [], expectedOutputTokens: null } }, NOW);
       const refused = dispositionFromQuote(priced, leg, { ok: true, assessment: { ...good, status: "no_valid_route", selectedProviderId: null, candidates: good.candidates.map((c) => ({ ...c, eligible: false })) } }, NOW);
       const down = dispositionFromQuote(priced, leg, { ok: false, error: "unavailable" }, NOW);
-      add("BRN-10: a quote that passes the Trim checks means Sell; no route means Burn; a route the checks refuse means Burn (worth less); no answer means no suggestion at all — never burn on a guess",
-        sell?.kind === "sell" && noRoute?.kind === "burn" && noRoute.reason === "no_route" && refused?.kind === "burn" && refused.reason === "worth_less" && down === undefined,
+      // A $15 sale the limits refuse (it would cost ~1.8%): real value — no suggestion, never a Burn.
+      const valuable = dispositionFromQuote(priced, leg, { ok: true, assessment: { ...good, status: "no_valid_route", selectedProviderId: null, candidates: good.candidates.map((c) => ({ ...c, eligible: false, expectedOutputUsd: 14.73 })) } }, NOW);
+      add("BRN-10: a quote that passes the Trim checks means Sell; no route means Burn; a refused sale under $1 means Burn (worth less); a refused sale worth $1+ or no answer means no suggestion — never burn value, never burn on a guess",
+        sell?.kind === "sell" && noRoute?.kind === "burn" && noRoute.reason === "no_route" && refused?.kind === "burn" && refused.reason === "worth_less" && down === undefined && valuable === undefined,
         [sell, noRoute, refused, down].map((d) => (d == null ? "none" : d.kind === "sell" ? "sell" : `burn:${d.reason}`)).join(","));
     } else {
       add("BRN-10: the sell-or-burn decision", false, "no demo leg");

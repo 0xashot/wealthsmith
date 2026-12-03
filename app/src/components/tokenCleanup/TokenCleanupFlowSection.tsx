@@ -62,8 +62,12 @@ function CleanupTokenIcon({ url }: { url: string | null | undefined }) {
 export type CleanupProgress = "sent" | "landed";
 export interface CleanupStepHeader { title: string; back: "available" | "disabled" | "hidden" }
 
-/** Demo Mode's stand-ins: a token account's usual rent and a usual fee. Display only. */
-export const DEMO_CLEANUP_RENT_LAMPORTS = 2_039_280n;
+/**
+ * A token account's usual rent, for the estimates before a plan states the exact figure (and Demo Mode's terms), and a
+ * usual fee. Display only. Measured on mainnet 2026-12-03: a token account held 0.00148844 SOL (the older 0.00203928
+ * figure no longer holds), so the estimate is ~0.0015 SOL per account (Ashot, 2026-12-03).
+ */
+export const DEMO_CLEANUP_RENT_LAMPORTS = 1_500_000n;
 export const DEMO_CLEANUP_FEE_LAMPORTS = 5_220n;
 
 export function demoPlan(kind: TokenCleanupKind, tokens: CleanupToken[], solPriceUsd: number | null): TokenCleanupPlan {

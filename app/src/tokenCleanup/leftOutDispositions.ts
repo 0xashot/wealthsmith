@@ -4,9 +4,10 @@
  *   sell  — a LIVE quote to USDC passes the same checks every Trim sale gets (price impact, total cost, a fresh
  *           quote). Because the emptied account is closed after the sale, its rent comes back either way — so a sale
  *           is worth it whenever the quote itself passes.
- *   burn  — no route at all ("Can't be sold"), or a route the checks refuse ("Worth …": it costs more to sell than it
- *           returns). Demo Mode's token with no CoinGecko market at all reads "No market".
- *   —     — the quote could not be had (service down): the token gets NO suggestion this time. Never burn on a guess.
+ *   burn  — no route at all ("Can't be sold"), or a route the checks refuse whose sale would return less than $1
+ *           ("Worth …"). Demo Mode's token with no CoinGecko market at all reads "No market".
+ *   —     — the quote could not be had (service down), or the token has real value that Trim cannot sell within its
+ *           limits: NO suggestion. Never burn on a guess, and never burn value (Ashot, 2026-12-03).
  *
  * Demo Mode never calls a quote service: its dispositions are recorded (Jupiter, 2026-12-02 — tools/quote-long-tail).
  */
@@ -47,7 +48,7 @@ export function leftOutSaleLeg(p: WalletPosition, generatedAt: string) {
 }
 
 /** PURE. A quote's answer → sell, burn, or nothing (undefined: the quote could not be had). */
-export function dispositionFromQuote(p: WalletPosition, leg: NonNullable<ReturnType<typeof leftOutSaleLeg>>, result: SwapQuoteClientResult, nowMs: number): LeftOutDisposition | undefined {
+export function dispositionFromQuote(_p: WalletPosition, leg: NonNullable<ReturnType<typeof leftOutSaleLeg>>, result: SwapQuoteClientResult, nowMs: number): LeftOutDisposition | undefined {
   if (!result.ok) return undefined;
   const a = result.assessment;
   const offer = deriveExecutionOffer({ action: leg, assessment: a, nowMs, perLegApproval: true });
@@ -57,10 +58,19 @@ export function dispositionFromQuote(p: WalletPosition, leg: NonNullable<ReturnT
     return { kind: "sell", expectedUsd: Number.isFinite(out) ? out : null };
   }
   if (a.status === "not_ready_for_quote" || a.status === "not_required" || a.status === "unresolved") return undefined;
-  // A route exists but the checks refuse it (cost, impact): selling costs more than it returns.
-  if (a.candidates.length > 0) return { kind: "burn", reason: "worth_less", valueUsd: p.valueUsd ?? null };
-  return { kind: "burn", reason: "no_route", valueUsd: null };
+  // What the best route would actually return, refused or not.
+  const values = a.candidates.map((c) => c.expectedOutputUsd).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (values.length === 0) return { kind: "burn", reason: "no_route", valueUsd: null };
+  const best = Math.max(...values);
+  // NEVER BURN VALUE (Ashot, 2026-12-03): a route the checks refuse is a Burn only when the sale would return less than
+  // BURN_MAX_SALE_VALUE_USD. A token with real value that Trim cannot sell within its limits gets no suggestion at all —
+  // its drawer still explains it. (A $15 token whose sale costs 1.8% is not "worth less than selling".)
+  if (best < BURN_MAX_SALE_VALUE_USD) return { kind: "burn", reason: "worth_less", valueUsd: best };
+  return undefined;
 }
+
+/** Below this a refused sale is not worth making, and the token is offered as a Burn. */
+export const BURN_MAX_SALE_VALUE_USD = 1;
 
 /**
  * One answer per token and amount for a minute, shared: the rail and a token's drawer both ask, and must neither

@@ -31,7 +31,8 @@ import { WALKTHROUGH_STAKE_WALLET } from "./stakeWalkthroughTransactions";
 /** Ashot's public wallet, as the staking walkthrough uses it. Never signs here: the pretend wallet does. */
 export const WALKTHROUGH_CLEANUP_WALLET = WALKTHROUGH_STAKE_WALLET;
 const PRETEND_SIGNATURE = "3oxRM1QrjMfCTiC2FZW15rXRKzKQomcogEP77C9aBcds9DKCXWwNcZrLwkSKKfYMZxQbzFpeuiTZmiF1gYpKv7r8";
-const RENT = 2_039_280n;
+/** A token account's rent as measured on mainnet 2026-12-03, so the pretend chain agrees with the live one. */
+const RENT = 1_488_440n;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** One more uncounted token that can be sold, so a two-token Trim has something to choose from. */

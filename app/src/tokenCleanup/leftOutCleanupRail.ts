@@ -28,8 +28,11 @@ import {
 
 export const SELL_LEFT_OUT_SUGGESTION_ID = "sell_left_out_tokens";
 export const BURN_LEFT_OUT_SUGGESTION_ID = "burn_left_out_tokens";
-/** A token account's usual rent, for the card's "Get ~X SOL back" before a plan states the exact figure. */
-const TYPICAL_RENT_SOL = 0.00203928;
+/**
+ * A token account's usual rent, for the card's "Get ~X SOL back" before a plan states the exact figure. Measured on
+ * mainnet 2026-12-03 at 0.00148844 SOL per account → ~0.0015 (the same estimate the Burn review uses).
+ */
+const TYPICAL_RENT_SOL = 0.0015;
 const WSOL = "So11111111111111111111111111111111111111112";
 
 export type LeftOutDisposition =
