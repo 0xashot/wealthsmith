@@ -6,6 +6,8 @@ WealthSmith reads a wallet, explains what's in it, and recommends what to do nex
 
 🔗 **Live app:** [app.wealthsmith.ai](https://app.wealthsmith.ai)
 
+🎬 **Demo video (under 3 min):** [loom.com/share/e44e516b…](https://www.loom.com/share/e44e516b80f74f149aa4d61219d4c71d)
+
 ---
 
 ## New since 1 December 2026: the long-tail token check
