@@ -1,11 +1,11 @@
 /**
- * demoTokenChecks — REAL CoinGecko facts, recorded 2026-12-02 by wealthsmith-port/tools/cg-record-demo.mts
+ * demoTokenChecks — REAL CoinGecko facts, recorded 2026-12-03 by wealthsmith-port/tools/cg-record-demo.mts
  * through the server's own normalizer. Demo Mode shows these instead of asking the server (it has no key).
  * Re-record before the hackathon video so ages and 24h figures are current. The last token is deliberately unknown.
  */
 import type { TokenCheckFacts } from "./tokenCheckContracts";
 
-export const DEMO_TOKEN_CHECK_RECORDED_AT = "2026-12-02T11:53:52.965Z";
+export const DEMO_TOKEN_CHECK_RECORDED_AT = "2026-12-03T08:23:43.374Z";
 
 export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
   {
@@ -18,23 +18,23 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "mintAuthority": "revoked",
     "freezeAuthority": "revoked",
     "honeypot": null,
-    "holderCount": 4347016,
-    "top10Pct": 60.4015,
-    "liquidityUsd": 19163779.368,
+    "holderCount": 4350909,
+    "top10Pct": 59.9157,
+    "liquidityUsd": 17947091.2465,
     "firstTradedAt": "2026-05-01T00:00:00.000Z",
-    "volume24hUsd": 117050152.42237206,
-    "buys24h": 164868,
-    "sells24h": 161466,
-    "observedAt": "2026-12-02T11:53:52.965Z",
+    "volume24hUsd": 132259737.58028327,
+    "buys24h": 187263,
+    "sells24h": 184828,
+    "observedAt": "2026-12-03T08:23:43.374Z",
     "coin": {
       "rank": 7,
-      "marketCapUsd": 42988102387,
-      "volume24hUsd": 2208561975,
-      "priceUsd": 72.54,
-      "high24hUsd": 73.98,
-      "low24hUsd": 71.93,
-      "circulatingSupply": 592650523.4014746,
-      "totalSupply": 638589547.9352983
+      "marketCapUsd": 39668492249,
+      "volume24hUsd": 3741294316,
+      "priceUsd": 66.91,
+      "high24hUsd": 72.83,
+      "low24hUsd": 66.22,
+      "circulatingSupply": 592890862.977868,
+      "totalSupply": 638589192.1884921
     }
   },
   {
@@ -47,23 +47,23 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "mintAuthority": "active",
     "freezeAuthority": "active",
     "honeypot": null,
-    "holderCount": 9630501,
-    "top10Pct": 37.9991,
-    "liquidityUsd": 19163779.368,
+    "holderCount": 9631736,
+    "top10Pct": 37.4483,
+    "liquidityUsd": 17947091.2465,
     "firstTradedAt": "2026-05-01T00:00:06.000Z",
-    "volume24hUsd": 75380470.6108014,
-    "buys24h": 39075,
-    "sells24h": 41778,
-    "observedAt": "2026-12-02T11:53:52.965Z",
+    "volume24hUsd": 86837162.2270542,
+    "buys24h": 44190,
+    "sells24h": 51801,
+    "observedAt": "2026-12-03T08:23:43.374Z",
     "coin": {
       "rank": 5,
-      "marketCapUsd": 68768383042,
-      "volume24hUsd": 11495780877,
-      "priceUsd": 0.999552,
-      "high24hUsd": 0.999715,
-      "low24hUsd": 0.999494,
-      "circulatingSupply": 68799191188.31708,
-      "totalSupply": 68811645325.31908
+      "marketCapUsd": 68483681870,
+      "volume24hUsd": 14156365189,
+      "priceUsd": 0.9991,
+      "high24hUsd": 0.999617,
+      "low24hUsd": 0.999053,
+      "circulatingSupply": 68545383326.303764,
+      "totalSupply": 68556831358.31898
     }
   },
   {
@@ -76,23 +76,23 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "mintAuthority": "active",
     "freezeAuthority": "active",
     "honeypot": null,
-    "holderCount": 2958439,
-    "top10Pct": 59.812,
-    "liquidityUsd": 3066777.5625,
-    "firstTradedAt": "2024-03-19T03:11:43.000Z",
-    "volume24hUsd": 40394775.05603763,
-    "buys24h": 85547,
-    "sells24h": 77316,
-    "observedAt": "2026-12-02T11:53:52.965Z",
+    "holderCount": 2960096,
+    "top10Pct": 61.1866,
+    "liquidityUsd": 3067939.0216,
+    "firstTradedAt": "2024-03-20T03:23:17.000Z",
+    "volume24hUsd": 12093278.204423899,
+    "buys24h": 93378,
+    "sells24h": 83064,
+    "observedAt": "2026-12-03T08:23:43.374Z",
     "coin": {
       "rank": 3,
-      "marketCapUsd": 173258016175,
-      "volume24hUsd": 41116599580,
-      "priceUsd": 0.999154,
-      "high24hUsd": 0.999374,
-      "low24hUsd": 0.998999,
-      "circulatingSupply": 173404691141.52252,
-      "totalSupply": 178871639842.1862
+      "marketCapUsd": 173015017162,
+      "volume24hUsd": 53442465703,
+      "priceUsd": 0.99849,
+      "high24hUsd": 0.999257,
+      "low24hUsd": 0.99844,
+      "circulatingSupply": 173276606018.82547,
+      "totalSupply": 178743554720.0062
     }
   },
   {
@@ -100,38 +100,38 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "found": true,
     "symbol": "Bonk",
     "name": "Bonk",
-    "trustScore": 61.89872544571345,
+    "trustScore": 61.99613636363637,
     "verified": true,
     "mintAuthority": "revoked",
     "freezeAuthority": "revoked",
     "honeypot": null,
-    "holderCount": 1021336,
-    "top10Pct": 40.5703,
-    "liquidityUsd": 217681.14,
-    "firstTradedAt": "2023-07-05T14:33:04.000Z",
-    "volume24hUsd": 5222301.474180319,
-    "buys24h": 66339,
-    "sells24h": 60751,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "holderCount": 1021285,
+    "top10Pct": 40.5426,
+    "liquidityUsd": 205832.3551,
+    "firstTradedAt": "2023-01-05T08:16:55.000Z",
+    "volume24hUsd": 857812.5463325448,
+    "buys24h": 12947,
+    "sells24h": 13633,
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
     "found": true,
     "symbol": "$WIF",
     "name": "dogwifhat",
-    "trustScore": 83.53648989272257,
+    "trustScore": 84.00000000000001,
     "verified": true,
     "mintAuthority": "revoked",
     "freezeAuthority": "revoked",
     "honeypot": null,
-    "holderCount": 264878,
-    "top10Pct": 45.3993,
-    "liquidityUsd": 3998038.4069,
+    "holderCount": 264846,
+    "top10Pct": 45.2906,
+    "liquidityUsd": 3773736.5759,
     "firstTradedAt": "2023-11-20T20:10:04.000Z",
-    "volume24hUsd": 261085.14095488918,
-    "buys24h": 4219,
-    "sells24h": 4260,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "volume24hUsd": 291288.8866873472,
+    "buys24h": 5089,
+    "sells24h": 5319,
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
@@ -143,14 +143,14 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "mintAuthority": "revoked",
     "freezeAuthority": "revoked",
     "honeypot": null,
-    "holderCount": 693931,
-    "top10Pct": 88.0208,
-    "liquidityUsd": 3578823.9229,
-    "firstTradedAt": "2025-01-18T06:53:58.000Z",
-    "volume24hUsd": 15075572.139509868,
-    "buys24h": 61513,
-    "sells24h": 59864,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "holderCount": 693932,
+    "top10Pct": 87.9734,
+    "liquidityUsd": 3591123.1516,
+    "firstTradedAt": "2025-01-18T00:17:38.000Z",
+    "volume24hUsd": 3217515.8124112333,
+    "buys24h": 18848,
+    "sells24h": 19054,
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "8GgEJE1ujS52C6TeStRSauqLYa5HFxFUUx2s7Lzkpump",
@@ -163,13 +163,13 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "freezeAuthority": "revoked",
     "honeypot": null,
     "holderCount": 1,
-    "top10Pct": null,
-    "liquidityUsd": 1613.0294,
+    "top10Pct": 100,
+    "liquidityUsd": 1486.5638,
     "firstTradedAt": "2026-12-02T10:39:01.000Z",
     "volume24hUsd": 2255.0848094763,
     "buys24h": 30,
     "sells24h": 29,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "BqscMS3Kvdhp8oUSwSRBWwqstfCruyMoYVWowqB3pump",
@@ -182,32 +182,32 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "freezeAuthority": "revoked",
     "honeypot": null,
     "holderCount": 2,
-    "top10Pct": null,
-    "liquidityUsd": 619.8984,
+    "top10Pct": 100,
+    "liquidityUsd": 571.6327,
     "firstTradedAt": "2026-12-02T11:17:45.000Z",
     "volume24hUsd": 374.9734466998,
     "buys24h": 22,
     "sells24h": 20,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "35Kv7XK83172amaa75erRbxuihA1eiAhGjiery2Wpump",
     "found": true,
     "symbol": "$AURA",
     "name": "AURACOIN",
-    "trustScore": 16.233766233766232,
+    "trustScore": 13.636363636363635,
     "verified": false,
     "mintAuthority": "revoked",
     "freezeAuthority": "revoked",
     "honeypot": null,
-    "holderCount": 16,
-    "top10Pct": 99.8456,
-    "liquidityUsd": 2.3034,
+    "holderCount": 13,
+    "top10Pct": 99.9637,
+    "liquidityUsd": 1.9085,
     "firstTradedAt": "2026-12-02T10:32:09.000Z",
-    "volume24hUsd": 740.5533372115,
+    "volume24hUsd": 740.5552673346999,
     "buys24h": 207,
-    "sells24h": 183,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "sells24h": 184,
+    "observedAt": "2026-12-03T08:23:43.374Z"
   },
   {
     "mint": "WSdemoUnknownToken1111111111111111111111111",
@@ -226,6 +226,6 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "volume24hUsd": null,
     "buys24h": null,
     "sells24h": null,
-    "observedAt": "2026-12-02T11:53:52.965Z"
+    "observedAt": "2026-12-03T08:23:43.374Z"
   }
 ];

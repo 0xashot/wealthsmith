@@ -64,7 +64,7 @@ never reaches the browser; it is sent only to `pro-api.coingecko.com` in the `x-
 - Each token's answer is kept **10 minutes** in memory; at most 25 tokens per request, 4 at a time, 8-second timeout.
   A failed read shows nothing rather than a guess.
 - Every drawer shows **"Data by CoinGecko API"**, linked, per CoinGecko's attribution guide.
-- **Demo Mode** shows real CoinGecko answers recorded on 2 December 2026, so it works with no key at all.
+- **Demo Mode** shows real CoinGecko answers recorded on 3 December 2026, so it works with no key at all.
 
 Code: [`app/src/server/tokenCheck/tokenCheckService.ts`](app/src/server/tokenCheck/tokenCheckService.ts) (the calls),
 [`app/src/suggestions/tokenCheck/tokenCheckRules.ts`](app/src/suggestions/tokenCheck/tokenCheckRules.ts) (the verdict),

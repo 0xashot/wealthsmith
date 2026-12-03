@@ -68,7 +68,7 @@ export const TOKEN_CHECK_FACT_COPY = {
   age: (days: number) => w("First traded", ageText(days)),
   ageUnknown: w("First traded", "Not known"),
   holders: (pct: number, holders: number | null) =>
-    w("Top 10 holders", `${pct.toFixed(pct < 10 ? 1 : 0)}% of supply`, holders != null ? `${count(holders)} holders in all.` : undefined),
+    w("Top 10 holders", `${pct.toFixed(pct < 10 ? 1 : 0)}% of supply`, holders != null ? `${count(holders)} ${holders === 1 ? "holder" : "holders"} in all.` : undefined),
   holdersUnknown: w("Top 10 holders", "Not available yet"),
   trades: (buys: number, sells: number, selling: boolean) =>
     w("Last 24h", `${count(buys)} buys · ${count(sells)} sells`, selling ? "Mostly selling." : undefined),
