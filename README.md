@@ -123,11 +123,22 @@ With `npm run dev` running too, a connected wallet's tokens are checked live (th
 
 ### Screenshots
 
-<!-- TODO(screenshots): add 2–4 images to docs/long-tail/ and replace these lines. Suggested:
-     1. token-check-drawer.png  — Liquid Assets with chips + $CAT's drawer (High risk)
-     2. trim-joined.png         — "Reduce Non-Core Exposure" with an uncounted token joined
-     3. burn-select.png         — "Select Tokens to Burn"
-     4. burn-review.png         — "Review Burn" -->
+**The token check.** Each uncounted token in *Liquid Assets* carries its verdict; $CAT's drawer shows why it is High
+risk, with every fact from CoinGecko and a Burn button.
+
+![Liquid Assets with verdict chips and $CAT's token check drawer](docs/long-tail/token-check-drawer.png)
+
+**The suggestions.** Smith AI turns the check into actions: Trim the token that can still be sold, burn the rest.
+
+![Smith AI suggestions: Reduce Chubby Exposure and Burn 3 Low-Value Tokens](docs/long-tail/portfolio-suggestions.png)
+
+**Choosing what to burn**, with the SOL that comes back as the tokens are ticked.
+
+![Select Tokens to Burn](docs/long-tail/burn-select.png)
+
+**Review Burn** — one transaction for all of them, checked and simulated before the user approves it in their wallet.
+
+![Review Burn](docs/long-tail/burn-review.png)
 
 ### Off switches
 
