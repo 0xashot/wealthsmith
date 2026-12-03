@@ -80,10 +80,8 @@ function sheet(kind: TokenCleanupKind, phase: TokenCleanupPhase, opts: { failure
   const tokens = kind === "burn" ? BURN_TOKENS : CLOSE_TOKENS;
   const plan = phase === "preparing" || phase === "failed" ? null : demoPlan(kind, tokens, SOL_PRICE);
   return (
-    <section className="modal review-modal" style={{ position: "static", maxWidth: "100%" }}>
-      <TokenCleanupConfirmSheet kind={kind} phase={phase} tokens={tokens} plan={plan} failure={opts.failure ?? null} signature={opts.signature ?? null}
-        onApprove={noop} onCancel={noop} onRetry={noop} onDone={noop} demo={opts.demo === true} />
-    </section>
+    <TokenCleanupConfirmSheet kind={kind} phase={phase} tokens={tokens} plan={plan} failure={opts.failure ?? null} signature={opts.signature ?? null}
+      onApprove={noop} onCancel={noop} onRetry={noop} onDone={noop} demo={opts.demo === true} subpage={false} />
   );
 }
 
@@ -95,7 +93,7 @@ const FAILURES: Array<[TokenCleanupFailureKey, string, boolean]> = [
   ["not_found", "The wallet no longer holds it", false],
   ["verification_failed", "The plan didn't match what was asked", false],
   ["expired", "The details aged out — Refresh", false],
-  ["declined", "Declined in the wallet — Try Again", false],
+  ["declined", "Declined in the wallet — Close alone, as a declined swap", false],
   ["submit_failed", "The wallet couldn't send it", false],
   ["reverted", "The network rejected it (with the transaction link)", true],
   ["confirm_timeout", "Sent, not yet confirmed (with the transaction link)", true],
@@ -123,10 +121,8 @@ export const LEFT_OUT_GALLERY_CASES: LeftOutGalleryCase[] = [
     key: "trim_success_close",
     label: "One-token Trim landed — the success screen offers Close Accounts",
     node: (
-      <section className="modal review-modal" style={{ position: "static", maxWidth: "100%" }}>
-        <SwapConfirmSheet phase={"confirmed" as ExecutionPhase} terms={CHUBBY_TERMS} failure={null} signature={SIGNATURE} receivedTokens="0.619566" onCancel={noop} onDone={noop} subpage
-          followUp={{ label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: noop }} />
-      </section>
+      <SwapConfirmSheet phase={"confirmed" as ExecutionPhase} terms={CHUBBY_TERMS} failure={null} signature={SIGNATURE} receivedTokens="0.619566" onCancel={noop} onDone={noop}
+        followUp={{ label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: noop }} />
     ),
   },
   { key: "burn_preparing", label: "Burn — preparing the transaction", node: sheet("burn", "preparing") },

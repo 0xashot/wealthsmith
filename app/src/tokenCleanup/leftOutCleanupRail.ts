@@ -1,9 +1,11 @@
 /**
- * leftOutCleanupRail — the two Smith AI suggestions for tokens WealthSmith does NOT count (decided by Ashot 2026-12-02):
+ * leftOutCleanupRail — the two Smith AI suggestions for tokens WealthSmith does NOT count (decided by Ashot 2026-12-02,
+ * changed 2026-12-03):
  *
- *   Sell  ("sell_left_out")  — the ones a live quote says can be sold for more than selling costs. Its own Trim-style
- *                              card: the same choose-and-sell steps as Trim, then ONE transaction closes every account
- *                              the sales emptied. The existing "Reduce Non-Core Exposure" Trim is untouched.
+ *   Trim                     — the ones a live quote says can be sold for more than selling costs. They JOIN the
+ *                              wallet's Trim ("Reduce Non-Core Exposure") — the same card, modal and flow; with no Trim
+ *                              of its own, the wallet gets one in Trim's own wording ("sell_left_out"). Every Trim ends
+ *                              with ONE transaction that closes the accounts its sales emptied.
  *   Burn  ("burn_left_out")  — the rest: no market, no route, or worth less than selling costs. One card, one
  *                              transaction (burn + close), its own kill switch.
  *
@@ -21,7 +23,7 @@ import { TOKEN_REGISTRY, positionDisplaySymbol, type WalletPosition } from "../w
 import type { BurnReview } from "../suggestions/tokenCleanup/tokenCleanupContracts";
 import {
   BURN_CARD_DESCRIPTION, BURN_CARD_TITLE, BURN_REASON_NO_MARKET, BURN_REASON_NO_ROUTE, SELL_CARD_DESCRIPTION, SELL_CARD_TITLE,
-  SELL_REVIEW_REASON, burnCardImpact, burnReasonWorthLess, sellCardImpact,
+  burnCardImpact, burnReasonWorthLess, sellCardImpact,
 } from "../suggestions/tokenCleanup/tokenCleanupCopy";
 
 export const SELL_LEFT_OUT_SUGGESTION_ID = "sell_left_out_tokens";
@@ -97,18 +99,23 @@ export function buildLeftOutCleanupRail(input: {
       })),
     });
     if (swap.status === "ready") {
-      const title = SELL_CARD_TITLE(sell.length);
-      const description = SELL_CARD_DESCRIPTION(sell.length);
+      // Trim's own card, modal and flow (Ashot, 2026-12-03) — joined into the wallet's Trim when it has one
+      // (withLeftOutCleanup); on its own otherwise.
+      const first = positionDisplaySymbol(sell[0]);
+      const totalText = total == null ? null : total < 0.01 ? "<$0.01" : `$${total.toFixed(2)}`;
+      const title = SELL_CARD_TITLE(sell.length, first);
+      const description = SELL_CARD_DESCRIPTION(sell.length, first, totalText);
       out.cards.push({
         id: SELL_LEFT_OUT_SUGGESTION_ID, title, type: "sell_left_out", category: "portfolio_health", badge: "", is_top_pick: false,
-        status: "active", actionability: "actionable", severity: "info", description, impact_text: sellCardImpact(total),
+        status: "active", actionability: "actionable", severity: "info", description, impact_text: sellCardImpact(sell.length, first, totalText),
         accessibleCtaLabel: `${title}. ${description} Review.`,
         cta: { label: "Review", action: null, executes_transaction: false, requires_wallet_signature: false, completion_on_click: false },
       });
       out.swapActionById[SELL_LEFT_OUT_SUGGESTION_ID] = swap;
       out.reviewDetailsById[SELL_LEFT_OUT_SUGGESTION_ID] = {
-        summary: { title, reason: SELL_REVIEW_REASON(sell.length), categoryLabel: "Portfolio health" },
+        summary: { title, reason: description, categoryLabel: "Portfolio health" },
         metrics: [],
+        // The rows Trim's Involved assets table shows. No portfolio share: these tokens are not in the totals ("—").
         involvedAssets: sell.map((p, i) => ({
           symbol: positionDisplaySymbol(p), role: "long_tail_asset" as const, mint: p.mint as string,
           ...(p.uiAmount != null ? { amount: p.uiAmount } : {}),
@@ -117,7 +124,7 @@ export function buildLeftOutCleanupRail(input: {
           actionability: "transferable" as const,
         })),
         involvedPositions: [], calculations: [], guardrailSummary: { checked: [], notEvaluated: [], notApplicable: [] },
-        limitations: [], safetyNotes: [], focusedLayout: true, hideGuardrails: true, sellLeftOut: true, ...(input.demo ? { demoCard: true } : {}),
+        limitations: [], safetyNotes: [], ...(input.demo ? { demoCard: true } : {}),
       };
     }
   }
@@ -158,20 +165,46 @@ export function burnReviewForToken(p: WalletPosition, disposition: LeftOutDispos
 }
 
 /**
- * Add the Sell and Burn cards to a rail, AFTER the engine's own cards (they never become the Top Pick and never move
- * an engine card). A rail that is still loading is returned as it is.
+ * Add the Trim and Burn cards to a rail, AFTER the engine's own cards (they never become the Top Pick and never move
+ * an engine card). When the rail already has a Trim, the uncounted tokens worth selling JOIN it — its Involved assets
+ * rows and its swaps, the same modal and flow (Ashot, 2026-12-03) — instead of a second Trim card.
  */
 export function withLeftOutCleanup<R extends { cards: SuggestionCardState[]; reviewDetailsById: Record<string, SuggestionReviewDetails>; swapActionById?: Record<string, SwapActionReadiness>; burnReviewById?: Record<string, BurnReview>; available: boolean }>(
   rail: R,
   extra: LeftOutCleanupRail,
 ): R {
   if (extra.cards.length === 0) return rail;
+  const reviewDetailsById = { ...rail.reviewDetailsById };
+  const swapActionById = { ...(rail.swapActionById ?? {}) };
+  let added = extra.cards;
+  const trim = rail.cards.find((c) => c.type === "trim_long_tail");
+  const sellDetails = extra.reviewDetailsById[SELL_LEFT_OUT_SUGGESTION_ID];
+  const sellSwap = extra.swapActionById[SELL_LEFT_OUT_SUGGESTION_ID];
+  const trimDetails = trim ? reviewDetailsById[trim.id] : undefined;
+  if (trim && trimDetails && !trimDetails.hideSwapRoute && sellDetails && sellSwap?.status === "ready") {
+    const existing = swapActionById[trim.id];
+    const base = existing?.status === "ready" ? existing.legs : [];
+    // The Trim's own read time stays its stamp; the joined legs take its id, so they are its legs.
+    const generatedAt = base[0]?.generatedAt ?? sellSwap.legs[0]?.generatedAt ?? "";
+    const joined = sellSwap.legs.map((l, i) => ({
+      ...l, actionId: trim.id, suggestionId: trim.id, legId: `${trim.id}:${l.legId.slice(SELL_LEFT_OUT_SUGGESTION_ID.length + 1)}`,
+      legIndex: base.length + i, generatedAt,
+    }));
+    const total = base.length + joined.length;
+    swapActionById[trim.id] = { status: "ready", legs: [...base, ...joined].map((l) => ({ ...l, totalLegs: total })) };
+    reviewDetailsById[trim.id] = { ...trimDetails, involvedAssets: [...trimDetails.involvedAssets, ...sellDetails.involvedAssets] };
+    added = extra.cards.filter((c) => c.id !== SELL_LEFT_OUT_SUGGESTION_ID);
+  } else {
+    Object.assign(reviewDetailsById, extra.reviewDetailsById);
+    Object.assign(swapActionById, extra.swapActionById);
+  }
+  if (added.length === 0 && rail.cards.length === 0) return rail;
   return {
     ...rail,
-    cards: [...rail.cards, ...extra.cards],
-    reviewDetailsById: { ...rail.reviewDetailsById, ...extra.reviewDetailsById },
-    swapActionById: { ...(rail.swapActionById ?? {}), ...extra.swapActionById },
+    cards: [...rail.cards, ...added],
+    reviewDetailsById,
+    swapActionById,
     burnReviewById: { ...(rail.burnReviewById ?? {}), ...extra.burnReviewById },
-    available: true,
+    available: rail.available || added.length > 0,
   };
 }

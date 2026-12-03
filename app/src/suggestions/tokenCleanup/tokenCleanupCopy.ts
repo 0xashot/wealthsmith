@@ -8,13 +8,15 @@ import type { TokenCleanupKind } from "./tokenCleanupContracts";
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /* ---- the Sell card (a Trim of tokens we don't count) ---------------------- */
-export const SELL_CARD_TITLE = (n: number) => `Trim ${n} ${plural(n, "token", "tokens")} we don't count`;
-export const SELL_CARD_DESCRIPTION = (n: number) =>
-  `WealthSmith doesn't count ${n === 1 ? "this token" : "these tokens"} in your totals, but ${n === 1 ? "it" : "they"} can still be sold. Selling turns ${n === 1 ? "it" : "them"} into USDC, then closes the empty ${plural(n, "account", "accounts")} so the SOL ${n === 1 ? "it holds comes" : "they hold come"} back too.`;
-export const sellCardImpact = (usd: number | null) => (usd == null ? "Swap to USDC" : `Swap ~${usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`} to USDC`);
-export const SELL_REVIEW_REASON = (n: number) => n === 1
-  ? "This token isn't on WealthSmith's approved list, so it's left out of your totals. A live quote says it can be sold for USDC for more than selling costs. You approve the sale in your wallet; afterwards one more approval closes the emptied account and returns its SOL."
-  : "These tokens aren't on WealthSmith's approved list, so they're left out of your totals. A live quote says each can be sold for USDC for more than selling costs. You approve each sale in your wallet; afterwards one more approval closes the emptied accounts and returns their SOL.";
+/** Trim's own titles (trimSuggestion.ts): one token "Reduce X Exposure", several "Reduce Non-Core Exposure". */
+export const SELL_CARD_TITLE = (n: number, symbol: string) => (n === 1 ? `Reduce ${symbol} Exposure` : "Reduce Non-Core Exposure");
+/** Trim's sentence shape, said honestly: these tokens are not in the totals, so there is no portfolio share to quote. */
+export const SELL_CARD_DESCRIPTION = (n: number, symbol: string, usdText: string | null) => n === 1
+  ? `${symbol} isn\u2019t counted in your portfolio.${usdText ? ` Swap ${usdText} to USDC to clear it from your wallet.` : " Swap it to USDC to clear it from your wallet."}`
+  : `${n} tokens aren\u2019t counted in your portfolio.${usdText ? ` Swap ${usdText} to USDC to clear them from your wallet.` : " Swap them to USDC to clear them from your wallet."}`;
+/** Trim's card line: "Swap $0.62 of Chubby to USDC" / "Swap $14.82 of assets to USDC". */
+export const sellCardImpact = (n: number, symbol: string, usdText: string | null) =>
+  `Swap ${usdText ? `${usdText} of ` : ""}${n === 1 ? symbol : "assets"} to USDC`;
 
 /* ---- the Burn card ------------------------------------------------------- */
 export const BURN_CARD_TITLE = (n: number) => `Burn ${n} ${plural(n, "token", "tokens")} we can't sell`;
@@ -26,12 +28,18 @@ export const BURN_ACTION_LABEL = "Burn";
 export const SELL_ACTION_LABEL = "Trim";
 
 /* ---- the Burn review ----------------------------------------------------- */
-export const BURN_REVIEW_TITLE = (n: number) => `Burn ${n} ${plural(n, "token", "tokens")}`;
-export const BURN_REVIEW_INTRO = (n: number) => n === 1
-  ? "WealthSmith doesn't count this token, and it can't be sold for more than selling would cost. Burning removes it from your wallet for good and closes its account, so the SOL the account holds comes back to you."
-  : "WealthSmith doesn't count these tokens, and none of them can be sold for more than selling would cost. Burning removes them from your wallet for good and closes their accounts, so the SOL each account holds comes back to you.";
+export const BURN_REVIEW_TITLE = "Burn Tokens";
+/** Under the title, with the SOL that comes back: "… approximately 0.00612 SOL (~$0.92)." `usdText` is already "~$0.92" or "<$0.01". */
+export const burnReviewIntro = (n: number, solText: string, usdText: string | null) =>
+  `Permanently remove ${n === 1 ? "this token and close its token account" : "these tokens and close their token accounts"} to reclaim approximately ${solText} SOL${usdText ? ` (${usdText})` : ""}.`;
+export const BURN_REVIEW_ASSETS_TITLE = "Involved assets";
+export const BURN_REVIEW_REASON_HEADER = "Reason";
+export const BURN_REVIEW_ESTIMATE_LABEL = "Estimated SOL returned";
+/** The selector, laid out like Trim's (Ashot, 2026-12-03). */
+export const BURN_SELECT_TITLE = "Select Tokens to Burn";
+export const BURN_SELECT_INTRO = "Select the tokens to permanently remove from your wallet. Closing their token accounts returns SOL to you.";
+export const burnSelectCta = (n: number) => `Burn ${n} ${plural(n, "Token", "Tokens")}`;
 export const BURN_REVIEW_TOKENS_LABEL = "Tokens";
-export const BURN_REVIEW_BACK_LABEL = "Back to your wallet";
 export const BURN_REASON_NO_MARKET = "No market";
 export const BURN_REASON_NO_ROUTE = "Can't be sold";
 export const burnReasonWorthLess = (usdText: string) => `Worth ${usdText}`;
@@ -39,18 +47,15 @@ export const BURN_MORE_LATER = (n: number) => `${n} more ${plural(n, "token", "t
 
 /* ---- the confirm step ---------------------------------------------------- */
 export const cleanupSubpageTitle = (kind: TokenCleanupKind, n: number) =>
-  kind === "burn" ? `Burn ${n} ${plural(n, "Token", "Tokens")}` : `Close ${n} ${plural(n, "Account", "Accounts")}`;
-export const CLEANUP_TOKENS_LABEL = (kind: TokenCleanupKind) => (kind === "burn" ? "Tokens burned" : "Accounts closed");
-export const CLEANUP_BACK_LABEL = "Back to your wallet";
+  kind === "burn" ? "Review Burn" : `Close ${n} ${plural(n, "Account", "Accounts")}`;
+export const CLEANUP_TOKENS_LABEL = (kind: TokenCleanupKind) => (kind === "burn" ? "You burn" : "Accounts closed");
+export const CLEANUP_BACK_LABEL = "You receive";
 export const CLEANUP_BACK_INFO_LABEL = "What comes back";
 export const CLEANUP_BACK_INFO =
   "Every token account holds a small amount of SOL to exist on Solana. Closing the account returns it to you.";
-export const cleanupCompleteLabel = (kind: TokenCleanupKind) => (kind === "burn" ? "Burned" : "Closed");
+export const CLEANUP_COMPLETE_RECEIVED_LABEL = "You received";
+export const cleanupCompleteWhat = (kind: TokenCleanupKind, symbols: string) => `${kind === "burn" ? "Burned" : "Closed"}: ${symbols}`;
 export const cleanupCompleteTitle = (kind: TokenCleanupKind) => (kind === "burn" ? "Burn Complete" : "Accounts Closed");
-export const cleanupCompleteNote = (kind: TokenCleanupKind, n: number, solText: string) =>
-  kind === "burn"
-    ? `${n} ${plural(n, "token", "tokens")} burned and ${plural(n, "its account", "their accounts")} closed. ~${solText} SOL is back in your wallet.`
-    : `${n} empty ${plural(n, "account", "accounts")} closed. ~${solText} SOL is back in your wallet.`;
 
 /* ---- closing the accounts a sale emptied (end of the sell run) ------------ */
 export const closeAfterSellTitle = (n: number) => `Close ${n} empty ${plural(n, "account", "accounts")}`;
@@ -59,23 +64,30 @@ export const closeAfterSellIntro = (n: number) =>
 export const CLOSE_ACTION_LABEL = "Close Accounts";
 
 /* ---- failures ------------------------------------------------------------ */
-export function cleanupFailureCopy(kind: TokenCleanupKind, failure: TokenCleanupFailureKey): { title: string; desc: string } {
-  const what = kind === "burn" ? "burn" : "close";
+export function cleanupFailureCopy(kind: TokenCleanupKind, failure: TokenCleanupFailureKey): { title: string; desc: string; note?: string } {
+  // The same titles and sentences as Swap's and staking's, said of a burn (or of closing the emptied accounts).
+  const burn = kind === "burn";
+  const unmoved = burn ? "your tokens haven\u2019t moved" : "your accounts haven\u2019t changed";
+  const Unmoved = burn ? "Your tokens haven\u2019t moved" : "Your accounts haven\u2019t changed";
   switch (failure) {
-    case "disabled": return { title: "Not Available Yet", desc: `In-app ${what} isn't switched on yet. Nothing was sent.` };
-    case "protected_token": return { title: "Can't Burn This Token", desc: "This token is on WealthSmith's approved list, so it's never burned. Nothing was sent." };
-    case "not_fungible": return { title: "Can't Burn This Item", desc: "This looks like an NFT or another whole-unit item, which may be worth something no market shows. Nothing was sent." };
-    case "frozen": return { title: "Token Frozen", desc: "Its issuer has frozen this token in your wallet, so it can't be burned or closed. Nothing was sent." };
-    case "not_empty": return { title: "Account Not Empty", desc: "This account still holds tokens, so it can't simply be closed. Nothing was sent." };
-    case "not_found": return { title: "Token Not Found", desc: "Your wallet no longer holds this token. Nothing was sent." };
-    case "verification_failed": return { title: "Couldn't Verify", desc: "The transaction didn't match what was asked for, so it wasn't offered. Nothing was sent." };
-    case "expired": return { title: "Details Expired", desc: "These details are no longer current. Refresh to get new ones." };
-    case "declined": return { title: "Declined in Wallet", desc: "You declined the request in your wallet. Nothing was sent." };
-    case "submit_failed": return { title: "Not Sent", desc: "Your wallet couldn't send the transaction. Nothing was sent." };
-    case "reverted": return { title: "Didn't Go Through", desc: "The network rejected the transaction. Your tokens are unchanged; only the network fee was charged." };
-    case "confirm_timeout": return { title: "Still Pending", desc: "The transaction was sent but isn't confirmed yet. It may still complete — check it on Solscan before trying again." };
-    case "not_landed": return { title: "Didn't Land", desc: "The transaction expired before the network took it. Nothing moved; you can try again." };
+    case "disabled": return { title: burn ? "Burning Isn\u2019t Available Yet" : "Closing Isn\u2019t Available Yet", desc: `In-app ${burn ? "burning" : "closing"} isn\u2019t switched on yet. No transaction was submitted, and ${unmoved}.` };
+    case "protected_token": return { title: "Can\u2019t Burn This Token", desc: `This token is on WealthSmith\u2019s approved list, so it\u2019s never burned. No transaction was submitted, and ${unmoved}.` };
+    case "not_fungible": return { title: "Can\u2019t Burn This Item", desc: `This looks like an NFT or another whole-unit item, which may be worth something no market shows. No transaction was submitted, and ${unmoved}.` };
+    case "frozen": return { title: "Token Is Frozen", desc: `Its issuer has frozen this token in your wallet, so it can\u2019t be ${burn ? "burned" : "closed"}. No transaction was submitted, and ${unmoved}.` };
+    case "not_empty": return { title: "Account Isn\u2019t Empty", desc: `This account still holds tokens, so it can\u2019t be closed. No transaction was submitted, and ${unmoved}.` };
+    case "not_found": return { title: "Couldn\u2019t Find This Token", desc: `We couldn\u2019t find this token in your wallet. It may have changed since this page loaded. ${Unmoved}.` };
+    case "verification_failed": return { title: burn ? "We Couldn\u2019t Verify This Burn" : "We Couldn\u2019t Verify This Close", desc: `The transaction details didn\u2019t match the ${burn ? "tokens you chose" : "accounts to close"}, so we stopped before requesting your approval. No transaction was submitted.` };
+    case "expired": return { title: burn ? "Your Burn Details Expired" : "Your Close Details Expired", desc: "No transaction was submitted. Refresh to review the latest details and fee." };
+    case "declined": return { title: burn ? "Burn Canceled" : "Close Canceled", desc: `The approval request was declined in your wallet. No transaction was submitted, and ${unmoved}.` };
+    case "submit_failed": return { title: burn ? "Your Burn Wasn\u2019t Sent" : "Your Close Wasn\u2019t Sent", desc: `No transaction was submitted. ${Unmoved}. Please try again.` };
+    case "reverted": return {
+      title: burn ? "Your Burn Failed" : "Your Close Failed",
+      desc: `${burn ? "Your tokens weren\u2019t burned" : "Your accounts weren\u2019t closed"}. A network fee was charged.`,
+      note: "You can try again. Another attempt may incur a network fee.",
+    };
+    case "confirm_timeout": return { title: "Awaiting Confirmation", desc: `Confirmation is taking longer than expected. Your ${burn ? "burn" : "close"} may still complete. Check its status before trying again.` };
+    case "not_landed": return { title: burn ? "Your Burn Expired" : "Your Close Expired", desc: `${Unmoved}. The transaction wasn\u2019t approved in time, so it expired before it reached the network. Try again, and approve it in your wallet right away.` };
     case "unavailable":
-    default: return { title: "Not Available Right Now", desc: `The ${what} couldn't be prepared right now. Nothing was sent; try again in a moment.` };
+    default: return { title: burn ? "Couldn\u2019t Prepare Your Burn" : "Couldn\u2019t Prepare Your Close", desc: `We couldn\u2019t prepare the ${burn ? "burn" : "close"} right now. No transaction was submitted, and ${unmoved}.` };
   }
 }

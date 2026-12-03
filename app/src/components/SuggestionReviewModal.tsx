@@ -128,6 +128,8 @@ interface Props {
 
 /** Whole-dollar USD, e.g. "$8,176". No fake precision. */
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+/** An Involved assets value: whole dollars, but cents under $1 — a $0.62 token must not read "$1" (2026-12-03). */
+const assetUsd = (n: number) => (n > 0 && n < 1 ? (n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`) : usd(n));
 /** At most one decimal, trailing ".0" trimmed. */
 const num1 = (n: number) => {
   const r = Math.round(n * 10) / 10;
@@ -273,10 +275,11 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onSwapProgress={onSwapProgress}
       onStepChange={setSwapStep}
       continueLabel={swapLeg.suggestionCategory === "trim" ? TRIM_ACTION_LABEL : undefined}
-      followUp={details?.sellLeftOut === true ? { label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: () => setCloseStep(true) } : undefined}
+      // Every Trim sells a token's whole balance, so the sale leaves an empty account: one more approval closes it.
+      followUp={swapLeg.suggestionCategory === "trim" ? { label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: () => setCloseStep(true) } : undefined}
     />
   ) : null;
-  // The Sell card's last step (one token): close the account the sale emptied, for its SOL.
+  // A one-token Trim's last step: close the account the sale emptied, for its SOL.
   const closeSection = closeStep && swapLeg ? (
     <TokenCleanupFlowSection
       kind="close"
@@ -305,7 +308,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onStepChange={setSwapStep}
       // The gallery's fixed presets have nothing to run against; its selector is for looking at.
       canRun={swapQuotePresetAssessments == null}
-      closeEmptiedAfter={details.sellLeftOut === true}
+      closeEmptiedAfter
     />
   ) : null;
 
@@ -675,7 +678,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                             <span className="portfolio-table__value">{typeof a.amount === "number" ? amountFmt(a.amount) : "—"}</span>
                           </td>
                           <td className="portfolio-table__cell portfolio-table__cell--right">
-                            <span className="portfolio-table__value">{typeof a.valueUsd === "number" ? usd(a.valueUsd) : "—"}</span>
+                            <span className="portfolio-table__value">{typeof a.valueUsd === "number" ? assetUsd(a.valueUsd) : "—"}</span>
                           </td>
                           {showInvolvedAssetShare && (
                             <td className="portfolio-table__cell portfolio-table__cell--right">

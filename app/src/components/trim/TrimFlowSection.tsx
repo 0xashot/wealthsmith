@@ -108,8 +108,8 @@ export interface TrimFlowSectionProps {
    */
   preset?: TrimFlowPreset;
   /**
-   * The Sell card for tokens we do not count (Ashot, 2026-12-02): when some sales landed, the summary offers ONE
-   * more transaction that closes every account those sales emptied, returning the SOL each held.
+   * When some sales landed, the summary offers ONE more transaction that closes every account those sales emptied,
+   * returning the SOL each held. Every Trim sells whole balances, so the review sets it for every Trim (2026-12-03).
    */
   closeEmptiedAfter?: boolean;
 }

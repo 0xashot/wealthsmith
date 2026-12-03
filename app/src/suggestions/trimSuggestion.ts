@@ -116,7 +116,7 @@ export function buildTrimCardFromAssessment(assessment: TrimAssessment, generate
       ? `Swap $${trimAmountUsd} of ${assessment.candidateHoldings[0].symbol} to USDC`
       : `Swap $${trimAmountUsd} of assets to USDC`;
   // Card + modal heading names the single asset's exposure; the multi-asset form is generic non-core exposure.
-  const trimTitle = isSingle ? `Reduce ${assessment.candidateHoldings[0].symbol} exposure` : "Reduce Non-Core Exposure";
+  const trimTitle = isSingle ? `Reduce ${assessment.candidateHoldings[0].symbol} Exposure` : "Reduce Non-Core Exposure";
 
   // 24J — plain-language card/modal body. Single non-core asset names it + its portfolio share; a pure small-position
   // cleanup (below the aggregate-share threshold) is framed as simplification; otherwise the aggregate-share form.

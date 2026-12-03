@@ -19,10 +19,12 @@ import type { SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient"
 import { demoAssessment } from "../suggestions/swapQuote/demoSwapQuote";
 import type { RailSuggestions } from "../suggestions/useRailSuggestions";
 import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCheckPositions";
-import { TOKEN_2022_PROGRAM_ID } from "../wallet/walletPosition";
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "../wallet/walletPosition";
 import type { WalletPosition } from "../wallet/walletPosition";
 import { demoWalletPositions } from "../state/demoWalletPositions";
-import { BURN_LEFT_OUT_SUGGESTION_ID, SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, solPriceFromPositions, type LeftOutDisposition } from "../tokenCleanup/leftOutCleanupRail";
+import { BURN_LEFT_OUT_SUGGESTION_ID, SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, solPriceFromPositions, withLeftOutCleanup, type LeftOutDisposition } from "../tokenCleanup/leftOutCleanupRail";
+import { buildTrimWalkthroughRail, MOBY_MINT, WIF_MINT } from "./endToEndTestingFixtures";
+import { trimSimQuoteFetcher } from "./swapLiveSimulation";
 import { DEMO_LEFT_OUT_DISPOSITIONS } from "../tokenCleanup/leftOutDispositions";
 import { WALKTHROUGH_STAKE_WALLET } from "./stakeWalkthroughTransactions";
 
@@ -44,8 +46,9 @@ const ALL_TOKENS = [CAT, AURA, CHUBBY, UNKNOWN, WALKTHROUGH_MOOD];
 const accountAddress = new Map<string, string>();
 function pretendAccount(mint: string, emptied: boolean): TokenCleanupChainAccount | null {
   const p = ALL_TOKENS.find((t) => t.mint === mint);
-  if (!p) return null;
   if (!accountAddress.has(mint)) accountAddress.set(mint, Keypair.generate().publicKey.toBase58());
+  // Any other token is one a Trim just sold (BONK, WIF…): its account is there, and empty.
+  if (!p) return emptied ? { address: accountAddress.get(mint) as string, programId: TOKEN_PROGRAM_ID, amountRaw: "0", decimals: 6, lamports: RENT, frozen: false } : null;
   return { address: accountAddress.get(mint) as string, programId: TOKEN_2022_PROGRAM_ID, amountRaw: emptied ? "0" : (p.amount as string), decimals: 6, lamports: RENT, frozen: false };
 }
 
@@ -78,8 +81,8 @@ export interface CleanupWalkthroughState {
   note: string;
   /** Where it starts: a Smith AI card's review opened by itself, or the Liquid Assets table and its drawers. */
   view: "card" | "table";
-  /** Which card opens: the Burn card, a one-token Trim, or a two-token Trim. */
-  card?: "burn" | "trim1" | "trim2";
+  /** Which card opens: the Burn card, a one-token Trim, a two-token Trim, or the wallet's own Trim with one joined. */
+  card?: "burn" | "trim1" | "trim2" | "merged";
   /** The burn / close step's pretend edges. Default: the server answers, the wallet approves, the chain confirms. */
   live?: {
     plan?: "ok" | "disabled" | "frozen" | "unavailable_once";
@@ -91,7 +94,7 @@ export interface CleanupWalkthroughState {
 
 export const CLEANUP_STATES: CleanupWalkthroughState[] = [
   { key: "burn", group: "Burn", label: "Burn lands", view: "card", card: "burn", note: "The Burn card's review opens by itself: $CAT, $AURA and the unknown token, each with why. Burn → the plan is prepared and checked → Approve → the pretend wallet signs → confirmed: burned, ~0.0061 SOL back." },
-  { key: "burn-declined", group: "Burn", label: "Declined in wallet", view: "card", card: "burn", live: { wallet: "decline" }, note: "Burn → Approve → the wallet declines. Nothing was sent; Try Again prepares it again." },
+  { key: "burn-declined", group: "Burn", label: "Declined in wallet", view: "card", card: "burn", live: { wallet: "decline" }, note: "Burn → Approve → the wallet declines: Burn Canceled, with Close alone — as a declined swap. The back arrow returns to the token selector." },
   { key: "burn-unavailable", group: "Burn", label: "Couldn't prepare, then works", view: "card", card: "burn", live: { plan: "unavailable_once" }, note: "The server can't prepare it the first time. Try Again asks again and it goes through." },
   { key: "burn-off", group: "Burn", label: "Switched off", view: "card", card: "burn", live: { plan: "disabled" }, note: "BURN_EXECUTION_ENABLED is not \"true\" on the server — what production shows until Vahan switches it on. No Try Again." },
   { key: "burn-frozen", group: "Burn", label: "Frozen token", view: "card", card: "burn", live: { plan: "frozen" }, note: "The issuer froze one of the tokens, so it can't be burned. Nothing was sent; no Try Again." },
@@ -101,21 +104,32 @@ export const CLEANUP_STATES: CleanupWalkthroughState[] = [
 
   { key: "trim1", group: "Trim", label: "One token, then Close Accounts", view: "card", card: "trim1", note: "One uncounted token (Chubby). No selector: Trim goes straight to its terms → Approve → the sale lands → the success screen offers Close Accounts → Approve → the emptied account is closed and its SOL comes back." },
   { key: "trim2", group: "Trim", label: "Two tokens, then Close Accounts", view: "card", card: "trim2", note: "Chubby and MOOD. Trim → the selector → Trim 2 Tokens runs them one at a time → the summary offers Close Accounts → one approval closes both emptied accounts." },
-  { key: "trim1-close-declined", group: "Trim", label: "Close declined", view: "card", card: "trim1", live: { wallet: "decline" }, note: "The sale lands; then Close Accounts is declined in the wallet. The account stays open; Try Again asks once more." },
+  { key: "trim-merged", group: "Trim", label: "Joined into an existing Trim", view: "card", card: "merged", note: "The wallet already has a Trim (BONK, WIF, MOBY). Chubby, which WealthSmith doesn't count, joins it as one more row — Portfolio share \u201c\u2014\u201d — and one more token in the selector. The same modal and flow; after the sales, Close Accounts closes every emptied account." },
+  { key: "trim1-close-declined", group: "Trim", label: "Close declined", view: "card", card: "trim1", live: { wallet: "decline" }, note: "The sale lands; then Close Accounts is declined in the wallet: Close Canceled, with Close alone. The account stays open." },
   { key: "trim1-close-off", group: "Trim", label: "Close switched off", view: "card", card: "trim1", live: { plan: "disabled" }, note: "The sale lands, but closing is switched off on the server (BURN_EXECUTION_ENABLED off): the close step says it isn't available yet." },
 
   { key: "drawer", group: "From a token's drawer", label: "Liquid Assets", view: "table", note: "The Liquid Assets table with the uncounted tokens on page 2. Open $CAT: Burn (bottom-right) runs the burn for that token alone. Open Chubby: Trim runs its sale, then Close Accounts. Everything on the pretend wallet and server." },
 ];
 
-/** Offline quotes for any uncounted token sold for USDC, from the action's own dollar amount (as Demo Mode's are). */
-export const cleanupWalkthroughQuoteFetcher: SwapQuoteFetcher = async (action) => {
+/** Offline quotes: an uncounted token from the action's own dollar amount (as Demo Mode's are); the walkthrough Trim's
+ *  own tokens from its pretend quotes (WIF one route only, MOBY refused for price impact). */
+const trimTokensFetcher = trimSimQuoteFetcher({ singleRoute: [WIF_MINT], blocked: [MOBY_MINT] });
+export const cleanupWalkthroughQuoteFetcher: SwapQuoteFetcher = async (action, opts) => {
+  if (!ALL_TOKENS.some((t) => t.mint === action.inputAsset.mint)) return trimTokensFetcher(action, opts);
   const a = demoAssessment(action, Date.now());
   return a ? { ok: true, assessment: a } : { ok: false, error: "unavailable" };
 };
 
 /** The rail the card states open: built by the real card builder, on the LIVE branch (no Demo Mode flag). */
 export function buildCleanupWalkthroughRail(card: NonNullable<CleanupWalkthroughState["card"]>): { rail: RailSuggestions; openId: string } {
-  const sets: Record<typeof card, { leftOut: WalletPosition[]; dispositions: ReadonlyMap<string, LeftOutDisposition> }> = {
+  if (card === "merged") {
+    // The walkthrough's own Trim, built by the real pipeline, with Chubby joined by the real merge.
+    const base = buildTrimWalkthroughRail("three");
+    const extra = buildLeftOutCleanupRail({ leftOut: [CHUBBY], dispositions: DEMO_LEFT_OUT_DISPOSITIONS, solPriceUsd: solPriceFromPositions(demoWalletPositions), generatedAt: new Date().toISOString() });
+    const rail = withLeftOutCleanup(base, extra);
+    return { rail: { ...rail, swapQuoteFetcher: cleanupWalkthroughQuoteFetcher }, openId: rail.cards.find((c) => c.type === "trim_long_tail")?.id ?? "" };
+  }
+  const sets: Record<Exclude<typeof card, "merged">, { leftOut: WalletPosition[]; dispositions: ReadonlyMap<string, LeftOutDisposition> }> = {
     burn: { leftOut: [CAT, AURA, UNKNOWN], dispositions: DEMO_LEFT_OUT_DISPOSITIONS },
     trim1: { leftOut: [CHUBBY], dispositions: DEMO_LEFT_OUT_DISPOSITIONS },
     trim2: { leftOut: [CHUBBY, WALKTHROUGH_MOOD], dispositions: new Map([...DEMO_LEFT_OUT_DISPOSITIONS, [WALKTHROUGH_MOOD.mint as string, { kind: "sell", expectedUsd: 14.2 }]]) },

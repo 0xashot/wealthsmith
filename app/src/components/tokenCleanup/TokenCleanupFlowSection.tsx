@@ -10,7 +10,9 @@
  * DEMO MODE never calls the server: it shows the figures a burn of these tokens would state (each account's typical
  * rent, a typical fee), and Approve is visibly unavailable — as in every other confirm step.
  */
-import { useContext, useEffect, useReducer, useRef } from "react";
+import { useContext, useEffect, useReducer, useRef, useState } from "react";
+import fallbackTokenUrl from "../../../../assets/icons/fallback/fallback-token.svg";
+import { resolveTokenIcon } from "../../state/iconRegistry";
 import { TokenCleanupSeamContext } from "./tokenCleanupSeam";
 import InfoPopover from "../InfoPopover";
 import ButtonIcon from "../ButtonIcon";
@@ -24,7 +26,7 @@ import { fetchTokenCleanupPlan, resolveTokenCleanupPlan, sameCleanupTerms, type 
 import type { TokenCleanupKind, TokenCleanupPlan } from "../../suggestions/tokenCleanup/tokenCleanupContracts";
 import { TOKEN_CLEANUP_FLOW_INITIAL, cleanupOffersRetry, cleanupReachedChain, reduceTokenCleanupFlow, type TokenCleanupPhase } from "../../suggestions/tokenCleanup/tokenCleanupFlow";
 import {
-  CLEANUP_BACK_INFO, CLEANUP_BACK_INFO_LABEL, CLEANUP_BACK_LABEL, CLEANUP_TOKENS_LABEL, cleanupCompleteLabel, cleanupCompleteNote,
+  CLEANUP_BACK_INFO, CLEANUP_BACK_INFO_LABEL, CLEANUP_BACK_LABEL, CLEANUP_TOKENS_LABEL, CLEANUP_COMPLETE_RECEIVED_LABEL, cleanupCompleteWhat,
   cleanupCompleteTitle, cleanupFailureCopy, cleanupSubpageTitle,
 } from "../../suggestions/tokenCleanup/tokenCleanupCopy";
 import {
@@ -37,7 +39,25 @@ import xCircleUrl from "../../../../assets/icons/ui/x-circle-solid.svg";
 import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
 
 /** A token this step acts on. Amount and decimals are shown in Demo Mode only; live, the plan's own figures are. */
-export interface CleanupToken { mint: string; symbol: string; amountRaw?: string; decimals?: number }
+export interface CleanupToken { mint: string; symbol: string; amountRaw?: string; decimals?: number; iconUrl?: string | null }
+
+/** "2400000000000" at 6 decimals → "2,400,000": the token's own amount, no symbol. */
+export function cleanupTokenAmountText(raw: string, decimals: number): string {
+  if (!/^[0-9]+$/.test(raw)) return "—";
+  const v = BigInt(raw);
+  const scale = 10n ** BigInt(decimals);
+  const whole = (v / scale).toLocaleString("en-US");
+  const fraction = (v % scale).toString().padStart(decimals, "0").slice(0, 4).replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/** How many tickers "You burn" names before the rest become a grey "+N" chip. */
+const NAMED_TOKENS = 3;
+
+function CleanupTokenIcon({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  return <img className="trim-row__icon" src={url && !failed ? url : fallbackTokenUrl} referrerPolicy="no-referrer" onError={() => setFailed(true)} alt="" width={24} height={24} />;
+}
 
 export type CleanupProgress = "sent" | "landed";
 export interface CleanupStepHeader { title: string; back: "available" | "disabled" | "hidden" }
@@ -204,8 +224,13 @@ export function TokenCleanupConfirmSheet(props: {
   onRetry: () => void;
   onDone: () => void;
   demo: boolean;
+  /**
+   * Inside the review the step's title is in the modal's header. A review surface showing the sheet on its own sets
+   * this false, and the sheet then carries its title itself — as SwapConfirmSheet does.
+   */
+  subpage?: boolean;
 }) {
-  const { kind, phase, tokens, plan, failure, signature, onApprove, onCancel, onRetry, onDone, demo } = props;
+  const { kind, phase, tokens, plan, failure, signature, onApprove, onCancel, onRetry, onDone, demo, subpage = true } = props;
   const t = plan?.terms ?? null;
   const count = t ? new Set(t.accounts.map((a) => a.mint)).size : tokens.length;
   const label = cleanupSubpageTitle(kind, count);
@@ -213,15 +238,21 @@ export function TokenCleanupConfirmSheet(props: {
   const usdUnder = (lamports: string | undefined): string | null => (t && lamports != null ? formatFeeUsd(lamportsToUsd(lamports, t.solPriceUsd)) : null);
   const reclaim = t ? formatSolFromLamports(t.reclaimLamports) : null;
 
+  const ownTitle = (title: string) => (subpage ? null : <h3 className="review-modal__section-title">{title}</h3>);
   if (phase === "confirmed") {
     return (
       <section className="review-modal__section swap-confirm swap-confirm--settled" aria-label={label}>
+        {ownTitle(cleanupCompleteTitle(kind))}
         <span className="swap-confirm__alert swap-confirm__alert--success" aria-hidden="true">
           <ButtonIcon src={checkBadgeUrl} size={40} />
         </span>
         <div className="swap-confirm__settled-block">
-          <p className="swap-confirm__settled-label">{cleanupCompleteLabel(kind)}</p>
-          <p className="swap-confirm__settled-swapped">{cleanupCompleteNote(kind, count, reclaim ?? "0")}</p>
+          <p className="swap-confirm__settled-label">{CLEANUP_COMPLETE_RECEIVED_LABEL}</p>
+          <p className="swap-confirm__settled-amount">
+            <img className="swap-confirm__settled-icon" src={resolveTokenIcon("sol.svg").url} alt="" width={24} height={24} />
+            <span>~{reclaim ?? "0"} SOL</span>
+          </p>
+          <p className="swap-confirm__settled-swapped">{cleanupCompleteWhat(kind, tokens.map((x) => x.symbol).join(", "))}</p>
         </div>
         <ModalActionsFooter
           secondary={explorer
@@ -239,10 +270,12 @@ export function TokenCleanupConfirmSheet(props: {
     const tone = mark === clockUrl ? "clock" : mark === xCircleUrl ? "cross" : "warning";
     return (
       <section className="review-modal__section swap-confirm" aria-label={label}>
+        {ownTitle(copy.title)}
         <span className={`swap-confirm__alert swap-confirm__alert--${tone}`} aria-hidden="true">
           <ButtonIcon src={mark} size={40} />
         </span>
         <p className="modal__intro">{copy.desc}</p>
+        {copy.note && <p className="modal__intro">{copy.note}</p>}
         {explorer && failure !== "not_landed" && (
           <p className="swap-confirm__transaction"><a href={explorer} target="_blank" rel="noopener noreferrer">{LEND_VIEW_TRANSACTION}</a></p>
         )}
@@ -264,12 +297,32 @@ export function TokenCleanupConfirmSheet(props: {
   const fee = t ? formatSolFromLamports(t.networkFeeLamports) : null;
   const reclaimUsd = usdUnder(t?.reclaimLamports);
   const feeUsd = usdUnder(t?.networkFeeLamports);
+  const named = tokens.slice(0, NAMED_TOKENS).map((x) => x.symbol).join(", ");
+  const more = tokens.length - NAMED_TOKENS;
   return (
     <section className="review-modal__section swap-confirm" aria-label={label}>
+      {ownTitle(label)}
+      {/* The tokens, as Review Swap lists a Trim's — without a status per token: one transaction does them all. */}
+      <ul className="trim-list trim-list--status">
+        {tokens.map((x) => (
+          <li key={x.mint} className="trim-row trim-row--status">
+            <CleanupTokenIcon url={x.iconUrl} />
+            <span className="trim-row__main">
+              <span className="trim-row__symbol">{x.symbol}</span>
+            </span>
+            {kind === "burn" && x.amountRaw != null && x.decimals != null && (
+              <span className="trim-row__meta">{cleanupTokenAmountText(x.amountRaw, x.decimals)}</span>
+            )}
+          </li>
+        ))}
+      </ul>
       <dl className="review-modal__metrics swap-confirm__terms">
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{CLEANUP_TOKENS_LABEL(kind)}</dt>
-          <dd className="review-modal__metric-value">{tokens.map((x) => x.symbol).join(", ")}</dd>
+          <dd className="review-modal__metric-value">
+            {named}
+            {more > 0 && <>{" "}<span className="badge badge--neutral">+{more}</span></>}
+          </dd>
         </div>
         {reclaim && (
           <div className="review-modal__metric">

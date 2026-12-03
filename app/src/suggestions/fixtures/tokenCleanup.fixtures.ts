@@ -13,7 +13,8 @@ import { reduceTokenCleanupFlow, TOKEN_CLEANUP_FLOW_INITIAL } from "../tokenClea
 import { verifyTokenCleanupTransaction } from "../tokenCleanup/tokenCleanupVerification";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "../../wallet/walletPosition";
 import type { FixtureCheck } from "./fixtureCheck";
-import { BURN_LEFT_OUT_SUGGESTION_ID, SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, burnCardId, isCleanupCandidate } from "../../tokenCleanup/leftOutCleanupRail";
+import { BURN_LEFT_OUT_SUGGESTION_ID, SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, burnCardId, isCleanupCandidate, withLeftOutCleanup } from "../../tokenCleanup/leftOutCleanupRail";
+import { buildTrimWalkthroughRail } from "../../pages/endToEndTestingFixtures";
 import { DEMO_LEFT_OUT_DISPOSITIONS, dispositionFromQuote, leftOutSaleLeg } from "../../tokenCleanup/leftOutDispositions";
 import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../tokenCheck/demoTokenCheckPositions";
 import { demoAssessment } from "../swapQuote/demoSwapQuote";
@@ -194,9 +195,9 @@ export async function runTokenCleanupFixtureChecks(): Promise<FixtureCheck[]> {
       { ...base, id: "usdc", mint: USDC } as WalletPosition,
       { ...base, id: "wsol", mint: "So11111111111111111111111111111111111111112" } as WalletPosition,
     ];
-    add("BRN-9: Demo Mode shows a Sell card for Chubby (its whole balance to USDC, Trim steps) and a Burn card for $CAT, $AURA and the unknown token; NFTs, empty tokens, USDC and wrapped SOL are never candidates",
+    add("BRN-9: Demo Mode shows a Trim card for Chubby (in Trim's own wording) (its whole balance to USDC, Trim steps) and a Burn card for $CAT, $AURA and the unknown token; NFTs, empty tokens, USDC and wrapped SOL are never candidates",
       sell != null && burn != null && leg.length === 1 && leg[0].inputAsset.symbol === "Chubby" && leg[0].inputAmountRaw === "310000000000" &&
-        leg[0].outputAsset.symbol === "USDC" && leg[0].suggestionCategory === "trim" && rail.reviewDetailsById[SELL_LEFT_OUT_SUGGESTION_ID]?.sellLeftOut === true &&
+        leg[0].outputAsset.symbol === "USDC" && leg[0].suggestionCategory === "trim" && sell.title === "Reduce Chubby Exposure" && sell.impact_text === "Swap $0.62 of Chubby to USDC" &&
         burnTokens === "CAT,AURA,WSde\u20261111" && never.every((p) => !isCleanupCandidate(p)) && rail.cards.every((c) => !c.is_top_pick),
       `sell ${sell?.impact_text ?? "none"} · burn ${burnTokens}`);
   }
@@ -227,6 +228,26 @@ export async function runTokenCleanupFixtureChecks(): Promise<FixtureCheck[]> {
       burnCardId([cat, aura]) === burnCardId([cat, aura]) && burnCardId([cat]) !== burnCardId([cat, aura]) &&
         burnCardId([{ ...cat, amount: "1" } as WalletPosition]) !== burnCardId([cat]) && burnCardId([cat]).startsWith(`${BURN_LEFT_OUT_SUGGESTION_ID}:`),
       burnCardId([cat]));
+  }
+
+  // BRN-12 — a wallet that already has a Trim: the uncounted token joins it (rows + swaps), no second Trim card.
+  {
+    const base = buildTrimWalkthroughRail("three");
+    const trim = base.cards.find((c) => c.type === "trim_long_tail");
+    const chubby = DEMO_TOKEN_CHECK_LEFT_OUT.find((p) => p.mint === "8GgEJE1ujS52C6TeStRSauqLYa5HFxFUUx2s7Lzkpump") as WalletPosition;
+    const extra = buildLeftOutCleanupRail({ leftOut: [chubby], dispositions: DEMO_LEFT_OUT_DISPOSITIONS, solPriceUsd: 150, generatedAt: "2026-12-02T12:00:00.000Z" });
+    const merged = withLeftOutCleanup(base, extra);
+    const before = trim ? base.swapActionById?.[trim.id] : undefined;
+    const after = trim ? merged.swapActionById?.[trim.id] : undefined;
+    const legs = after?.status === "ready" ? after.legs : [];
+    const beforeLegs = before?.status === "ready" ? before.legs : [];
+    const rows = trim ? merged.reviewDetailsById[trim.id]?.involvedAssets.map((a) => a.symbol) ?? [] : [];
+    add("BRN-12: when the wallet already has a Trim, an uncounted token worth selling joins it — one more row and one more swap of the same Trim, no second Trim card",
+      trim != null && legs.length === beforeLegs.length + 1 && legs.every((l) => l.actionId === trim.id && l.totalLegs === legs.length) &&
+        legs[legs.length - 1].inputAsset.symbol === "Chubby" && rows[rows.length - 1] === "Chubby" &&
+        !merged.cards.some((c) => c.id === SELL_LEFT_OUT_SUGGESTION_ID) && merged.cards.length === base.cards.length &&
+        new Set(legs.map((l) => l.generatedAt)).size === 1,
+      `legs ${beforeLegs.length} → ${legs.length}; rows ${rows.join(",")}`);
   }
 
   return checks;

@@ -27,9 +27,13 @@ export type TokenCleanupFlowEvent =
   | { type: "confirmation"; state: "confirmed" | "failed" | "expired" }
   | { type: "confirm_timeout" };
 
-/** May the step start again from this failure? Never once a transaction may still land. */
+/**
+ * May the step start again from this failure? Never once a transaction may still land — and not after a decline in
+ * the wallet, which was the user's own choice: as a declined swap, it ends on Close (the back arrow still leads to the
+ * token selector). `expired` is offered as Refresh.
+ */
 export function cleanupOffersRetry(failure: TokenCleanupFailureKey | null): boolean {
-  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted" || failure === "not_landed" || failure === "declined";
+  return failure === "unavailable" || failure === "expired" || failure === "submit_failed" || failure === "reverted" || failure === "not_landed";
 }
 
 export function reduceTokenCleanupFlow(state: TokenCleanupFlowState, event: TokenCleanupFlowEvent): TokenCleanupFlowState {

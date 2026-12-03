@@ -298,6 +298,8 @@ export default function SwapWalkthroughPage() {
     [cleanupState],
   );
   const cleanupRail = useMemo(() => (cleanupState?.card ? buildCleanupWalkthroughRail(cleanupState.card) : null), [cleanupState]);
+  // Every Trim now ends with Close Accounts: the Trim states and simulations close on the same pretend server.
+  const trimCloseSeam = useMemo(() => cleanupWalkthroughSeam({ key: "trim-close", group: "", label: "", note: "", view: "card" }), []);
 
   // What the flow WOULD send to analytics, in order. Nothing leaves the page: the walkthrough has no
   // analytics, so this list is the only receiver. It is here so the events can be read — and their
@@ -400,6 +402,7 @@ export default function SwapWalkthroughPage() {
             />
           </main>
           <SwapExecutionSeamContext.Provider value={seam}>
+           <TokenCleanupSeamContext.Provider value={trimCloseSeam}>
             <RealWalletSuggestionsRail
               rail={simParts.rail}
               railLabel={s.accessibility.right_rail_label}
@@ -407,6 +410,7 @@ export default function SwapWalkthroughPage() {
               trimPreset={trimState?.preset}
               onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
             />
+           </TokenCleanupSeamContext.Provider>
           </SwapExecutionSeamContext.Provider>
         </div>
         <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
@@ -660,6 +664,7 @@ export default function SwapWalkthroughPage() {
           // LIVE branch, stand-in edges. `demo` is NOT passed: this is the path a connected
           // wallet takes, and the seam is what keeps it away from a real one.
           <SwapExecutionSeamContext.Provider value={seam}>
+           <TokenCleanupSeamContext.Provider value={trimCloseSeam}>
            <SwapFlowEventsContext.Provider value={recordFlowEvent}>
             <RealWalletSuggestionsRail
               rail={simParts.rail}
@@ -681,6 +686,7 @@ export default function SwapWalkthroughPage() {
                 the events can be read — and their contents checked — alongside the screens. */}
             {eventsPanel}
            </SwapFlowEventsContext.Provider>
+           </TokenCleanupSeamContext.Provider>
           </SwapExecutionSeamContext.Provider>
         ) : (
           <>

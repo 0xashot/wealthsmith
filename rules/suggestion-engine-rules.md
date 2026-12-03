@@ -1124,8 +1124,15 @@ any suggestion. Decided 2026-12-02, to be built after the Long Tail hackathon po
 - Because the emptied account is always closed, its rent comes back whether the token is sold or burned. So a token
   is sold whenever its live quote passes the usual Trim checks; otherwise it is burned. A quote that cannot be had
   gives no suggestion at all — never burn on a guess. NFTs (0 decimals) and empty tokens are never candidates.
-- The Trim card ("Trim N tokens we don't count") is its own card; the existing Trim is untouched. One token goes
-  straight to its terms; several use the selector. After the sales, ONE more transaction closes every emptied account.
+- ~~The Trim card ("Trim N tokens we don't count") is its own card; the existing Trim is untouched.~~ **Changed
+  2026-12-03 (Ashot):** tokens worth selling JOIN the wallet's Trim ("Reduce Non-Core Exposure") — one more Involved
+  assets row (Portfolio share "—") and one more token in its selector; the same modal and flow. With no Trim of its
+  own, the wallet gets one in Trim's own wording ("Reduce X Exposure"). One token goes straight to its terms; several
+  use the selector.
+- **Every Trim** (2026-12-03) ends with ONE more transaction that closes the accounts its sales emptied (Trim sells
+  whole balances). In production this needs `BURN_EXECUTION_ENABLED` on; without it the close step says so.
+- Burn (2026-12-03): review "Burn Tokens" (Involved assets: Asset / Amount / Reason; "Estimated SOL returned") →
+  "Select Tokens to Burn" → "Review Burn". Its endings follow Swap's titles, sentences and buttons.
 - The drawer's button says **Trim** or **Burn**. The Burn review no longer carries "This can't be undone" (Ashot).
 - Burn and close: `POST /api/burn-execute`, kill switch `BURN_EXECUTION_ENABLED` (default off). The app checks the
   transaction's bytes: only BurnChecked + CloseAccount of the named tokens, rent to the signing wallet.

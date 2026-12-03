@@ -337,7 +337,7 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const asset = card?.reviewDetails?.involvedAssets?.[0];
     return assessment.candidateHoldings.length === 1 && h.mint === PENGU && h.symbol === "PENGU" && h.name === "Pudgy Penguins" &&
       h.identitySource === "verified_meme_listing" && h.identityState === "resolved" && h.reviewEligibilityState === "eligible" &&
-      card != null && card.titleOverride === "Reduce PENGU exposure" &&
+      card != null && card.titleOverride === "Reduce PENGU Exposure" &&
       asset?.symbol === "PENGU" && asset.mint === PENGU && asset.iconUrl === JUP_ICON && asset.icon === undefined;
   })(), "candidate + card");
 
@@ -364,7 +364,7 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     // …and PUMP with no verified listing is just an unnamed token.
     const unverifiedPump = trimOf([usdc1000, unnamed(PUMP, 300)]);
     return listOk && verifiedMemeIdentity(pump)?.symbol === "PUMP" && classifyPositionClass(pump) === "classic_spl" &&
-      assessment.candidateHoldings.length === 1 && assessment.candidateHoldings[0].symbol === "PUMP" && card?.titleOverride === "Reduce PUMP exposure" &&
+      assessment.candidateHoldings.length === 1 && assessment.candidateHoldings[0].symbol === "PUMP" && card?.titleOverride === "Reduce PUMP Exposure" &&
       stable.assessment.candidateHoldings.length === 0 && stable.card === null &&
       verifiedMemeIdentity(unnamed(PUMP, 300)) === null && unverifiedPump.card === null;
   })(), "meme tag OR the named mint, always verified");
@@ -455,8 +455,8 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
       byId("verified_meme")?.card != null && byId("verified_meme_multi")?.card?.reviewDetails?.involvedAssets?.length === 3 &&
       // PYUSD is counted and out of scope: the card is for the OTHER token only.
       byId("verified_not_meme")?.card?.reviewDetails?.involvedAssets?.map((a) => a.symbol).join(",") === "TKa" &&
-      byId("unverified_beside_meme")?.card?.titleOverride === "Reduce PENGU exposure" &&
-      byId("pump")?.card?.titleOverride === "Reduce PUMP exposure" &&
+      byId("unverified_beside_meme")?.card?.titleOverride === "Reduce PENGU Exposure" &&
+      byId("pump")?.card?.titleOverride === "Reduce PUMP Exposure" &&
       // The engine's own answer to an unnamed token that reaches it has not changed: no card.
       byId("unknown")?.card === null;
   })(), "icons + gallery");
