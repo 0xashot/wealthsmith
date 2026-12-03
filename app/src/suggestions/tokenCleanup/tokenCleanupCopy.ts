@@ -19,9 +19,10 @@ export const sellCardImpact = (n: number, symbol: string, usdText: string | null
   `Swap ${usdText ? `${usdText} of ` : ""}${n === 1 ? symbol : "assets"} to USDC`;
 
 /* ---- the Burn card ------------------------------------------------------- */
-export const BURN_CARD_TITLE = (n: number) => `Burn ${n} ${plural(n, "token", "tokens")} we can't sell`;
-export const BURN_CARD_DESCRIPTION = (n: number) =>
-  `${n === 1 ? "This token has" : "These tokens have"} no market or ${n === 1 ? "is" : "are"} worth less than selling would cost. Burning ${n === 1 ? "it" : "them"} clears your wallet and returns the SOL ${n === 1 ? "its account holds" : "their accounts hold"}.`;
+export const BURN_CARD_TITLE = (n: number) => `Burn ${n} Low-Value ${plural(n, "Token", "Tokens")}`;
+export const BURN_CARD_DESCRIPTION = (n: number) => n === 1
+  ? "This token has no market or costs more to sell than it\u2019s worth. Permanently remove it to reclaim SOL from its token account."
+  : "These tokens have no market or cost more to sell than they\u2019re worth. Permanently remove them to reclaim SOL from their token accounts.";
 export const burnCardImpact = (solText: string) => `Get ~${solText} SOL back`;
 export const BURN_ACTION_LABEL = "Burn";
 /** The drawer's button for a token that can be sold: its review is a Trim (Ashot, 2026-12-02). */

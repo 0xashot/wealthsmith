@@ -28,7 +28,8 @@ import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCh
 import { demoWalletPositions } from "../state/demoWalletPositions";
 import { getLiquidPositions } from "../wallet/walletSummary";
 import type { WalletPosition } from "../wallet/walletPosition";
-import { buildLeftOutCleanupRail, solPriceFromPositions, type LeftOutDisposition } from "../tokenCleanup/leftOutCleanupRail";
+import { buildLeftOutCleanupRail, solPriceFromPositions, withLeftOutCleanup, type LeftOutDisposition } from "../tokenCleanup/leftOutCleanupRail";
+import { buildTrimWalkthroughRail } from "./endToEndTestingFixtures";
 import { DEMO_LEFT_OUT_DISPOSITIONS } from "../tokenCleanup/leftOutDispositions";
 
 export interface LeftOutGalleryCase { key: string; label: string; node: ReactNode; wide?: boolean }
@@ -63,11 +64,18 @@ function rail(leftOut: readonly WalletPosition[], dispositions: ReadonlyMap<stri
 }
 
 const [CAT, AURA, CHUBBY, UNKNOWN] = DEMO_TOKEN_CHECK_LEFT_OUT;
+
+/** The walkthrough's three-token Trim, built by the real pipeline, with Chubby joined by the real merge. */
+function joinedRail(): RailSuggestions {
+  const extra = buildLeftOutCleanupRail({ leftOut: [CHUBBY], dispositions: DEMO_LEFT_OUT_DISPOSITIONS, solPriceUsd: SOL_PRICE, generatedAt: new Date().toISOString(), demo: true });
+  return { ...withLeftOutCleanup(buildTrimWalkthroughRail("three"), extra), swapQuoteFetcher: galleryFetcher };
+}
 const TEN = Array.from({ length: 10 }, (_, i) => token(`burn${i}`, `JUNK${i + 1}`, 1_000 * (i + 1), `TestBurnJunk${String.fromCharCode(65 + i)}111111111111111111111111111111`));
 
 const RAILS: Array<{ key: string; label: string; rail: RailSuggestions }> = [
   { key: "demo", label: "Demo Mode's set: Trim 1 token (Chubby, ~$0.62) + Burn 3 ($CAT can't be sold, $AURA worth <$0.01, an unknown token with no market)", rail: rail(DEMO_TOKEN_CHECK_LEFT_OUT, DEMO_LEFT_OUT_DISPOSITIONS) },
   { key: "trim2", label: "Trim 2 tokens (the select step) + Burn 1", rail: rail([CHUBBY, MOOD, CAT], new Map([[CHUBBY.mint as string, sell(0.62)], [MOOD.mint as string, sell(14.2)], [CAT.mint as string, burn("no_route")]])) },
+  { key: "joined", label: "A wallet that already has a Trim (BONK, WIF, MOBY): Chubby joins it — the card is the Trim's own, the review gains a row", rail: joinedRail() },
   { key: "trim1", label: "Trim only, 1 token — straight to its terms, then Close Accounts after the sale", rail: rail([MOOD], new Map([[MOOD.mint as string, sell(14.2)]])) },
   { key: "burn1", label: "Burn only, 1 token", rail: rail([AURA], new Map([[AURA.mint as string, burn("worth_less", 0.00004)]])) },
   { key: "burn10", label: "Burn 10 tokens — one transaction holds 8; the review says 2 wait for next time", rail: rail(TEN, new Map(TEN.map((p) => [p.mint as string, burn("no_market")]))) },
