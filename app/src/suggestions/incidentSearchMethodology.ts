@@ -31,6 +31,7 @@
  * instructions. That self-check is now mandatory (SELF_CHECK below), because without it this scan would
  * have "confirmed" a clean record by failing to read anything at all.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";

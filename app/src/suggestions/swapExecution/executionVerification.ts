@@ -20,6 +20,7 @@
  * invoke only allowed programs, and still hand the user less than they were promised. Passing
  * layer one alone must never be presented as having verified the terms.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 
 export const SWAP_EXECUTION_VERIFICATION_VERSION = "swap_execution_verification_1.0.0" as const;

@@ -12,6 +12,7 @@
  * `getParsedTokenAccountsByOwner` (see SolanaWalletProvider), and simulation with account returns
  * is heavier still.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import {
   AddressLookupTableAccount,
   Connection,

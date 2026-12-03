@@ -3,6 +3,7 @@
  * and sends it. The same shape as the swap submitter: the wallet's own preflight is left ON, and
  * every wallet error is classified by the shared, deliberately cautious classifier.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { useCallback } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";

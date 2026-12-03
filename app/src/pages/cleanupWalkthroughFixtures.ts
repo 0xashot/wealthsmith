@@ -8,6 +8,7 @@
  * the app's own check (only BurnChecked + CloseAccount of the named tokens, rent to the wallet) runs on real bytes.
  * The sales run on the swap walkthrough's pretend swap server (swapLiveSimulation), as every Trim state does.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import type { TokenCleanupSeam } from "../components/tokenCleanup/tokenCleanupSeam";
 import { buildTokenCleanupTransaction, type TokenCleanupChainAccount } from "../suggestions/tokenCleanup/tokenCleanupBuilder";

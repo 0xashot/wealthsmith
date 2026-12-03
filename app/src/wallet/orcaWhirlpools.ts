@@ -15,6 +15,7 @@
  * imported so the WASM stays off the main bundle. READ-ONLY: getMultipleAccounts
  * + a cached HTTP GET; no signing.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { Connection, PublicKey } from "@solana/web3.js";
 import { decreaseLiquidityQuote } from "@orca-so/whirlpools-core";
 import type { WalletPosition } from "./walletPosition";

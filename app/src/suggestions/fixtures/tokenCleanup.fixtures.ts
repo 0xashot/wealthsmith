@@ -19,6 +19,8 @@ import { DEMO_LEFT_OUT_DISPOSITIONS, dispositionFromQuote, leftOutSaleLeg } from
 import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../tokenCheck/demoTokenCheckPositions";
 import { demoAssessment } from "../swapQuote/demoSwapQuote";
 import type { WalletPosition } from "../../wallet/walletPosition";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const WALLET = Keypair.generate().publicKey.toBase58();
 const ATTACKER = Keypair.generate().publicKey.toBase58();
@@ -250,6 +252,28 @@ export async function runTokenCleanupFixtureChecks(): Promise<FixtureCheck[]> {
         !merged.cards.some((c) => c.id === SELL_LEFT_OUT_SUGGESTION_ID) && merged.cards.length === base.cards.length &&
         new Set(legs.map((l) => l.generatedAt)).size === 1,
       `legs ${beforeLegs.length} → ${legs.length}; rows ${rows.join(",")}`);
+  }
+
+  // PRODUCTION INCIDENT 2026-12-03: the host app (Vahan's frontend) sets no global Buffer, so `Buffer.from(...)` threw
+  // inside the transaction decoder, the catch read it as "undecodable", and every live Burn ended on "We Couldn't
+  // Verify This Burn" before the wallet was asked. Code that can run in the browser imports Buffer itself.
+  {
+    const root = join(process.cwd(), "src");
+    const files: string[] = [];
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) { if (e.name !== "server" && e.name !== "fixtures") walk(p); }
+        else if (/\.tsx?$/.test(e.name) && !e.name.endsWith(".d.ts") && e.name !== "main.tsx") files.push(p);
+      }
+    };
+    walk(root);
+    const offenders = files.filter((f) => {
+      const s = readFileSync(f, "utf8");
+      return /\bBuffer\.(from|alloc|concat|isBuffer|byteLength)\b/.test(s) && !/^import \{ Buffer \} from "buffer";/m.test(s);
+    }).map((f) => f.slice(root.length + 1));
+    add("BRN-13: every browser-side file that calls Buffer imports it from \"buffer\" — production's host app has no global Buffer, and a bare Buffer.from made every live Burn fail its own check",
+      offenders.length === 0, offenders.join(", ") || "none");
   }
 
   return checks;

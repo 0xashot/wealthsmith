@@ -15,6 +15,7 @@
  *   not_empty       — a close of an account that still holds tokens.
  *   not_found       — the wallet holds no account for the token.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_REGISTRY } from "../../wallet/walletPosition";
 import { TOKEN_CLEANUP_MAX_MINTS, type TokenCleanupAccount, type TokenCleanupKind } from "./tokenCleanupContracts";

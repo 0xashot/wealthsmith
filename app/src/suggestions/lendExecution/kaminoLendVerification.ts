@@ -25,6 +25,7 @@
  * kept as static keys (see KAMINO_LEND_STATIC_ACCOUNTS). A checked position that turns out to be
  * table-loaded is a failure, not a pass.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import { associatedTokenAddress } from "../swapExecution/executionVerification";

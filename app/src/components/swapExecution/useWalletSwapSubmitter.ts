@@ -16,6 +16,7 @@
  * `signAndSendTransaction`, so the signed transaction exists only inside the wallet and goes to
  * the chain from there. What comes back is a signature string — a receipt, not an authority.
  */
+import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { useCallback } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";
