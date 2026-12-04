@@ -71,6 +71,12 @@ export const KAMINO_LEND_INSTRUCTION = {
 
 /** Ceilings on what we will sign for compute. The price ceiling is a fee ceiling, not a tuning knob. */
 export const KAMINO_LEND_MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
+/**
+ * The network's ceiling on the account data one transaction may load (64 MiB). A Kamino deposit loads ~21.25 MB.
+ * Our server now states this limit explicitly (2026-12-04), as Phantom asks of transactions it can simulate
+ * without its "This dApp could be malicious" warning.
+ */
+export const KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES = 64 * 1024 * 1024;
 export const KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE = 200_000;
 
 export interface LendInstructionAccount {
@@ -192,6 +198,7 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
 
   let unitLimitSeen = false;
   let unitPriceSeen = false;
+  let loadedDataLimitSeen = false;
   let lookupTableSetups = 0;
   let actions = 0;
   let receiptAmountRaw: string | null = null;
@@ -208,6 +215,11 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
       } else if (tag === 3 && ix.data.length === 9 && !unitPriceSeen) {
         unitPriceSeen = true;
         if ((u64le(ix.data, 1) ?? BigInt(Number.MAX_SAFE_INTEGER)) > BigInt(KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE)) return fail("compute_budget_too_high", "unit_price");
+      } else if (tag === 4 && ix.data.length === 5 && !loadedDataLimitSeen) {
+        // SetLoadedAccountsDataSizeLimit — a CAP, so it can only make a transaction fail, never cost more. Once, and sane.
+        loadedDataLimitSeen = true;
+        const bytes = u32le(ix.data, 1) ?? 0;
+        if (!(bytes > 0) || bytes > KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES) return fail("compute_budget_too_high", "loaded_data_limit");
       } else {
         return fail("compute_budget_not_recognized", String(tag));
       }

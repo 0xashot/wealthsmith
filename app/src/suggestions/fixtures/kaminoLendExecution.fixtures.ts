@@ -16,7 +16,9 @@ import {
   KAMINO_LEND_ALLOWED_PROGRAM_IDS,
   KAMINO_LEND_INSTRUCTION,
   KAMINO_LEND_MAX_COMPUTE_UNIT_PRICE,
+  KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES,
   decodeKaminoLendTransaction,
+  kaminoLendNetworkFeeLamports,
   kaminoLendStaticAccounts,
   kaminoObligationAddress,
   verifyKaminoLendInstructions,
@@ -26,6 +28,7 @@ import {
 } from "../lendExecution/kaminoLendVerification";
 import { LEND_MAX_RENT_REFUND_LAMPORTS, LEND_WITHDRAW_MIN_RAW, judgeLendEffect, kaminoWithdrawableRaw, rawToDecimalString } from "../lendExecution/lendExecutionContracts";
 import {
+  rightSizedComputeBudget,
   KAMINO_WITHDRAW_ALL_AMOUNT,
   KAMINO_LEND_COMPUTE_UNIT_PRICE,
   KAMINO_TRANSACTIONS_API_BASE,
@@ -963,6 +966,48 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /if \(result\.ok && result\.state === "expired"\) \{ dispatch\(\{ type: "confirmation", state: "expired" \}\); return; \}/.test(section) &&
       /\{explorer && failure !== "not_landed" && \(/.test(sheet);
   })(), "lend signed too late");
+
+  add("KL-44: right-sized limits (2026-12-04, Phantom's simulation warning) — measured units + 40% and data + 10%, capped; the check accepts ONE loaded-data limit up to 64 MiB; the fee follows the lower limit", await (async () => {
+    // The mainnet measurement of 4 Dec: a 1 USDC deposit used 130,941 units and loaded 21,250,263 bytes.
+    const b = rightSizedComputeBudget({ unitsConsumed: 130_941, loadedAccountsDataSize: 21_250_263 });
+    const sizing = b != null && b.unitLimit === 184_000 && b.loadedDataLimit === 23_592_960 &&
+      rightSizedComputeBudget({ unitsConsumed: 40_000, loadedAccountsDataSize: null })?.unitLimit === 80_000 &&
+      rightSizedComputeBudget({ unitsConsumed: 40_000, loadedAccountsDataSize: null })?.loadedDataLimit === null &&
+      rightSizedComputeBudget({ unitsConsumed: 1_300_000, loadedAccountsDataSize: 70_000_000 })?.unitLimit === 1_400_000 &&
+      rightSizedComputeBudget({ unitsConsumed: 1_300_000, loadedAccountsDataSize: 70_000_000 })?.loadedDataLimit === KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES &&
+      rightSizedComputeBudget({ unitsConsumed: 0, loadedAccountsDataSize: 1 }) === null;
+    // The shared check: one loaded-data limit, sane; a second, a zero or one past 64 MiB is refused.
+    const CB = "ComputeBudget111111111111111111111111111111";
+    const tag4 = (bytes: number): LendInstruction => { const d = new Uint8Array(5); d[0] = 4; new DataView(d.buffer).setUint32(1, bytes, true); return { programId: CB, data: d, accounts: [] }; };
+    const exp = expect(REAL_KAMINO_DEPOSIT_EXISTING);
+    const check = verifyKaminoLendInstructions([tag4(23_592_960), ...dep], exp).ok &&
+      !verifyKaminoLendInstructions([tag4(23_592_960), tag4(23_592_960), ...dep], exp).ok &&
+      !verifyKaminoLendInstructions([tag4(0), ...dep], exp).ok &&
+      !verifyKaminoLendInstructions([tag4(KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES + 1), ...dep], exp).ok;
+    // The builder: with a measurement it states our limits (Kamino's 1,000,000 replaced); without one, nothing changes.
+    const set = REAL_KAMINO_DEPOSIT_EXISTING;
+    const measured = await buildKaminoLendTransaction({ kind: set.kind, walletPublicKey: set.wallet, amountRaw: set.amountRaw },
+      { rpc: rpcStub(set, { measureCompute: async () => ({ unitsConsumed: 130_941, loadedAccountsDataSize: 21_250_263 }) }), fetchImpl: kaminoStub(set).fetchImpl, now: () => NOW });
+    const plain = await buildKaminoLendTransaction({ kind: set.kind, walletPublicKey: set.wallet, amountRaw: set.amountRaw },
+      { rpc: rpcStub(set), fetchImpl: kaminoStub(set).fetchImpl, now: () => NOW });
+    const limits = (tx: string) => {
+      const d = decodeKaminoLendTransaction(tx);
+      if (!d.ok) return null;
+      const cb = d.instructions.filter((ix) => ix.programId === CB);
+      const u32 = (ix: LendInstruction) => new DataView(ix.data.buffer, ix.data.byteOffset).getUint32(1, true);
+      return { unit: cb.filter((ix) => ix.data[0] === 2).map(u32), loaded: cb.filter((ix) => ix.data[0] === 4).map(u32), fee: kaminoLendNetworkFeeLamports(d.instructions) };
+    };
+    const m = measured.kind === "built" ? limits(measured.unsignedTransaction) : null;
+    const p = plain.kind === "built" ? limits(plain.unsignedTransaction) : null;
+    const builder = m != null && m.unit.join() === "184000" && m.loaded.join() === "23592960" && m.fee === 5_000n + 1_840n &&
+      p != null && p.loaded.length === 0 && p.unit.length === 1 && p.unit[0] > 184_000 &&
+      measured.kind === "built" && verifyKaminoLendTransaction(measured.unsignedTransaction, exp).ok;
+    // A failed measurement keeps the first transaction.
+    const failing = await buildKaminoLendTransaction({ kind: set.kind, walletPublicKey: set.wallet, amountRaw: set.amountRaw },
+      { rpc: rpcStub(set, { measureCompute: async () => { throw new Error("rpc down"); } }), fetchImpl: kaminoStub(set).fetchImpl, now: () => NOW });
+    const fallback = failing.kind === "built" && limits(failing.unsignedTransaction)?.loaded.length === 0;
+    return sizing && check && builder && fallback;
+  })(), "right-sized limits");
 
   return checks;
 }

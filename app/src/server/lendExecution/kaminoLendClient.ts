@@ -24,6 +24,8 @@ import {
 import { POSITION_IDENTITY } from "../../suggestions/klendDirectLendingPosition";
 import {
   COMPUTE_BUDGET_PROGRAM_ID,
+  KAMINO_LEND_MAX_COMPUTE_UNIT_LIMIT,
+  KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES,
   kaminoLendStaticAccounts,
   verifyKaminoLendInstructions,
   verifyKaminoLendTransaction,
@@ -55,6 +57,38 @@ export interface KaminoLendBuildRpc {
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
   /** A lookup table's addresses, read from the chain. null = it does not exist. */
   getLookupTable(address: string): Promise<{ addresses: string[] } | null>;
+  /**
+   * What a transaction actually uses, from one simulation: compute units, and the account data it loads.
+   * Optional — without it (or when it fails) the transaction keeps Kamino's own limit, as before 2026-12-04.
+   */
+  measureCompute?(transaction: VersionedTransaction): Promise<{ unitsConsumed: number; loadedAccountsDataSize: number | null } | null>;
+}
+
+/**
+ * RIGHT-SIZED LIMITS (2026-12-04). Kamino's instructions ask for 1,000,000 compute units; a deposit uses ~131,000.
+ * Phantom shows "This dApp could be malicious" when it cannot simulate a transaction safely, and asks for compute
+ * and loaded-data limits set explicitly. We measure with one simulation, then state: units used + 40% (at least
+ * +40,000), and data loaded + 10%, rounded up, never above the network's ceilings. A lower limit also lowers the
+ * priority fee, which is price × limit.
+ */
+export function rightSizedComputeBudget(m: { unitsConsumed: number; loadedAccountsDataSize: number | null }): { unitLimit: number; loadedDataLimit: number | null } | null {
+  if (!Number.isFinite(m.unitsConsumed) || !(m.unitsConsumed > 0)) return null;
+  // +40% (at least +40,000): Kamino's refresh costs vary between the measurement and the real run (seen: +6%).
+  const units = Math.max(m.unitsConsumed * 1.4, m.unitsConsumed + 40_000);
+  const unitLimit = Math.min(KAMINO_LEND_MAX_COMPUTE_UNIT_LIMIT, Math.ceil(units / 1_000) * 1_000);
+  const STEP = 256 * 1024;
+  const loadedDataLimit = m.loadedAccountsDataSize != null && Number.isFinite(m.loadedAccountsDataSize) && m.loadedAccountsDataSize > 0
+    ? Math.min(KAMINO_LEND_MAX_LOADED_ACCOUNTS_DATA_BYTES, Math.ceil((m.loadedAccountsDataSize * 1.1) / STEP) * STEP)
+    : null;
+  return { unitLimit, loadedDataLimit };
+}
+
+/** ComputeBudget SetLoadedAccountsDataSizeLimit (tag 4, u32 bytes) — not in this web3.js, so written out. */
+function setLoadedAccountsDataSizeLimit(bytes: number): TransactionInstruction {
+  const data = Buffer.alloc(5);
+  data.writeUInt8(4, 0);
+  data.writeUInt32LE(bytes, 1);
+  return new TransactionInstruction({ programId: new PublicKey(COMPUTE_BUDGET_PROGRAM_ID), keys: [], data });
 }
 
 export interface KaminoLendBuildRequest {
@@ -217,25 +251,48 @@ export async function buildKaminoLendTransaction(request: KaminoLendBuildRequest
   }
 
   // 5. Compile, then prove the compiled transaction is the one we meant.
-  let unsignedTransaction: string;
-  try {
-    const message = new TransactionMessage({ payerKey: new PublicKey(request.walletPublicKey), recentBlockhash: blockhash, instructions }).compileToV0Message(maskedTables);
-    // Resolved with the REAL tables, every instruction must name exactly the accounts it was given.
-    const keys = message.getAccountKeys({ addressLookupTableAccounts: realTables.filter((t) => message.addressTableLookups.some((l) => l.accountKey.equals(t.key))) });
-    for (let i = 0; i < instructions.length; i++) {
-      const compiled = message.compiledInstructions[i];
-      const want = instructions[i];
-      if (keys.get(compiled.programIdIndex)?.toBase58() !== want.programId.toBase58()) return unavailable("compile_mismatch");
-      if (compiled.accountKeyIndexes.length !== want.keys.length) return unavailable("compile_mismatch");
-      for (let k = 0; k < want.keys.length; k++) {
-        if (keys.get(compiled.accountKeyIndexes[k])?.toBase58() !== want.keys[k].pubkey.toBase58()) return unavailable("compile_mismatch");
+  const compile = (ixs: TransactionInstruction[]): { ok: true; base64: string; tx: VersionedTransaction } | { ok: false; reason: string } => {
+    try {
+      const message = new TransactionMessage({ payerKey: new PublicKey(request.walletPublicKey), recentBlockhash: blockhash, instructions: ixs }).compileToV0Message(maskedTables);
+      // Resolved with the REAL tables, every instruction must name exactly the accounts it was given.
+      const keys = message.getAccountKeys({ addressLookupTableAccounts: realTables.filter((t) => message.addressTableLookups.some((l) => l.accountKey.equals(t.key))) });
+      for (let i = 0; i < ixs.length; i++) {
+        const compiled = message.compiledInstructions[i];
+        const want = ixs[i];
+        if (keys.get(compiled.programIdIndex)?.toBase58() !== want.programId.toBase58()) return { ok: false, reason: "compile_mismatch" };
+        if (compiled.accountKeyIndexes.length !== want.keys.length) return { ok: false, reason: "compile_mismatch" };
+        for (let k = 0; k < want.keys.length; k++) {
+          if (keys.get(compiled.accountKeyIndexes[k])?.toBase58() !== want.keys[k].pubkey.toBase58()) return { ok: false, reason: "compile_mismatch" };
+        }
       }
+      const tx = new VersionedTransaction(message);
+      const bytes = tx.serialize();
+      if (bytes.length > SOLANA_MAX_TRANSACTION_BYTES) return { ok: false, reason: "transaction_too_large" };
+      return { ok: true, base64: Buffer.from(bytes).toString("base64"), tx };
+    } catch {
+      return { ok: false, reason: "compile_failed" };
     }
-    const bytes = new VersionedTransaction(message).serialize();
-    if (bytes.length > SOLANA_MAX_TRANSACTION_BYTES) return unavailable("transaction_too_large");
-    unsignedTransaction = Buffer.from(bytes).toString("base64");
-  } catch {
-    return unavailable("compile_failed");
+  };
+  const first = compile(instructions);
+  if (!first.ok) return unavailable(first.reason);
+  let unsignedTransaction = first.base64;
+
+  // 5b. RIGHT-SIZE THE LIMITS from what this very transaction uses (rightSizedComputeBudget). Kamino's own unit
+  // limit is replaced; a loaded-data limit is added. Any failure here keeps the first transaction, unchanged.
+  if (ctx.rpc.measureCompute) {
+    let measured: { unitsConsumed: number; loadedAccountsDataSize: number | null } | null = null;
+    try { measured = await ctx.rpc.measureCompute(first.tx); } catch { measured = null; }
+    const budget = measured ? rightSizedComputeBudget(measured) : null;
+    if (budget) {
+      const isLimit = (ix: TransactionInstruction) => ix.programId.toBase58() === COMPUTE_BUDGET_PROGRAM_ID && (ix.data[0] === 2 || ix.data[0] === 4);
+      const sized = [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: budget.unitLimit }),
+        ...(budget.loadedDataLimit != null ? [setLoadedAccountsDataSizeLimit(budget.loadedDataLimit)] : []),
+        ...instructions.filter((ix) => !isLimit(ix)),
+      ];
+      const second = compile(sized);
+      if (second.ok) unsignedTransaction = second.base64;
+    }
   }
 
   // 6. The same check the browser will run, on the same bytes.

@@ -31,6 +31,13 @@ export function createConnectionLendRpc(connection: Connection): KaminoLendBuild
       if (tokenRaw == null) return null;
       return { lamports: BigInt(wallet?.lamports ?? 0), tokenRaw };
     },
+    // One simulation of the transaction as built: what it really uses, so the server can state right-sized limits.
+    async measureCompute(transaction) {
+      const sim = await connection.simulateTransaction(transaction, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" });
+      if (sim.value.err != null || typeof sim.value.unitsConsumed !== "number") return null;
+      const loaded = (sim.value as { loadedAccountsDataSize?: unknown }).loadedAccountsDataSize;
+      return { unitsConsumed: sim.value.unitsConsumed, loadedAccountsDataSize: typeof loaded === "number" ? loaded : null };
+    },
     async simulate({ transaction, walletPublicKey, tokenAccount }) {
       const sim = await connection.simulateTransaction(transaction, {
         sigVerify: false,
