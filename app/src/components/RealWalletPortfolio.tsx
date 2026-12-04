@@ -25,7 +25,8 @@ import PortfolioAllocationDonuts from "./PortfolioAllocationDonuts";
 import ExternalHoldingsSection from "./ExternalHoldingsSection";
 import { useManualAssets } from "../wallet/manualAssetPositions";
 import LiquidAssetsCard from "./LiquidAssetsCard";
-import EarningAssetsCard from "./EarningAssetsCard";
+import PortfolioYieldStrategies from "./PortfolioYieldStrategies";
+import { walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
 import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import EmptyStateCard from "./EmptyStateCard";
@@ -120,16 +121,19 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
               onClosedAfterSend={requestWalletPortfolioRefresh}
             />
 
-            {/* Yield Strategies — live protocol positions (vaults/lending); the
-                asset cell shows the underlying token symbol + protocol. */}
-            <EarningAssetsCard
+            {/* Yield Strategies — live protocol positions (vaults/lending); the asset cell shows the underlying
+                token symbol + protocol. The Kamino USDC row offers Deposit / Withdraw with a typed amount
+                (2026-12-04); closing a review after a transaction was sent re-reads the wallet. */}
+            <PortfolioYieldStrategies
               title={PORT_YIELD_TITLE}
               caption={PORT_YIELD_CAPTION}
-              valueHeader="Value"
               positions={protocol}
+              walletUsdc={walletUsdcOf(liquid)}
+              aboveBufferRaw={rail.walletUsdcAboveBufferRaw ?? null}
               loading={!settled}
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}
+              onClosedAfterSend={requestWalletPortfolioRefresh}
             />
           </section>
 

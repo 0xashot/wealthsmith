@@ -1533,11 +1533,35 @@ export const LEND_SETUP_INFO_LABEL = "What is the one-time setup?";
 export const LEND_SETUP_INFO = "This SOL funds the creation of your Kamino lending account. It isn’t a WealthSmith fee.";
 /** A withdrawal of everything closes the wallet's Kamino account; its rent comes back. */
 export const LEND_RENT_RETURNED_LABEL = "Kamino account rent returned";
+/**
+ * DEPOSIT / WITHDRAW FROM THE PORTFOLIO ROW, with an amount the user types (Ashot, 2026-12-04, after a Mobbin
+ * review: Kraken, Uniswap, Glow, Base). One USDC field with Max inside it, the dollar value under it, the
+ * balance beside it; until the amount is usable the button stays Deposit / Withdraw, disabled, and the line under
+ * the field says why (Ashot, 2026-12-04).
+ */
+export const LEND_ROW_DEPOSIT_TITLE = "Deposit USDC into Kamino";
+/** The card's description without "Your deposit stays in USDC." (Ashot, 2026-12-04). */
+export const LEND_ROW_DEPOSIT_DESCRIPTION = "Deposit USDC into Kamino’s SOL/BTC lending market.";
+export const LEND_AMOUNT_FIELD_LABEL = "Amount";
+export const LEND_MAX_LABEL = "Max";
+export const lendMaxAccessibleName = (kind: LendCopyKind): string => (kind === "deposit" ? "Use all the USDC in your wallet" : "Withdraw everything");
+/** Beside the field: where the amount comes from. */
+export const lendAvailableText = (kind: LendCopyKind, tokens: string): string => (kind === "deposit" ? `In wallet: ${tokens} USDC` : `In Kamino: ${tokens} USDC`);
+/** Under the field, when the amount cannot be used. The button stays Deposit / Withdraw, disabled (Ashot, 2026-12-04). */
+export const LEND_INVALID_AMOUNT_TEXT = "Enter a number, like 250 or 250.50.";
+export const LEND_BELOW_MIN_TEXT = "The minimum is 1 USDC.";
+export const lendTooMuchText = (kind: LendCopyKind, tokens: string): string => (kind === "deposit" ? `You have ${tokens} USDC in your wallet.` : `You have ${tokens} USDC in Kamino.`);
+export const LEND_EST_EARNINGS_LABEL = "Est. earnings";
+export const lendEstEarningsValue = (usd: string): string => `+${usd}/yr`;
+/** Withdraw everything (Ashot: "Yes, one line"). The exact rent is on the confirm step, from the simulation. */
+export const LEND_CLOSES_ACCOUNT_NOTE = "Closes your Kamino account · ~0.024 SOL back";
 /** A token account opened by the transaction (rare: a withdrawal into a wallet with no USDC account). */
 export const LEND_ACCOUNT_RENT_LABEL = "Account rent";
 
 export const LEND_PREPARING = "Preparing Transaction";
 export const LEND_AWAITING_WALLET = "Waiting for Wallet";
+/** The row's Deposit / Withdraw button while the transaction is prepared and checked (Ashot, 2026-12-04). */
+export const lendPreparingLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Preparing Deposit" : "Preparing Withdrawal");
 export const LEND_CONFIRMING = "Confirming";
 export const LEND_APPROVE_LABEL = "Approve";
 export const LEND_CANCEL_LABEL = "Cancel";

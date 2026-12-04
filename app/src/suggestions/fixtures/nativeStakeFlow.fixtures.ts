@@ -401,7 +401,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
       // NO BUTTONS IN THE ROW (Ashot, 2026-12-01): one More button opens the row's menu — its in-app actions, or
       // "Manage" (a link out) only when there is nothing else. The menu is Smith AI's, placed against the viewport.
-      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
+      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick, \.\.\.\(a\.disabled \? \{ disabled: true \} : \{\}\) \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
       // A row that is ONLY unstaking offers nothing, not even Manage: its More button is shown, disabled.
       /const nothingWhileInState = status\?\.blocksMenu === true && inAppActions\.length === 0;/.test(card) &&
       /\{\(menuItems\.length > 0 \|\| nothingWhileInState\) && \(\s*<RowActionsMenu label=\{[\s\S]{0,120}\} items=\{menuItems\} disabled=\{nothingWhileInState\} \/>/.test(card) &&

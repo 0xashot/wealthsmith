@@ -113,7 +113,7 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
   const solIcon = resolveTokenIcon("sol.svg");
 
   return (
-    <div className="modal-scrim" onClick={onClose}>
+    <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} className="modal review-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={reasonId} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
         <div className="modal__header">
           <div className="review-modal__heading">

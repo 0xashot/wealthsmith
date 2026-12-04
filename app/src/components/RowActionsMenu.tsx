@@ -20,7 +20,8 @@ import moreUrl from "../../../assets/icons/ui/more.svg";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 
 export type RowMenuItem =
-  | { kind: "button"; label: string; accessibleName?: string; onClick: () => void }
+  /** `disabled`: shown, greyed, and does nothing — an action that exists for the row but cannot be used now. */
+  | { kind: "button"; label: string; accessibleName?: string; onClick: () => void; disabled?: boolean }
   | { kind: "external-link"; label: string; href: string; accessibleName: string; onOpen?: () => void };
 
 interface Props {
@@ -134,9 +135,11 @@ export default function RowActionsMenu({ label, items, disabled = false }: Props
               key={item.label}
               type="button"
               role="menuitem"
-              className="onboarding-menu__item"
+              className={`onboarding-menu__item${item.disabled ? " onboarding-menu__item--disabled" : ""}`}
               {...(item.accessibleName ? { "aria-label": item.accessibleName } : {})}
-              onClick={() => { setOpen(false); item.onClick(); }}
+              // aria-disabled, not disabled: it stays reachable with the arrow keys and is announced as unavailable.
+              {...(item.disabled ? { "aria-disabled": true } : {})}
+              onClick={() => { if (item.disabled) return; setOpen(false); item.onClick(); }}
             >
               <span>{item.label}</span>
             </button>

@@ -60,6 +60,16 @@ export function deriveDirectLendingExcessUsd(args: DirectLendingCapitalArgs): nu
   return typeof excess === "number" && excess > 0 ? excess : null;
 }
 
+/**
+ * The wallet's USDC ABOVE the Safety Buffer, in USD — 0 when none is (all of it is buffer money). The same
+ * 16F snapshot as the deposit card. null when it cannot be sized (buffer or prices unresolved, no risk profile).
+ * Used by the Portfolio row's Deposit (2026-12-04) to say how much of a typed amount is Safety Buffer money.
+ */
+export function deriveUsdcAboveBufferUsd(args: DirectLendingCapitalArgs): number | null {
+  const excess = eligibleCapitalSnapshot(args)?.excessYieldEligibleCapitalUsd;
+  return typeof excess === "number" && Number.isFinite(excess) ? Math.max(0, excess) : null;
+}
+
 export interface DirectLendingDepositCapital {
   /** What the deposit card names: above-buffer USDC plus the allowed share of the buffer. */
   totalUsd: number;

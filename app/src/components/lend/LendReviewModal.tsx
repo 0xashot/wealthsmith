@@ -7,7 +7,12 @@
  * funds and never signs.
  *
  * The footer and the confirm step are LendExecutionSection — the same component the Rebalance review
- * uses for its Kamino withdrawal. The amount is always given; there is no field to type one in.
+ * uses for its Kamino withdrawal.
+ *
+ * THE AMOUNT. From a suggestion it is given. Opened from the Portfolio row (`review.amountEntry`, Ashot
+ * 2026-12-04, after a Mobbin review of Kraken / Uniswap / Glow / Base) the user types it: one USDC field with
+ * Max inside it, the balance above it, the dollar value under it; the facts below follow the amount, and the
+ * primary button stays Deposit / Withdraw, disabled, until the amount is usable (lendAmountEntry).
  */
 import { useEffect, useId, useRef, useState } from "react";
 import ButtonIcon from "../ButtonIcon";
@@ -21,6 +26,8 @@ import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendV
 import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_RATE_UNAVAILABLE_TOOLTIP, LEND_RATE_UNAVAILABLE_VALUE, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
 import InfoPopover from "../InfoPopover";
 import ModalActionsFooter from "../ModalActionsFooter";
+import { assessLendAmount, formatUsdcCents, sanitizeUsdcInput, usdcRawToInput, type LendAmountAssessment, type LendAmountEntry } from "../../suggestions/lendExecution/lendAmountEntry";
+import { LEND_AMOUNT_FIELD_LABEL, LEND_BELOW_MIN_TEXT, LEND_CLOSES_ACCOUNT_NOTE, LEND_EST_EARNINGS_LABEL, LEND_INVALID_AMOUNT_TEXT, LEND_MAX_LABEL, lendAvailableText, lendContinueLabel, lendEstEarningsValue, lendMaxAccessibleName, lendTooMuchText } from "../../state/approvedCopy";
 
 /** Everything the review shows. Built by the engine side; this component formats nothing but the amount. */
 export interface LendReviewModel {
@@ -41,6 +48,18 @@ export interface LendReviewModel {
   staysInWalletRaw?: string;
   /** No trusted rate: "Not available", and the button opens Kamino's own app instead of preparing a transaction. */
   handoff?: { url: string; ctaLabel: string };
+  /** Opened from the Portfolio row: the user types the amount (`amountRaw` is then unused). */
+  amountEntry?: LendAmountEntry;
+}
+
+const usdCents = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Until the typed amount is usable the primary button stays Deposit / Withdraw, DISABLED (Ashot, 2026-12-04: "no
+ * need for Enter Amount") — the line under the field says what is wrong. null once it is usable.
+ */
+function blockedLabelFor(kind: LendActionKind, a: LendAmountAssessment): string | null {
+  return a.state === "ok" ? null : lendContinueLabel(kind);
 }
 
 interface Props {
@@ -66,17 +85,29 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
   // The confirm step, as the section reports it: its title and its back control.
   const [step, setStep] = useState<LendStep | null>(null);
   const stepOpen = step?.active === true;
+  // DIRECT (the row's Deposit / Withdraw): while the press is preparing and in the wallet, the screen stays and is locked.
+  const locked = step?.busy === true;
+  // THE AMOUNT FIELD (Portfolio row only). Max writes the whole balance into the field and stays "picked" until
+  // the field is edited — so a withdrawal by Max asks for everything ("all"), accrued interest included.
+  const entry = review.amountEntry ?? null;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
+  const fieldNoteId = useId();
+  const [text, setText] = useState(entry?.initialText ?? "");
+  const [maxPicked, setMaxPicked] = useState(false);
+  const assessment = entry ? assessLendAmount(entry, text, maxPicked) : null;
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
+    // With an amount to type, the field takes focus (as Kraken's and Glow's do); otherwise the close button.
+    (inputRef.current ?? closeRef.current)?.focus();
     return () => { previouslyFocused?.focus?.(); };
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
     if (e.key !== "Tab") return;
-    const focusables = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+    const focusables = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
     if (!focusables || focusables.length === 0) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
@@ -84,12 +115,27 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
 
+  const pickMax = () => {
+    if (!entry) return;
+    setText(usdcRawToInput(BigInt(entry.availableRaw)));
+    setMaxPicked(true);
+    inputRef.current?.focus();
+  };
+  const fieldProblem = entry && assessment
+    ? assessment.state === "invalid" ? LEND_INVALID_AMOUNT_TEXT
+      : assessment.state === "below_min" ? LEND_BELOW_MIN_TEXT
+      : assessment.state === "too_much" ? lendTooMuchText(entry.kind, formatUsdcCents(entry.availableRaw))
+      : null
+    : null;
+  const price = entry && typeof entry.priceUsd === "number" && entry.priceUsd > 0 ? entry.priceUsd : null;
+  const typedUsd = assessment?.typedRaw != null && assessment.typedRaw > 0n && price != null ? (Number(assessment.typedRaw) / 1_000_000) * price : null;
+
   const amount = review.amountRaw === "all"
     ? (review.approxAllRaw ? lendWithdrawAllText(formatUsdcTokens(review.approxAllRaw)) : "All")
     : `${formatUsdcTokens(review.amountRaw)} USDC`;
 
   return (
-    <div className="modal-scrim" onClick={onClose}>
+    <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} className="modal review-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={reasonId} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
         <div className="modal__header">
           <div className="review-modal__heading">
@@ -118,12 +164,59 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
             <p id={reasonId} className="modal__intro">{review.description}</p>
           </section>
           <section className="review-modal__section" aria-label="Details">
-            <dl className="review-modal__metrics">
-              <div className="review-modal__metric">
-                <dt className="review-modal__metric-label">{lendAmountLabel(review.kind)}</dt>
-                <dd className="review-modal__metric-value">{amount}</dd>
+            {entry && assessment && (
+              <div className="goal-field lend-amount">
+                <div className="lend-amount__top">
+                  <label className="goal-field__label" htmlFor={fieldId}>{LEND_AMOUNT_FIELD_LABEL}</label>
+                  <span className="goal-field__helper">{lendAvailableText(entry.kind, formatUsdcCents(entry.availableRaw))}</span>
+                </div>
+                <div className="lend-amount__control">
+                  <input
+                    ref={inputRef}
+                    id={fieldId}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="0.00"
+                    className="goal-input lend-amount__input"
+                    value={text}
+                    disabled={locked}
+                    aria-invalid={fieldProblem ? true : undefined}
+                    aria-describedby={fieldNoteId}
+                    onChange={(e) => { setText(sanitizeUsdcInput(e.target.value)); setMaxPicked(false); }}
+                  />
+                  <span className="lend-amount__unit" aria-hidden="true">USDC</span>
+                  <button type="button" className="lend-amount__max" aria-label={lendMaxAccessibleName(entry.kind)} aria-pressed={maxPicked} disabled={locked} onClick={pickMax}>{LEND_MAX_LABEL}</button>
+                </div>
+                {/* ONE line, always there — empty until it has something to say — so typing never makes the
+                    modal grow (Ashot, 2026-12-04). The dollar value and the account-closing note share it. */}
+                <div id={fieldNoteId} className="lend-amount__note" aria-live="polite">
+                  {fieldProblem ? (
+                    <p className="goal-field__error">{fieldProblem}</p>
+                  ) : (
+                    <p className="goal-field__helper">
+                      {[typedUsd != null ? `≈ ${usdCents(typedUsd)}` : null, assessment.closesAccount ? LEND_CLOSES_ACCOUNT_NOTE : null].filter(Boolean).join(" · ") || "\u00a0"}
+                    </p>
+                  )}
+                </div>
               </div>
-              {review.apyText ? (
+            )}
+            {/* The row's Withdraw lists nothing here (Ashot, 2026-12-04: no "Stays in Kamino") — so no empty box. */}
+            {(!entry || entry.kind === "deposit") && (
+            <dl className="review-modal__metrics">
+              {!entry && (
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{lendAmountLabel(review.kind)}</dt>
+                  <dd className="review-modal__metric-value">{amount}</dd>
+                </div>
+              )}
+              {entry?.kind === "deposit" ? (
+                // The row's own live APY; without one, said plainly — and the deposit is still offered.
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{LEND_APY_LABEL}{review.apyText ? null : <> <InfoPopover label={`${LEND_APY_LABEL} — more info`} strategy="fixed">{LEND_RATE_UNAVAILABLE_TOOLTIP}</InfoPopover></>}</dt>
+                  <dd className="review-modal__metric-value">{review.apyText ?? LEND_RATE_UNAVAILABLE_VALUE}</dd>
+                </div>
+              ) : entry ? null : review.apyText ? (
                 <div className="review-modal__metric">
                   <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>
                   <dd className="review-modal__metric-value">{review.apyText}</dd>
@@ -135,8 +228,32 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                   <dd className="review-modal__metric-value">{LEND_RATE_UNAVAILABLE_VALUE}</dd>
                 </div>
               ) : null}
-              {/* Part of this deposit is Safety Buffer money: say how much, and what is left in the wallet. */}
-              {review.fromBufferRaw != null && review.staysInWalletRaw != null && (
+              {/* DEPOSIT: these three are ALWAYS shown (Ashot, 2026-12-04); a figure that does not apply yet is "—". */}
+              {entry?.kind === "deposit" && assessment && (() => {
+                const available = BigInt(entry.availableRaw);
+                const typed = assessment.typedRaw ?? 0n;
+                const inRange = assessment.state !== "invalid" && typed <= available;
+                const above = entry.aboveBufferRaw != null && /^(0|[1-9][0-9]*)$/.test(entry.aboveBufferRaw) ? BigInt(entry.aboveBufferRaw) : null;
+                const fromBuffer = inRange && above != null ? (typed > above ? typed - above : 0n) : null;
+                const stays = inRange ? available - typed : null;
+                return (
+                  <>
+                    <div className="review-modal__metric">
+                      <dt className="review-modal__metric-label">{LEND_EST_EARNINGS_LABEL}</dt>
+                      <dd className={`review-modal__metric-value${assessment.estYearlyUsd != null ? " lend-amount__earnings" : ""}`}>{assessment.estYearlyUsd != null ? lendEstEarningsValue(usdCents(assessment.estYearlyUsd)) : "—"}</dd>
+                    </div>
+                    <div className="review-modal__metric">
+                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
+                      <dd className="review-modal__metric-value">{fromBuffer != null ? `${formatUsdcTokens(fromBuffer.toString())} USDC` : "—"}</dd>
+                    </div>
+                    <div className="review-modal__metric">
+                      <dt className="review-modal__metric-label">{LEND_STAYS_IN_WALLET_LABEL}</dt>
+                      <dd className="review-modal__metric-value">{stays != null ? `${formatUsdcTokens(stays.toString())} USDC` : "—"}</dd>
+                    </div>
+                  </>
+                );
+              })()}
+              {!entry && review.fromBufferRaw != null && review.staysInWalletRaw != null && (
                 <>
                   <div className="review-modal__metric">
                     <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
@@ -149,6 +266,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                 </>
               )}
             </dl>
+            )}
           </section>
           {review.keyFacts.length > 0 && (
             <section className="review-modal__section" aria-label="Key facts">
@@ -174,8 +292,12 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
         <LendExecutionSection
           kind={review.kind}
           actionId={review.id}
-          amountRaw={review.amountRaw}
-          approxAllRaw={review.approxAllRaw}
+          // Typed (Portfolio row): what the field asks for, once usable — until then the button is disabled.
+          amountRaw={assessment ? assessment.amountRaw ?? "0" : review.amountRaw}
+          approxAllRaw={assessment ? assessment.approxAllRaw : review.approxAllRaw}
+          blockedLabel={assessment ? blockedLabelFor(review.kind, assessment) : null}
+          // The row's own Deposit / Withdraw has no "Review Deposit" step (Ashot, 2026-12-04).
+          direct={entry != null}
           apyText={review.apyText}
           onClose={onClose}
           onConnectWallet={onConnectWallet}

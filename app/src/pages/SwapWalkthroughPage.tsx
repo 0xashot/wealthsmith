@@ -53,8 +53,9 @@ import {
   SIM_RECONNECT_DELAY_MS,
 } from "./swapLiveSimulation";
 import LendReviewModal from "../components/lend/LendReviewModal";
+import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
-import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
+import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, WALKTHROUGH_KAMINO_ROW, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
 import { STAKE_STATES, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
@@ -623,6 +624,22 @@ export default function SwapWalkthroughPage() {
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
               : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}</p>}
+          {/* THE KAMINO ROW (2026-12-04): the Yield Strategies table on the pretend lend seam — never a real wallet. */}
+          {lendState?.menu && lendSeam && (
+            <LendExecutionSeamContext.Provider value={lendSeam}>
+             <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+              <PortfolioYieldStrategies
+                title={PORT_YIELD_TITLE}
+                caption={PORT_YIELD_CAPTION}
+                positions={[lendState.menu === "ready" ? WALKTHROUGH_KAMINO_ROW : { ...WALKTHROUGH_KAMINO_ROW, kaminoAccountHeld: undefined }]}
+                walletUsdc={lendState.menu === "ready" ? { raw: 3_500_000_000n, priceUsd: 1 } : { raw: 500_000n, priceUsd: 1 }}
+                aboveBufferRaw="500000000"
+                onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+                onClosedAfterSend={() => setLendHostLog((log) => [...log, "a review was closed after a transaction was sent (the app re-reads the wallet here)"])}
+              />
+             </SwapFlowEventsContext.Provider>
+            </LendExecutionSeamContext.Provider>
+          )}
           <p className="modal__intro">
             Pipeline produced <strong>{rail.cards.length}</strong> card(s) and{" "}
             <strong>{swapActions}</strong> swap action(s).
@@ -702,7 +719,7 @@ export default function SwapWalkthroughPage() {
           </>
         )}
       </aside>
-      {lendState && !lendState.rail && lendSeam && lendOpen && (
+      {lendState && !lendState.rail && !lendState.menu && lendSeam && lendOpen && (
         <LendExecutionSeamContext.Provider value={lendSeam}>
          <SwapFlowEventsContext.Provider value={recordFlowEvent}>
           <LendReviewModal

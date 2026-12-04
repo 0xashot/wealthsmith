@@ -14,6 +14,7 @@ import { runLiveMarketDataFixtureChecks } from "./fixtures/liveMarketData.fixtur
 import { runTokenCheckFixtureChecks } from "./fixtures/tokenCheck.fixtures";
 import { runTokenCleanupFixtureChecks } from "./fixtures/tokenCleanup.fixtures";
 import { runKaminoLiveRateFixtureChecks } from "./fixtures/kaminoLiveRate.fixtures";
+import { runLendAmountEntryFixtureChecks } from "./fixtures/lendAmountEntry.fixtures";
 import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { runKaminoVaultApyFixtureChecks } from "./fixtures/kaminoVaultApy.fixtures";
 import { withNativeStakingSuggestion } from "./solNativeStakingExecutionApproval";
@@ -94,6 +95,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runTokenCheckFixtureChecks()),
     ...(await runTokenCleanupFixtureChecks()),
     ...(await runKaminoLiveRateFixtureChecks()),
+    ...(await runLendAmountEntryFixtureChecks()),
     ...runStakeActivationFixtureChecks(),
     ...(await runKaminoVaultApyFixtureChecks()),
     ...(await runSwapExecutionVerificationFixtureChecks()),

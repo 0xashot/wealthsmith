@@ -23,7 +23,7 @@ import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmat
 import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, sameShownLendTerms, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_WITHDRAW_ALL, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { lendCompleteTitle, lendFailureCopy, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
+import { LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CONFIRMING, lendCompleteTitle, lendFailureCopy, lendPreparingLabel, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
 
 /** REVIEW SURFACES ONLY: open the step frozen at a given state. Nothing runs, nothing is fetched. */
 export type LendFlowPreset = LendFlowState;
@@ -31,7 +31,11 @@ export type LendFlowPreset = LendFlowState;
 /** Reported to the host: a transaction was sent, or it landed. The host hides the card and refreshes the wallet read. */
 export type LendProgress = "sent" | "landed";
 
-export interface LendStepHeader { title: string; back: "available" | "disabled" | "hidden" }
+/**
+ * `inline`: DIRECT mode only — nothing to show as a step yet (preparing, waiting for the wallet, confirming): the
+ * host keeps its own screen, locked, and this section is only its footer.
+ */
+export interface LendStepHeader { title: string; back: "available" | "disabled" | "hidden"; inline?: boolean }
 
 export interface LendFlowSectionProps {
   kind: LendActionKind;
@@ -56,10 +60,17 @@ export interface LendFlowSectionProps {
   onHeader?: (header: LendStepHeader) => void;
   preset?: LendFlowPreset;
   demo?: boolean;
+  /**
+   * DIRECT (Ashot, 2026-12-04 — the Portfolio row's Deposit / Withdraw): no "Review Deposit" step. The press
+   * prepares and checks the transaction with the button saying so ("Preparing Deposit"), then hands it straight to
+   * the wallet; only the ending is shown as a step. One exception: a FIRST Kamino deposit stops on the review,
+   * because its one-time account setup (~0.03 SOL) would otherwise be seen first in the wallet.
+   */
+  direct?: boolean;
 }
 
 export default function LendFlowSection(props: LendFlowSectionProps) {
-  const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
+  const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false, direct = false } = props;
   const seam = useContext(LendExecutionSeamContext);
   const walletSubmit = useWalletLendSubmitter();
   // The one wallet a plan may be built for — decided in one place, for the review and for this step.
@@ -109,7 +120,8 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   const sendingRef = useRef(false);
   /** The plan that was actually handed to the wallet — its last valid block tells an expiry from a wait. */
   const sentPlanRef = useRef<LendExecutionPlan | null>(null);
-  const onApprove = () => {
+  /** `justPrepared`: DIRECT mode's automatic approve, seconds after the plan was built and checked — no second fetch. */
+  const onApprove = (justPrepared = false) => {
     if (frozen || demo || sendingRef.current || state.phase !== "ready" || state.plan == null || submit == null) return;
     // A plan that has aged out between render and press is not sent.
     if (!(Date.parse(state.plan.expiresAt) > Date.now())) { dispatch({ type: "expire" }); return; }
@@ -125,7 +137,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       // figures are shown first and approved again. If a new one cannot be had, the shown one (still
       // unexpired) is sent.
       let toSend = shown;
-      if (wallet != null) {
+      if (wallet != null && !justPrepared) {
         const fresh = resolveLendPlan(await planFetcher({ actionId, kind, amountRaw, walletPublicKey: wallet }), { kind, amountRaw, walletPublicKey: wallet, nowMs: Date.now() });
         if (fresh.ok && !sameShownLendTerms(shown.terms, fresh.plan.terms)) {
           sendingRef.current = false;
@@ -140,6 +152,22 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       dispatch({ type: "submitted", outcome });
     })();
   };
+
+  // DIRECT → the checked plan goes straight to the wallet, once — unless it opens a Kamino account (shown first).
+  const needsReview = state.plan?.terms.firstTimeSetup === true;
+  const autoApprovedRef = useRef<LendExecutionPlan | null>(null);
+  useEffect(() => {
+    if (!direct || frozen || demo || state.phase !== "ready" || state.plan == null || needsReview) return;
+    if (autoApprovedRef.current === state.plan) return;
+    autoApprovedRef.current = state.plan;
+    onApprove(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [direct, frozen, demo, state.phase, state.plan]);
+  /** DIRECT: nothing to show as a step yet — the host's screen stays, and this section is its busy footer. */
+  const inline = direct && !demo && !frozen && (
+    state.phase === "idle" || state.phase === "preparing" || state.phase === "awaiting_wallet" || state.phase === "confirming" ||
+    (state.phase === "ready" && !needsReview)
+  );
 
   // CONFIRMING → watch the signature until the chain answers or the deadline passes.
   useEffect(() => {
@@ -211,9 +239,24 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     : state.phase === "confirmed" || lendReachedChain(state) ? "hidden"
     : "available";
   useEffect(() => {
-    onHeader?.({ title, back });
+    onHeader?.({ title, back, ...(inline ? { inline: true } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, back]);
+  }, [title, back, inline]);
+
+  if (inline) {
+    // The button says what is happening; Cancel stays visible — usable only while nothing has gone to the wallet.
+    const busyText = state.phase === "awaiting_wallet" ? LEND_AWAITING_WALLET : state.phase === "confirming" ? LEND_CONFIRMING : lendPreparingLabel(kind);
+    const canCancel = state.phase === "idle" || state.phase === "preparing";
+    return (
+      <div className="review-modal__footer review-modal__footer--actions">
+        <button type="button" className="review-modal__tertiary-action" disabled={!canCancel} onClick={canCancel ? onBack : undefined}>{LEND_CANCEL_LABEL}</button>
+        <button type="button" className="review-modal__primary-action review-modal__primary-action--busy" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+          <span className="swap-confirm__spinner" aria-hidden="true" />
+          <span role="status" aria-live="polite">{busyText}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <LendConfirmSheet
@@ -225,7 +268,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       plan={state.plan}
       failure={state.failure}
       signature={state.signature}
-      onApprove={onApprove}
+      onApprove={() => onApprove()}
       // Before anything is sent, Cancel returns to the review. After, the only way out is closing.
       onCancel={lendReachedChain(state) || state.phase === "failed" ? onClose : onBack}
       onRetry={() => { setFrozen(false); dispatch({ type: "prepare" }); }}

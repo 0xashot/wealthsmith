@@ -10,8 +10,9 @@
  * Two reviews use it: the deposit review (LendReviewModal) and the Rebalance review, when the USDC it
  * moves sits in Kamino and has to be withdrawn first (SuggestionReviewModal).
  *
- * THE AMOUNT IS GIVEN, NEVER TYPED. A deposit's amount is the engine's excess; a withdrawal's is the
- * amount the suggestion names. There is no field here and none in either review.
+ * THE AMOUNT. From a suggestion it is given, never typed: a deposit's is the engine's amount, a withdrawal's is
+ * the amount the suggestion names. From the Portfolio row (2026-12-04) the review has an amount field, and
+ * until what it holds is usable the primary button is shown DISABLED with `blockedLabel` ("Enter an Amount").
  */
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import ModalActionsFooter from "../ModalActionsFooter";
@@ -25,6 +26,8 @@ import { CONNECT_WALLET_LABEL, LEND_CANCEL_LABEL, SWAP_ENTRY_RECONNECT_LABEL, SW
 /** What the host's header shows while the step is open. The same shape SwapExecutionSection reports. */
 export interface LendStep {
   active: boolean;
+  /** DIRECT mode, before there is a step to show: the host keeps its screen but LOCKS it (no editing mid-flow). */
+  busy?: boolean;
   /** Absent once the step has ended on chain: there is nothing to go back to. */
   onBack?: () => void;
   /** Shown, greyed, while the wallet or the chain is answering. */
@@ -49,9 +52,13 @@ interface Props {
   demo?: boolean;
   /** REVIEW SURFACES ONLY: open directly on the confirm step, frozen at this state. */
   preset?: LendFlowPreset;
+  /** The typed amount cannot be used yet: the primary button is disabled and says why. */
+  blockedLabel?: string | null;
+  /** No review step: the press prepares and goes straight to the wallet (LendFlowSection `direct`). */
+  direct?: boolean;
 }
 
-export default function LendExecutionSection({ kind, actionId, amountRaw, approxAllRaw, apyText = null, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset }: Props) {
+export default function LendExecutionSection({ kind, actionId, amountRaw, approxAllRaw, apyText = null, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, blockedLabel = null, direct = false }: Props) {
   const [stepOpen, setStepOpen] = useState(preset != null);
   const [header, setHeader] = useState<LendStepHeader | null>(null);
   const back = () => { setStepOpen(false); setHeader(null); };
@@ -59,7 +66,9 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
   // The host's header follows the step: its title, and a back control that is available, disabled or gone.
   useEffect(() => {
     if (!onStepChange) return;
-    if (!stepOpen || header == null) { onStepChange(null); return; }
+    if (!stepOpen) { onStepChange(null); return; }
+    // DIRECT, nothing to show yet (or the step has not reported): the host's screen stays, locked.
+    if (header == null || header.inline) { onStepChange(direct ? { active: false, busy: true, title: header?.title ?? "" } : null); return; }
     onStepChange({ active: true, title: header.title, onBack: header.back === "hidden" ? undefined : back, backDisabled: header.back === "disabled" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepOpen, header]);
@@ -120,6 +129,7 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
         onHeader={setHeader}
         preset={preset}
         demo={demo}
+        direct={direct}
       />
     );
   }
@@ -134,6 +144,19 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
     </button>
   );
   const cancel = <button type="button" className="review-modal__tertiary-action" onClick={onClose}>{LEND_CANCEL_LABEL}</button>;
+
+  // An amount the user typed that cannot be used yet. Disabled, not hidden: the button stays where it will be,
+  // and its label says what to do. aria-disabled keeps it focusable, so the reason is announced.
+  if (blockedLabel != null && (entry === "continue" || entry === "relink")) {
+    return (
+      <div className="review-modal__footer review-modal__footer--actions">
+        {cancel}
+        <button type="button" className="review-modal__primary-action review-modal__primary-action--disabled" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+          <span>{blockedLabel}</span>
+        </button>
+      </div>
+    );
+  }
 
   if (entry === "continue") {
     return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label, onClick: () => setStepOpen(true) }} />;

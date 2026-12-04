@@ -3453,6 +3453,10 @@ td.vetting-scores-table__date {
   min-height: 0;
   overflow-y: auto;
   padding-right: var(--spacing-inline-gap-sm);
+  /* Room for a field's 4px focus ring on the left: the scroll container clips anything past its edge, so
+     the body takes 4px of padding and gives the same 4px back — nothing inside moves (2026-12-04). */
+  padding-left: 4px;
+  margin-left: -4px;
 }
 
 .review-modal__body > .alert {
@@ -3962,6 +3966,11 @@ td.vetting-scores-table__date {
   outline: none;
   border-color: var(--color-action-primary-background-default);
   box-shadow: var(--shadow-control-focus);
+}
+
+/* Inside a modal an editable field is WHITE, so it stands out from the modal's own surface (Ashot, 2026-12-04). */
+.modal .goal-input:not(:read-only) {
+  background-color: var(--color-surface-canvas);
 }
 
 .goal-input[aria-invalid="true"] {
@@ -4611,6 +4620,15 @@ td.vetting-scores-table__date {
 .onboarding-menu__item:focus-visible {
   background: var(--color-subdued-neutral-background-default);
   outline: none;
+}
+
+/* An action the row has but cannot use right now: shown, greyed, inert (Kraken's disabled Unstake). */
+.onboarding-menu__item--disabled {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+.onboarding-menu__item--disabled:hover {
+  background: transparent;
 }
 
 /* Plan-summary + tour actions (Open Portfolio / Open Goal / Finish) in the panel. */
@@ -5489,6 +5507,78 @@ td.vetting-scores-table__date {
   box-shadow: none;
   cursor: not-allowed;
 }
+/* Lend amount field — Deposit / Withdraw from the Portfolio row (2026-12-04, after Mobbin: Kraken, Uniswap,
+   Glow, Base). One USDC field with the unit and Max inside it; the balance above on the right; the dollar
+   value, or what is wrong, under it. Reuses .goal-field / .goal-input / .goal-field__helper / __error. */
+.lend-amount {
+  margin-bottom: var(--spacing-stack-gap-md);
+}
+.lend-amount__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--spacing-inline-gap-md);
+}
+.lend-amount__control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.lend-amount__input {
+  /* Room on the right for "USDC" and the Max button, which sit inside the field. */
+  padding-right: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.lend-amount__unit {
+  position: absolute;
+  right: 4rem;
+  font: var(--typography-body-md-font);
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+.lend-amount__max {
+  position: absolute;
+  right: var(--spacing-inline-gap-sm);
+  padding: 2px var(--spacing-inline-gap-sm);
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: var(--color-subdued-neutral-background-default);
+  color: var(--color-text-primary);
+  font: var(--typography-label-md-font);
+  cursor: pointer;
+}
+.lend-amount__max:hover:not(:disabled) {
+  background: var(--color-border-subtle);
+}
+/* Locked while the press is preparing and in the wallet: visible, plainly not editable. */
+.lend-amount__max:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+.lend-amount__input:disabled {
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+.lend-amount__max:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+.lend-amount__max[aria-pressed="true"] {
+  color: var(--color-action-primary-background-default);
+}
+/* The line under the field keeps its height whether or not it has text, so the modal never resizes. */
+.lend-amount__note {
+  min-height: 20px;
+}
+.lend-amount__note p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lend-amount__earnings {
+  color: var(--color-feedback-success-text-tint);
+}
+
 /* Design-system tertiary (low-emphasis, text-like) button — used for Cancel beside the primary action. */
 .review-modal__tertiary-action {
   display: inline-flex;
@@ -5742,6 +5832,17 @@ td.vetting-scores-table__date {
   /* Matches the body's gutter so the cards line up with the header above them
      whether or not a scrollbar is present. */
   padding-right: var(--spacing-inline-gap-sm);
+}
+
+/* ROOM FOR THE ENDING ICON'S ECHO (Ashot, 2026-12-04: "a bit cut on the top", in all modals). The 72px mark
+   overshoots to 1.08 and its ring grows to 1.45 — about 19px past its own top edge — but the box it sits in
+   SCROLLS, and a scroll box clips whatever leaves it. So that box takes 20px of padding on top and gives the
+   same 20px back with a negative margin: the ring has room to finish, and nothing on screen moves. 20px fits
+   inside the modal's 24px gap under the header, so the box never reaches over the title or the close button. */
+.review-modal > .swap-confirm:has(.swap-confirm__alert),
+.review-modal__body:has(.swap-confirm__alert) {
+  padding-top: 20px;
+  margin-top: -20px;
 }
 
 /* The actions stay put while the terms scroll under them. On a screen where

@@ -18,7 +18,7 @@ import type { LendExecutionPlan } from "../suggestions/lendExecution/lendExecuti
 import { rawToDecimalString } from "../suggestions/lendExecution/lendExecutionContracts";
 import { decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports } from "../suggestions/lendExecution/kaminoLendVerification";
 import type { LendFailureKey } from "../suggestions/lendExecution/lendFlow";
-import { buildLendDepositReview, buildLendWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import { buildLendDepositReview, buildLendRowDepositReview, buildLendRowWithdrawReview, buildLendWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import type { SubmitOutcome } from "../suggestions/swapExecution/submitResolution";
 import { WALKTHROUGH_LEND_DEPOSIT, WALKTHROUGH_LEND_DEPOSIT_CARD, WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_ALL, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, type WalkthroughLendTransaction } from "./lendWalkthroughTransactions";
 import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
@@ -100,6 +100,25 @@ export interface LendWalkthroughState {
    *   "stale"          the read is more than two minutes old → no card.
    */
   card?: "fresh" | "no_measurement" | "disagree" | "stale" | "emergency";
+  /**
+   * OPENED FROM THE PORTFOLIO ROW (2026-12-04): the review with an amount field, holding `text` when it opens.
+   * The wallet holds 3,500 USDC, 500 of it above the Safety Buffer; the Kamino position is 15,496.523861 USDC (shown as 15,496.52)
+   * at 6.42%. The pretend server prepares only the amounts it has real transactions for: a 2.5 USDC deposit (5 for
+   * a first deposit), a 3 USDC withdrawal and a withdrawal of everything.
+   */
+  row?: {
+    text: string;
+    /** The row's live APY — default 6.42; null: no rate known ("Not available"). */
+    apyPct?: number | null;
+    /** The wallet's USDC above the Safety Buffer, raw — default 500 USDC; null: the buffer is not known. */
+    aboveBufferRaw?: string | null;
+  };
+  /**
+   * THE ROW ITSELF: the Yield Strategies table with the Kamino row, on the pretend seam — open its More menu.
+   * "ready": 3,500 USDC in the wallet and the position in the wallet's Kamino account, so both items work;
+   * "unusable": 0.5 USDC and the position held as loose receipt tokens, so both are shown greyed.
+   */
+  menu?: "ready" | "unusable";
 }
 
 const failed = (failure: LendFailureKey, signature: string | null = null, availableRaw: string | null = null) => (plan: LendExecutionPlan): LendFlowPreset =>
@@ -109,9 +128,38 @@ const at = (phase: LendFlowPreset["phase"], signature: string | null = null) => 
 
 const C = WALKTHROUGH_LEND_DEPOSIT_CARD;
 const D = WALKTHROUGH_LEND_DEPOSIT, F = WALKTHROUGH_LEND_DEPOSIT_FIRST_TIME, W = WALKTHROUGH_LEND_WITHDRAW, A = WALKTHROUGH_LEND_WITHDRAW_ALL, R = WALKTHROUGH_LEND_WITHDRAW_REBALANCE;
+const ROW = "Portfolio row: Deposit / Withdraw with an amount";
 const CARD = "Deposit: the card and its live rate", REVIEW = "Deposit: review", STEP = "Deposit: confirm step", ENDS = "Deposit: endings", RB = "Withdraw: from the Rebalance suggestion", WD = "Withdraw: confirm step", LIVE = "Live (pretend wallet)";
 
 export const LEND_STATES: LendWalkthroughState[] = [
+  { key: "row-menu", group: ROW, label: "The row’s More menu", note: "The Yield Strategies table as the Portfolio shows it. Open the Kamino row’s More menu (⋮): Deposit and Withdraw only — no Manage (Ashot’s choice). Each opens its review with an amount field; type 2.5 to deposit or 3 to withdraw and press the button — it prepares in place and the pretend wallet approves.", tx: D, walletConnected: true, menu: "ready" },
+  { key: "row-menu-unusable", group: ROW, label: "More menu — nothing usable", note: "0.5 USDC in the wallet (under the 1 USDC minimum) and a position held as loose receipt tokens, which an in-app withdrawal cannot reach. Both items are shown greyed, not hidden.", tx: D, walletConnected: true, menu: "unusable" },
+  { key: "row-deposit", group: ROW, label: "Deposit — empty", note: "What opens from the Kamino row’s More menu → Deposit. The field has focus; “In wallet” is beside it; Max fills in all the wallet’s USDC. Deposit is shown, disabled, until there is an amount. Est. earnings, From your Safety Buffer and Stays in your wallet are always there (“—” until they apply). The APY is the row’s own live figure.", tx: D, walletConnected: true, row: { text: "" } },
+  { key: "row-deposit-typed", group: ROW, label: "Deposit — 2.5 USDC", note: "A usable amount: the dollar value under the field and the yearly estimate at the row’s APY. Press Deposit: the button becomes “Preparing Deposit”, then “Waiting for Wallet” and “Confirming” — no review step — and the pretend wallet approves.", tx: D, walletConnected: true, row: { text: "2.5" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-buffer", group: ROW, label: "Deposit — into the Safety Buffer", note: "1,200 USDC when only 500 is above the Safety Buffer: the review says 700 comes from the buffer (it still counts while it can be withdrawn) and 2,300 stays in the wallet. Allowed — Ashot: “All wallet USDC + note”.", tx: D, walletConnected: true, row: { text: "1200" } },
+  { key: "row-deposit-too-much", group: ROW, label: "Deposit — more than the wallet has", note: "Deposit stays disabled, and the line under the field says how much the wallet holds.", tx: D, walletConnected: true, row: { text: "5000" } },
+  { key: "row-deposit-below-min", group: ROW, label: "Deposit — under 1 USDC", note: "The minimum is 1 USDC (the server’s own). Deposit stays disabled; the line under the field says so.", tx: D, walletConnected: true, row: { text: "0.5" } },
+  { key: "row-deposit-max", group: ROW, label: "Deposit — press Max", note: "Press Max: all 3,500 USDC in the wallet goes in the field and Max stays highlighted until you edit it. 3,000 of it is Safety Buffer money, and the review says so.", tx: D, walletConnected: true, row: { text: "" } },
+  { key: "row-deposit-no-rate", group: ROW, label: "Deposit — no live rate", note: "The row has no APY right now. Variable APY says “Not available” with an explanation, and there is no earnings estimate. The deposit is still offered: the user chose to deposit.", tx: D, walletConnected: true, row: { text: "2.5", apyPct: null }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-no-buffer", group: ROW, label: "Deposit — Safety Buffer not known", note: "The Safety Buffer can’t be sized (no risk profile, or prices still loading). 1,200 USDC shows no buffer lines — never a guess.", tx: D, walletConnected: true, row: { text: "1200", aboveBufferRaw: null } },
+  { key: "row-deposit-first", group: ROW, label: "Deposit — first time with Kamino", note: "A wallet that has never used Kamino, depositing 5 USDC. Press Deposit: this is the ONE row case that stops on “Review Deposit” — its one-time Kamino account setup (~0.03 SOL) is shown before the wallet sees it. Approve — the pretend wallet approves.", tx: F, walletConnected: true, row: { text: "5" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-relink", group: ROW, label: "Deposit — after a page refresh", note: "Signed in, but the wallet link is gone. Deposit is a normal button: pressing it reopens the link, spinning in place, and carries on to the confirm step.", tx: D, walletConnected: false, relink: "ok", row: { text: "2.5" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-relink-declined", group: ROW, label: "Deposit — reconnect declined", note: "The same, but the wallet refuses the first request. Deposit becomes Reconnect Wallet; press it, the link opens, and Deposit returns.", tx: D, walletConnected: false, relink: "declined", row: { text: "2.5" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-no-wallet", group: ROW, label: "Deposit — no wallet known", note: "No wallet to reconnect to: the button offers Connect Wallet.", tx: D, walletConnected: false, row: { text: "2.5" } },
+  { key: "row-deposit-declined", group: ROW, label: "Deposit — declined in wallet", note: "Press Deposit: it prepares in place and the pretend wallet declines. The ending says so; Review Deposit there starts it again.", tx: D, walletConnected: true, row: { text: "2.5" }, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+  { key: "row-deposit-server-down", group: ROW, label: "Deposit — server unavailable, then Try Again", note: "Press Deposit: the first request fails (“Couldn’t prepare”). Try Again succeeds.", tx: D, walletConnected: true, row: { text: "2.5" }, live: { plan: "unavailable", wallet: "approve", chain: "confirmed" } },
+  { key: "row-deposit-chain-fails", group: ROW, label: "Deposit — fails on chain", note: "Press Deposit: it prepares in place, the pretend wallet approves and the pretend chain rejects it. The link to Solscan is the only way to see what happened.", tx: D, walletConnected: true, row: { text: "2.5" }, live: { plan: "ok", wallet: "approve", chain: "failed" } },
+  { key: "row-deposit-other-amount", group: ROW, label: "Deposit — an amount the gallery can’t prepare", note: "The pretend server only has real transactions for 2.5 and 5 USDC. 100 USDC ends on “Couldn’t prepare” — what a real server outage looks like too.", tx: D, walletConnected: true, row: { text: "100" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw", group: ROW, label: "Withdraw — empty", note: "More menu → Withdraw. “In Kamino” is beside the field; Max asks for everything, interest included.", tx: W, walletConnected: true, row: { text: "" } },
+  { key: "row-withdraw-typed", group: ROW, label: "Withdraw — 3 USDC", note: "A usable amount: the dollar value under the field, and nothing else to read. Press Withdraw: the button becomes “Preparing Withdrawal”, then the wallet — no review step.", tx: W, walletConnected: true, row: { text: "3" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw-all", group: ROW, label: "Withdraw — everything", note: "The whole position typed in (Max does the same): the request is “everything”, and one line says the Kamino account closes and ~0.024 SOL comes back. An amount that would leave less than 1 USDC behind is treated the same way. Press Withdraw: the button becomes “Preparing Withdrawal”, then the wallet — no review step.", tx: A, walletConnected: true, row: { text: "15496.523861" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw-max", group: ROW, label: "Withdraw — press Max", note: "Press Max: the whole position goes in the field, the request becomes “everything”, and the one line says the Kamino account closes and ~0.024 SOL comes back. Press Withdraw: the button becomes “Preparing Withdrawal”, then the wallet — no review step.", tx: A, walletConnected: true, row: { text: "" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw-nearly-all", group: ROW, label: "Withdraw — leaving under 1 USDC", note: "15,496 USDC would leave 0.52 behind — under the 1 USDC minimum — so it becomes “everything”, with the account-closing line. Never a stranded remainder.", tx: A, walletConnected: true, row: { text: "15496" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw-below-min", group: ROW, label: "Withdraw — under 1 USDC", note: "Withdraw stays disabled; the line under the field says the minimum is 1 USDC.", tx: W, walletConnected: true, row: { text: "0.5" } },
+  { key: "row-withdraw-relink", group: ROW, label: "Withdraw — after a page refresh", note: "Signed in, wallet link gone. Withdraw reopens it and carries on.", tx: W, walletConnected: false, relink: "ok", row: { text: "3" }, live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
+  { key: "row-withdraw-declined", group: ROW, label: "Withdraw — declined in wallet", note: "Press Withdraw: it prepares in place and the pretend wallet declines.", tx: W, walletConnected: true, row: { text: "3" }, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
+  { key: "row-withdraw-chain-fails", group: ROW, label: "Withdraw — fails on chain", note: "Press Withdraw: it prepares in place and the pretend chain rejects it.", tx: W, walletConnected: true, row: { text: "3" }, live: { plan: "ok", wallet: "approve", chain: "failed" } },
+  { key: "row-withdraw-too-much", group: ROW, label: "Withdraw — more than in Kamino", note: "Withdraw stays disabled; the line under the field says how much is in Kamino.", tx: W, walletConnected: true, row: { text: "20000" } },
   { key: "card", group: CARD, label: "Card → review → Deposit", note: "A wallet with $3,500 USDC, a $3,000 Safety Buffer and a Medium risk profile. The card is the engine’s own: $2,600 — the $500 above the buffer plus 70% of the buffer ($2,100) — at the rate our server MEASURED on chain (4.17%), which agrees with Kamino’s published rate. The review says how much is buffer money and that $900 stays in the wallet. The older “Put Stablecoins to Work” card is not shown beside it. Press Deposit, then Approve — the pretend wallet approves.", tx: C, walletConnected: true, rail: true, card: "fresh", live: { plan: "ok", wallet: "approve", chain: "confirmed" } },
   { key: "card-no-measurement", group: CARD, label: "No rate yet", note: "Our server has just started: it has read the reserve once, and one read is not a measurement. For about three minutes there is no rate. The card still shows and says the live rate isn’t available — no stale or published-only number stands in. Its button is “Review”; the review shows “Variable APY — Not available” and ends in “Deposit on Kamino”, which opens Kamino’s own app in a new tab. There is no in-app deposit without a rate (Ashot, 2026-12-01: the same as staking).", tx: C, walletConnected: true, rail: true, card: "no_measurement" },
   { key: "card-disagree", group: CARD, label: "Rates disagree", note: "The rate measured on chain and the rate Kamino publishes differ by more than 10% (here 10.00% against 4.17% — what Kamino’s SDK reported on 2026-11-30). Neither is trusted, so neither is shown: the card says the rate isn’t available and hands off to Kamino, as in “No rate yet”.", tx: C, walletConnected: true, rail: true, card: "disagree" },
@@ -164,6 +212,12 @@ export const LEND_STATES: LendWalkthroughState[] = [
 ];
 
 export function lendWalkthroughReview(state: LendWalkthroughState): LendReviewModelData {
+  if (state.row) {
+    const r = state.tx.kind === "deposit"
+      ? buildLendRowDepositReview({ id: "lend-walkthrough", walletUsdcRaw: "3500000000", aboveBufferRaw: state.row.aboveBufferRaw !== undefined ? state.row.aboveBufferRaw : "500000000", apyPct: state.row.apyPct !== undefined ? state.row.apyPct : 6.42, priceUsd: 1 })
+      : buildLendRowWithdrawReview({ id: "lend-walkthrough", positionRaw: WALKTHROUGH_POSITION_RAW, apyPct: 6.42, priceUsd: 1 });
+    return { ...r, amountEntry: { ...r.amountEntry!, initialText: state.row.text } };
+  }
   if (state.tx.kind === "deposit") return buildLendDepositReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw, measuredApyPct: 6.42 });
   // A withdrawal's amount is given, as in the app — "all" with the position's value as its approximation.
   return buildLendWithdrawReview({ id: "lend-walkthrough", amountRaw: state.tx.amountRaw, ...(state.tx.amountRaw === "all" ? { approxAllRaw: WALKTHROUGH_POSITION_RAW } : {}) });
@@ -197,7 +251,10 @@ export function lendWalkthroughSeam(state: LendWalkthroughState, link?: { linked
       if (answer !== "ok" && planCalls === 1) return { ok: false, error: answer };
       // The pretend server answers what was ASKED, from the real withdrawals it has (3 USDC, the
       // Rebalance's 7,650 USDC, and everything). Anything else it cannot prepare.
-      const tx = state.tx.kind === "deposit" ? state.tx : [WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, WALKTHROUGH_LEND_WITHDRAW_ALL].find((t) => t.amountRaw === request.amountRaw) ?? null;
+      // A typed amount (the Portfolio row) can be anything: a deposit, too, is answered only for an amount it has.
+      const tx = state.tx.kind === "deposit"
+        ? (state.row ? [state.tx, WALKTHROUGH_LEND_DEPOSIT].find((t) => t.amountRaw === request.amountRaw) ?? null : state.tx)
+        : [WALKTHROUGH_LEND_WITHDRAW, WALKTHROUGH_LEND_WITHDRAW_REBALANCE, WALKTHROUGH_LEND_WITHDRAW_ALL].find((t) => t.amountRaw === request.amountRaw) ?? null;
       if (tx == null) return { ok: false, error: "unavailable" };
       return { ok: true, plan: walkthroughLendPlan(tx, Date.now()) };
     },

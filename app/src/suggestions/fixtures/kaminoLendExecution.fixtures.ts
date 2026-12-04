@@ -596,11 +596,12 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       w(15495) === "15495000000" && // 1.52 USDC would remain: a stated amount
       // Nothing an in-app withdrawal can reach, or no amount: no in-app withdrawal at all.
       w(7650, null) === "none" && w(null) === "none" && w(0) === "none" && w(0.4) === "none" && w(NaN) === "none" && w(7650, "abc") === "none" &&
-      // No field and no parser: there is nowhere to type an amount.
-      !/<input|parseWithdrawAmount|lend-amount/.test(lendUi) && !/lend-amount/.test(readFileSync(join(process.cwd(), "src/styles/dashboard.css"), "utf8"));
+      // A SUGGESTION's review has no field: the amount field exists only for a review opened from the Portfolio row
+      // (`amountEntry`, 2026-12-04 — see lendAmountEntry.fixtures), and the old withdraw parser stays gone.
+      /\{entry && assessment && \(\s*<div className="goal-field lend-amount">/.test(lendUi) && (lendUi.match(/<input/g) ?? []).length === 1 && !/parseWithdrawAmount/.test(lendUi);
   })(), "suggested withdrawal");
 
-  add("KL-29: a Rebalance whose USDC sits in Kamino carries its withdrawal — exactly the card's amount, as its own review's footer in place of the link out; the Portfolio row keeps Manage", (() => {
+  add("KL-29: a Rebalance whose USDC sits in Kamino carries its withdrawal — exactly the card's amount, as its own review's footer in place of the link out; the Portfolio row reaches Kamino only through its own Deposit / Withdraw", (() => {
     const rail = buildKaminoRebalanceWalkthroughRail();
     const card = rail.cards.find((c) => c.id === REBALANCE_SUGGESTION_ID);
     const lend = rail.lendReviewById?.[REBALANCE_SUGGESTION_ID];
@@ -627,11 +628,12 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // Only a position found in the wallet's Kamino account is marked reachable; one built from loose receipt tokens is not.
       /if \(fromObligation\) \{ cTokenAccounts\.push\(fromObligation\); heldInKaminoAccount = true; \}/.test(hook) &&
       /if \(heldInKaminoAccount\) merged = merged\.map\(\(p\) => \(p\.candidateId === "kamino_usdc_lending" && p\.existingPositionOnly === true \? \{ \.\.\.p, kaminoAccountHeld: true \} : p\)\);/.test(hook) &&
-      // The Portfolio has no Withdraw of its own: with no amount to type, a suggestion is the only thing that names one.
-      // No KAMINO action on the Portfolio: neither file reaches the lend review, section or reviews.
-      // (Native stake has its own Unstake / Withdraw there — see NSF-11 — which a Kamino row never gets.)
+      // AMENDED 2026-12-04 (Ashot): the Portfolio's Kamino row has its own Deposit / Withdraw with a typed amount —
+      // through PortfolioYieldStrategies only (lendAmountEntry.fixtures LAE-5). The shared table and the page itself
+      // still never reach the lend review or its section directly.
       !/LendReviewModal|LendExecutionSection|lendReviewModels|lendExecution/.test(readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8")) &&
-      !/LendReviewModal|LendExecutionSection|lendReviewModels|lendExecution/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8"));
+      !/LendReviewModal|LendExecutionSection|lendReviewModels/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8")) &&
+      /<PortfolioYieldStrategies/.test(readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8"));
     // Which position an in-app withdrawal can reach — ONE rule, shared with a server that shapes portfolio rows.
     const row = WALKTHROUGH_KAMINO_ROW;
     const reach = kaminoWithdrawableRaw(row) === row.amount &&

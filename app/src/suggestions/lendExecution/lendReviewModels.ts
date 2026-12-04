@@ -6,7 +6,8 @@
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { LendActionKind } from "./kaminoLendVerification";
 import { LEND_WITHDRAW_MIN_RAW } from "./lendExecutionContracts";
-import { LEND_NO_RATE_DESCRIPTION, lendExternalCtaLabel } from "../../state/approvedCopy";
+import { LEND_NO_RATE_DESCRIPTION, LEND_ROW_DEPOSIT_DESCRIPTION, LEND_ROW_DEPOSIT_TITLE, lendExternalCtaLabel } from "../../state/approvedCopy";
+import type { LendAmountEntry } from "./lendAmountEntry";
 
 /** Kamino's own app — the approved protocol page (components/deployTable PROTOCOL_MANAGE_URLS.Kamino). */
 export const KAMINO_APP_URL = "https://app.kamino.finance";
@@ -34,6 +35,11 @@ export interface LendReviewModelData {
    * in a new tab instead of preparing a transaction. Absent: the in-app deposit, as before.
    */
   handoff?: { url: string; ctaLabel: string };
+  /**
+   * STARTED FROM THE PORTFOLIO ROW (Ashot, 2026-12-04): the user types the amount. `amountRaw` is then only a
+   * placeholder — the request carries what the field says (lendAmountEntry.assessLendAmount).
+   */
+  amountEntry?: LendAmountEntry;
 }
 
 /** "~6.42%" — the approved fresh measured APY, prefixed "~". The row's label says it is variable. */
@@ -120,4 +126,39 @@ export function withdrawAmountRawFromSuggestion(a: { suggestedUsd: number | null
   const position = BigInt(a.positionRaw);
   if (position - raw < LEND_WITHDRAW_MIN_RAW) return { amountRaw: "all", approxAllRaw: a.positionRaw };
   return { amountRaw: raw.toString() };
+}
+
+/**
+ * DEPOSIT FROM THE PORTFOLIO ROW (Ashot, 2026-12-04). The user types the amount; Max is all the wallet's USDC.
+ * The card's description without "Your deposit stays in USDC.", and no key-fact bullets (Ashot, 2026-12-04). The APY is the position's
+ * own live figure, the one its Portfolio row shows; without one the screen says "Not available" and the
+ * deposit is still offered — the user chose to deposit, so a missing rate is stated, not a reason to refuse.
+ */
+export function buildLendRowDepositReview(opts: { id: string; walletUsdcRaw: string; aboveBufferRaw: string | null; apyPct: number | null; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    kind: "deposit",
+    title: LEND_ROW_DEPOSIT_TITLE,
+    description: LEND_ROW_DEPOSIT_DESCRIPTION,
+    amountRaw: "0",
+    apyText: lendApyText(opts.apyPct),
+    // No key-fact bullets on the row's deposit (Ashot, 2026-12-04).
+    keyFacts: [],
+    amountEntry: { kind: "deposit", availableRaw: opts.walletUsdcRaw, aboveBufferRaw: opts.aboveBufferRaw, apyPct: opts.apyPct, priceUsd: opts.priceUsd },
+  };
+}
+
+/** WITHDRAW FROM THE PORTFOLIO ROW (Ashot, 2026-12-04). `positionRaw` is kaminoWithdrawableRaw of the row. */
+export function buildLendRowWithdrawReview(opts: { id: string; positionRaw: string; apyPct: number | null; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    kind: "withdraw",
+    title: LEND_WITHDRAW_REVIEW_COPY.title,
+    description: LEND_WITHDRAW_REVIEW_COPY.description,
+    amountRaw: "0",
+    apyText: null,
+    // No key-fact bullets on the row's withdrawal either (Ashot, 2026-12-04).
+    keyFacts: [],
+    amountEntry: { kind: "withdraw", availableRaw: opts.positionRaw, apyPct: opts.apyPct, priceUsd: opts.priceUsd },
+  };
 }

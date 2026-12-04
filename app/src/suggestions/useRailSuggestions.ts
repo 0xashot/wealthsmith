@@ -55,7 +55,8 @@ import { deriveSolEconomicExposureUsd } from "./contributionPortfolioAdapter";
 import { deriveStableYieldPlanSuggestion } from "./stableYieldProductInput";
 import { evaluateDirectLendingForRail, type RuntimeSuppressionReason } from "./directUsdcLendingRuntimeAdapter";
 import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount, type KlendDirectUsdcMarketSnapshot } from "./klendDirectUsdcMarketData";
-import { deriveDirectLendingDepositCapital, deriveDirectLendingSuitability } from "./directUsdcLendingRailInputs";
+import { deriveDirectLendingDepositCapital, deriveDirectLendingSuitability, deriveUsdcAboveBufferUsd } from "./directUsdcLendingRailInputs";
+import { aboveBufferRawFromUsd } from "./lendExecution/lendAmountEntry";
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
@@ -129,6 +130,12 @@ export interface RailSuggestionsData {
    * never carries a score or threshold.
    */
   directLendingSuppression?: RuntimeSuppressionReason | null;
+  /**
+   * The wallet's USDC above the Safety Buffer, raw (6 decimals) — "0" when all of it is buffer money; null
+   * when it cannot be sized. For the Portfolio row's Deposit (2026-12-04): the part of a typed amount beyond
+   * this is Safety Buffer money, and the review says so. Real wallet only.
+   */
+  walletUsdcAboveBufferRaw?: string | null;
   /**
    * Step 17H.1 — the canonical portfolio-completeness result, computed ONCE over the final merged
    * positions. The dashboard reads `blockingIssues`/`warnings`; Smith AI reads the dimension states. Never
@@ -592,6 +599,12 @@ export function deriveRailSuggestions(args: {
       staysInWalletRaw: depositRaw != null && canonicalUsdcRawUnits != null ? (canonicalUsdcRawUnits - BigInt(depositRaw)).toString() : null,
       measuredApyPct: marketInput?.apy.measuredApyPct ?? null,
       checkedAt,
+      // For the Portfolio row's Deposit: the same snapshot, the part above the buffer only.
+      aboveBufferRaw: aboveBufferRawFromUsd({
+        aboveBufferUsd: buffer == null ? null : deriveUsdcAboveBufferUsd({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId }),
+        walletUsdcRaw: canonicalUsdcRawUnits ?? 0n,
+        walletUsdcUsd: canonicalUsdcUsd,
+      }),
     };
   })();
   const engineResult = runSuggestionEngine(
@@ -729,6 +742,7 @@ export function deriveRailSuggestions(args: {
     notice: warningsToNotice(engineResult.warnings),
     available: cards.length > 0,
     directLendingSuppression,
+    ...(directLending ? { walletUsdcAboveBufferRaw: directLending.aboveBufferRaw } : {}),
     // 17H.1 — canonical completeness for the dashboard + Smith AI (computed once; never recomputed).
     portfolioCompleteness: completeness.result,
     // 22F slice 2 — the shared canonical-target context (real-wallet only; undefined otherwise).
@@ -760,7 +774,7 @@ export function useRailSuggestions(args: {
    * (Long Tail hackathon, 2026-12-02), each decided by a live quote.
    */
   leftOutPositions?: WalletPosition[];
-}): { portfolioCompleteness?: PortfolioCompletenessResult; targetSummary?: RailTargetSummary; marketSummary?: RailMarketSummary } {
+}): { portfolioCompleteness?: PortfolioCompletenessResult; targetSummary?: RailTargetSummary; marketSummary?: RailMarketSummary; walletUsdcAboveBufferRaw?: string | null } {
   const { positions, pricedAsOf, goal, loading, onSuggestions, klendMarketSnapshot, externalMeasurementPositions, leftOutPositions } = args;
   // SELL / BURN of tokens we do not count: one live quote per token, then two cards after the engine's own.
   const dispositions = useLeftOutDispositions(leftOutPositions ?? [], { enabled: TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading });
@@ -776,7 +790,7 @@ export function useRailSuggestions(args: {
   // EVERY `…ById` the pure rail returns must be lifted below. `stakeActionById` was left out until
   // 2026-12-01: a real wallet's staking review then opened with no footer at all (no Cancel, no Stake) —
   // while the walkthrough, which builds its rail with the pure function, looked fine. NSF-12 pins this.
-  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary } = deriveRailSuggestions({
+  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary, walletUsdcAboveBufferRaw } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -831,5 +845,6 @@ export function useRailSuggestions(args: {
   // Step 17H.2 — expose the SAME already-computed completeness result to the portfolio body (banner +
   // position reasons + On Track UI). No second computation: it is destructured from deriveRailSuggestions.
   // Slice 5/6 — also return the shared canonical target + market summaries for the dashboard (real-wallet only).
-  return { portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) };
+  // The Portfolio row's Deposit reads the wallet's USDC above the Safety Buffer from the same run (2026-12-04).
+  return { portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}), ...(walletUsdcAboveBufferRaw !== undefined ? { walletUsdcAboveBufferRaw } : {}) };
 }
