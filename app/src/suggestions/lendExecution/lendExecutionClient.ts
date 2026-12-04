@@ -93,3 +93,42 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
   if (failure) return { ok: false, error: failure };
   return { ok: true, plan: json as LendExecutionPlan };
 }
+
+/**
+ * SUBMIT A SIGNED TRANSACTION through our server (POST /api/lend-execute/submit, 2026-12-04). The wallet only SIGNS;
+ * our server re-checks the signed bytes with the same Kamino rule set and sends them through its own RPC, preflight
+ * on — Phantom's guidance for its "This dApp could be malicious" warning. Never retried here: a second send of the
+ * same signed bytes is the caller's decision, after checking the first signature.
+ */
+export type LendSubmitClientResult =
+  | { ok: true; signature: string }
+  | { ok: false; error: "rejected" | "expired" | "not_allowed" | "disabled" | "unavailable" };
+
+export async function submitSignedLendTransaction(
+  request: { kind: "deposit" | "withdraw"; amountRaw: string; walletPublicKey: string; signedTransaction: string },
+  opts: { fetchImpl?: typeof fetch; apiBase?: string } = {},
+): Promise<LendSubmitClientResult> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const base = opts.apiBase ?? resolveLendApiBase();
+  let res: Response;
+  try {
+    res = await fetchImpl(`${base}/api/lend-execute/submit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+  let body: { signature?: unknown; error?: unknown } | null = null;
+  try { body = (await res.json()) as { signature?: unknown; error?: unknown }; } catch { body = null; }
+  if (res.ok) {
+    // A Solana signature: 64 bytes in base58, 87–88 characters.
+    return typeof body?.signature === "string" && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(body.signature) ? { ok: true, signature: body.signature } : { ok: false, error: "unavailable" };
+  }
+  const e = body?.error;
+  if (e === "execution_disabled") return { ok: false, error: "disabled" };
+  if (e === "rejected" || e === "expired") return { ok: false, error: e };
+  if (e === "not_allowed" || e === "wrong_signer" || e === "not_signed" || e === "invalid_transaction") return { ok: false, error: "not_allowed" };
+  return { ok: false, error: "unavailable" };
+}
