@@ -1,11 +1,12 @@
 /**
  * useWalletLendSubmitter — hands a VERIFIED plan's transaction to the connected wallet.
  *
- * SIGN HERE, SEND FROM OUR SERVER (2026-12-04). Phantom shows "This dApp could be malicious" for our Kamino
- * transactions when it is asked to sign AND send; its guidance is to ask only for a signature (`signTransaction`)
- * and submit through our own RPC with preflight on. So: the wallet signs, the signed bytes go to
- * POST /api/lend-execute/submit, which re-checks them with the same Kamino rule set and sends them. A wallet
- * that cannot sign without sending keeps the old path (`sendTransaction`, its own preflight on).
+ * THE WALLET SIGNS AND SENDS (reverted 2026-12-05). On 2026-12-04 we followed Phantom's guidance for its "This dApp
+ * could be malicious" warning: ask only for a signature (`signTransaction`) and submit through our own RPC
+ * (POST /api/lend-execute/submit). On app.wealthsmith.ai that made it WORSE: same transaction, same domain, and
+ * Phantom went from the warning with "Confirm (unsafe)" to a full "Request blocked" screen. So the wallet signs AND
+ * sends again (`sendTransaction`, preflight on). The sign-only path and the server route are kept, behind
+ * LEND_SIGN_ONLY — turn it back on once Phantom's domain review clears app.wealthsmith.ai (form sent 2026-12-05).
  * Every wallet error is classified by the shared, deliberately cautious classifier.
  */
 import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
@@ -15,6 +16,9 @@ import { VersionedTransaction } from "@solana/web3.js";
 import { classifyWalletError, isUsableSignature } from "../../suggestions/swapExecution/submitResolution";
 import { submitSignedLendTransaction } from "../../suggestions/lendExecution/lendExecutionClient";
 import type { LendPlanSubmitter } from "./lendExecutionSeam";
+
+/** Sign in the wallet, send from our server. OFF since 2026-12-05 (see above). */
+const LEND_SIGN_ONLY: boolean = false;
 
 export function useWalletLendSubmitter(): LendPlanSubmitter | null {
   const { connection } = useConnection();
@@ -28,7 +32,7 @@ export function useWalletLendSubmitter(): LendPlanSubmitter | null {
       } catch {
         return { kind: "failed", detail: "undecodable_plan" };
       }
-      if (signTransaction) {
+      if (LEND_SIGN_ONLY && signTransaction) {
         let signed: VersionedTransaction;
         try {
           signed = await signTransaction(transaction);

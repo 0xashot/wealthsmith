@@ -7,7 +7,8 @@
  *   LSUB-3  the signed bytes must pass the same Kamino rule set as the plan — the route relays nothing else;
  *   LSUB-4  what the RPC says is passed on honestly: sent, refused by preflight, expired, or unavailable;
  *   LSUB-5  the client maps every answer to one the flow understands, and checks the signature's shape;
- *   LSUB-6  the app asks the wallet only to sign when it can, and the server route is wired locally.
+ *   LSUB-6  REVERTED 2026-12-05: the wallet signs AND sends again (sign-only made Phantom block the request on
+ *           app.wealthsmith.ai); the sign-only path stays behind LEND_SIGN_ONLY = false, the route stays wired.
  *
  * The transactions are the gallery's REAL unsigned Kamino transactions (captured read-only), with a dummy signature
  * written into the empty slot: the rule set reads the message, and the stubbed RPC never sends anything.
@@ -105,12 +106,11 @@ export async function runLendSubmitFixtureChecks(): Promise<FixtureCheck[]> {
     return s === "ok,unavailable,rejected,expired,not_allowed,disabled,unavailable,unavailable";
   })(), "client");
 
-  add("LSUB-6: the app asks the wallet only to SIGN when it can (old sign-and-send kept as the fallback); the local server routes /submit", (() => {
+  add("LSUB-6: the wallet signs AND sends (sign-only is kept but OFF — it made Phantom block the request, 2026-12-05); the local server still routes /submit", (() => {
     const sub = readFileSync(join(root, "components/lend/useWalletLendSubmitter.ts"), "utf8");
     const server = readFileSync(join(root, "server/swapExecution/executionServer.ts"), "utf8");
-    return /if \(signTransaction\) \{/.test(sub) && /signed = await signTransaction\(transaction\);/.test(sub) &&
-      /submitSignedLendTransaction\(\{/.test(sub) && /amountRaw: plan\.terms\.withdrawAll \? "all" : plan\.terms\.amountRaw/.test(sub) &&
-      sub.indexOf("if (signTransaction)") < sub.indexOf("await sendTransaction(transaction") &&
+    return /const LEND_SIGN_ONLY: boolean = false;/.test(sub) && /if \(LEND_SIGN_ONLY && signTransaction\) \{/.test(sub) &&
+      /submitSignedLendTransaction\(\{/.test(sub) && /await sendTransaction\(transaction, connection, \{ skipPreflight: false/.test(sub) &&
       /isLendSubmit \? await lendSubmitHandler\(/.test(server) && /startsWith\("\/api\/lend-execute\/submit"\)/.test(server);
   })(), "wiring");
 
