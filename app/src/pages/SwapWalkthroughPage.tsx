@@ -40,6 +40,7 @@ import type { TrimResult } from "../suggestions/swapExecution/trimFlow";
 import { DEMO_OUTCOMES, DEMO_SIGNATURE } from "../suggestions/swapExecution/demoOutcomes";
 import { PORT_DEPLOYMENT_TITLE, PORT_YIELD_CAPTION, PORT_YIELD_TITLE, PROTOCOL_OPENED_TOAST, SWAP_CONFIRM_EXPIRED_TOAST } from "../state/approvedCopy";
 import PortfolioStakedAssets from "../components/PortfolioStakedAssets";
+import { stakeRowWalkthroughReview } from "./stakeWalkthroughFixtures";
 import EarningAssetsCard from "../components/EarningAssetsCard";
 import { SwapExecutionSeamContext } from "../components/swapExecution/swapExecutionSeam";
 import { SwapFlowEventsContext, type SwapFlowEvent } from "../components/swapExecution/swapFlowEvents";
@@ -476,6 +477,9 @@ export default function SwapWalkthroughPage() {
                   epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
                   epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
                   initialStakeListId={stakeState.portfolio.openStakeList ?? null}
+                  // With the wallet's SOL, the Jupiter row offers Stake More (2026-12-05).
+                  {...(stakeState.portfolio.walletSolLamports != null ? { walletSol: { lamports: BigInt(stakeState.portfolio.walletSolLamports), priceUsd: 150 } } : {})}
+                  initialReview={stakeRowWalkthroughReview(stakeState)}
                 />
                 <EarningAssetsCard
                   title={PORT_YIELD_TITLE}

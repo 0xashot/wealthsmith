@@ -14,14 +14,17 @@
  * An item is either an in-app action (a button that opens a review — nothing is navigated to) or a
  * hand-off to a protocol's own page (a link that opens in a new tab; never a transaction).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ButtonIcon from "./ButtonIcon";
 import moreUrl from "../../../assets/icons/ui/more.svg";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 
 export type RowMenuItem =
-  /** `disabled`: shown, greyed, and does nothing — an action that exists for the row but cannot be used now. */
-  | { kind: "button"; label: string; accessibleName?: string; onClick: () => void; disabled?: boolean }
+  /**
+   * `disabled`: shown, greyed, and does nothing — an action that exists for the row but cannot be used now.
+   * `disabledReason`: why — a tooltip on hover and on keyboard focus (Ashot, 2026-12-05), beside the item.
+   */
+  | { kind: "button"; label: string; accessibleName?: string; onClick: () => void; disabled?: boolean; disabledReason?: string }
   | { kind: "external-link"; label: string; href: string; accessibleName: string; onOpen?: () => void };
 
 interface Props {
@@ -130,6 +133,9 @@ export default function RowActionsMenu({ label, items, disabled = false }: Props
               {/* On the RIGHT: it says the item leaves the app. No item has an icon on its left. */}
               <ButtonIcon src={externalLinkUrl} size={16} />
             </a>
+          ) : item.disabled && item.disabledReason ? (
+            // The SAME item, with its reason in a tooltip beside it (on the left: the menu sits at the table's right edge).
+            <DisabledItemWithReason key={item.label} label={item.label} accessibleName={item.accessibleName} reason={item.disabledReason} />
           ) : (
             <button
               key={item.label}
@@ -146,6 +152,30 @@ export default function RowActionsMenu({ label, items, disabled = false }: Props
           ))}
         </div>
       )}
+    </span>
+  );
+}
+
+/**
+ * A disabled menu item that says why. `aria-disabled` (not `disabled`): it stays reachable with the arrow keys, so the
+ * reason shows on keyboard focus as well as on hover, and `aria-describedby` reads it out.
+ */
+function DisabledItemWithReason({ label, accessibleName, reason }: { label: string; accessibleName?: string; reason: string }) {
+  const tipId = useId();
+  return (
+    <span className="portfolio-table__menu-tip-wrap" role="none">
+      <button
+        type="button"
+        role="menuitem"
+        className="onboarding-menu__item onboarding-menu__item--disabled"
+        {...(accessibleName ? { "aria-label": accessibleName } : {})}
+        aria-disabled
+        aria-describedby={tipId}
+        onClick={(e) => e.preventDefault()}
+      >
+        <span>{label}</span>
+      </button>
+      <span className="portfolio-table__menu-tip" role="tooltip" id={tipId}>{reason}</span>
     </span>
   );
 }

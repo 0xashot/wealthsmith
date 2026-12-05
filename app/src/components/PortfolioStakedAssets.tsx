@@ -1,7 +1,8 @@
 /**
  * PortfolioStakedAssets — the Portfolio's "Staked Assets" table together with the in-app actions on
- * its rows: Unstake while native stake with the approved validator is staked, Withdraw once it has
- * cooled down. Each button opens a review; the user approves in their own wallet.
+ * its rows. Native stake with the approved validator gets, in its More menu: Stake More (Ashot, 2026-12-05, "the same
+ * as Kamino": a typed amount, straight to the wallet; greyed when it cannot be used, and hovering it says why), Unstake
+ * (the picker of whole stakes — "keep my picker") and Withdraw once some of it has cooled down.
  *
  * ONE component so the Portfolio and the walkthrough gallery show exactly the same thing: which rows
  * get which buttons is decided here (through `stakeRowReviews`) and nowhere else. It decides nothing
@@ -15,14 +16,24 @@ import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import StakeAccountsDrawer from "./StakeAccountsDrawer";
 import { isStakeUpdate, stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
-import { stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { buildStakeRowStakeReview, stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
+import { NATIVE_STAKE_VOTE_ACCOUNT } from "../suggestions/stakeExecution/nativeStakeVerification";
+import { stakeMoreUnavailable } from "../suggestions/stakeExecution/stakeAmountEntry";
 import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
 import { useMarketData } from "../suggestions/marketData/useMarketData";
 import { epochLengthText } from "../suggestions/marketData/marketDataContracts";
 import { epochEndsInText } from "../suggestions/stakeExecution/stakeFlow";
-import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, stakeContinueLabel, stakeCoolingChipDetail, stakeListActionLabel, stakeListOpenLabel, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel, stakeShortDuration } from "../state/approvedCopy";
+import { PORT_STAKED_CAPTION, PORT_STAKED_TITLE, STAKE_ROW_STAKE_LABEL, stakeContinueLabel, stakeMoreUnavailableTooltip, stakeCoolingChipDetail, stakeListActionLabel, stakeListOpenLabel, stakeRowUpdateLabel, stakeRowUpdatesAccessibleName, stakeRowUpdatesLabel, stakeShortDuration } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
+
+/** Lamports as SOL rounded UP to 0.0001 — what the wallet must hold, never understated ("1.1017"). */
+const solUp = (lamports: bigint): string => {
+  const tenThousandths = (lamports + 99_999n) / 100_000n;
+  const whole = tenThousandths / 10_000n;
+  const frac = (tenThousandths % 10_000n).toString().padStart(4, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole.toString();
+};
 
 interface Props {
   /** The staked rows: recognized liquid staking tokens and native stake. */
@@ -43,9 +54,13 @@ interface Props {
   epochEndsInSeconds?: number | null;
   /** A row whose stake list is open from the start — for the walkthrough, which shows each state directly. */
   initialStakeListId?: string | null;
+  /** The wallet's own SOL (walletSolLamportsOf over the liquid rows) — Stake More's Max. Absent: no Stake More. */
+  walletSol?: { lamports: bigint; priceUsd: number | null };
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this review on screen. */
+  initialReview?: StakeReviewModelData | null;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, walletSol, initialReview = null }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
@@ -56,7 +71,7 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const readyIn = approx(epochEndsInText(epochEndsInNow));
   const within = approx(epochLengthText(epochSecondsNow));
   const coolingDetail = stakeCoolingChipDetail(readyIn, within);
-  const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(null);
+  const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(initialReview);
   const stakeSentRef = useRef(false);
   // THE STAKE LIST. Held by the row's id, not a copy of the row: a wallet re-read while it is open
   // shows the new facts, and a row that is gone closes it.
@@ -100,11 +115,28 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
           const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
-          return [reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{
-            label: stakeContinueLabel(review.kind),
-            accessibleName: `${stakeContinueLabel(review.kind)} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`,
-            onClick: () => { stakeSentRef.current = false; setStakeReview(review); },
-          }] : []));
+          const named = (label: string) => `${label} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`;
+          const open = (review: StakeReviewModelData) => { stakeSentRef.current = false; setStakeReview(review); };
+          // Stake More (a typed amount): only on native stake with THE APPROVED VALIDATOR, and only once the wallet's
+          // SOL is known. Greyed when the wallet cannot stake 1 SOL — and hovering it says why (Ashot, 2026-12-05).
+          const ours = p.type === "stake" && p.stake?.voteAccount === NATIVE_STAKE_VOTE_ACCOUNT;
+          const stakeMore = ours && walletSol ? (() => {
+            const priceUsd = walletSol.priceUsd ?? (typeof p.priceUsd === "number" && p.priceUsd > 0 ? p.priceUsd : null);
+            const apyPct = typeof p.apy === "number" ? p.apy : null;
+            const review = buildStakeRowStakeReview({ id: `row-stake:${p.id}`, walletLamports: walletSol.lamports.toString(), apyPct, priceUsd, epochEndsText: readyIn });
+            const unavailable = stakeMoreUnavailable(walletSol.lamports);
+            return unavailable == null
+              ? { label: STAKE_ROW_STAKE_LABEL, accessibleName: named(STAKE_ROW_STAKE_LABEL), onClick: () => open(review) }
+              : {
+                  label: STAKE_ROW_STAKE_LABEL, accessibleName: named(STAKE_ROW_STAKE_LABEL), disabled: true, onClick: () => {},
+                  disabledReason: stakeMoreUnavailableTooltip(solUp(unavailable.neededLamports), formatSolAmount(unavailable.walletLamports.toString()) ?? "0"),
+                };
+          })() : null;
+          // Unstake (the picker of whole stakes) and Withdraw, as before.
+          return [
+            ...(stakeMore ? [stakeMore] : []),
+            ...[reviews.unstake, reviews.withdraw].flatMap((review) => (review ? [{ label: stakeContinueLabel(review.kind), accessibleName: named(stakeContinueLabel(review.kind)), onClick: () => open(review) }] : [])),
+          ];
         }}
         // ONE chip, the Top Pick chip's look (Ashot, 2026-12-02): what has changed among the row's stakes — the KINDS
         // of update: activating, unstaking, ready to withdraw. One kind (however many stakes) → its own words,

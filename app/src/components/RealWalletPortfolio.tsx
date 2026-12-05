@@ -26,6 +26,7 @@ import ExternalHoldingsSection from "./ExternalHoldingsSection";
 import { useManualAssets } from "../wallet/manualAssetPositions";
 import LiquidAssetsCard from "./LiquidAssetsCard";
 import PortfolioYieldStrategies from "./PortfolioYieldStrategies";
+import { walletSolLamportsOf } from "../suggestions/stakeExecution/stakeAmountEntry";
 import { walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
 import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
@@ -119,6 +120,8 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}
               onClosedAfterSend={requestWalletPortfolioRefresh}
+              // Stake More's Max: the wallet's own SOL (2026-12-05).
+              walletSol={walletSolLamportsOf(liquid)}
             />
 
             {/* Yield Strategies — live protocol positions (vaults/lending); the asset cell shows the underlying

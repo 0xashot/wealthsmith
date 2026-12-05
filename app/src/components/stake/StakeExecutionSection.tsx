@@ -21,6 +21,8 @@ import { CONNECT_WALLET_LABEL, LEND_CANCEL_LABEL, SWAP_ENTRY_RECONNECT_LABEL, SW
 /** What the host's header shows while the step is open. The same shape the lend and swap sections report. */
 export interface StakeStep {
   active: boolean;
+  /** DIRECT mode, before there is a step to show: the host keeps its screen but LOCKS it (no editing mid-flow). */
+  busy?: boolean;
   /** Absent once the step has ended on chain: there is nothing to go back to. */
   onBack?: () => void;
   /** Shown, greyed, while the wallet or the chain is answering. */
@@ -48,9 +50,13 @@ interface Props {
   preset?: StakeFlowPreset;
   /** Shown at the review footer's left, opposite the buttons: the total of the stakes ticked. */
   footerLead?: React.ReactNode;
+  /** The typed amount cannot be used yet: the primary button is shown with this label, disabled. */
+  blockedLabel?: string | null;
+  /** No review step: the press prepares and goes straight to the wallet (StakeFlowSection `direct`). */
+  direct?: boolean;
 }
 
-export default function StakeExecutionSection({ action, actionId, apyText = null, disabled = false, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, footerLead }: Props) {
+export default function StakeExecutionSection({ action, actionId, apyText = null, disabled = false, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, footerLead, blockedLabel = null, direct = false }: Props) {
   const [stepOpen, setStepOpen] = useState(preset != null);
   const [header, setHeader] = useState<StakeStepHeader | null>(null);
   const back = () => { setStepOpen(false); setHeader(null); };
@@ -58,7 +64,9 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
   // The host's header follows the step: its title, and a back control that is available, disabled or gone.
   useEffect(() => {
     if (!onStepChange) return;
-    if (!stepOpen || header == null) { onStepChange(null); return; }
+    if (!stepOpen) { onStepChange(null); return; }
+    // DIRECT, nothing to show yet (or the step has not reported): the host's screen stays, locked.
+    if (header == null || header.inline) { onStepChange(direct ? { active: false, busy: true, title: header?.title ?? "" } : null); return; }
     onStepChange({ active: true, title: header.title, onBack: header.back === "hidden" ? undefined : back, backDisabled: header.back === "disabled" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepOpen, header]);
@@ -117,6 +125,7 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
         onHeader={setHeader}
         preset={preset}
         demo={demo}
+        direct={direct}
       />
     );
   }
@@ -134,15 +143,15 @@ export default function StakeExecutionSection({ action, actionId, apyText = null
   const lead = footerLead != null ? <div className="review-modal__footer-lead">{footerLead}</div> : null;
 
   if (entry === "continue" || entry === "relink") {
-    // Nothing chosen yet: the same button, visibly unavailable.
-    if (disabled) {
+    // Nothing chosen yet (or a typed amount that cannot be used): the same button, visibly unavailable.
+    if (disabled || blockedLabel != null) {
       return (
         <div className="review-modal__footer review-modal__footer--actions">
           {lead}
           {cancel}
           {/* Nothing is ticked. The button keeps its place, greyed; ticking a stake restores it. */}
           <button type="button" className="review-modal__primary-action review-modal__primary-action--disabled" aria-disabled="true" onClick={(e) => e.preventDefault()}>
-            <span>{label}</span>
+            <span>{blockedLabel ?? label}</span>
           </button>
         </div>
       );

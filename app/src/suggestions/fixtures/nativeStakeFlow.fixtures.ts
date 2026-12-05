@@ -284,7 +284,9 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       stakeAccountShort("2Qx9KxbLSfRWHyNu8XDHAc6tBZj1ZQ9TrCpX9sdQemEK") === "2Qx9…emEK";
   })(), "copy");
 
-  add("NSF-8: only the flow container can reach the wallet — and no review has a field to type an amount in", (() => {
+  // AMENDED 2026-12-05 (Ashot, "the same as Kamino"): the Portfolio row's Stake More has ONE typed amount
+  // field (in StakeReviewModal, shown only with `amountEntry`). Unstake keeps its checkbox picker, the only other input.
+  add("NSF-8: only the flow container can reach the wallet — and the only typed field is the row's one amount field", (() => {
     const files = walk(root);
     const rel = (f: string) => f.slice(root.length + 1);
     const importing = (re: RegExp) => files.filter((f) => re.test(readFileSync(f, "utf8"))).map(rel).sort();
@@ -299,8 +301,10 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // Demo Mode and a frozen state never approve; an aged-out plan is not sent; one press, one request.
       /if \(frozen \|\| demo \|\| sendingRef\.current \|\| state\.phase !== "ready" \|\| state\.plan == null \|\| submit == null\) return;/.test(flow) &&
       /if \(!\(Date\.parse\(state\.plan\.expiresAt\) > Date\.now\(\)\)\) \{ dispatch\(\{ type: "expire" \}\); return; \}/.test(flow) &&
-      // The only inputs anywhere in the staking UI are the checkboxes that pick whole stake accounts.
-      (stakeUi.match(/<input\b/g) ?? []).length === 1 && /<input id=\{id\} type="checkbox"/.test(stakeUi) && !/<textarea|contentEditable|type="(text|number)"/.test(stakeUi) &&
+      // The only inputs anywhere in the staking UI: the checkboxes that pick whole stake accounts, and the row's ONE
+      // amount field — inside the `entry && assessment` branch, decimal text kept by sanitizeSolInput.
+      (stakeUi.match(/<input\b/g) ?? []).length === 2 && /<input id=\{id\} type="checkbox"/.test(stakeUi) && !/<textarea|contentEditable|type="number"/.test(stakeUi) &&
+      (stakeUi.match(/type="text"/g) ?? []).length === 1 && /\{entry && assessment && \(/.test(stakeUi) && /setText\(sanitizeSolInput\(e\.target\.value\)\)/.test(stakeUi) &&
       // The app's staking code never builds or changes a transaction, and never names a validator in a request.
       !/TransactionMessage|compileToV0Message|\.sign\(|partialSign/.test(stakeUi + src("suggestions/stakeExecution/stakeExecutionClient.ts") + src("suggestions/stakeExecution/stakeFlow.ts")) &&
       !/voteAccount|validator/i.test(src("suggestions/stakeExecution/stakeExecutionClient.ts").split("export async function fetchStakeExecutionPlan")[1].split("let res")[0].replace(/\/\/.*$/gm, ""));
@@ -401,7 +405,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       // The row's control is a real button that opens the review; closing after a transaction tells the host, which re-reads the wallet.
       // NO BUTTONS IN THE ROW (Ashot, 2026-12-01): one More button opens the row's menu — its in-app actions, or
       // "Manage" (a link out) only when there is nothing else. The menu is Smith AI's, placed against the viewport.
-      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick, \.\.\.\(a\.disabled \? \{ disabled: true \} : \{\}\) \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
+      /const menuItems: RowMenuItem\[\] = inAppActions\.length > 0\s*\? inAppActions\.map\(\(a\) => \(\{ kind: "button", label: a\.label, accessibleName: a\.accessibleName, onClick: a\.onClick, \.\.\.\(a\.disabled \? \{ disabled: true, \.\.\.\(a\.disabledReason \? \{ disabledReason: a\.disabledReason \} : \{\}\) \} : \{\}\) \}\)\)\s*: manageUrl && !nothingWhileInState\s*\? \[\{ kind: "external-link", label: "Manage", href: manageUrl,/.test(card) &&
       // A row that is ONLY unstaking offers nothing, not even Manage: its More button is shown, disabled.
       /const nothingWhileInState = status\?\.blocksMenu === true && inAppActions\.length === 0;/.test(card) &&
       /\{\(menuItems\.length > 0 \|\| nothingWhileInState\) && \(\s*<RowActionsMenu label=\{[\s\S]{0,120}\} items=\{menuItems\} disabled=\{nothingWhileInState\} \/>/.test(card) &&

@@ -3051,6 +3051,43 @@ td.vetting-scores-table__date {
   text-decoration: none;
   justify-content: space-between;
 }
+/* A disabled item that says why (Stake More, Ashot 2026-12-05): the reason in a tooltip to the LEFT of the item — the
+   menu sits at the table's right edge — on hover and on keyboard focus. The same dark tooltip as Swap's in Demo Mode. */
+.portfolio-table__menu-tip-wrap {
+  position: relative;
+  display: block;
+}
+.portfolio-table__menu-tip {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 12px);
+  transform: translateY(-50%);
+  z-index: 2;
+  width: max-content;
+  max-width: min(280px, 60vw);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--color-surface-inverse, #1f2430);
+  color: var(--color-text-inverse, #fff);
+  font: var(--typography-body-sm-font);
+  white-space: normal;
+  text-align: left;
+  /* Hidden from sight AND from the pointer; still in the accessibility tree for aria-describedby. */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+/* Keyboard focus only (:focus-visible): the menu focuses its first item when it opens, and a mouse user who opened it
+   should see the tip when they point at the item, not at once. */
+.portfolio-table__menu-tip-wrap:hover .portfolio-table__menu-tip,
+.portfolio-table__menu-tip-wrap:has(.onboarding-menu__item:focus-visible) .portfolio-table__menu-tip {
+  opacity: 1;
+  visibility: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portfolio-table__menu-tip { transition: none; }
+}
 
 .portfolio-table__summary {
   border-top: 1px solid var(--color-border-subtle);

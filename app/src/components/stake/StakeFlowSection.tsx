@@ -22,7 +22,7 @@ import {
   STAKE_FLOW_INITIAL, formatSolAmount, reduceStakeFlow, resolveStakePlan, sameShownTerms, stakeEventForTransition, stakeReachedChain,
   type StakeFlowState, type StakePhase, type StakePlanContext,
 } from "../../suggestions/stakeExecution/stakeFlow";
-import { stakeCompleteTitle, stakeFailureCopy, stakeSubpageTitle } from "../../state/approvedCopy";
+import { LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CONFIRMING, stakeCompleteTitle, stakeFailureCopy, stakePreparingLabel, stakeSubpageTitle } from "../../state/approvedCopy";
 
 /** REVIEW SURFACES ONLY: open the step frozen at a given state. Nothing runs, nothing is fetched. */
 export type StakeFlowPreset = StakeFlowState;
@@ -30,11 +30,15 @@ export type StakeFlowPreset = StakeFlowState;
 /** Reported to the host: a transaction was sent, or it landed. The host refreshes the wallet read. */
 export type StakeProgress = "sent" | "landed";
 
-export interface StakeStepHeader { title: string; back: "available" | "disabled" | "hidden" }
+/**
+ * `inline`: DIRECT mode only — nothing to show as a step yet (preparing, waiting for the wallet, confirming): the
+ * host keeps its own screen, locked, and this section is only its footer.
+ */
+export interface StakeStepHeader { title: string; back: "available" | "disabled" | "hidden"; inline?: boolean }
 
 /**
- * WHAT IS BEING DONE. The amount is given, never typed: a stake's is the suggestion's; an unstake or
- * withdrawal acts on whole stake accounts the user picked, each with its balance as last read.
+ * WHAT IS BEING DONE. A stake's amount is the suggestion's, or typed in the Portfolio row's Stake More; an unstake
+ * or withdrawal acts on whole stake accounts the user picked, each with its balance as last read.
  */
 export type StakeAction =
   | { kind: "stake"; amountLamports: string }
@@ -59,10 +63,26 @@ export interface StakeFlowSectionProps {
   onHeader?: (header: StakeStepHeader) => void;
   preset?: StakeFlowPreset;
   demo?: boolean;
+  /**
+   * DIRECT (Ashot, 2026-12-05 — the Portfolio row's Stake More, as Kamino's): no review step. The press
+   * prepares and checks the transaction with the button saying so ("Preparing Stake"), then hands it straight to the
+   * wallet; only the ending is shown as a step.
+   */
+  direct?: boolean;
+}
+
+/** The plan request and the app's check for an action — one place, for the first plan and the fresh one at Approve. */
+function requestFor(action: StakeAction, actionId: string, walletPublicKey: string): { request: StakeExecutionRequest; ctx: StakePlanContext } {
+  const nowMs = Date.now();
+  if (action.kind === "stake") {
+    return { request: { actionId, kind: "stake", walletPublicKey, amountLamports: action.amountLamports }, ctx: { kind: "stake", amountLamports: action.amountLamports, walletPublicKey, nowMs } };
+  }
+  const stakeAccounts = action.stakeAccounts.map((a) => a.address);
+  return { request: { actionId, kind: action.kind, walletPublicKey, stakeAccounts }, ctx: { kind: action.kind, stakeAccounts, walletPublicKey, nowMs } };
 }
 
 export default function StakeFlowSection(props: StakeFlowSectionProps) {
-  const { action, actionId, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false } = props;
+  const { action, actionId, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false, direct = false } = props;
   const kind = action.kind;
   const seam = useContext(StakeExecutionSeamContext);
   const walletSubmit = useWalletStakeSubmitter();
@@ -92,15 +112,10 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
     }
     const controller = new AbortController();
     let cancelled = false;
-    const request: StakeExecutionRequest = action.kind === "stake"
-      ? { actionId, kind: "stake", walletPublicKey, amountLamports: action.amountLamports }
-      : { actionId, kind: action.kind, walletPublicKey, stakeAccounts: action.stakeAccounts.map((a) => a.address) };
+    const { request } = requestFor(action, actionId, walletPublicKey);
     void planFetcher(request, { signal: controller.signal }).then((result) => {
       if (cancelled) return;
-      const ctx: StakePlanContext = action.kind === "stake"
-        ? { kind: "stake", amountLamports: action.amountLamports, walletPublicKey, nowMs: Date.now() }
-        : { kind: action.kind, stakeAccounts: action.stakeAccounts.map((a) => a.address), walletPublicKey, nowMs: Date.now() };
-      dispatch({ type: "plan", resolution: resolveStakePlan(result, ctx) });
+      dispatch({ type: "plan", resolution: resolveStakePlan(result, requestFor(action, actionId, walletPublicKey).ctx) });
     });
     return () => { cancelled = true; controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,7 +134,8 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
   const sendingRef = useRef(false);
   /** The plan that was actually handed to the wallet — its last valid block tells an expiry from a wait. */
   const sentPlanRef = useRef<StakeExecutionPlan | null>(null);
-  const onApprove = () => {
+  /** `justPrepared`: DIRECT mode's automatic approve, seconds after the plan was built and checked — no second fetch. */
+  const onApprove = (justPrepared = false) => {
     if (frozen || demo || sendingRef.current || state.phase !== "ready" || state.plan == null || submit == null) return;
     // A plan that has aged out between render and press is not sent.
     if (!(Date.parse(state.plan.expiresAt) > Date.now())) { dispatch({ type: "expire" }); return; }
@@ -134,13 +150,8 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
       // signed in place of the shown one only if it states EXACTLY the same figures. Different figures are
       // shown first and approved again. If a new one cannot be had, the shown one (still unexpired) is sent.
       let toSend = shown;
-      if (wallet != null) {
-        const request: StakeExecutionRequest = action.kind === "stake"
-          ? { actionId, kind: "stake", walletPublicKey: wallet, amountLamports: action.amountLamports }
-          : { actionId, kind: action.kind, walletPublicKey: wallet, stakeAccounts: action.stakeAccounts.map((a) => a.address) };
-        const ctx: StakePlanContext = action.kind === "stake"
-          ? { kind: "stake", amountLamports: action.amountLamports, walletPublicKey: wallet, nowMs: Date.now() }
-          : { kind: action.kind, stakeAccounts: action.stakeAccounts.map((a) => a.address), walletPublicKey: wallet, nowMs: Date.now() };
+      if (wallet != null && !justPrepared) {
+        const { request, ctx } = requestFor(action, actionId, wallet);
         const fresh = resolveStakePlan(await planFetcher(request), ctx);
         if (fresh.ok && !sameShownTerms(shown.terms, fresh.plan.terms)) {
           sendingRef.current = false;
@@ -155,6 +166,20 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
       dispatch({ type: "submitted", outcome });
     })();
   };
+
+  // DIRECT → the checked plan goes straight to the wallet, once.
+  const autoApprovedRef = useRef<StakeExecutionPlan | null>(null);
+  useEffect(() => {
+    if (!direct || frozen || demo || state.phase !== "ready" || state.plan == null) return;
+    if (autoApprovedRef.current === state.plan) return;
+    autoApprovedRef.current = state.plan;
+    onApprove(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [direct, frozen, demo, state.phase, state.plan]);
+  /** DIRECT: nothing to show as a step yet — the host's screen stays, and this section is its busy footer. */
+  const inline = direct && !demo && !frozen && (
+    state.phase === "idle" || state.phase === "preparing" || state.phase === "ready" || state.phase === "awaiting_wallet" || state.phase === "confirming"
+  );
 
   // CONFIRMING → watch the signature until the chain answers or the deadline passes.
   useEffect(() => {
@@ -225,9 +250,24 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
     : state.phase === "confirmed" || stakeReachedChain(state) ? "hidden"
     : "available";
   useEffect(() => {
-    onHeader?.({ title, back });
+    onHeader?.({ title, back, ...(inline ? { inline: true } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, back]);
+  }, [title, back, inline]);
+
+  if (inline) {
+    // The button says what is happening; Cancel stays visible — usable only while nothing has gone to the wallet.
+    const busyText = state.phase === "awaiting_wallet" ? LEND_AWAITING_WALLET : state.phase === "confirming" ? LEND_CONFIRMING : stakePreparingLabel(kind);
+    const canCancel = state.phase === "idle" || state.phase === "preparing";
+    return (
+      <div className="review-modal__footer review-modal__footer--actions">
+        <button type="button" className="review-modal__tertiary-action" disabled={!canCancel} onClick={canCancel ? onBack : undefined}>{LEND_CANCEL_LABEL}</button>
+        <button type="button" className="review-modal__primary-action review-modal__primary-action--busy" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+          <span className="swap-confirm__spinner" aria-hidden="true" />
+          <span role="status" aria-live="polite">{busyText}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <StakeConfirmSheet
@@ -240,7 +280,7 @@ export default function StakeFlowSection(props: StakeFlowSectionProps) {
       plan={state.plan}
       failure={state.failure}
       signature={state.signature}
-      onApprove={onApprove}
+      onApprove={() => onApprove()}
       // Before anything is sent, Cancel returns to the review. After, the only way out is closing.
       onCancel={stakeReachedChain(state) || state.phase === "failed" ? onClose : onBack}
       onRetry={() => { setFrozen(false); dispatch({ type: "prepare" }); }}

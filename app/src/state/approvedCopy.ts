@@ -1775,6 +1775,26 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
 }
 
 /* The Portfolio's Unstake / Withdraw reviews. A stake account is always acted on whole — no amount is typed. */
+/*
+ * THE NATIVE-STAKE ROW'S STAKE MORE (Ashot, 2026-12-05: "the same as Kamino") — a typed amount, straight to the wallet
+ * (no review step). Unstake keeps its picker of whole stakes. The rules are in stakeAmountEntry.
+ */
+export const STAKE_ROW_STAKE_LABEL = "Stake More";
+export const STAKE_ROW_STAKE_TITLE = "Stake More SOL";
+export const stakeRowStakeDescription = (validator: string): string => `Stake SOL natively with ${validator}. It stays in a stake account only your wallet controls.`;
+/** Beside the field: what can be staked (the 0.1 SOL reserve is already left out). */
+export const stakeAvailableText = (sol: string): string => `Available: ${sol} SOL`;
+export const STAKE_MAX_ACCESSIBLE_NAME = "Stake all the SOL available";
+export const STAKE_INVALID_AMOUNT_TEXT = "Enter a number, like 2 or 2.5.";
+export const STAKE_BELOW_MIN_TEXT = "The minimum is 1 SOL.";
+export const stakeTooMuchText = (sol: string): string => `You can stake up to ${sol} SOL. 0.1 SOL stays in your wallet for fees.`;
+/**
+ * A disabled Stake More, on hover and focus (Ashot, 2026-12-05): why, and what it would take. `needed`: 1 SOL (the
+ * minimum) + the 0.1 SOL fee reserve + the new stake account's deposit; `have`: the wallet's SOL.
+ */
+export const stakeMoreUnavailableTooltip = (needed: string, have: string): string =>
+  `You need at least ${needed} SOL in your wallet to stake more: 1 SOL to stake, 0.1 SOL kept for fees, and a small deposit for the new stake account. Your wallet has ${have} SOL.`;
+export const stakePreparingLabel = (kind: "stake" | "unstake" | "withdraw"): string => (kind === "stake" ? "Preparing Stake" : kind === "unstake" ? "Preparing Unstake" : "Preparing Withdrawal");
 export const STAKE_UNSTAKE_REVIEW_TITLE = "Unstake SOL";
 export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";
 /**

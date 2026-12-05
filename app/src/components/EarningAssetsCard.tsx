@@ -82,7 +82,7 @@ interface Props {
    * Each opens a review; none acts by itself. They are the items of the row's More menu; a row with none
    * gets "Manage" there instead, when it has a page to manage it on.
    */
-  rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void; disabled?: boolean }>;
+  rowActions?: (p: WalletPosition) => Array<{ label: string; accessibleName: string; onClick: () => void; disabled?: boolean; /** With `disabled`: why, shown on hover and focus. */ disabledReason?: string }>;
   /**
    * The row's ONE chip, to the left of its More button, styled exactly like the Top Pick chip (Ashot,
    * 2026-12-02): what has changed for the row — "Activating ~14 hours", or "3 updates". With `onClick` it is a
@@ -206,7 +206,7 @@ export default function EarningAssetsCard({
                 // not even Manage: its More button is shown, DISABLED, so the row keeps its shape.
                 const nothingWhileInState = status?.blocksMenu === true && inAppActions.length === 0;
                 const menuItems: RowMenuItem[] = inAppActions.length > 0
-                  ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick, ...(a.disabled ? { disabled: true } : {}) }))
+                  ? inAppActions.map((a) => ({ kind: "button", label: a.label, accessibleName: a.accessibleName, onClick: a.onClick, ...(a.disabled ? { disabled: true, ...(a.disabledReason ? { disabledReason: a.disabledReason } : {}) } : {}) }))
                   : manageUrl && !nothingWhileInState
                     ? [{ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`, onOpen: () => onManageOpen?.() }]
                     : [];

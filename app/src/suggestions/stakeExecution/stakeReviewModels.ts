@@ -1,12 +1,14 @@
 /**
  * stakeReviewModels — what the native-staking reviews say, built from the wallet read. PURE.
  *
- * NOTHING IS TYPED: a stake's amount is the suggestion's; an unstake lists the wallet's stake accounts
- * to tick, each unstaked whole; a withdrawal takes back every cooled-down account.
+ * NOTHING IS TYPED, except in the Portfolio row's own Stake More (2026-12-05), which carries an `amountEntry`: the user
+ * types the amount (stakeAmountEntry). A suggested stake's amount is the suggestion's; an unstake lists the wallet's
+ * stake accounts to tick, each unstaked whole; a withdrawal takes back every cooled-down account.
  */
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT, type StakeActionKind } from "./nativeStakeVerification";
 import type { WalletPosition } from "../../wallet/walletPosition";
-import { STAKE_UNSTAKE_REVIEW_TITLE, STAKE_WITHDRAW_INTRO, STAKE_WITHDRAW_REVIEW_TITLE, stakeUnstakeIntro } from "../../state/approvedCopy";
+import { STAKE_ROW_STAKE_TITLE, STAKE_UNSTAKE_REVIEW_TITLE, STAKE_WITHDRAW_INTRO, STAKE_WITHDRAW_REVIEW_TITLE, stakeRowStakeDescription, stakeUnstakeIntro } from "../../state/approvedCopy";
+import type { StakeAmountEntry } from "./stakeAmountEntry";
 import { epochLengthText } from "../marketData/marketDataContracts";
 
 export interface StakeReviewAccountData { address: string; lamports: string }
@@ -22,6 +24,10 @@ export interface StakeReviewModelData {
   apyText: string | null;
   solPriceUsd?: number | null;
   keyFacts: readonly string[];
+  /** The Portfolio row's Stake More: the user types the amount. */
+  amountEntry?: StakeAmountEntry;
+  /** With `amountEntry`: when the current epoch ends ("~14 hours") — Starts earning / Ready to withdraw. null = unknown. */
+  epochEndsText?: string | null;
 }
 
 /** "~4.82%" — a sourced validator APY, prefixed "~". The row's label says it is estimated. */
@@ -74,6 +80,15 @@ export function buildStakeWithdrawReview(opts: { id: string; accounts: readonly 
   return {
     id: opts.id, kind: "withdraw", title: STAKE_WITHDRAW_REVIEW_TITLE, description: STAKE_WITHDRAW_INTRO,
     accounts, apyText: null, solPriceUsd: opts.solPriceUsd ?? null, keyFacts: STAKE_REVIEW_COPY.withdrawFacts,
+  };
+}
+
+/** The row's Stake More: an amount screen (Max = the wallet's SOL less the 0.1 SOL reserve and the account's rent). */
+export function buildStakeRowStakeReview(opts: { id: string; walletLamports: string; apyPct?: number | null; priceUsd?: number | null; epochEndsText?: string | null }): StakeReviewModelData {
+  return {
+    id: opts.id, kind: "stake", title: STAKE_ROW_STAKE_TITLE, description: stakeRowStakeDescription(NATIVE_STAKE_VALIDATOR_NAME),
+    apyText: stakeApyText(opts.apyPct), solPriceUsd: opts.priceUsd ?? null, keyFacts: [], epochEndsText: opts.epochEndsText ?? null,
+    amountEntry: { walletLamports: opts.walletLamports, apyPct: opts.apyPct ?? null, priceUsd: opts.priceUsd ?? null },
   };
 }
 

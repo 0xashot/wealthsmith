@@ -4,10 +4,15 @@
  * Opened from the Portfolio's staked-SOL row for Unstake and Withdraw (a stake suggested by a card is
  * reviewed in the suggestion's own review, which ends in the same StakeExecutionSection).
  *
- * NO AMOUNT IS TYPED. A stake account is always acted on whole:
+ * From the stake list (and a suggestion) NO AMOUNT IS TYPED. A stake account is acted on whole:
  *   unstake  — the user ticks which of their stake accounts to unstake (like choosing tokens to Trim);
  *              with a single account there is nothing to choose and it is simply stated;
  *   withdraw — every cooled-down account is taken back together.
+ *
+ * THE ROW'S STAKE MORE (`review.amountEntry`, Ashot 2026-12-05, "the same as Kamino"): one SOL field with Max inside
+ * it, what is available above it, the dollar value under it; the cards below follow the amount and are always shown;
+ * the button stays Stake, disabled, until the amount is usable (stakeAmountEntry); and the press prepares in place and
+ * goes straight to the wallet (no review step). The row's Unstake keeps the picker ("keep my picker", 2026-12-05).
  *
  * WealthSmith never holds the SOL and never signs: the confirm step shows the exact transaction terms
  * and the user approves in their own wallet.
@@ -24,7 +29,8 @@ import { formatFeeUsd } from "../swapExecution/swapConfirmPresentation";
 import { lamportsToUsd } from "../../suggestions/lendExecution/lendFlow";
 import { formatSolAmount } from "../../suggestions/stakeExecution/stakeFlow";
 import { NATIVE_STAKE_MAX_ACCOUNTS_PER_TRANSACTION, type StakeActionKind } from "../../suggestions/stakeExecution/nativeStakeVerification";
-import { STAKE_APY_LABEL, STAKE_SELECT_LEGEND, SWAP_CONFIRM_BACK_LABEL, stakeAccountShort, stakeAmountLabel, stakeSelectLimitNote } from "../../state/approvedCopy";
+import { LEND_AMOUNT_FIELD_LABEL, LEND_EST_EARNINGS_LABEL, LEND_MAX_LABEL, LEND_STAYS_IN_WALLET_LABEL, STAKE_APY_LABEL, STAKE_BELOW_MIN_TEXT, STAKE_INVALID_AMOUNT_TEXT, STAKE_MAX_ACCESSIBLE_NAME, STAKE_SELECT_LEGEND, STAKE_STARTS_EARNING_LABEL, SWAP_CONFIRM_BACK_LABEL, lendEstEarningsValue, stakeAccountShort, stakeAmountLabel, stakeAvailableText, stakeContinueLabel, stakeSelectLimitNote, stakeTooMuchText } from "../../state/approvedCopy";
+import { assessStakeAmount, lamportsToSolInput, sanitizeSolInput, stakeEntryAvailableLamports, type StakeAmountEntry } from "../../suggestions/stakeExecution/stakeAmountEntry";
 
 /** One stake account as the wallet read found it: its address and its whole balance in lamports. */
 export interface StakeReviewAccount { address: string; lamports: string }
@@ -45,7 +51,13 @@ export interface StakeReviewModel {
   /** SOL's price, for the dollar figure beside each amount. Display only. */
   solPriceUsd?: number | null;
   keyFacts: readonly string[];
+  /** The Portfolio row's Stake More: the user types the amount. */
+  amountEntry?: StakeAmountEntry;
+  /** With `amountEntry`: when the current epoch ends ("~14 hours"). null = unknown. */
+  epochEndsText?: string | null;
 }
+
+const usdCents = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 interface Props {
   review: StakeReviewModel;
@@ -69,7 +81,19 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
   // The confirm step, as the section reports it: its title and its back control.
   const [step, setStep] = useState<StakeStep | null>(null);
   const stepOpen = step?.active === true;
+  // DIRECT (the row's Stake More): while the press is preparing and in the wallet, the screen stays, locked.
+  const locked = step?.busy === true;
   const accounts = review.accounts ?? [];
+  // THE AMOUNT FIELD (the row's Stake More only). Max writes what can be staked into the field and stays "picked" until
+  // the field is edited.
+  const entry = review.amountEntry ?? null;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
+  const fieldNoteId = useId();
+  const [text, setText] = useState(entry?.initialText ?? "");
+  const [maxPicked, setMaxPicked] = useState(false);
+  const assessment = entry ? assessStakeAmount(entry, text, maxPicked) : null;
+  const availableLamports = entry ? stakeEntryAvailableLamports(entry) : 0n;
   const choosing = review.kind === "unstake" && accounts.length > 1;
   // One account: nothing to choose, it is the action. Several: nothing is ticked until the user ticks it —
   // except on a review surface opened straight onto the confirm step, which must name what it confirms.
@@ -77,7 +101,8 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
+    // With an amount to type, the field takes focus (as on Kamino's row); otherwise the close button.
+    (inputRef.current ?? closeRef.current)?.focus();
     return () => { previouslyFocused?.focus?.(); };
   }, []);
 
@@ -99,13 +124,29 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
     return next;
   });
 
-  // What the footer's button will do: the stake's amount, or exactly the accounts ticked, in the order shown.
+  // What the footer's button will do: the stake's amount (typed, from the row), or exactly the accounts ticked, in the
+  // order shown.
+  const entryAmount = assessment?.amountLamports ?? null;
   const action: StakeAction = useMemo(() => (
     review.kind === "stake"
-      ? { kind: "stake", amountLamports: review.amountLamports ?? "0" }
+      ? { kind: "stake", amountLamports: (entry ? entryAmount : review.amountLamports) ?? "0" }
       : { kind: review.kind, stakeAccounts: accounts.filter((a) => selected.has(a.address)).map((a) => ({ address: a.address, lamports: a.lamports })) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [review.kind, review.amountLamports, review.accounts, selected]);
+  ), [review.kind, review.amountLamports, review.accounts, selected, entryAmount]);
+  const pickMax = () => {
+    if (!entry) return;
+    setText(lamportsToSolInput(availableLamports));
+    setMaxPicked(true);
+    inputRef.current?.focus();
+  };
+  const fieldProblem = entry && assessment
+    ? assessment.state === "invalid" ? STAKE_INVALID_AMOUNT_TEXT
+      : assessment.state === "below_min" ? STAKE_BELOW_MIN_TEXT
+      : assessment.state === "too_much" ? stakeTooMuchText(formatSolAmount(availableLamports.toString()) ?? "0")
+      : null
+    : null;
+  const price = entry && typeof entry.priceUsd === "number" && entry.priceUsd > 0 ? entry.priceUsd : null;
+  const typedUsd = assessment?.typedLamports != null && assessment.typedLamports > 0n && price != null ? (Number(assessment.typedLamports) / 1e9) * price : null;
   const totalLamports = action.kind === "stake" ? action.amountLamports : action.stakeAccounts.reduce((sum, a) => sum + BigInt(a.lamports), 0n).toString();
   const nothingChosen = action.kind !== "stake" && action.stakeAccounts.length === 0;
   const usd = (lamports: string): string | null => formatFeeUsd(lamportsToUsd(lamports, review.solPriceUsd));
@@ -142,6 +183,63 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
             {/* A description may be two lines (the Unstake review's): each line break is kept. */}
             <p id={reasonId} className="modal__intro">{review.description.split("\n").map((line, i) => <span key={i}>{i > 0 && <br />}{line}</span>)}</p>
           </section>
+          {entry && assessment && (
+            <section className="review-modal__section" aria-label="Details">
+              <div className="goal-field lend-amount">
+                <div className="lend-amount__top">
+                  <label className="goal-field__label" htmlFor={fieldId}>{LEND_AMOUNT_FIELD_LABEL}</label>
+                  <span className="goal-field__helper">{stakeAvailableText(formatSolAmount(availableLamports.toString()) ?? "0")}</span>
+                </div>
+                <div className="lend-amount__control">
+                  <input
+                    ref={inputRef}
+                    id={fieldId}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="0.00"
+                    className="goal-input lend-amount__input"
+                    value={text}
+                    disabled={locked}
+                    aria-invalid={fieldProblem ? true : undefined}
+                    aria-describedby={fieldNoteId}
+                    onChange={(e) => { setText(sanitizeSolInput(e.target.value)); setMaxPicked(false); }}
+                  />
+                  <span className="lend-amount__unit" aria-hidden="true">SOL</span>
+                  <button type="button" className="lend-amount__max" aria-label={STAKE_MAX_ACCESSIBLE_NAME} aria-pressed={maxPicked} disabled={locked || availableLamports <= 0n} onClick={pickMax}>{LEND_MAX_LABEL}</button>
+                </div>
+                {/* ONE line, always there — empty until it has something to say — so typing never makes the modal grow. */}
+                <div id={fieldNoteId} className="lend-amount__note" aria-live="polite">
+                  {fieldProblem ? (
+                    <p className="goal-field__error">{fieldProblem}</p>
+                  ) : (
+                    <p className="goal-field__helper">
+                      {typedUsd != null ? `≈ ${usdCents(typedUsd)}` : "\u00a0"}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {/* ALWAYS shown (as on Kamino's row); a figure that does not apply yet is "—". */}
+              <dl className="review-modal__metrics">
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{STAKE_APY_LABEL}</dt>
+                  <dd className="review-modal__metric-value">{review.apyText ?? "—"}</dd>
+                </div>
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{LEND_EST_EARNINGS_LABEL}</dt>
+                  <dd className={`review-modal__metric-value${assessment.estYearlyUsd != null ? " lend-amount__earnings" : ""}`}>{assessment.estYearlyUsd != null ? lendEstEarningsValue(usdCents(assessment.estYearlyUsd)) : "—"}</dd>
+                </div>
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{STAKE_STARTS_EARNING_LABEL}</dt>
+                  <dd className="review-modal__metric-value">{review.epochEndsText ?? "—"}</dd>
+                </div>
+                <div className="review-modal__metric">
+                  <dt className="review-modal__metric-label">{LEND_STAYS_IN_WALLET_LABEL}</dt>
+                  <dd className="review-modal__metric-value">{assessment.staysInWalletLamports != null ? `${formatSolAmount(assessment.staysInWalletLamports) ?? "0"} SOL` : "—"}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
           {choosing ? (
             <section className="review-modal__section trim-step" aria-label={STAKE_SELECT_LEGEND}>
               <ul className="trim-list">
@@ -172,7 +270,7 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
           {/* The amount card — for a review with ONE fixed amount (a stake, a single unstake, a withdrawal).
               A picker has no card: one appearing under the list as stakes were ticked moved the whole
               modal, so the selected total sits in the footer instead (Ashot, 2026-12-01). */}
-          {!nothingChosen && !choosing && <section className="review-modal__section" aria-label="Details">
+          {!entry && !nothingChosen && !choosing && <section className="review-modal__section" aria-label="Details">
             <dl className="review-modal__metrics">
               <div className="review-modal__metric">
                 <dt className="review-modal__metric-label">{stakeAmountLabel(review.kind)}</dt>
@@ -202,6 +300,10 @@ export default function StakeReviewModal({ review, onClose, onConnectWallet, onP
           actionId={review.id}
           apyText={review.apyText}
           disabled={nothingChosen}
+          // Typed (the row's Stake More): until the amount is usable the button stays Stake, disabled.
+          blockedLabel={assessment && assessment.state !== "ok" ? stakeContinueLabel(review.kind) : null}
+          // The row's own Stake More has no review step (as Kamino's row).
+          direct={entry != null}
           onClose={onClose}
           onConnectWallet={onConnectWallet}
           onProgress={onProgress}
