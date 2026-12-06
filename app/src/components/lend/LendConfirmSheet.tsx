@@ -20,7 +20,7 @@ import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendV
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
   LEND_CONFIRMING, LEND_DONE_LABEL, LEND_RENT_RETURNED_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
-  LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, SWAP_CONFIRM_DEMO_DISABLED, lendAmountLabel, lendCompleteLabel,
+  LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, lendAmountLabel, lendConfirmDemoDisabled, lendCompleteLabel,
   lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel,
 } from "../../state/approvedCopy";
 
@@ -216,7 +216,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
             <button type="button" className="review-modal__primary-action review-modal__primary-action--unavailable" aria-disabled="true" onClick={(e) => e.preventDefault()}>
               <span>{LEND_APPROVE_LABEL}</span>
             </button>
-            <span className="swap-confirm__approve-tip" role="tooltip">{SWAP_CONFIRM_DEMO_DISABLED}</span>
+            <span className="swap-confirm__approve-tip" role="tooltip">{lendConfirmDemoDisabled(kind)}</span>
           </span>
         )}
         {ready && !demo && onApprove && (

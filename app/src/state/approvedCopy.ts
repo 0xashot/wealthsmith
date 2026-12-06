@@ -1500,6 +1500,13 @@ export const LEND_CARD_REVIEW_LABEL = "Review Deposit";
 /** The review's primary button. Prepares the transaction and shows its exact terms. */
 export const lendContinueLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit" : "Withdraw");
 export const lendSubpageTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Review Deposit" : "Review Withdrawal");
+/**
+ * Why Approve cannot be pressed on a Kamino deposit or withdrawal in Demo Mode (Ashot, 2026-12-06: "in demo mode we
+ * should always have the same functionality — the only difference is that the final button is disabled with a
+ * tooltip"). The swap's own line, with the action named.
+ */
+export const lendConfirmDemoDisabled = (kind: LendCopyKind): string =>
+  `Demo Mode uses a sample portfolio. Connect your wallet to make a real ${kind === "deposit" ? "deposit" : "withdrawal"}.`;
 
 export const lendAmountLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "You deposit" : "You withdraw");
 export const lendVenueLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "Into" : "From");

@@ -17,6 +17,7 @@ import { runKaminoLiveRateFixtureChecks } from "./fixtures/kaminoLiveRate.fixtur
 import { runLendAmountEntryFixtureChecks } from "./fixtures/lendAmountEntry.fixtures";
 import { runLendSubmitFixtureChecks } from "./fixtures/lendSubmit.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
+import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
 import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { runKaminoVaultApyFixtureChecks } from "./fixtures/kaminoVaultApy.fixtures";
 import { withNativeStakingSuggestion } from "./solNativeStakingExecutionApproval";
@@ -100,6 +101,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runLendAmountEntryFixtureChecks()),
     ...(await runLendSubmitFixtureChecks()),
     ...(await runStakeAmountEntryFixtureChecks()),
+    ...runDemoKaminoFixtureChecks(),
     ...runStakeActivationFixtureChecks(),
     ...(await runKaminoVaultApyFixtureChecks()),
     ...(await runSwapExecutionVerificationFixtureChecks()),

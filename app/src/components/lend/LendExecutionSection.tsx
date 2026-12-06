@@ -14,14 +14,14 @@
  * the amount the suggestion names. From the Portfolio row (2026-12-04) the review has an amount field, and
  * until what it holds is usable the primary button is shown DISABLED with `blockedLabel` ("Enter an Amount").
  */
-import { useContext, useEffect, useLayoutEffect, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useState } from "react";
 import ModalActionsFooter from "../ModalActionsFooter";
 import LendFlowSection, { type LendFlowPreset, type LendProgress, type LendStepHeader } from "./LendFlowSection";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useLendWallet } from "./useLendWallet";
 import { deriveLendEntry } from "../../suggestions/lendExecution/lendFlow";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { CONNECT_WALLET_LABEL, LEND_CANCEL_LABEL, SWAP_ENTRY_RECONNECT_LABEL, SWAP_ENTRY_RECONNECTING, lendContinueLabel } from "../../state/approvedCopy";
+import { CONNECT_WALLET_LABEL, LEND_CANCEL_LABEL, SWAP_ENTRY_RECONNECT_LABEL, SWAP_ENTRY_RECONNECTING, lendConfirmDemoDisabled, lendContinueLabel } from "../../state/approvedCopy";
 
 /** What the host's header shows while the step is open. The same shape SwapExecutionSection reports. */
 export interface LendStep {
@@ -61,6 +61,7 @@ interface Props {
 export default function LendExecutionSection({ kind, actionId, amountRaw, approxAllRaw, apyText = null, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, blockedLabel = null, direct = false }: Props) {
   const [stepOpen, setStepOpen] = useState(preset != null);
   const [header, setHeader] = useState<LendStepHeader | null>(null);
+  const demoTipId = useId();
   const back = () => { setStepOpen(false); setHeader(null); };
 
   // The host's header follows the step: its title, and a back control that is available, disabled or gone.
@@ -158,6 +159,21 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
     );
   }
 
+  // DEMO MODE, no review step (the Portfolio row's Deposit / Withdraw): THIS button is the one that would send, so
+  // here it is shown, disabled, and says why on hover and focus — everything before it works (Ashot, 2026-12-06).
+  if (demo && direct && entry === "continue") {
+    return (
+      <div className="review-modal__footer review-modal__footer--actions">
+        {cancel}
+        <span className="swap-confirm__approve-wrap">
+          <button type="button" className="review-modal__primary-action review-modal__primary-action--unavailable" aria-disabled="true" aria-describedby={demoTipId} onClick={(e) => e.preventDefault()}>
+            <span>{label}</span>
+          </button>
+          <span className="swap-confirm__approve-tip" role="tooltip" id={demoTipId}>{lendConfirmDemoDisabled(kind)}</span>
+        </span>
+      </div>
+    );
+  }
   if (entry === "continue") {
     return <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose} primary={{ kind: "button", label, onClick: () => setStepOpen(true) }} />;
   }

@@ -43,6 +43,9 @@ import AskSmithAiPanel from "../components/AskSmithAiPanel";
 import type { SavedGoal } from "../types/goal";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
 import { withDemoLeftOutCleanup } from "../tokenCleanup/demoLeftOutCleanup";
+import { asDemoKaminoUsdcRow, withDemoKaminoLendReview } from "../suggestions/lendExecution/demoKaminoDeposit";
+import { walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
+import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
 import { buildDemoContributionRail } from "../suggestions/demoContributionScenario";
 
 interface Props {
@@ -78,6 +81,9 @@ export default function DemoPortfolioPage({
   // allocation MEASUREMENT fed to the demo rail (never positions, never a source).
   const manual = useManualAssets();
   const demoContributionRail = useMemo(() => buildDemoContributionRail(goal, demoWalletPositions, manual.positions), [goal, manual.positions]);
+  // Kamino works as in the real app (Ashot, 2026-12-06): the card's in-app deposit review, and the row's Deposit /
+  // Withdraw — only the final button is disabled, with a tooltip.
+  const demoRail = useMemo(() => withDemoKaminoLendReview(withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions)), [demoContributionRail]);
   // Ask Smith AI explains the SAME engine output the rail renders, so the panel can
   // never describe a Top Pick (or a locked card) that is not on screen.
   const smithAiContent = useMemo(() => buildDemoSmithAiContent(demoContributionRail.cards), [demoContributionRail]);
@@ -94,7 +100,7 @@ export default function DemoPortfolioPage({
   // (the same rule as the real-wallet Portfolio; fixed 2026-12-01).
   const liquid = getLiquidPositions(demoWalletPositions);
   const staked = getStakedPositions(demoWalletPositions);
-  const protocol = getProtocolPositions(demoWalletPositions);
+  const protocol = getProtocolPositions(demoWalletPositions).map(asDemoKaminoUsdcRow);
 
   return (
     <div className="app-shell">
@@ -135,12 +141,16 @@ export default function DemoPortfolioPage({
               positions={staked}
               onManageOpen={onExternalHandoff}
             />
-            <EarningAssetsCard
+            {/* The SAME Yield Strategies table as the connected Portfolio: Kamino's Deposit / Withdraw in its More menu. */}
+            <PortfolioYieldStrategies
               title={PORT_YIELD_TITLE}
               caption={PORT_YIELD_CAPTION}
-              valueHeader="Value"
               positions={protocol}
+              walletUsdc={walletUsdcOf(liquid)}
+              aboveBufferRaw={demoRail.demoAboveBufferRaw}
               onManageOpen={onExternalHandoff}
+              onConnectWallet={onConnectWallet}
+              demo
             />
           </section>
 
@@ -162,8 +172,10 @@ export default function DemoPortfolioPage({
           />
         ) : (
           <RealWalletSuggestionsRail
-            rail={{ ...withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions), swapQuoteFetcher: demoSwapQuoteFetcher }}
+            // The Kamino card opens the SAME in-app deposit review as the real one; `demo` disables only its last button.
+            rail={{ ...demoRail, swapQuoteFetcher: demoSwapQuoteFetcher }}
             railLabel={d.accessibility.right_rail_label}
+            demo
           />
         )}
       </div>

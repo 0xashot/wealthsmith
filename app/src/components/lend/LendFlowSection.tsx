@@ -11,6 +11,7 @@
  * one shown, or one prepared at the press that states the same figures (a transaction lives about half a
  * minute, and a hardware-wallet approval can take that long).
  */
+import { demoLendPlan } from "../../suggestions/lendExecution/demoKaminoDeposit";
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
@@ -93,6 +94,12 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   // PREPARING → ask for a plan, then run the app's own check on it.
   useEffect(() => {
     if (frozen || state.phase !== "preparing") return;
+    // DEMO MODE: pretend terms for exactly what was asked — nothing is fetched, built or sent (no wallet). The step
+    // reaches its last screen, where Approve is disabled and says why (Ashot, 2026-12-06).
+    if (demo) {
+      dispatch({ type: "plan", resolution: { ok: true, plan: demoLendPlan(kind, amountRaw, { ...(approxAllRaw ? { approxAllRaw } : {}), nowMs: Date.now() }) } });
+      return;
+    }
     if (walletPublicKey == null) {
       dispatch({ type: "plan", resolution: { ok: false, failure: "unavailable" } });
       return;
@@ -109,7 +116,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
 
   // READY → the plan expires on its own clock if it is not approved in time.
   useEffect(() => {
-    if (frozen || state.phase !== "ready" || state.plan == null) return;
+    if (frozen || demo || state.phase !== "ready" || state.plan == null) return;
     const ms = Math.max(0, Date.parse(state.plan.expiresAt) - Date.now());
     const timer = setTimeout(() => dispatch({ type: "expire" }), ms);
     return () => clearTimeout(timer);
