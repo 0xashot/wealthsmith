@@ -11,13 +11,16 @@
  * AN ACTION THE USER COMPLETED IS NEVER LOST: saving goes through mergeContributionPeriodRecords, so a stale copy of
  * the same period (another tab, an older read) cannot bring a completed action back as something to do.
  *
- * A HOST APP WITH A BACKEND replaces the two storage functions below with its own load and save for the signed-in
- * wallet, which also carries progress across devices. They are the whole seam.
+ * A HOST APP WITH A BACKEND registers a remote (setContributionPeriodRemote): the signed-in wallet's record is then
+ * also loaded from and saved to the server, so progress follows the wallet to every device. The server's record is the
+ * truth (reconcileWithRemote); until it has been loaded the wallet's DCA is WITHHELD (useContributionPeriodReady), so
+ * a device that has not heard of a purchase yet can never offer it again. This browser's copy stays as the fast first
+ * read and as the fallback when the server has no such API. Without a remote (this prototype) nothing changes.
  *
  * It stores and returns records; every decision about them is contributionSchedule's.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, type ContributionPeriodRecord } from "./contributionSchedule";
+import { cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "./contributionSchedule";
 
 /** The scope Demo Mode keeps its record under — never a wallet address, and never written to storage. */
 export const DEMO_CONTRIBUTION_SCOPE = "demo";
@@ -69,12 +72,142 @@ function writeStored(scope: string, record: ContributionPeriodRecord): void {
   }
 }
 
-/** Bring a wallet's stored record into memory the first time the wallet is seen. Changes nothing after that. */
+/* ------------------------------------------------------------------ *
+ * The server's copy (a host with a backend)
+ * ------------------------------------------------------------------ */
+
+/** What a server answers with: the record it holds (or none) and its clock at the last write. */
+export interface ContributionPeriodRemoteAnswer { record: ContributionPeriodRecord | null; savedAtMs: number | null }
+
+/**
+ * A host's load and save for the signed-in wallet's record.
+ *   load  → the server's answer; `null` when this scope is not kept on a server (it is not the signed-in wallet, or
+ *           the server has no such API yet) — the browser's copy is then all there is. Rejects when the server could
+ *           not be reached: the DCA stays withheld and the load is tried again.
+ *   save  → what the server now holds (it merges: a completed action is never lost there either); `null` as above;
+ *           "refused" when the server will not take this record (retrying would change nothing). Rejects when it
+ *           could not be reached: sent again later. `reopen` is the Undo of a BTC / ETH buy recorded by hand.
+ */
+export interface ContributionPeriodRemote {
+  load(scope: string): Promise<ContributionPeriodRemoteAnswer | null>;
+  save(scope: string, record: ContributionPeriodRecord, opts: { reopen?: "btc" | "eth" }): Promise<ContributionPeriodRemoteAnswer | "refused" | null>;
+}
+
+/** loading: asked, not answered · ready: in step with the server · local: browser only · failed: will ask again. */
+type RemoteState = "loading" | "ready" | "local" | "failed";
+
+let remote: ContributionPeriodRemote | null = null;
+let remoteState: Record<string, RemoteState> = {};
+/** Bumped whenever the remote is replaced or reset: an answer to an older question is dropped. */
+let remoteEpoch = 0;
+const sending = new Set<string>();
+const sendAgain = new Map<string, { reopen?: "btc" | "eth" }>();
+const RETRY_LOAD_MS = 15_000;
+const RETRY_SAVE_MS = 10_000;
+
+function adopt(scope: string, record: ContributionPeriodRecord | null): void {
+  if (record == null || sameContributionPeriodRecord(records[scope], record)) return;
+  records = { ...records, [scope]: record };
+  writeStored(scope, record);
+}
+
+function loadRemote(scope: string): void {
+  if (!remote || !persists(scope) || remoteState[scope] === "loading" || remoteState[scope] === "ready" || remoteState[scope] === "local") return;
+  const epoch = remoteEpoch;
+  remoteState = { ...remoteState, [scope]: "loading" };
+  remote.load(scope).then((answer) => {
+    if (epoch !== remoteEpoch) return;
+    if (answer == null) {
+      remoteState = { ...remoteState, [scope]: "local" };
+    } else {
+      const met = reconcileWithRemote(records[scope] ?? null, answer.record, answer.savedAtMs);
+      adopt(scope, met.record);
+      remoteState = { ...remoteState, [scope]: "ready" };
+      if (met.push) sendRemote(scope);
+    }
+    emit();
+  }).catch(() => {
+    if (epoch !== remoteEpoch) return;
+    remoteState = { ...remoteState, [scope]: "failed" };
+    emit();
+    setTimeout(() => { if (epoch === remoteEpoch && remoteState[scope] === "failed") { loadRemote(scope); emit(); } }, RETRY_LOAD_MS);
+  });
+}
+
+/** Send this scope's record to the server — one request at a time; a change made meanwhile is sent right after. */
+function sendRemote(scope: string, reopen?: "btc" | "eth"): void {
+  if (!remote || !persists(scope) || remoteState[scope] !== "ready") return;
+  if (sending.has(scope)) {
+    sendAgain.set(scope, { ...(reopen ?? sendAgain.get(scope)?.reopen ? { reopen: reopen ?? sendAgain.get(scope)?.reopen } : {}) });
+    return;
+  }
+  const sent = records[scope];
+  if (!sent) return;
+  const epoch = remoteEpoch;
+  sending.add(scope);
+  remote.save(scope, sent, reopen ? { reopen } : {}).then((answer) => {
+    sending.delete(scope);
+    if (epoch !== remoteEpoch) return;
+    const again = sendAgain.get(scope);
+    sendAgain.delete(scope);
+    if (answer == null) { remoteState = { ...remoteState, [scope]: "local" }; emit(); return; }
+    // The record moved on while this was on its way: the newer one goes now, and its answer is the one adopted.
+    if (again || !sameContributionPeriodRecord(records[scope], sent)) { sendRemote(scope, again?.reopen); return; }
+    if (answer === "refused" || answer.record == null) return;
+    // What the server now holds may be more than was sent (an action completed on another device).
+    if (!sameContributionPeriodRecord(records[scope], answer.record)) { adopt(scope, answer.record); emit(); }
+  }).catch(() => {
+    sending.delete(scope);
+    if (epoch !== remoteEpoch) return;
+    const again = sendAgain.get(scope);
+    sendAgain.delete(scope);
+    setTimeout(() => { if (epoch === remoteEpoch) sendRemote(scope, reopen ?? again?.reopen); }, RETRY_SAVE_MS);
+  });
+}
+
+/**
+ * Register (or remove) the host's server access. Every wallet seen from here on is loaded from it; ones already seen
+ * are asked again the next time they are read.
+ */
+export function setContributionPeriodRemote(next: ContributionPeriodRemote | null): void {
+  remote = next;
+  resetContributionPeriodRemote();
+}
+
+/** Ask the server again for every wallet — the host calls it when the signed-in wallet changes. */
+export function resetContributionPeriodRemote(): void {
+  remoteEpoch += 1;
+  remoteState = {};
+  sending.clear();
+  sendAgain.clear();
+  emit();
+}
+
+/**
+ * The record under this scope can be acted on: there is no server to hear from, or it has answered (or has no such
+ * API). While false, the host withholds the wallet's DCA — what another device completed is not known yet.
+ */
+export function contributionPeriodReady(scope: string | null | undefined): boolean {
+  if (!scope || !remote || !persists(scope)) return true;
+  return remoteState[scope] === "ready" || remoteState[scope] === "local";
+}
+
+/** contributionPeriodReady, re-rendering when it changes. */
+export function useContributionPeriodReady(scope: string | null | undefined): boolean {
+  if (scope) ensureLoaded(scope);
+  useSyncExternalStore(subscribe, () => remoteState, () => remoteState);
+  return contributionPeriodReady(scope);
+}
+
+/** Bring a wallet's stored record into memory the first time the wallet is seen, and ask the server for its own. */
 function ensureLoaded(scope: string): void {
-  if (loaded.has(scope) || !persists(scope)) return;
-  loaded.add(scope);
-  const stored = readStored(scope);
-  if (stored) records = { ...records, [scope]: stored };
+  if (!persists(scope)) return;
+  if (!loaded.has(scope)) {
+    loaded.add(scope);
+    const stored = readStored(scope);
+    if (stored) records = { ...records, [scope]: stored };
+  }
+  if (remote && remoteState[scope] == null) loadRemote(scope);
 }
 
 // Another tab changed a wallet's record: follow it, so an action completed there is not offered here.
@@ -115,6 +248,7 @@ export function saveContributionPeriodRecord(scope: string | null | undefined, r
   if (JSON.stringify(records[scope] ?? null) === JSON.stringify(next)) return;
   records = { ...records, [scope]: next };
   if (persists(scope)) writeStored(scope, next);
+  sendRemote(scope);
   emit();
 }
 
@@ -157,6 +291,8 @@ export function recordManualBuyCancelled(scope: string | null | undefined, targe
   if (next === record) return;
   records = { ...records, [scope]: next };
   if (persists(scope)) writeStored(scope, next);
+  // The server keeps a completed action against every stale copy; "reopen" tells it this one is the user's Undo.
+  sendRemote(scope, targetId);
   emit();
 }
 
@@ -187,6 +323,10 @@ export function replaceContributionPeriodRecord(scope: string, record: Contribut
 export function resetContributionPeriodRecords(testStorage?: ContributionPeriodStorage | null): void {
   records = {};
   loaded.clear();
+  remoteEpoch += 1;
+  remoteState = {};
+  sending.clear();
+  sendAgain.clear();
   if (testStorage !== undefined) injectedStorage = testStorage;
   emit();
 }

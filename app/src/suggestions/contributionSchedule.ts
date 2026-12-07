@@ -484,6 +484,63 @@ export function mergeContributionPeriodRecords(stored: ContributionPeriodRecord 
 }
 
 /**
+ * THE SAME RECORD, whatever order its fields are written in and whether an empty optional field is absent or null —
+ * a server may hand a record back in its own form. Used to tell "nothing changed" from a real change.
+ */
+export function sameContributionPeriodRecord(a: ContributionPeriodRecord | null | undefined, b: ContributionPeriodRecord | null | undefined): boolean {
+  const canon = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(canon);
+    if (v != null && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(o).sort().filter((k) => o[k] != null).map((k) => [k, canon(o[k])]));
+    }
+    return v;
+  };
+  return JSON.stringify(canon(a ?? null)) === JSON.stringify(canon(b ?? null));
+}
+
+/**
+ * THE FIRST MEETING OF THIS DEVICE'S RECORD AND THE SERVER'S (a host with a backend keeps the record per wallet, so
+ * progress follows the wallet to every device). The server's record is the truth; this device adds to it only what
+ * it did AFTER the server's last write (`remoteSavedAtMs`) and could not send — an action completed offline. An older
+ * local completion the server does not show was undone on another device, and stays undone.
+ *   - nothing on the server: this device's record stands, and is sent;
+ *   - different periods: the later one stands (sent, when it is this device's);
+ *   - the same period: the server's record, plus this device's own unsent actions.
+ * `push`: the result holds something the server does not have yet.
+ */
+export function reconcileWithRemote(
+  local: ContributionPeriodRecord | null,
+  remote: ContributionPeriodRecord | null,
+  remoteSavedAtMs: number | null,
+): { record: ContributionPeriodRecord | null; push: boolean } {
+  if (remote == null) return { record: local, push: local != null };
+  if (local == null) return { record: remote, push: false };
+  if (local.periodId !== remote.periodId) {
+    return local.dueAtMs > remote.dueAtMs ? { record: local, push: true } : { record: remote, push: false };
+  }
+  const since = remoteSavedAtMs ?? 0;
+  let push = false;
+  let baseline = remote.baseline;
+  let pendingSwapSpend = remote.pendingSwapSpend;
+  const legs = remote.legs.map((r) => {
+    const mine = local.legs.find((l) => l.targetId === r.targetId);
+    if (r.completedAtMs != null || mine == null || mine.completedAtMs == null || !USER_ACTIONS.includes(mine.completedBy) || !(mine.completedAtMs > since)) return r;
+    push = true;
+    if (mine.targetId === "btc") baseline = { ...baseline, manualBtc: local.baseline.manualBtc };
+    if (mine.targetId === "eth") baseline = { ...baseline, manualEth: local.baseline.manualEth };
+    if (mine.targetId === "sol" && local.pendingSwapSpend) pendingSwapSpend = local.pendingSwapSpend;
+    return { ...mine, usd: r.usd };
+  });
+  // A SOL purchase this device sent after the server's last write, and the server has not heard of.
+  const solOpen = legs.some((l) => l.targetId === "sol" && l.completedAtMs == null);
+  const attempt = solOpen && remote.solSwapAttempt == null && local.solSwapAttempt != null && local.solSwapAttempt.sentAtMs > since ? local.solSwapAttempt : null;
+  if (attempt) push = true;
+  if (!push) return { record: remote, push: false };
+  return { record: withStatus({ ...remote, legs, baseline, ...(pendingSwapSpend ? { pendingSwapSpend } : {}), ...(attempt ? { solSwapAttempt: attempt } : {}) }), push: true };
+}
+
+/**
  * A record read back from storage: only a well-formed one is accepted (anything else is treated as "no record", and
  * the period is simply opened again). Older records without a recorded value or a status are completed from what
  * they do hold.

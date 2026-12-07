@@ -8,6 +8,8 @@ import { runRaydiumExecutionFixtureChecks } from "./fixtures/raydiumExecution.fi
 import { runKaminoLendExecutionFixtureChecks } from "./fixtures/kaminoLendExecution.fixtures";
 import { runNativeStakeExecutionFixtureChecks } from "./fixtures/nativeStakeExecution.fixtures";
 import { runNativeStakeFlowFixtureChecks } from "./fixtures/nativeStakeFlow.fixtures";
+import { runDcaRemoteFixtureChecks } from "./fixtures/dcaRemote.fixtures";
+import { runDismissalRemoteFixtureChecks } from "./fixtures/dismissalRemote.fixtures";
 import { runNativeStakeSuggestionFixtureChecks } from "./fixtures/nativeStakeSuggestion.fixtures";
 import { runEpochTimingFixtureChecks } from "./fixtures/epochTiming.fixtures";
 import { runLiveMarketDataFixtureChecks } from "./fixtures/liveMarketData.fixtures";
@@ -99,6 +101,8 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runKaminoLendExecutionFixtureChecks()),
     ...(await runNativeStakeExecutionFixtureChecks()),
     ...(await runNativeStakeFlowFixtureChecks()),
+    ...(await runDcaRemoteFixtureChecks()),
+    ...(await runDismissalRemoteFixtureChecks()),
     ...runNativeStakeSuggestionFixtureChecks(),
     ...(await runEpochTimingFixtureChecks()),
     ...(await runLiveMarketDataFixtureChecks()),

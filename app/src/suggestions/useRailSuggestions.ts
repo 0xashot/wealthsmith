@@ -35,7 +35,7 @@ import {
 } from "./contributionSchedule";
 import { buildContributionSplitCards, buildDcaCompletedCard, CONTRIBUTION_DCA_CARD_ID, type ContributionLegPrices, type DcaCardProgress } from "./contributionSplitSuggestion";
 import { buildDcaReview, buildDcaSolPurchaseReview, dcaSolPurchaseFunded, DCA_SOL_ACTION_ID, type DcaReview } from "./dcaReview";
-import { getContributionPeriodRecord, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodRecord } from "./contributionPeriodStore";
+import { getContributionPeriodRecord, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodReady, useContributionPeriodRecord } from "./contributionPeriodStore";
 import { buildDcaSwapAction, SWAP_USDC, SWAP_WSOL } from "./swapQuote/swapActionContext";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { useLendWallet } from "../components/lend/useLendWallet";
@@ -354,6 +354,11 @@ export function deriveRailSuggestions(args: {
    * before the schedule existed — monthly plans only, shown whenever the other conditions hold.
    */
   contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null };
+  /**
+   * The wallet's period record is still being fetched from the host's server (contributionPeriodStore): NO DCA of any
+   * kind is produced until it is — what another device already completed is not known yet, and must not be offered.
+   */
+  contributionPeriodPending?: boolean;
 }): RailSuggestionsData {
   const { positions, pricedAsOf, goal, klendMarketSnapshot, directLendingExcessUsd, directLendingSuitability } = args;
   const dataMode = args.dataMode ?? "real_wallet";
@@ -551,6 +556,7 @@ export function deriveRailSuggestions(args: {
   // The schedule's verdict on this period, and its record after what the wallet shows now is taken into account.
   const sched: { period: ContributionPeriod | null; record: ContributionPeriodRecord | null; blockers: DcaBlocker[] } = { period: null, record: null, blockers: [] };
   const splitContributionRaw = (() => {
+    if (args.contributionPeriodPending) return null;
     if (args.contributionSchedule && scheduleNow) {
       const { nowMs, record } = args.contributionSchedule;
       const eligibility = assessDcaEligibility({
@@ -1083,7 +1089,9 @@ export function useRailSuggestions(args: {
   // an empty or failed read must never be taken for "the wallet's USDC went down".
   const { publicKey: contributionScope } = useLendWallet(useContext(LendExecutionSeamContext));
   const periodRecord = useContributionPeriodRecord(contributionScope);
-  const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions.length > 0
+  // With a host server: not before it has answered for this wallet (the record may hold another device's actions).
+  const periodReady = useContributionPeriodReady(contributionScope);
+  const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions.length > 0 && periodReady
     ? { nowMs: Date.now(), record: periodRecord }
     : null;
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
@@ -1102,6 +1110,7 @@ export function useRailSuggestions(args: {
     targetGeneratedAt: pricedAsOf ?? undefined,
     liveMarket,
     ...(contributionSchedule ? { contributionSchedule } : {}),
+    ...(contributionScope && !periodReady ? { contributionPeriodPending: true } : {}),
   });
   // When the next scheduled contribution becomes due, derive again by itself: the completed card (or a lapsed DCA)
   // gives way to the new period's actionable DCA, built from the wallet, plan and eligible assets as they are then.
