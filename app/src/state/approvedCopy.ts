@@ -1796,11 +1796,10 @@ export const STAKE_INVALID_AMOUNT_TEXT = "Enter a number, like 2 or 2.5.";
 export const STAKE_BELOW_MIN_TEXT = "The minimum is 1 SOL.";
 export const stakeTooMuchText = (sol: string): string => `You can stake up to ${sol} SOL. 0.1 SOL stays in your wallet for fees.`;
 /**
- * A disabled Stake More, on hover and focus (Ashot, 2026-12-05): why, and what it would take. `needed`: 1 SOL (the
- * minimum) + the 0.1 SOL fee reserve + the new stake account's deposit; `have`: the wallet's SOL.
+ * A disabled Stake More, on hover and focus (Ashot, 2026-12-05; shortened to his wording 2026-12-07). `needed`: 1 SOL
+ * (the minimum) + the 0.1 SOL fee reserve + the new stake account's deposit, rounded UP to 0.0001 SOL.
  */
-export const stakeMoreUnavailableTooltip = (needed: string, have: string): string =>
-  `You need at least ${needed} SOL in your wallet to stake more: 1 SOL to stake, 0.1 SOL kept for fees, and a small deposit for the new stake account. Your wallet has ${have} SOL.`;
+export const stakeMoreUnavailableTooltip = (needed: string): string => `You need at least ${needed} SOL in your wallet to stake more.`;
 export const stakePreparingLabel = (kind: "stake" | "unstake" | "withdraw"): string => (kind === "stake" ? "Preparing Stake" : kind === "unstake" ? "Preparing Unstake" : "Preparing Withdrawal");
 export const STAKE_UNSTAKE_REVIEW_TITLE = "Unstake SOL";
 export const STAKE_WITHDRAW_REVIEW_TITLE = "Withdraw SOL";

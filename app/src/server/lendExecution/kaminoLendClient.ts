@@ -62,6 +62,19 @@ export interface KaminoLendBuildRpc {
    * Optional — without it (or when it fails) the transaction keeps Kamino's own limit, as before 2026-12-04.
    */
   measureCompute?(transaction: VersionedTransaction): Promise<{ unitsConsumed: number; loadedAccountsDataSize: number | null } | null>;
+  /**
+   * Kamino's price refresh for the approved reserve — Scope "RefreshPriceList", built from the chain (the reserve's
+   * own price chain) the way Kamino's own app builds it (2026-12-07). Optional: without it, or when it fails, the
+   * transaction is built as before. The rule set accepts it only for the approved reserve's price account.
+   */
+  scopeRefresh?(): Promise<KaminoScopeRefresh | null>;
+}
+
+/** One instruction, as plain data: the program, its bytes, and its accounts (none of them a signer). */
+export interface KaminoScopeRefresh {
+  programId: string;
+  data: Uint8Array;
+  accounts: Array<{ address: string; writable: boolean }>;
 }
 
 /**
@@ -223,9 +236,30 @@ export async function buildKaminoLendTransaction(request: KaminoLendBuildRequest
     instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: ctx.computeUnitPriceMicroLamports ?? KAMINO_LEND_COMPUTE_UNIT_PRICE }));
   }
 
+  // 3b. KAMINO'S PRICE REFRESH FIRST (2026-12-07) — as Kamino's own app does it: right after the compute budget,
+  // before anything else. A refresh that cannot be had is left out; the transaction is then the one we built before.
+  const withoutRefresh = instructions;
+  let withRefresh: TransactionInstruction[] | null = null;
+  if (ctx.rpc.scopeRefresh) {
+    let refresh: KaminoScopeRefresh | null = null;
+    try { refresh = await ctx.rpc.scopeRefresh(); } catch { refresh = null; }
+    if (refresh) {
+      try {
+        const ix = new TransactionInstruction({
+          programId: new PublicKey(refresh.programId),
+          data: Buffer.from(refresh.data),
+          keys: refresh.accounts.map((a) => ({ pubkey: new PublicKey(a.address), isSigner: false, isWritable: a.writable })),
+        });
+        const at = withoutRefresh.findIndex((i) => i.programId.toBase58() !== COMPUTE_BUDGET_PROGRAM_ID);
+        withRefresh = [...withoutRefresh];
+        withRefresh.splice(at < 0 ? withRefresh.length : at, 0, ix);
+      } catch { withRefresh = null; /* malformed refresh → left out */ }
+    }
+  }
+
   // 4. Lookup tables: the provider names them, the CHAIN says what is in them.
   const used = new Set<string>();
-  for (const ix of instructions) {
+  for (const ix of withRefresh ?? instructions) {
     used.add(ix.programId.toBase58());
     for (const k of ix.keys) used.add(k.pubkey.toBase58());
   }
@@ -273,31 +307,39 @@ export async function buildKaminoLendTransaction(request: KaminoLendBuildRequest
       return { ok: false, reason: "compile_failed" };
     }
   };
-  const first = compile(instructions);
-  if (!first.ok) return unavailable(first.reason);
-  let unsignedTransaction = first.base64;
+  /** Steps 5–6 for one instruction list: compile, right-size, and the browser's own check on the bytes. */
+  const finish = async (list: TransactionInstruction[]): Promise<{ ok: true; unsignedTransaction: string; firstTimeSetup: boolean } | { ok: false; reason: string }> => {
+    const first = compile(list);
+    if (!first.ok) return first;
+    let unsignedTransaction = first.base64;
 
-  // 5b. RIGHT-SIZE THE LIMITS from what this very transaction uses (rightSizedComputeBudget). Kamino's own unit
-  // limit is replaced; a loaded-data limit is added. Any failure here keeps the first transaction, unchanged.
-  if (ctx.rpc.measureCompute) {
-    let measured: { unitsConsumed: number; loadedAccountsDataSize: number | null } | null = null;
-    try { measured = await ctx.rpc.measureCompute(first.tx); } catch { measured = null; }
-    const budget = measured ? rightSizedComputeBudget(measured) : null;
-    if (budget) {
-      const isLimit = (ix: TransactionInstruction) => ix.programId.toBase58() === COMPUTE_BUDGET_PROGRAM_ID && (ix.data[0] === 2 || ix.data[0] === 4);
-      const sized = [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: budget.unitLimit }),
-        ...(budget.loadedDataLimit != null ? [setLoadedAccountsDataSizeLimit(budget.loadedDataLimit)] : []),
-        ...instructions.filter((ix) => !isLimit(ix)),
-      ];
-      const second = compile(sized);
-      if (second.ok) unsignedTransaction = second.base64;
+    // 5b. RIGHT-SIZE THE LIMITS from what this very transaction uses (rightSizedComputeBudget). Kamino's own unit
+    // limit is replaced; a loaded-data limit is added. Any failure here keeps the first transaction, unchanged.
+    if (ctx.rpc.measureCompute) {
+      let measured: { unitsConsumed: number; loadedAccountsDataSize: number | null } | null = null;
+      try { measured = await ctx.rpc.measureCompute(first.tx); } catch { measured = null; }
+      const budget = measured ? rightSizedComputeBudget(measured) : null;
+      if (budget) {
+        const isLimit = (ix: TransactionInstruction) => ix.programId.toBase58() === COMPUTE_BUDGET_PROGRAM_ID && (ix.data[0] === 2 || ix.data[0] === 4);
+        const sized = [
+          ComputeBudgetProgram.setComputeUnitLimit({ units: budget.unitLimit }),
+          ...(budget.loadedDataLimit != null ? [setLoadedAccountsDataSizeLimit(budget.loadedDataLimit)] : []),
+          ...list.filter((ix) => !isLimit(ix)),
+        ];
+        const second = compile(sized);
+        if (second.ok) unsignedTransaction = second.base64;
+      }
     }
-  }
 
-  // 6. The same check the browser will run, on the same bytes.
-  const compiledCheck = verifyKaminoLendTransaction(unsignedTransaction, expectation);
-  if (!compiledCheck.ok) return unavailable(`compiled_${compiledCheck.reason}`);
+    // 6. The same check the browser will run, on the same bytes.
+    const compiledCheck = verifyKaminoLendTransaction(unsignedTransaction, expectation);
+    if (!compiledCheck.ok) return { ok: false, reason: `compiled_${compiledCheck.reason}` };
+    return { ok: true, unsignedTransaction, firstTimeSetup: compiledCheck.firstTimeSetup };
+  };
+  // With Kamino's price refresh when there is one; if that cannot be built or checked, exactly as before without it.
+  let done = withRefresh ? await finish(withRefresh) : null;
+  if (done == null || !done.ok) done = await finish(withoutRefresh);
+  if (!done.ok) return unavailable(done.reason);
 
-  return { kind: "built", unsignedTransaction, lastValidBlockHeight, firstTimeSetup: compiledCheck.firstTimeSetup, builtAt: new Date(now()).toISOString() };
+  return { kind: "built", unsignedTransaction: done.unsignedTransaction, lastValidBlockHeight, firstTimeSetup: done.firstTimeSetup, builtAt: new Date(now()).toISOString() };
 }

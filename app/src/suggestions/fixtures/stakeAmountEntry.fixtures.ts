@@ -47,17 +47,17 @@ export async function runStakeAmountEntryFixtureChecks(): Promise<FixtureCheck[]
       assessStakeAmount({ ...entry, apyPct: null }, "2", false).estYearlyUsd === null;
   })(), "stake max");
 
-  add("SAE-3: a Stake More that can't be used says why — the wallet needs 1 SOL + the 0.1 SOL reserve + the account's deposit", (() => {
+  add("SAE-3: a Stake More that can't be used says how much SOL it takes — 1 SOL + the 0.1 SOL reserve + the account's deposit", (() => {
     const needed = NATIVE_STAKE_MIN_DELEGATION_LAMPORTS + STAKE_ENTRY_FEE_RESERVE_LAMPORTS + STAKE_ACCOUNT_RENT_ESTIMATE_LAMPORTS;
     // Ashot's wallet on 2026-12-05: 0.0906 SOL.
     const poor = stakeMoreUnavailable(90_600_000n);
     // Exactly enough after rounding Max down to 0.0001 SOL: usable. One lamport short of a whole 1 SOL Max: not.
     const enough = stakeMoreUnavailable(needed);
     const justShort = stakeMoreUnavailable(needed - 1n);
-    const tip = stakeMoreUnavailableTooltip("1.1017", "0.0906");
+    const tip = stakeMoreUnavailableTooltip("1.1017");
     return poor != null && poor.neededLamports === needed && poor.walletLamports === 90_600_000n &&
       enough === null && justShort != null && stakeMoreUnavailable(60n * SOL) === null &&
-      tip.includes("1.1017 SOL") && tip.includes("0.0906 SOL") && tip.includes("1 SOL to stake") && tip.includes("0.1 SOL kept for fees");
+      tip === "You need at least 1.1017 SOL in your wallet to stake more.";
   })(), "unavailable");
 
   add("SAE-4: wiring — Stake More greyed with its reason (hover and focus), Unstake the picker, the press straight to the wallet", (() => {

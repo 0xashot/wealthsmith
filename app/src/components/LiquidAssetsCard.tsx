@@ -316,7 +316,6 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
             return s ? tokenChecks.get(s.mint) : undefined;
           })()}
           kind={tokenCheckSubject(tokenCheckOpen)?.kind}
-          recorded={tokenCheckDemo === true}
           verified={!leftOutIds.has(tokenCheckOpen.id)}
           action={(() => {
             if (!TOKEN_CLEANUP_SUGGESTIONS_ENABLED || !leftOutIds.has(tokenCheckOpen.id) || typeof tokenCheckOpen.mint !== "string") return undefined;

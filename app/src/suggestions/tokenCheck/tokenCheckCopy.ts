@@ -87,6 +87,3 @@ export const TOKEN_CHECK_TITLE = "Token check";
 export const TOKEN_CHECK_SOL_NAME = "Solana";
 export const TOKEN_CHECK_ATTRIBUTION = "Data by CoinGecko API";
 export const TOKEN_CHECK_ATTRIBUTION_URL = "https://www.coingecko.com/en/api";
-/** Shown under the facts: when they were read. */
-export const tokenCheckReadAt = (minutesAgo: number): string =>
-  minutesAgo < 1 ? "Checked just now." : minutesAgo < 60 ? `Checked ${Math.round(minutesAgo)} min ago.` : "Checked over an hour ago.";

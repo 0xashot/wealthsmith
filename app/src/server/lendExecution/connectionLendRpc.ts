@@ -3,11 +3,38 @@
  * real connection. The RPC URL comes from the server's environment; a caller never supplies one.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
-import type { KaminoLendBuildRpc } from "./kaminoLendClient";
+import type { KaminoLendBuildRpc, KaminoScopeRefresh } from "./kaminoLendClient";
+import { KAMINO_USDC_SCOPE_PRICES, SCOPE_PROGRAM_ID } from "../../suggestions/lendExecution/kaminoLendVerification";
+import { POSITION_IDENTITY } from "../../suggestions/klendDirectLendingPosition";
 import type { LendSimulationRpc } from "./lendPlanVerification";
 import type { LendSubmitRpc } from "./lendSubmitHandler";
 
 const SPL_TOKEN_AMOUNT_OFFSET = 64;
+/** A Scope chain slot with no token. */
+const SCOPE_NO_TOKEN = 65_535;
+
+/**
+ * Kamino's price refresh for the approved USDC reserve, built the way Kamino's own app builds it (2026-12-07): the
+ * reserve's own Scope price and TWAP chains, refreshed by Scope's SDK. null when the reserve's price account is not the
+ * one our rule set pins, or anything is missing — the transaction is then built without it.
+ */
+async function buildScopeRefresh(rpcUrl: string): Promise<KaminoScopeRefresh | null> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [klend, scopeSdk, kit]: [any, any, any] = await Promise.all([import("@kamino-finance/klend-sdk"), import("@kamino-finance/scope-sdk"), import("@solana/kit")]);
+  const rpc = kit.createSolanaRpc(rpcUrl);
+  const reserve = await klend.Reserve.fetch(rpc, kit.address(POSITION_IDENTITY.reserveAddress));
+  const sc = reserve?.config?.tokenInfo?.scopeConfiguration;
+  if (sc == null || String(sc.priceFeed) !== KAMINO_USDC_SCOPE_PRICES) return null;
+  const tokens = [...sc.priceChain, ...sc.twapChain].map(Number).filter((t) => Number.isInteger(t) && t !== SCOPE_NO_TOKEN);
+  if (tokens.length === 0) return null;
+  const scope = new scopeSdk.Scope("mainnet-beta", rpc);
+  const ix = await scope.refreshPriceListIx({ prices: kit.address(KAMINO_USDC_SCOPE_PRICES) }, [...new Set(tokens)]);
+  if (ix == null || String(ix.programAddress) !== SCOPE_PROGRAM_ID) return null;
+  // Kit account roles: 0 readonly, 1 writable, 2 readonly signer, 3 writable signer. A signer is never accepted.
+  const accounts = (ix.accounts ?? []).map((a: { address: unknown; role: number }) => ({ address: String(a.address), role: a.role }));
+  if (accounts.some((a: { role: number }) => a.role >= 2)) return null;
+  return { programId: SCOPE_PROGRAM_ID, data: Uint8Array.from(ix.data ?? []), accounts: accounts.map((a: { address: string; role: number }) => ({ address: a.address, writable: a.role === 1 })) };
+}
 
 function tokenAmount(data: Buffer | Uint8Array): bigint | null {
   const buffer = Buffer.from(data);
@@ -52,6 +79,9 @@ export function createConnectionLendRpc(connection: Connection): KaminoLendBuild
       const tokenRaw = token == null ? 0n : tokenAmount(token.data);
       if (tokenRaw == null) return null;
       return { lamports: BigInt(wallet?.lamports ?? 0), tokenRaw };
+    },
+    async scopeRefresh() {
+      return buildScopeRefresh(connection.rpcEndpoint);
     },
     // One simulation of the transaction as built: what it really uses, so the server can state right-sized limits.
     async measureCompute(transaction) {

@@ -220,7 +220,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const ok = verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING));
     const otherAmount = reason(verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING, { amountRaw: "9000000" })));
     const otherWallet = reason(verifyKaminoLendTransaction(b.unsignedTransaction, expect(REAL_KAMINO_DEPOSIT_EXISTING, { walletPublicKey: OTHER_WALLET })));
-    return ok.ok && !ok.firstTimeSetup && pinned.length === 6 && pinned.every((p) => staticKeys.includes(p)) &&
+    // AMENDED 2026-12-07: 8 checked accounts — the 6, plus the price refresh's Scope price account and the instructions sysvar.
+    return ok.ok && !ok.firstTimeSetup && pinned.length === 8 && pinned.every((p) => staticKeys.includes(p)) &&
       price === BigInt(KAMINO_LEND_COMPUTE_UNIT_PRICE) && decoded.requiredSignatures === 1 && decoded.feePayer === REAL_KAMINO_DEPOSIT_EXISTING.wallet &&
       decoded.lookupTableAddresses.join() === REAL_KAMINO_DEPOSIT_EXISTING.lookupTable.address && tx.message.recentBlockhash === BLOCKHASH &&
       b.lastValidBlockHeight === 1234 && b.builtAt === new Date(NOW).toISOString() &&
@@ -353,7 +354,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
   add("KL-16: amounts never pass through floating point, and the program allow-list is the short one", (() =>
     rawToDecimalString("2500000", 6) === "2.5" && rawToDecimalString("1", 6) === "0.000001" && rawToDecimalString("1000000", 6) === "1" &&
     rawToDecimalString("9007199254740993000000", 6) === "9007199254740993" && rawToDecimalString("12", 0) === "12" && rawToDecimalString("1.5", 6) === null &&
-    KAMINO_LEND_ALLOWED_PROGRAM_IDS.length === 4 && !KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(SYSTEM_PROGRAM) && KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(POSITION_IDENTITY.klendProgram)
+    // AMENDED 2026-12-07: five programs — Kamino's price oracle (Scope) joins, for the one refresh Kamino's own app sends.
+    KAMINO_LEND_ALLOWED_PROGRAM_IDS.length === 5 && KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes("HFn8GnPADiny6XqUoWE8uRPPxb29ikn4yTuPa9MF2fWJ") && !KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(SYSTEM_PROGRAM) && KAMINO_LEND_ALLOWED_PROGRAM_IDS.includes(POSITION_IDENTITY.klendProgram)
   )(), "exact amounts");
 
   // ---- the app side: its own check of a plan, the flow, the client, the copy ----

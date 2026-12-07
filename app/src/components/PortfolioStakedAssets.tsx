@@ -129,7 +129,7 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
               ? { label: STAKE_ROW_STAKE_LABEL, accessibleName: named(STAKE_ROW_STAKE_LABEL), onClick: () => open(review) }
               : {
                   label: STAKE_ROW_STAKE_LABEL, accessibleName: named(STAKE_ROW_STAKE_LABEL), disabled: true, onClick: () => {},
-                  disabledReason: stakeMoreUnavailableTooltip(solUp(unavailable.neededLamports), formatSolAmount(unavailable.walletLamports.toString()) ?? "0"),
+                  disabledReason: stakeMoreUnavailableTooltip(solUp(unavailable.neededLamports)),
                 };
           })() : null;
           // Unstake (the picker of whole stakes) and Withdraw, as before.

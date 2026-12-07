@@ -15,7 +15,7 @@ import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
 import { resolveProtocolIcon, resolveTokenIcon } from "../../state/iconRegistry";
 import { formatFeeUsd, solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
-import { formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendOffersReview, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import { formatSolFromLamports, lamportsToUsd, lendOffersRetry, lendOffersReview, lendSettledDisplayRaw, type LendFailureKey, type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
@@ -67,9 +67,10 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   const usdcIcon = resolveTokenIcon("usdc.svg");
 
   if (phase === "confirmed") {
-    // What actually moved, from the simulation the plan was checked against — a deposit can take a
-    // hair less than asked, and the completed screen states the real figure, not the request.
-    const moved = plan ? `${formatUsdcTokens(plan.verification.simulatedAssetDeltaRaw)} USDC` : amountText;
+    // What moved. Kamino rounds a deposit in the user's favour (a millionth can stay in the wallet), so when the only
+    // difference from what was asked is that rounding (at most LEND_DEPOSIT_ROUNDING_RAW), the screen says what was
+    // asked — "1 USDC", not "0.999999 USDC" (Ashot, 2026-12-07). Anything else states the real figure.
+    const moved = plan ? `${formatUsdcTokens(lendSettledDisplayRaw(plan))} USDC` : amountText;
     return (
       <section className="review-modal__section swap-confirm swap-confirm--settled" aria-label={label}>
         <span className="swap-confirm__alert swap-confirm__alert--success" aria-hidden="true">

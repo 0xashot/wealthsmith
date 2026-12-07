@@ -46,6 +46,21 @@ export const KAMINO_LEND_PROGRAM_ID = POSITION_IDENTITY.klendProgram;
 export const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111" as const;
 export const ASSOCIATED_TOKEN_PROGRAM_ID = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as const;
 export const ADDRESS_LOOKUP_TABLE_PROGRAM_ID = "AddressLookupTab1e1111111111111111111111111" as const;
+/**
+ * KAMINO'S PRICE ORACLE (Scope), 2026-12-07. Kamino's own app puts one Scope "RefreshPriceList" FIRST in a deposit, so
+ * the reserve's price is fresh in the same transaction (seen in a real app.kamino.finance deposit). Ours did not —
+ * the one difference left between our Kamino transaction and Kamino's own, and Phantom flags ours ("This dApp could
+ * be malicious") while our staking passes on the same domain. Permissionless upkeep: it writes Scope's own price
+ * accounts and nothing of the user's.
+ */
+export const SCOPE_PROGRAM_ID = "HFn8GnPADiny6XqUoWE8uRPPxb29ikn4yTuPa9MF2fWJ" as const;
+/** The approved USDC reserve's price account (its tokenInfo.scopeConfiguration.priceFeed, read 2026-12-07). */
+export const KAMINO_USDC_SCOPE_PRICES = "3t4JZcueEzTbVP6kLxXrL3VpWx45jDer4eqysweBchNH" as const;
+export const SYSVAR_INSTRUCTIONS_ID = "Sysvar1nstructions1111111111111111111111111" as const;
+/** Scope RefreshPriceList: 8-byte discriminator, then Vec<u16> of token ids. */
+export const SCOPE_REFRESH_PRICE_LIST = "53bacf83cbfec682" as const;
+/** At most this many token ids in the one refresh (a price chain and a TWAP chain are 4 each). */
+export const SCOPE_REFRESH_MAX_TOKENS = 8;
 
 /** Top-level programs a Kamino lend transaction may invoke. Nothing else — not System, not Token. */
 export const KAMINO_LEND_ALLOWED_PROGRAM_IDS: readonly string[] = [
@@ -53,6 +68,7 @@ export const KAMINO_LEND_ALLOWED_PROGRAM_IDS: readonly string[] = [
   ASSOCIATED_TOKEN_PROGRAM_ID,
   ADDRESS_LOOKUP_TABLE_PROGRAM_ID,
   KAMINO_LEND_PROGRAM_ID,
+  SCOPE_PROGRAM_ID,
 ] as const;
 
 /** Kamino instruction kinds, by their 8-byte discriminator (hex). Observed on real transactions 2026-11-28. */
@@ -108,6 +124,7 @@ export type LendStructuralFailure =
   | "compute_budget_too_high"
   | "token_account_setup_mismatch"
   | "lookup_table_setup_mismatch"
+  | "price_refresh_mismatch"
   | "klend_instruction_not_allowed"
   | "klend_instruction_malformed"
   | "account_setup_incomplete"
@@ -163,6 +180,9 @@ export function kaminoLendStaticAccounts(walletBase58: string): string[] | null 
     POSITION_IDENTITY.cTokenMint,
     obligation,
     usdcAccount,
+    // The price refresh's own checked accounts (2026-12-07).
+    KAMINO_USDC_SCOPE_PRICES,
+    SYSVAR_INSTRUCTIONS_ID,
   ];
 }
 
@@ -200,6 +220,7 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
   let unitPriceSeen = false;
   let loadedDataLimitSeen = false;
   let lookupTableSetups = 0;
+  let priceRefreshes = 0;
   let actions = 0;
   let receiptAmountRaw: string | null = null;
   const setup = { userMetadata: 0, obligation: 0, obligationFarm: 0 };
@@ -239,6 +260,20 @@ export function verifyKaminoLendInstructions(instructions: LendInstruction[], ex
       lookupTableSetups += 1;
       const ok = u32le(ix.data, 0) === 0 && ix.data.length === 13 && ix.accounts.length >= 3 && is(ix, 1, wallet) && is(ix, 2, wallet);
       if (!ok || lookupTableSetups > 1) return fail("lookup_table_setup_mismatch");
+      continue;
+    }
+
+    if (ix.programId === SCOPE_PROGRAM_ID) {
+      // ONE Scope "RefreshPriceList", as Kamino's own app sends: the approved reserve's price account, the instructions
+      // sysvar, a short list of token ids — and no account of the user's (it can only write Scope's own price data).
+      priceRefreshes += 1;
+      const n = u32le(ix.data, 8);
+      const shaped = ix.data.length >= 12 && hex(ix.data, 0, 8) === SCOPE_REFRESH_PRICE_LIST && n != null && n >= 1 &&
+        n <= SCOPE_REFRESH_MAX_TOKENS && ix.data.length === 12 + 2 * n;
+      const bound = ix.accounts.length >= 4 && ix.accounts.length <= 4 + 2 * SCOPE_REFRESH_MAX_TOKENS &&
+        is(ix, 0, KAMINO_USDC_SCOPE_PRICES) && is(ix, 3, SYSVAR_INSTRUCTIONS_ID) &&
+        ix.accounts.every((a) => a.address !== wallet && a.address !== usdcAccount && a.address !== obligation);
+      if (!shaped || !bound || priceRefreshes > 1) return fail("price_refresh_mismatch");
       continue;
     }
 

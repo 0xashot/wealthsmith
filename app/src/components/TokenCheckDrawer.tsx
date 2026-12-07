@@ -23,7 +23,6 @@ import { assessTokenCheck, type TokenCheckFactTone, type TokenCheckKind } from "
 import {
   TOKEN_CHECK_ATTRIBUTION, TOKEN_CHECK_ATTRIBUTION_URL, TOKEN_CHECK_SOL_NAME, TOKEN_CHECK_TITLE, TOKEN_CHECK_VERDICT_LABEL,
   TOKEN_CHECK_VERDICT_SUMMARY,
-  tokenCheckReadAt,
 } from "../suggestions/tokenCheck/tokenCheckCopy";
 import { VERIFIED_TOKEN_LABEL } from "../state/approvedCopy";
 import closeUrl from "../../../assets/icons/ui/close.svg";
@@ -80,8 +79,6 @@ interface DrawerProps {
   verified?: boolean;
   /** Which kind of row opened it: SOL and stablecoins are judged without cautions. */
   kind?: TokenCheckKind;
-  /** Demo Mode: the facts were recorded earlier — no "checked … ago" line (Ashot, 2026-12-02). */
-  recorded?: boolean;
   /** A token we do not count: Sell or Burn, bottom-right in the footer (Ashot, 2026-12-02). */
   action?: { label: string; onClick: () => void };
   onClose: () => void;
@@ -89,7 +86,7 @@ interface DrawerProps {
 
 const FACT_TONE_LABEL: Record<TokenCheckFactTone, string> = { risk: "Risk", caution: "Caution", info: "Note", ok: "OK", unknown: "Unknown" };
 
-export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts, kind = "token", recorded, verified, action, onClose }: DrawerProps) {
+export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts, kind = "token", verified, action, onClose }: DrawerProps) {
   useScrollLock();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -97,8 +94,6 @@ export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts
   }, []);
 
   const { verdict, facts: lines } = assessTokenCheck(facts, judgedAt(facts), kind);
-  const observed = facts ? Date.parse(facts.observedAt) : NaN;
-  const readAt = !Number.isFinite(observed) || recorded ? null : tokenCheckReadAt(Math.max(0, (Date.now() - observed) / 60_000));
   // The name under the ticker, as everywhere else in the app (Ashot, 2026-12-02): our own name first; CoinGecko's only
   // when we have none (it calls USDT "USDT" and SOL "Wrapped SOL", so it is never preferred).
   const ours = name && name !== "Unknown token" ? name : undefined;
@@ -162,11 +157,10 @@ export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts
           </ul>
         </section>
 
-        {/* Stays at the bottom of the drawer (Melio / Quicken / Airwallex pattern, Mobbin 2026-12-02): when and where
-            the facts come from on the left; the right side is where Sell / Burn will go for left-out tokens. */}
+        {/* Stays at the bottom of the drawer (Melio / Quicken / Airwallex pattern, Mobbin 2026-12-02): where the facts come
+            from on the left — no "Checked just now" line (Ashot, 2026-12-07); Sell / Burn on the right for left-out tokens. */}
         <footer className="token-check__footer">
           <span className="token-check__source">
-            {readAt && <span>{readAt}</span>}
             <a className="token-check__attribution" href={TOKEN_CHECK_ATTRIBUTION_URL} target="_blank" rel="noopener noreferrer">
               {TOKEN_CHECK_ATTRIBUTION}
             </a>

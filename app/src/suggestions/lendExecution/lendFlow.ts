@@ -14,7 +14,7 @@
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import type { SubmitOutcome } from "../swapExecution/submitResolution";
 import { LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
-import { LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
+import { LEND_DEPOSIT_ROUNDING_RAW, LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
 import type { LendExecutionClientResult } from "./lendExecutionClient";
 
 export type LendPhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "confirming" | "confirmed" | "failed";
@@ -242,4 +242,17 @@ export function formatSolFromLamports(lamports: string): string | null {
   const whole = (rounded / 1_000_000_000n).toString();
   const kept = fractionOf(rounded).slice(0, digits).replace(/0+$/, "");
   return kept.length > 0 ? `${whole}.${kept}` : whole;
+}
+
+/**
+ * The USDC figure a completed deposit or withdrawal shows: what was asked, when what moved differs from it only by
+ * Kamino's rounding (at most LEND_DEPOSIT_ROUNDING_RAW either way); otherwise exactly what moved. A withdrawal of
+ * everything has no "asked" — it always shows what arrived.
+ */
+export function lendSettledDisplayRaw(plan: Pick<LendExecutionPlan, "terms" | "verification">): string {
+  const moved = plan.verification.simulatedAssetDeltaRaw.replace(/^-/, "");
+  const asked = plan.terms.amountRaw;
+  if (plan.terms.withdrawAll || !/^[0-9]+$/.test(moved) || !/^[0-9]+$/.test(asked)) return moved;
+  const gap = BigInt(asked) - BigInt(moved);
+  return (gap < 0n ? -gap : gap) <= LEND_DEPOSIT_ROUNDING_RAW ? asked : moved;
 }
