@@ -34,6 +34,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
 import ToastHost, { type ToastData } from "../components/ToastHost";
+import { DcaSandboxPanel, useDcaSandbox } from "./dcaWalkthroughSandbox";
+import { DcaClockOffsetContext } from "../components/DcaCountdown";
+import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
+import { SWAP_USDC } from "../suggestions/swapQuote/swapActionContext";
 import { END_TO_END_SCENARIOS, buildTrimWalkthroughRail, trimWalkthroughPositions, BONK_MINT, WIF_MINT, MOBY_MINT, PENGU_MINT, FARTCOIN_MINT } from "./endToEndTestingFixtures";
 import type { TrimFlowPreset } from "../components/trim/TrimFlowSection";
 import type { TrimResult } from "../suggestions/swapExecution/trimFlow";
@@ -149,6 +153,54 @@ const TRIM_STATES: Array<{
  * engine does with this wallet.
  */
 const CRYPTO_HEAVY = END_TO_END_SCENARIOS.find((s) => s.key === "e2e-crypto-heavy");
+
+/**
+ * ALL THE DCA FLOWS ON ONE PAGE (`?dca`): a pretend wallet to change by hand on the left, the real suggestions rail
+ * built from it on the right (dcaWalkthroughSandbox). "Buy SOL" runs the live swap flow on this page's pretend wallet
+ * and server — land, be declined, or fail to prepare, as chosen in the controls.
+ */
+function DcaFlowsWalkthrough() {
+  const sandbox = useDcaSandbox();
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+  const outcome = sandbox.state.swapOutcome;
+  // The pretend wallet and swap server. Each fault fires once, so trying again afterwards goes through.
+  const seam = useMemo(
+    () => buildLiveSimulationSeam({
+      quoteFetcher: demoSwapQuoteFetcher,
+      walletConnected: true,
+      failPlanOnce: outcome === "unavailable" ? [SWAP_USDC.mint] : undefined,
+      declineOnce: outcome === "declined" ? [SWAP_USDC.mint] : undefined,
+    }),
+    [outcome],
+  );
+  return (
+    <div className="app-shell dca-walkthrough">
+      <div className="swap-walkthrough__testbar" role="region" aria-label="Testing environment">
+        <nav className="swap-walkthrough__outcomes" aria-label="Back">
+          <span className="swap-walkthrough__group">Testing · DCA</span>
+          <a href="?" className="swap-walkthrough__outcome">All states</a>
+        </nav>
+        <p className="modal__intro">
+          <strong>Every DCA flow, on a pretend wallet.</strong> Open a flow, then keep going: change the wallet on the left, act in the
+          suggestions on the right. The cards and reviews are the real ones, built by the real pipeline. Nothing is signed or sent anywhere.
+        </p>
+      </div>
+      <div className="dca-walkthrough__body">
+        <DcaSandboxPanel sandbox={sandbox} />
+        <SwapExecutionSeamContext.Provider value={seam}>
+          <DcaClockOffsetContext.Provider value={sandbox.state.clockOffsetMs}>
+            <RealWalletSuggestionsRail
+              rail={sandbox.rail}
+              railLabel="Smith AI Suggestions"
+              onSwapQuoteGaveUp={() => setToasts((t) => [...t, { id: Date.now(), message: SWAP_CONFIRM_EXPIRED_TOAST, variant: "info" }])}
+            />
+          </DcaClockOffsetContext.Provider>
+        </SwapExecutionSeamContext.Provider>
+      </div>
+      <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+    </div>
+  );
+}
 
 export default function SwapWalkthroughPage() {
   const [toasts, setToasts] = useState<ToastData[]>([]);
@@ -369,6 +421,9 @@ export default function SwapWalkthroughPage() {
     );
   }
 
+  // Every DCA flow on one page — its own component, with its own pretend wallet and clock.
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("dca")) return <DcaFlowsWalkthrough />;
+
   if (rail == null) {
     return <p className="modal__intro">The e2e-crypto-heavy scenario is missing — it was renamed or removed.</p>;
   }
@@ -529,6 +584,10 @@ export default function SwapWalkthroughPage() {
                 {o.label}
               </a>
             ))}
+          </nav>
+          <nav className="swap-walkthrough__outcomes" aria-label="DCA flows">
+            <span className="swap-walkthrough__group">DCA</span>
+            <a href="?dca" className="swap-walkthrough__outcome">All DCA flows on one page</a>
           </nav>
           <p className="modal__intro">
             <strong>Live simulation</strong> — the real flow in motion, with a pretend wallet and

@@ -15,6 +15,7 @@
  * NEVER: an NFT (0 decimals), a token with nothing in it, wrapped SOL or anything on our approved list — those are
  * counted, or may be worth what no market shows.
  */
+import { CONTRIBUTION_DCA_COMPLETED_CARD_TYPE } from "../suggestions/contributionSplitSuggestion";
 import type { SuggestionCardState } from "../types/dashboard";
 import type { SuggestionReviewDetails } from "../suggestions/engineTypes";
 import type { SwapActionReadiness } from "../suggestions/swapQuote/swapQuoteContracts";
@@ -204,7 +205,8 @@ export function withLeftOutCleanup<R extends { cards: SuggestionCardState[]; rev
   if (added.length === 0 && rail.cards.length === 0) return rail;
   return {
     ...rail,
-    cards: [...rail.cards, ...added],
+    // After the engine's cards — but the completed DCA's compact card stays LAST in the feed (2026-12-07).
+    cards: [...rail.cards.filter((c) => c.type !== CONTRIBUTION_DCA_COMPLETED_CARD_TYPE), ...added, ...rail.cards.filter((c) => c.type === CONTRIBUTION_DCA_COMPLETED_CARD_TYPE)],
     reviewDetailsById,
     swapActionById,
     burnReviewById: { ...(rail.burnReviewById ?? {}), ...extra.burnReviewById },

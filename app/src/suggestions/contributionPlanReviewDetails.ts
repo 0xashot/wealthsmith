@@ -16,6 +16,8 @@ export interface ReviewRow {
   value: string;
   /** Optional subdued secondary line under the value (e.g. the USD value under a token amount). */
   subValue?: string;
+  /** The figure to act on, set a little bolder than the others (e.g. "Still needed"). */
+  emphasis?: boolean;
 }
 export interface ReviewStep {
   label: string;

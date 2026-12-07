@@ -20,6 +20,7 @@
  */
 import type { WalletPosition } from "../wallet/walletPosition";
 import { buildDemoContributionRail, DEMO_GOAL } from "../suggestions/demoContributionScenario";
+import { markSolBoughtInApp, markSolSwapSent } from "../suggestions/contributionSchedule";
 import type { SavedGoal } from "../types/goal";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
 import type { RailSuggestions } from "../suggestions/useRailSuggestions";
@@ -40,6 +41,40 @@ function usdc(uiAmount: number): WalletPosition {
     mint: USDC_MINT, uiAmount, decimals: 6, amount: String(Math.round(uiAmount * 1e6)),
     priceUsd: 1, valueUsd: uiAmount, detection: "direct_wallet_balance",
   } as unknown as WalletPosition;
+}
+
+/** BTC / ETH as the user adds them by hand under External Holdings — measurement only, never a wallet position. */
+function manual(symbol: "BTC" | "ETH", uiAmount: number, priceUsd: number): WalletPosition {
+  return {
+    id: `e2e-manual-${symbol}`, source: "wallet", type: "token", symbol, name: symbol,
+    uiAmount, decimals: 8, amount: String(uiAmount),
+    priceUsd, valueUsd: uiAmount * priceUsd, detection: "manual_entry",
+  } as unknown as WalletPosition;
+}
+const MANUAL_BTC_ETH = [manual("BTC", 2000 / 90000, 90000), manual("ETH", 2000 / 3000, 3000)];
+
+/**
+ * One contribution period taken through its states by the real pipeline. A wallet on its target with $1,200 of USDC
+ * above the Safety Buffer and $300 of BTC added by hand: the period opens, BTC is raised by 0.002 BTC (valued then),
+ * and — for "completed" — SOL is bought in the app and the wallet read shows it. The clock is the real one, so the
+ * completed card's countdown is live.
+ */
+function dcaProgressRail(stage: "partial" | "confirming" | "completed"): RailSuggestions {
+  const nowMs = Date.now();
+  const btc = (uiAmount: number) => [manual("BTC", uiAmount, 90000)];
+  const wallet = [sol(5400 / 150), usdc(4200)];
+  const opened = buildDemoContributionRail(DEMO_GOAL, wallet, btc(300 / 90000), undefined, { nowMs, record: null });
+  const partial = buildDemoContributionRail(DEMO_GOAL, wallet, btc(300 / 90000 + 0.002), undefined, { nowMs, record: opened.contributionPeriod?.record ?? null });
+  const record = partial.contributionPeriod?.record ?? null;
+  if (stage === "partial" || record == null) return partial;
+  const solUsd = record.legs.find((l) => l.targetId === "sol")?.usd ?? 0;
+  // The SOL purchase left the wallet and is not confirmed: the same wallet read, with the attempt on the record.
+  if (stage === "confirming") {
+    const sent = markSolSwapSent(record, { walletUsdcRawBefore: "4200000000", nowMs, usd: solUsd });
+    return buildDemoContributionRail(DEMO_GOAL, wallet, btc(300 / 90000 + 0.002), undefined, { nowMs, record: sent });
+  }
+  const bought = markSolBoughtInApp(record, { walletUsdcRawBefore: "4200000000", nowMs, executedUsd: solUsd });
+  return buildDemoContributionRail(DEMO_GOAL, [sol((5400 + solUsd) / 150), usdc(4200 - solUsd)], btc(300 / 90000 + 0.002), undefined, { nowMs, record: bought });
 }
 
 export interface EndToEndScenario {
@@ -182,5 +217,46 @@ export const END_TO_END_SCENARIOS: EndToEndScenario[] = [
       ...buildDemoContributionRail(HIGH_RISK_NO_CONTRIBUTION, [sol(9200 / 150), usdc(5748)]),
       swapQuoteFetcher: demoSwapQuoteFetcher,
     },
+  },
+  // THE CONSOLIDATED DCA REVIEW (2026-12-07). A $1,000 monthly contribution against a $3,000 Safety Buffer, with BTC
+  // and ETH added by hand. "Review" opens one review with a row and an action per asset; what differs between
+  // the three is only how much USDC the wallet holds above the buffer.
+  {
+    key: "e2e-dca-review-short",
+    label: "Consolidated DCA — $100 of USDC above the Safety Buffer",
+    expectation: "Add USDC for Your Plan (Top Pick) then the DCA card. In Review: Swap USDC for SOL is shown but disabled with the missing amount, Buy USDC on Moonpay links to MoonPay, Record BTC Buy and Record ETH Buy work (with Undo)",
+    rail: { ...buildDemoContributionRail(DEMO_GOAL, [sol(2200 / 150), usdc(3100)], MANUAL_BTC_ETH), swapQuoteFetcher: demoSwapQuoteFetcher },
+  },
+  {
+    key: "e2e-dca-review-sol-funded",
+    label: "Consolidated DCA — enough USDC for SOL, not for the USDC part",
+    expectation: "In Review: Swap USDC for SOL opens the swap review with a ready USDC → SOL route; USDC still links to MoonPay; swap actions 1",
+    rail: { ...buildDemoContributionRail(DEMO_GOAL, [sol(2200 / 150), usdc(3400)], MANUAL_BTC_ETH), swapQuoteFetcher: demoSwapQuoteFetcher },
+  },
+  {
+    key: "e2e-dca-review-funded",
+    label: "Consolidated DCA — enough USDC for everything",
+    expectation: "PENDING. No Add USDC for Your Plan card; the card's button is Review. In it: Swap USDC for SOL is ready, BTC and ETH wait for an updated amount",
+    rail: { ...buildDemoContributionRail(DEMO_GOAL, [sol(2200 / 150), usdc(4200)], MANUAL_BTC_ETH), swapQuoteFetcher: demoSwapQuoteFetcher },
+  },
+  // PROGRESS AND COMPLETION (2026-12-07). The same period, taken through its states by the real pipeline: opened,
+  // then BTC raised by hand (partially completed), then SOL bought in the app as well (completed).
+  {
+    key: "e2e-dca-partial",
+    label: "Consolidated DCA — partially completed (BTC updated, SOL still to buy)",
+    expectation: "The DCA card shows invested and remaining amounts, a progress bar, BTC moved to the bottom with a green check, and the button reads Review",
+    rail: { ...dcaProgressRail("partial"), swapQuoteFetcher: demoSwapQuoteFetcher },
+  },
+  {
+    key: "e2e-dca-confirming",
+    label: "Consolidated DCA — SOL purchase sent, not yet confirmed",
+    expectation: "The DCA card stays (Review). In the review the SOL row says the purchase is being confirmed and Swap USDC for SOL is disabled — it cannot be sent twice; swap actions 0",
+    rail: { ...dcaProgressRail("confirming"), swapQuoteFetcher: demoSwapQuoteFetcher },
+  },
+  {
+    key: "e2e-dca-completed",
+    label: "Consolidated DCA — completed",
+    expectation: "No DCA card. One compact card LAST in the feed: Monthly Investment Complete, the total invested, a live countdown to the next DCA, no button",
+    rail: { ...dcaProgressRail("completed"), swapQuoteFetcher: demoSwapQuoteFetcher },
   },
 ];

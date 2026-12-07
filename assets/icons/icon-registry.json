@@ -478,6 +478,20 @@
         "Do not use as token, wallet, protocol, or chart legend identity."
       ]
     },
+    "undo-2": {
+      "category": "ui",
+      "path": "assets/icons/ui/undo-2.svg",
+      "defaultSize": "md",
+      "labelRequired": true,
+      "decorativeAllowed": false,
+      "colorSource": "semantic-icon-token",
+      "usage": "Undo a step the user just confirmed (the DCA review's confirmed BTC / ETH buy).",
+      "rules": [
+        "Icon-only button: always with an accessible label and a tooltip that says what it undoes.",
+        "Painted with currentColor (mask).",
+        "Do not use as token, wallet, protocol, or chart legend identity."
+      ]
+    },
     "undo": {
       "category": "ui",
       "path": "assets/icons/ui/undo.svg",

@@ -712,7 +712,8 @@ export function runRailSwapActionFixtureChecks(): SwapFixtureCheck[] {
     const handler = rail.slice(rail.indexOf("const onReviewSuggestion = "), rail.indexOf("const selectedCard = "));
     const railCode = rail.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     const everywhere = (railCode.match(/prefetchSwapQuoteComparison\(/g) ?? []).length;
-    return /if \(!enabled\b/.test(hook) && /swapAction &&[^\n]*\? \(/.test(modal) && everywhere === 1 && /prefetchSwapQuoteComparison\(/.test(handler);
+    // Two, both inside the press handlers: Review on a card, and "Buy SOL" in the DCA review (2026-12-07).
+    return /if \(!enabled\b/.test(hook) && /swapAction &&[^\n]*\? \(/.test(modal) && everywhere === 2 && (handler.match(/prefetchSwapQuoteComparison\(/g) ?? []).length === 2;
   })(), "request on press only");
   // SWR-14 — pin the id match, so a later change cannot quietly start quoting a
   // contribution that has not arrived. A split contribution renders TWO dca_buy cards

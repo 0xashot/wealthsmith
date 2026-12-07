@@ -39,6 +39,12 @@ import { getSafetyBufferTestingFixtures } from "./safetyBufferTestingFixtures";
 import { getOnTrackTestingFixtures } from "./onTrackTestingFixtures";
 import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixtures";
 import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
+import LendReviewModal from "../components/lend/LendReviewModal";
+import { yieldPositionMenuItems } from "../components/yieldPositionActions";
+import type { LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import ToastHost, { type ToastData } from "../components/ToastHost";
+import { DISMISS_DURATION_OPTIONS } from "../state/dismissedSuggestions";
+import { dismissedToastText } from "../state/approvedCopy";
 import "./testingPage.css";
 
 /** The mounted suggestion categories, in the existing product order. Step 24A — the generic Capital
@@ -126,6 +132,9 @@ export default function TestingPage() {
   /** Split cards are keyed by BOTH the case and the card, since a case emits several. */
   const [selectedSplitKey, setSelectedSplitKey] = useState<string | null>(null);
   const [selectedPositionOptimizationId, setSelectedPositionOptimizationId] = useState<string | null>(null);
+  // Review Yield Positions' Kamino Deposit / Withdraw, opened from a position's More menu — Demo Mode (nothing is sent).
+  const [positionLend, setPositionLend] = useState<LendReviewModelData | null>(null);
+  const [dismissToasts, setDismissToasts] = useState<ToastData[]>([]);
 
   const selectedSafetyBuffer = selectedSafetyBufferId ? safetyBufferFixtures.find((f) => f.id === selectedSafetyBufferId && f.card && f.card.action_kind === "review_only") : undefined;
   const selectedRebalance = selectedRebalanceId ? rebalanceFixtures.find((f) => f.id === selectedRebalanceId && f.card) : undefined;
@@ -453,10 +462,22 @@ export default function TestingPage() {
         />
       )}
 
-      {selectedPositionOptimization?.card?.reviewDetails && (
+      {dismissToasts.length > 0 && <ToastHost toasts={dismissToasts} onDismiss={(id) => setDismissToasts((t) => t.filter((x) => x.id !== id))} />}
+      {selectedPositionOptimization?.card?.reviewDetails && positionLend && (
+        <LendReviewModal review={positionLend} onClose={() => setPositionLend(null)} demo />
+      )}
+      {selectedPositionOptimization?.card?.reviewDetails && !positionLend && (
         <SuggestionReviewModal
           details={selectedPositionOptimization.card.reviewDetails}
           showGuardrails
+          // The More menu and Dismiss, as on the real rail (2026-12-07). Sample wallet figures: 3,500 USDC in the
+          // wallet, 500 of it above the Safety Buffer, 15,000 USDC withdrawable. Dismiss here only closes.
+          positionActions={(p) => yieldPositionMenuItems(p, { walletUsdcRaw: "3500000000", aboveBufferRaw: "500000000", positionRaw: "15000000000", apyPct: null, priceUsd: 1 }, setPositionLend)}
+          onDismiss={(_until, duration) => {
+            setSelectedPositionOptimizationId(null);
+            const label = duration === "forever" ? null : DISMISS_DURATION_OPTIONS.find((o) => o.duration === duration)?.label ?? null;
+            setDismissToasts((t) => [...t, { id: Date.now(), message: dismissedToastText(label), variant: "success" }]);
+          }}
           onClose={() => setSelectedPositionOptimizationId(null)}
         />
       )}

@@ -8,10 +8,14 @@ import type { FixtureCheck } from "./fixtureCheck";
 import {
   buildDismissalSignature,
   dismissSignature,
+  dismissedAt,
+  dismissUntilMs,
+  DISMISS_DURATION_OPTIONS,
   isSignatureDismissed,
   resetDismissedSuggestions,
 } from "../../state/dismissedSuggestions";
 import { selectTopPick } from "../topPick";
+import { dismissedToastText } from "../../state/approvedCopy";
 import { deriveStableValue as wsStableValue } from "../../wallet/walletSummary";
 import { POSITION_IDENTITY as EP_POS_ID } from "../klendDirectLendingPosition";
 
@@ -130,5 +134,47 @@ export function runObservationDismissalFixtureChecks(): FixtureCheck[] {
     const files = ["src/suggestions/positionOptimizationAssessment.ts", "src/suggestions/suggestionEngine.ts", "src/wallet/safetyBufferCoverage.ts"];
     return files.every((f) => { try { return !/dismissedSuggestions/.test(readFileSync(`${process.cwd()}/${f}`, "utf8")); } catch { return true; } });
   })(), "no engine coupling");
+  // --- For how long (Ashot, 2026-12-07): Dismiss → 1 day, 1 week, 1 month, Forever ---
+  add("OBS-30: Dismiss offers 1 day, 1 week, 1 month and Forever; a timed one ends by itself, Forever stays until the situation changes", (() => {
+    const T0 = Date.UTC(2026, 11, 7, 12);
+    const day = 86_400_000;
+    resetDismissedSuggestions();
+    const labels = DISMISS_DURATION_OPTIONS.map((o) => o.label).join("|") === "1 day|1 week|1 month|Forever";
+    const ends = dismissUntilMs("day", T0) === T0 + day && dismissUntilMs("week", T0) === T0 + 7 * day &&
+      dismissUntilMs("month", T0) === Date.UTC(2027, 0, 7, 12) && dismissUntilMs("forever", T0) === null;
+    dismissSignature("a", T0 + day, T0);
+    dismissSignature("b", null, T0);
+    const during = dismissedAt(T0 + day - 1);
+    const okDuring = during.has("a") && during.has("b");
+    const after = dismissedAt(T0 + day + 1);
+    const okAfter = !after.has("a") && after.has("b");
+    // A time already past dismisses nothing.
+    dismissSignature("c", T0 - 1, T0);
+    const none = !dismissedAt(T0).has("c");
+    resetDismissedSuggestions();
+    return labels && ends && okDuring && okAfter && none;
+  })(), "durations");
+  add("OBS-31: the observation modal's Dismiss is a menu of those choices; its More menu per position (Kamino USDC: Deposit / Withdraw, else Manage)", (() => {
+    const read = (f: string) => { try { return readFileSync(`${process.cwd()}/${f}`, "utf8"); } catch { return ""; } };
+    const m = read("src/components/SuggestionReviewModal.tsx");
+    const rail = read("src/components/RealWalletSuggestionsRail.tsx");
+    const helper = read("src/components/yieldPositionActions.ts");
+    return /kind: "menu",\s*label: "Dismiss",/.test(m) && /items: DISMISS_DURATION_OPTIONS\.map\(/.test(m) && /onClick: \(\) => onDismiss\(dismissUntilMs\(o\.duration, Date\.now\(\)\), o\.duration\)/.test(m) &&
+      /<RowActionsMenu label=\{`More actions for \$\{assetLabel\}/.test(m) && !/className="portfolio-table__manage"/.test(m) &&
+      /\[\{ kind: "external-link", label: "Manage", href: manageUrl/.test(m) &&
+      /if \(p\.inAppProduct !== "kamino_usdc_lending" \|\| !k\) return \[\];/.test(helper) && /buildLendRowDepositReview\(/.test(helper) && /buildLendRowWithdrawReview\(/.test(helper) &&
+      /dismiss\(selectedCard\.dismissalSignature as string, untilMs\);/.test(rail) &&
+      /\) : detailsForModal && positionLend \? \(\s*<LendReviewModal/.test(rail) &&
+      /if \(positionLendSentRef\.current\) \{ positionLendSentRef\.current = false; requestWalletPortfolioRefresh\(\); \}/.test(rail) &&
+      /\.\.\.\(p\.productId === "kamino_usdc_lending" && exposureMint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" \? \{ inAppProduct: "kamino_usdc_lending" as const \} : \{\}\)/.test(read("src/suggestions/positionOptimizationSuggestion.ts"));
+  })(), "menus");
+  add("OBS-32: after Dismiss a snackbar says for how long — \"Suggestion dismissed for 1 day\"; Forever: \"Suggestion dismissed\"", (() => {
+    const read = (f: string) => { try { return readFileSync(`${process.cwd()}/${f}`, "utf8"); } catch { return ""; } };
+    const rail = read("src/components/RealWalletSuggestionsRail.tsx");
+    return dismissedToastText("1 day") === "Suggestion dismissed for 1 day" && dismissedToastText("1 month") === "Suggestion dismissed for 1 month" &&
+      dismissedToastText(null) === "Suggestion dismissed" &&
+      /setToasts\(\(t\) => \[\.\.\.t, \{ id: Date\.now\(\), message: dismissedToastText\(label\), variant: "success" \}\]\);/.test(rail) &&
+      (rail.match(/\{toastHost\}/g) ?? []).length === 3;
+  })(), "snackbar");
   return checks;
 }

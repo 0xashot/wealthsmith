@@ -305,8 +305,8 @@ import { CANONICAL_CONTRIBUTION_PRICE_SOURCE_ID as PRICE_SRC_15H } from "../cont
 import { toSuggestionCard as toSuggestionCard15H } from "../toSuggestionCard";
 import { DEMO_POSITIONS, DEMO_GOAL } from "../demoContributionScenario";
 import { deriveContributionSuggestion, isCryptoBucketAtOrAboveTarget } from "../contributionProductInput";
-import { computeContributionAllocationSplit, legAmount, legApplies } from "../contributionAllocationSplit";
-import { buildContributionSplitCards } from "../contributionSplitSuggestion";
+import { computeContributionAllocationSplit, dcaEligibleGrowthTargetIds, legAmount, legApplies, roundToExactTotal } from "../contributionAllocationSplit";
+import { CONTRIBUTION_DCA_CARD_ID, buildContributionSplitCards, dcaCardTitle } from "../contributionSplitSuggestion";
 import { manualAmountError, isClearingAmount } from "../../state/manualAssets";
 import { buildGrowthSubAllocation, validateGrowthSubAllocation, growthSubAllocationWeightsAreWellFormed, GROWTH_SUB_ALLOCATION_WEIGHTS } from "../growthTargetSubAllocationPolicy";
 import { buildGrowthTargetAllocationPolicyResult as buildGrowthAlloc, validateGrowthTargetAllocationPolicyResult as validateGrowthAlloc } from "../growthTargetAllocationPolicy";
@@ -857,7 +857,7 @@ export function runContributionFrequencyNormalizationFixtureChecks(): FixtureChe
   add("15B-CR: Top Pick remains unchanged", engineRun.suggestions.filter((s) => s.is_top_pick).every((s) => !s.id.startsWith("contribution")), "unchanged");
   add("15B-CS: engine ordering remains unchanged", engineRun.suggestions.every((s) => !s.id.startsWith("contribution") && s.id !== "biweekly" && s.id !== "occasional"), "unchanged");
   {
-    const allowed = /contributionFrequency(Types|Policy|Normalization)|contributionFunding(Types|Policy|Availability|Selection|Diagnostics)|contributionPlan(Types|Policy|Amount|Projection|Generator|Diagnostics|Pipeline|Suggestion|Presentation|ReviewDetails)|contribution(IntegrationTypes|PortfolioAdapter|LiquidityAdapter|PriceAdapter|TestingScenarios)|suggestionEngine\.fixtures|suggestions\/fixtures\//;
+    const allowed = /contributionSchedule|contributionFrequency(Types|Policy|Normalization)|contributionFunding(Types|Policy|Availability|Selection|Diagnostics)|contributionPlan(Types|Policy|Amount|Projection|Generator|Diagnostics|Pipeline|Suggestion|Presentation|ReviewDetails)|contribution(IntegrationTypes|PortfolioAdapter|LiquidityAdapter|PriceAdapter|TestingScenarios)|suggestionEngine\.fixtures|suggestions\/fixtures\//;
     let hits: string[] = [];
     let entries: string[] = [];
     try { entries = readdirSync(`${root}/src`, { recursive: true }) as string[]; } catch { /* ignore */ }
@@ -2661,46 +2661,64 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
       && computeContributionAllocationSplit({ totalUsd: 1000, stableUsd: 100, monthlyContributionUsd: 0, targetCryptoPct: 60 }) === null
       && computeContributionAllocationSplit({ totalUsd: 1000, stableUsd: 100, monthlyContributionUsd: 100, targetCryptoPct: 140 }) === null;
   })(), "fail closed");
-  add("CAS-5: split cards — near target (demo) → TWO cards (SOL + USDC), correct ids/amounts, neither Top Pick, each has a contribution review", (() => {
+  // AMENDED 2026-12-07 (Ashot): ONE consolidated DCA card replaces the one-card-per-asset set (CAS-5 … CAS-8, CAS-25).
+  const rowsOf = (c: { allocationRows?: Array<{ symbol: string; shareText: string; amountText: string; done?: boolean }> } | undefined) =>
+    (c?.allocationRows ?? []).map((r) => `${r.symbol} ${r.shareText} ${r.amountText}${r.done ? " done" : ""}`).join(" | ");
+  add("CAS-5: the DCA card — near target (demo) → ONE card: heading, the total with the plan's reasoning, each asset's share and amount, Review; never Top Pick", (() => {
     const s = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 1000, targetCryptoPct: 63.5 });
     if (!s) return false;
     const { cards, contributionReviewById } = buildContributionSplitCards(s, { sol: 150 });
-    const solC = cards.find((c) => c.id === "contribution_split_sol");
-    const usdcC = cards.find((c) => c.id === "contribution_split_usdc");
-    return cards.length === 2 && !!solC && !!usdcC && /Add \$317 of SOL/.test(solC.impact_text) && /Add \$684 of USDC/.test(usdcC.impact_text)
-      && solC.is_top_pick === false && usdcC.is_top_pick === false && !!contributionReviewById[solC.id] && !!contributionReviewById[usdcC.id];
-  })(), "two cards");
-  add("CAS-6: split cards — far under target → ONE SOL card only; far over → ONE USDC card only", (() => {
+    const c = cards[0];
+    return cards.length === 1 && c.id === CONTRIBUTION_DCA_CARD_ID && c.title === "Your Monthly Investment" &&
+      c.description === "Split your $1,000 monthly contribution as shown below to move your portfolio toward your target allocation." &&
+      rowsOf(c) === "SOL 32% $316 | USDC 68% $684" && c.impact_text === "" && c.cta.label === "Review" &&
+      c.is_top_pick === false && c.cta.executes_transaction === false && c.cta.requires_wallet_signature === false && c.type === "dca_buy" &&
+      !!contributionReviewById[c.id] && Object.keys(contributionReviewById).length === 1;
+  })(), "one card");
+  add("CAS-6: the DCA card — far under target → one row, all SOL; far over → one row, all USDC; nothing to invest → no card", (() => {
     const under = computeContributionAllocationSplit({ totalUsd: 10000, stableUsd: 5000, monthlyContributionUsd: 1000, targetCryptoPct: 90 });
     const over = computeContributionAllocationSplit({ totalUsd: 10000, stableUsd: 1000, monthlyContributionUsd: 1000, targetCryptoPct: 30 });
-    if (!under || !over) return false;
+    const tiny = computeContributionAllocationSplit({ totalUsd: 10000, stableUsd: 5000, monthlyContributionUsd: 20, targetCryptoPct: 60 });
+    if (!under || !over || !tiny) return false;
     const u = buildContributionSplitCards(under, { sol: 150 }).cards;
     const o = buildContributionSplitCards(over, { sol: 150 }).cards;
-    return u.length === 1 && u[0].id === "contribution_split_sol" && o.length === 1 && o[0].id === "contribution_split_usdc";
-  })(), "single-leg cards");
-  add("CAS-7: SOL split modal is DCA-consistent — 2 metric cards (Next contribution X SOL/$Y · Target crypto allocation) + Cancel / Buy SOL on Moonpay footer; no % arithmetic in the split body", (() => {
+    return u.length === 1 && rowsOf(u[0]) === "SOL 100% $1,000" && o.length === 1 && rowsOf(o[0]) === "USDC 100% $1,000" &&
+      buildContributionSplitCards(tiny, { sol: 150 }).cards.length === 0;
+  })(), "single asset");
+  add("CAS-7: the DCA review — the total, then one metric per asset (share; tokens over dollars); why-copy with the split and how each is bought; no execution controls", (() => {
     const s = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 1000, targetCryptoPct: 63.5 });
     if (!s) return false;
-    const r = buildContributionSplitCards(s, { sol: 150 }).contributionReviewById["contribution_split_sol"];
+    const r = buildContributionSplitCards(s, { sol: 150 }).contributionReviewById[CONTRIBUTION_DCA_CARD_ID];
     if (!r) return false;
     const m = r.keyMetrics;
-    return r.focusedLayout === true && m.length === 2
-      && m[0].label === "Next contribution" && /SOL$/.test(m[0].value) && m[0].subValue === "$317"
-      && m[1].label === "Target crypto allocation" && m[1].value === "63.5%"
-      && !/today|after the full contribution|Safety Buffer stays covered/.test(r.whySection.body)
-      && r.externalLink?.ctaLabel === "Buy SOL on Moonpay" && r.externalLink?.secondaryLabel === "Cancel"
-      && r.closeLabel === "Close" && r.executionControlsPresent === false;
-  })(), "DCA-consistent SOL modal");
-  add("CAS-8: USDC split modal → Next contribution 684 USDC/$684 + Target stablecoin allocation + Buy USDC on Moonpay", (() => {
-    const s = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 1000, targetCryptoPct: 63.5 });
-    if (!s) return false;
-    const r = buildContributionSplitCards(s, { sol: 150 }).contributionReviewById["contribution_split_usdc"];
-    if (!r) return false;
-    const m = r.keyMetrics;
-    return m.length === 2 && m[0].value === "684 USDC" && m[0].subValue === "$684"
-      && m[1].label === "Target stablecoin allocation" && m[1].value === "36.5%"
-      && r.externalLink?.ctaLabel === "Buy USDC on Moonpay";
-  })(), "DCA-consistent USDC modal");
+    return r.title === "Your Monthly Investment" && r.focusedLayout === true && m.length === 3 &&
+      m[0].label === "Total contribution" && m[0].value === "$1,000" &&
+      m[1].label === "SOL · 32%" && m[1].value === "2.1067 SOL" && m[1].subValue === "$316" &&
+      m[2].label === "USDC · 68%" && m[2].value === "684 USDC" && m[2].subValue === "$684" &&
+      /Your \$1,000 monthly contribution is split to match your financial plan: \$316 to SOL and \$684 to USDC\./.test(r.whySection.body) &&
+      /63\.5% crypto \/ 36\.5% stablecoin/.test(r.whySection.body) && /Buy SOL with USDC in your wallet\. Keep the USDC part as USDC\./.test(r.whySection.body) &&
+      r.externalLink === undefined && r.closeLabel === "Close" && r.executionControlsPresent === false;
+  })(), "review");
+  add("CAS-8: the heading follows the contribution frequency; Ashot's example reads SOL 20% $200 · BTC 40% $400 · ETH 25% $250 · USDC 15% $150; shares always total 100", (() => {
+    const example = {
+      totalUsd: 20000, stableUsd: 3000, contributionUsd: 1000, cryptoUsd: 850, usdcUsd: 150, growthSubAllocated: true, targetCryptoPct: 85, targetStablePct: 15,
+      // Given largest-first, as the calculator returns them — the card lists SOL, BTC, ETH, then USDC.
+      legs: [{ targetId: "btc" as const, usd: 400, applies: true }, { targetId: "eth" as const, usd: 250, applies: true }, { targetId: "sol" as const, usd: 200, applies: true }, { targetId: "usdc" as const, usd: 150, applies: true }],
+    };
+    const card = (cadenceWord?: string) => buildContributionSplitCards({ ...example, ...(cadenceWord ? { cadenceWord } : {}) }, {}).cards[0];
+    let sharesOk = true;
+    for (const monthly of [50, 333, 1000, 1001, 4000]) for (const riskLevel of ["very_low", "medium", "very_high"]) {
+      const s = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: monthly, targetCryptoPct: 63.5, heldGrowthTargetIds: ["btc", "eth"], riskLevel });
+      const rows = s ? buildContributionSplitCards(s, {}).cards[0]?.allocationRows ?? [] : [];
+      if (rows.length === 0 || rows.reduce((sum, r) => sum + Number(r.shareText.replace("%", "")), 0) !== 100) sharesOk = false;
+    }
+    return rowsOf(card()) === "SOL 20% $200 | BTC 40% $400 | ETH 25% $250 | USDC 15% $150" &&
+      // "Your December Investment" (2026-12-07): a monthly plan with a schedule names the period's month; else the frequency.
+      card().title === "Your Monthly Investment" && /^Split your \$1,000 monthly contribution as shown below to move your portfolio toward your target allocation\.$/.test(card().description) &&
+      card("weekly").title === "Your Weekly Investment" && card("bi-weekly").title === "Your Bi-Weekly Investment" &&
+      card("quarterly").title === "Your Quarterly Investment" && dcaCardTitle(undefined) === "Your Monthly Investment" &&
+      dcaCardTitle("monthly", Date.UTC(2026, 11, 1)) === "Your December Investment" && dcaCardTitle("weekly", Date.UTC(2026, 11, 7)) === "Your Weekly Investment" && sharesOk;
+  })(), "heading and rows");
   // ---- External Holdings: manual amount validation (Add Bitcoin / Add Ethereum) ----
   add("EXT-1: blank / non-numeric / non-positive amounts are rejected with the approved errors", (() => {
     const btc = (v: string) => manualAmountError(v, 8, "Bitcoin");
@@ -2854,7 +2872,9 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
     const displayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(rw) && /getLiquidPositions\(positions\)/.test(rw);
     // Demo: the rail's POSITIONS arg stays the sample wallet; manual assets may
     // only appear as the third (measurement-only) argument, never as positions.
-    const demoRailRealOnly = /buildDemoContributionRail\(goal, demoWalletPositions(, manual\.positions)?\)/.test(demo) && !/buildDemoContributionRail\(goal, displayPositions/.test(demo);
+    // (Through useDemoContributionRail since 2026-12-07 — the same three arguments, plus Demo's DCA period.)
+    const demoRailRealOnly = /useDemoContributionRail\(goal, demoWalletPositions, manual\.positions\)/.test(demo) && !/useDemoContributionRail\(goal, displayPositions/.test(demo) &&
+      /buildDemoContributionRail\(goal, positions, externalMeasurementPositions, undefined, \{ nowMs: Date\.now\(\), record \}\)/.test(readSrc("src/suggestions/useDemoContributionRail.ts"));
     const demoDisplayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(demo) && /getLiquidPositions\(demoWalletPositions\)/.test(demo);
     // Staked/Yield keep reading real positions (manual assets are spot holdings).
     const stakedRealOnly = /getStakedPositions\(positions\)/.test(rw) && /getStakedPositions\(demoWalletPositions\)/.test(demo);
@@ -2910,13 +2930,15 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
     return !!s && s.growthSubAllocated === false && approxUsd(legAmount(s, "sol"), 316.5)
       && approxUsd(legAmount(s, "usdc"), 683.5) && legAmount(s, "btc") === 0;
   })(), "sol-only unchanged");
-  add("CAS-23: an unheld asset NEVER receives contribution money", (() => {
+  // AMENDED 2026-12-07 (Ashot): SOL is ALWAYS eligible, held or not; BTC / ETH only when added by hand. Before, a
+  // wallet with BTC added and no SOL got a BTC-only split.
+  add("CAS-23: SOL is always eligible — BTC added and no SOL held → SOL, BTC and USDC; an asset not added (ETH) gets nothing", (() => {
     const s = computeContributionAllocationSplit({
       totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 1000, targetCryptoPct: 63.5,
       heldGrowthTargetIds: ["btc"], riskLevel: "medium",
     });
-    return !!s && legAmount(s, "sol") === 0 && legAmount(s, "eth") === 0 && legAmount(s, "btc") > 0;
-  })(), "never unheld");
+    return !!s && legAmount(s, "sol") > 0 && legAmount(s, "btc") > 0 && legAmount(s, "eth") === 0 && legAmount(s, "usdc") > 0;
+  })(), "sol always");
   add("CAS-24: below-minimum legs are dropped and redistributed — shown legs still total the contribution exactly", (() => {
     // A tiny contribution cannot support 4 cards; the survivors absorb the rest.
     const s = computeContributionAllocationSplit({
@@ -2927,22 +2949,68 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
     const shown = s.legs.filter((l) => l.applies);
     return shown.every((l) => l.usd >= 50) && approxUsd(s.legs.reduce((sum, l) => sum + l.usd, 0), 120);
   })(), "minimum redistributed");
-  add("CAS-25: multi-asset cards — one card per leg with its own id, Moonpay handoff, and target-allocation metric", (() => {
+  add("CAS-26: DCA eligibility, each asset on its own — nothing added: SOL; BTC added: SOL+BTC; ETH added: SOL+ETH; both: all three (USDC is always the stable leg)", (() => {
+    const ids = (added: string[]) => dcaEligibleGrowthTargetIds(added).join(",");
+    return ids([]) === "sol" && ids(["BTC"]) === "sol,btc" && ids(["ETH"]) === "sol,eth" && ids(["BTC", "ETH"]) === "sol,btc,eth" &&
+      // Order and case do not matter; anything else that was added (or SOL listed twice) changes nothing.
+      ids(["eth", "btc"]) === "sol,btc,eth" && ids(["DOGE", "SOL", "sol"]) === "sol" && ids([" Btc "]) === "sol,btc";
+  })(), "eligibility");
+  add("CAS-27: the four cases through the split — the legs are exactly the eligible assets, and USDC is in every one", (() => {
+    const legs = (added: string[]) => {
+      const s = computeContributionAllocationSplit({ totalUsd: 10000, stableUsd: 3800, monthlyContributionUsd: 1000, targetCryptoPct: 63.5, heldGrowthTargetIds: added, riskLevel: "medium" });
+      return s ? s.legs.map((l) => l.targetId).sort().join(",") : "null";
+    };
+    return legs([]) === "sol,usdc" && legs(["btc"]) === "btc,sol,usdc" && legs(["eth"]) === "eth,sol,usdc" && legs(["btc", "eth"]) === "btc,eth,sol,usdc";
+  })(), "four cases");
+  add("CAS-28: the legs total the contribution EXACTLY, in whole dollars — for every case, risk level and a spread of amounts", (() => {
+    for (const added of [[], ["btc"], ["eth"], ["btc", "eth"]]) {
+      for (const riskLevel of ["very_low", "low", "medium", "high", "very_high"]) {
+        for (const monthly of [50, 120, 333, 500, 1000, 1001, 2500, 4000, 9999]) {
+          for (const stableUsd of [1000, 3800, 9500]) {
+            const s = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd, monthlyContributionUsd: monthly, targetCryptoPct: 63.5, heldGrowthTargetIds: added, riskLevel });
+            if (!s) return false;
+            const total = s.legs.reduce((sum, l) => sum + l.usd, 0);
+            if (total !== monthly || s.legs.some((l) => !Number.isInteger(l.usd) || l.usd <= 0)) return false;
+          }
+        }
+      }
+    }
+    return true;
+  })(), "exact total");
+  add("CAS-29: rounding to an exact total — largest fractions get the spare dollars; a contribution with cents is split to the cent", (() => {
+    const cents = computeContributionAllocationSplit({ totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 1000.5, targetCryptoPct: 63.5, heldGrowthTargetIds: ["btc", "eth"], riskLevel: "medium" });
+    const centsTotal = cents ? Math.round(cents.legs.reduce((sum, l) => sum + l.usd, 0) * 100) : -1;
+    return roundToExactTotal([316.5, 683.5], 1000, 1).join() === "316,684" && roundToExactTotal([333.34, 333.33, 333.33], 1000, 1).join() === "334,333,333" &&
+      roundToExactTotal([0.4, 0.4, 0.2], 1, 1).join() === "1,0,0" && roundToExactTotal([10.005, 20.005], 30.01, 0.01).reduce((a, b) => a + b, 0).toFixed(2) === "30.01" &&
+      centsTotal === 100050;
+  })(), "rounding");
+  add("CAS-30: the rail decides eligibility by that ONE rule, from the manually added holdings — never from whether SOL is held", (() => {
+    const rail = readFileSync(join(process.cwd(), "src/suggestions/useRailSuggestions.ts"), "utf8");
+    const calc = readFileSync(join(process.cwd(), "src/suggestions/contributionAllocationSplit.ts"), "utf8");
+    return /const heldGrowthTargetIds = dcaEligibleGrowthTargetIds\(external\.map\(\(e\) => e\.symbol\)\);/.test(rail) &&
+      !/deriveSolEconomicExposureUsd/.test(rail) &&
+      // The calculator applies the rule itself, so no caller can leave SOL out.
+      /const held = dcaEligibleGrowthTargetIds\(args\.heldGrowthTargetIds \?\? \[\]\);/.test(calc);
+  })(), "wiring");
+  add("CAS-25: multi-asset — still ONE card, four rows in the order SOL, BTC, ETH, USDC; an asset already done this period stays listed, marked done", (() => {
     const s = computeContributionAllocationSplit({
       totalUsd: 26900, stableUsd: 9500, monthlyContributionUsd: 4000, targetCryptoPct: 63.5,
       heldGrowthTargetIds: ["sol", "btc", "eth"], riskLevel: "medium",
     });
     if (!s) return false;
     const { cards, contributionReviewById } = buildContributionSplitCards(s, { sol: 150, btc: 62000, eth: 1800 });
-    const ids = cards.map((c) => c.id).sort().join(",");
-    const btcReview = contributionReviewById["contribution_split_btc"];
-    return ids === "contribution_split_btc,contribution_split_eth,contribution_split_sol,contribution_split_usdc"
-      && cards.every((c) => c.is_top_pick === false && c.cta.executes_transaction === false)
-      && btcReview?.externalLink?.ctaLabel === "Buy BTC on Moonpay"
-      && /BTC$/.test(btcReview.keyMetrics[0].value)
-      && btcReview.keyMetrics[1].label === "Target crypto allocation";
-  })(), "card per leg");
-
+    const rows = cards[0]?.allocationRows ?? [];
+    const withDone = buildContributionSplitCards({ ...s, legs: s.legs.map((l) => (l.targetId === "usdc" ? { ...l, applies: false } : l)) }, {});
+    const allDone = buildContributionSplitCards({ ...s, legs: s.legs.map((l) => ({ ...l, applies: false })) }, {});
+    const review = contributionReviewById[CONTRIBUTION_DCA_CARD_ID];
+    return cards.length === 1 && rows.map((r) => r.symbol).join() === "SOL,BTC,ETH,USDC" &&
+      Math.round(rows.reduce((sum, r) => sum + Number(r.amountText.replace(/[$,]/g, "")), 0)) === 4000 && rows.every((r) => !r.done) &&
+      cards[0].is_top_pick === false && cards[0].cta.executes_transaction === false &&
+      !!review && review.keyMetrics.length === 5 && /BTC and ETH where you hold them, then update the amount under External Holdings/.test(review.whySection.body) &&
+      (withDone.cards[0]?.allocationRows ?? []).filter((r) => r.done).map((r) => r.symbol).join() === "USDC" &&
+      /USDC · \d+% · Done/.test(withDone.contributionReviewById[CONTRIBUTION_DCA_CARD_ID]?.keyMetrics.map((m) => m.label).join("|") ?? "") &&
+      allDone.cards.length === 0;
+  })(), "one card, four rows");
   // Conflict authority is ANY material Rebalance (never just crypto→stables) that
   // will ACTUALLY render. A material drift whose SOURCE gate is blocked produces no
   // card, and suppressing on materiality alone left the rail with neither the
@@ -2953,7 +3021,8 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
       && !/rebalanceOverride\.materialCryptoToStables\) return null;/.test(r)
       && /goal\?\.contribution_frequency !== "monthly"\) return null;/.test(r)
       && /rebalanceTarget == null \|\| typeof rebalanceTarget\.targetCryptoPct !== "number"\) return null;/.test(r)
-      && /const contributionCandidate = splitApplies \? null/.test(r);
+      // AMENDED 2026-12-07: with a schedule supplied, the pipeline DCA never stands in either (CSH-9).
+      && /const contributionCandidate = splitApplies \|\| args\.contributionSchedule \? null/.test(r);
   })(), "gate + conflict authority");
 
   return checks;

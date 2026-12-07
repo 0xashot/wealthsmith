@@ -810,7 +810,16 @@ export function runStableYieldReleaseGateFixtureChecks(): FixtureCheck[] {
   // ---- Demo ordering / Top Pick (engine-owned) ----
   add("16H-F-Q: both lanes rank under the canonical stable_yield category (lane stays metadata)", demo.suggestion?.category === "stable_yield" && CATEGORY_PRIORITY.stable_yield === 6, `${demo.suggestion?.category}`);
   add("16H-F-R: stable_yield never outranks buffer / rebalance / capital_efficiency", CATEGORY_PRIORITY.stable_yield > CATEGORY_PRIORITY.buffer && CATEGORY_PRIORITY.stable_yield > CATEGORY_PRIORITY.rebalance && CATEGORY_PRIORITY.stable_yield > CATEGORY_PRIORITY.capital_efficiency, "6 > 1,2,3");
-  add("16H-F-S: exactly one Top Pick exists in the Demo rail (set by the engine, not the orchestration)", demoRail.cards.filter((c) => c.is_top_pick === true).length === 1 && demo.suggestion?.is_top_pick === false, "one top pick");
+  // AMENDED 2026-12-07 (Ashot: "kamino card can go just below of dca suggestion"): while DCA cards show, the Kamino
+  // card is listed right below them and is not the Top Pick — as the in-app deposit card already is for real wallets.
+  // DCA cards are never Top Pick either, so this Demo rail then has none; never more than one.
+  add("16H-F-S: the Demo rail never has more than one Top Pick; with a DCA showing, the Kamino card sits right below it and is not the Top Pick", (() => {
+    const ids = demoRail.cards.map((c) => c.id);
+    const lastDca = ids.reduce((at, id, i) => (id.startsWith("contribution_") ? i : at), -1);
+    const kaminoAt = ids.indexOf(demo.suggestion?.id ?? "");
+    return demoRail.cards.filter((c) => c.is_top_pick === true).length <= 1 && demo.suggestion?.is_top_pick === false &&
+      (lastDca < 0 ? demoRail.cards[kaminoAt]?.is_top_pick === true : kaminoAt === lastDca + 1 && demoRail.cards[kaminoAt]?.is_top_pick !== true);
+  })(), "top pick");
   {
     // Demo is Top Pick only because no higher-priority eligible suggestion exists (buffer funded,
     // allocation already on target). Prove a genuine buffer correction still outranks it.

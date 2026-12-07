@@ -433,7 +433,8 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") > 0 &&
       engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") < engine.indexOf("const ranked = selectTopPick(suggestions);") &&
       /if \(candidates\.length > 0\) \{/.test(engine) &&
-      /\{ stableYieldReplacedByInAppDeposit: directLending\?\.shows === true \}/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8"));
+      // AMENDED 2026-12-07: also while a DCA is showing — the rail then lists the older card itself, below the DCA.
+      /\{ stableYieldReplacedByInAppDeposit: directLending\?\.shows === true \|\| stableYieldBelowDca \}/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8"));
   })(), "one card for the wallet's USDC");
 
   return checks;

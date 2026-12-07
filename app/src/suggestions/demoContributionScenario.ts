@@ -11,6 +11,7 @@
  * 5-year horizon · income $4,000 · expenses $1,000 · saving goal $1,000 · Monthly; portfolio
  * SOL $5,500 · BONK $1,200 · USDC $800 (3-month buffer target $3,000 vs $800 eligible → incomplete).
  */
+import type { ContributionPeriodRecord } from "./contributionSchedule";
 import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
@@ -44,6 +45,12 @@ export function buildDemoContributionRail(
   externalMeasurementPositions?: WalletPosition[],
   /** Review surfaces only: the live market figures to build under (default: Demo's sample figures). */
   liveMarket?: LiveMarketFigures,
+  /**
+   * The Demo UI only (useDemoContributionRail): the DCA schedule and this period's record, so Demo's DCA behaves as a
+   * connected wallet's does — one contribution per period, a completed part stays completed. Absent for every fixture
+   * and review surface, which stay byte-identical and clock-free.
+   */
+  contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null },
 ): RailSuggestions {
   // Step 22F (slice 7) — Demo consumes the SAME production five-factor target path via a DETERMINISTIC governed market
   // fixture (no real cache, no provider, no wall-clock). The canonical target + Market Conditions surface are derived,
@@ -52,6 +59,6 @@ export function buildDemoContributionRail(
   // `goal`/`positions` default to the canonical DEMO_GOAL + DEMO_POSITIONS (so every fixture/no-arg caller is
   // byte-identical). The Demo UI passes the (editable) sample goal and the richer demo holdings so the Demo Dashboard +
   // Portfolio recompute exactly like the connected app. Snapshot time and market cache stay fixed for determinism.
-  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), ...(liveMarket ? { liveMarket } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
+  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), ...(liveMarket ? { liveMarket } : {}), ...(contributionSchedule ? { contributionSchedule } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
   return { ...data, loading: false };
 }

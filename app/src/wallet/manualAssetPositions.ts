@@ -113,6 +113,11 @@ export function resetManualAmounts(): void {
   listeners.forEach((l) => l());
 }
 
+/** The stated amounts alone — for a surface that edits one and needs no prices (the DCA review). */
+export function useManualAmounts(): ManualAssetAmounts {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 export interface ManualAssetsState {
   amounts: ManualAssetAmounts;
   prices: ExternalAssetPrices;

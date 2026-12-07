@@ -1781,6 +1781,14 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
   }
 }
 
+/* The consolidated DCA review behind "Review" (2026-12-07): one row and one action per asset. Drafted wording. */
+export const DCA_REVIEW_PARTS_LABEL = "Contribution by asset";
+export const DCA_REVIEW_PROGRESS_LABEL = "Contribution progress";
+/** A part that is done, in the review (Ashot, 2026-12-07 — was "Done"). */
+export const DCA_REVIEW_LEG_DONE = "Allocated";
+export const DCA_REVIEW_CLOSE_LABEL = "Close";
+export const DCA_REVIEW_DONE_LABEL = "Done";
+
 /* The Portfolio's Unstake / Withdraw reviews. A stake account is always acted on whole — no amount is typed. */
 /*
  * THE NATIVE-STAKE ROW'S STAKE MORE (Ashot, 2026-12-05: "the same as Kamino") — a typed amount, straight to the wallet
@@ -1898,3 +1906,10 @@ export const stakeSelectLimitNote = (max: number): string => `You can unstake up
 export const stakeAccountShort = (address: string): string => (address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address);
 /** The stake list's address link: "View stake account 2Qx9…emEK on Solscan (opens in a new tab)". */
 export const stakeAccountSolscanLabel = (address: string): string => `View stake account ${stakeAccountShort(address)} on Solscan (opens in a new tab)`;
+
+/**
+ * The snackbar after Dismiss on an observation (2026-12-07): "Suggestion dismissed for 1 day" — for Forever just
+ * "Suggestion dismissed" (it still returns if the positions change, so "forever" would not be true).
+ */
+export const dismissedToastText = (durationLabel: string | null): string =>
+  durationLabel ? `Suggestion dismissed for ${durationLabel}` : "Suggestion dismissed";

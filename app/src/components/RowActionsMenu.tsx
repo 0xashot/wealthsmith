@@ -33,13 +33,18 @@ interface Props {
   items: RowMenuItem[];
   /** Nothing can be done with the row right now: the button is shown, greyed, and opens nothing. */
   disabled?: boolean;
+  /**
+   * A text button instead of the More icon (2026-12-07: Dismiss → 1 day / 1 week / 1 month / Forever). `className`
+   * is the button's own look (e.g. the modal's primary action); the menu is the same.
+   */
+  trigger?: { text: string; className: string };
 }
 
 const GAP_PX = 8;
 /** One item's height plus the popover's padding — only to decide between opening below and above. */
 const estimatedHeight = (count: number) => count * 44 + 24;
 
-export default function RowActionsMenu({ label, items, disabled = false }: Props) {
+export default function RowActionsMenu({ label, items, disabled = false, trigger }: Props) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -92,7 +97,7 @@ export default function RowActionsMenu({ label, items, disabled = false }: Props
 
   return (
     <span
-      className="onboarding-more portfolio-table__more"
+      className={trigger ? "onboarding-more" : "onboarding-more portfolio-table__more"}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(true); }
       }}
@@ -100,14 +105,14 @@ export default function RowActionsMenu({ label, items, disabled = false }: Props
       <button
         ref={buttonRef}
         type="button"
-        className="onboarding-undo onboarding-more__btn"
+        className={trigger ? trigger.className : "onboarding-undo onboarding-more__btn"}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
         onClick={(e) => { e.stopPropagation(); setOpen((was) => !was); }}
       >
-        <ButtonIcon src={moreUrl} size={18} />
+        {trigger ? <span>{trigger.text}</span> : <ButtonIcon src={moreUrl} size={18} />}
       </button>
       {open && place && (
         <div

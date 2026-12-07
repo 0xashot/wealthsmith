@@ -11,6 +11,9 @@
  * distinction is behavioral (never Top Pick, dismissible from the modal), not
  * visual. Relative order inside each group is still exactly the engine's.
  *
+ * THE COMPLETED DCA CARD IS ALWAYS LAST (2026-12-07): "Monthly Investment Complete" stands at the very bottom of the
+ * rail — below the observations too — since there is nothing left to do in it.
+ *
  * Acknowledged observations are filtered out here, in the view — the engine stays
  * pure and keeps producing them, so nothing about eligibility or scoring depends
  * on what a user has hidden.
@@ -18,6 +21,7 @@
 import SuggestionCard from "./SuggestionCard";
 import ButtonIcon from "./ButtonIcon";
 import type { RightRailState, SuggestionCardState } from "../types/dashboard";
+import { CONTRIBUTION_DCA_COMPLETED_CARD_TYPE } from "../suggestions/contributionSplitSuggestion";
 import type { SolStakingSelectorPresentation } from "../suggestions/solStakingSelectorPresentationTypes";
 import { useDismissedSuggestions, isSignatureDismissed } from "../state/dismissedSuggestions";
 import sparcleUrl from "../../../assets/icons/ui/sparcle.svg";
@@ -49,8 +53,10 @@ export default function SuggestionRail({
   // Hide only observations the user acknowledged for THIS exact condition. A card
   // whose signature has changed since the dismissal reappears on its own.
   const visible = rail.cards.filter((c) => !isSignatureDismissed(c.dismissalSignature, dismissed));
-  const actionable = visible.filter((c) => c.actionability !== "observation");
-  const observations = visible.filter((c) => c.actionability === "observation");
+  const isCompletedDca = (c: SuggestionCardState) => c.type === CONTRIBUTION_DCA_COMPLETED_CARD_TYPE;
+  const actionable = visible.filter((c) => c.actionability !== "observation" && !isCompletedDca(c));
+  const observations = visible.filter((c) => c.actionability === "observation" && !isCompletedDca(c));
+  const last = visible.filter(isCompletedDca);
 
   const renderCard = (card: SuggestionCardState) => (
     <SuggestionCard
@@ -83,6 +89,11 @@ export default function SuggestionRail({
       {observations.length > 0 && (
         <div className="suggestion-rail__group">
           <div className="suggestion-rail__cards">{observations.map(renderCard)}</div>
+        </div>
+      )}
+      {last.length > 0 && (
+        <div className="suggestion-rail__group">
+          <div className="suggestion-rail__cards">{last.map(renderCard)}</div>
         </div>
       )}
     </aside>

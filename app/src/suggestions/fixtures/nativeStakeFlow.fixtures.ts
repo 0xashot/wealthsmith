@@ -412,7 +412,7 @@ export async function runNativeStakeFlowFixtureChecks(): Promise<FixtureCheck[]>
       /disabled=\{disabled\}/.test(menu) && !/ManageHandoff|portfolio-table__manage/.test(card) &&
       // While its menu is open the More button keeps its active look — hover does not replace it.
       /\.onboarding-more__btn\[aria-expanded="true"\],\s*\.onboarding-more__btn\[aria-expanded="true"\]:hover:not\(:disabled\),\s*\.onboarding-more__btn\[aria-expanded="true"\]:focus-visible \{/.test(src("styles/dashboard.css")) &&
-      /className="onboarding-undo onboarding-more__btn"/.test(menu) && /className="onboarding-menu portfolio-table__menu"/.test(menu) && /role="menuitem"/.test(menu) &&
+      /className=\{trigger \? trigger\.className : "onboarding-undo onboarding-more__btn"\}/.test(menu) && /className="onboarding-menu portfolio-table__menu"/.test(menu) && /role="menuitem"/.test(menu) &&
       /style=\{\{ position: "fixed"/.test(menu) && /target="_blank"\s+rel="noopener noreferrer"/.test(menu) &&
       // The chip's words: label, then its time where it has one — no dot.
       /\{status\.detail \? `\$\{status\.label\} \$\{status\.detail\}` : status\.label\}/.test(card) && !/status-dot|•/.test(card.slice(card.indexOf("<span className=\"portfolio-table__row-actions\">"))) &&

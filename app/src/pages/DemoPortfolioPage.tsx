@@ -46,7 +46,7 @@ import { withDemoLeftOutCleanup } from "../tokenCleanup/demoLeftOutCleanup";
 import { asDemoKaminoUsdcRow, withDemoKaminoLendReview } from "../suggestions/lendExecution/demoKaminoDeposit";
 import { walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
 import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
-import { buildDemoContributionRail } from "../suggestions/demoContributionScenario";
+import { useDemoContributionRail } from "../suggestions/useDemoContributionRail";
 
 interface Props {
   pushToast: (message: string, helper?: string) => void;
@@ -80,7 +80,7 @@ export default function DemoPortfolioPage({
   // Manually added External Holdings (BTC/ETH): DISPLAY arrays below, plus the
   // allocation MEASUREMENT fed to the demo rail (never positions, never a source).
   const manual = useManualAssets();
-  const demoContributionRail = useMemo(() => buildDemoContributionRail(goal, demoWalletPositions, manual.positions), [goal, manual.positions]);
+  const demoContributionRail = useDemoContributionRail(goal, demoWalletPositions, manual.positions);
   // Kamino works as in the real app (Ashot, 2026-12-06): the card's in-app deposit review, and the row's Deposit /
   // Withdraw — only the final button is disabled, with a tooltip.
   const demoRail = useMemo(() => withDemoKaminoLendReview(withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions)), [demoContributionRail]);

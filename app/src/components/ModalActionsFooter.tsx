@@ -13,6 +13,7 @@
  * funds — an external link only opens the provider's own page.
  */
 import ButtonIcon from "./ButtonIcon";
+import RowActionsMenu, { type RowMenuItem } from "./RowActionsMenu";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 
 export type ModalPrimaryAction =
@@ -30,6 +31,13 @@ export type ModalPrimaryAction =
       label: string;
       onClick: () => void;
       ariaLabel?: string;
+    }
+  /** The primary button opens a short menu of choices (Dismiss → for how long). */
+  | {
+      kind: "menu";
+      label: string;
+      ariaLabel: string;
+      items: RowMenuItem[];
     };
 
 /**
@@ -84,6 +92,8 @@ export default function ModalActionsFooter({ secondaryLabel = "Cancel", onSecond
           <span>{primary.label}</span>
           <ButtonIcon src={externalLinkUrl} />
         </a>
+      ) : primary.kind === "menu" ? (
+        <RowActionsMenu label={primary.ariaLabel} items={primary.items} trigger={{ text: primary.label, className: "review-modal__primary-action" }} />
       ) : (
         <button
           type="button"

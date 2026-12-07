@@ -146,6 +146,8 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
       ...(assetIconPath ? { assetIconPath } : {}),
       ...(assetUrl ? { assetUrl } : {}),
       ...(p.venueLabel ? { assetVenue: p.venueLabel } : {}),
+      // Kamino USDC lending of canonical USDC only — the same product id also names other Kamino lending (USDT…).
+      ...(p.productId === "kamino_usdc_lending" && exposureMint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ? { inAppProduct: "kamino_usdc_lending" as const } : {}),
       symbol: p.apy.yieldMethodology === "native_staking_apy" ? "SOL" : undefined,
       ...(p.recognizedValueUsd !== null ? { valueUsd: p.recognizedValueUsd } : {}),
       // Only expose a numeric APY when it is genuinely sourced; unverified/unsupported states carry a label, not a number.

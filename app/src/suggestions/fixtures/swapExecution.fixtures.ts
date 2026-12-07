@@ -2632,8 +2632,9 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // The review closes before the dialog opens — a new sign-in may be a different wallet.
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
     // Three reviews can leave for the dialog: the two swap reviews and the Kamino deposit review.
-    // Every review that can leave for Connect Wallet does it this way; the Burn review joined them 2026-12-02.
-    const closesFirst = (rail.match(/onConnectWallet=\{leaveToConnectWallet\}/g) ?? []).length === 4 &&
+    // Every review that can leave for Connect Wallet does it this way; the Burn review joined them 2026-12-02, and
+    // the DCA review's SOL purchase 2026-12-07, and the Kamino Deposit / Withdraw opened from Review Yield Positions the same day.
+    const closesFirst = (rail.match(/onConnectWallet=\{leaveToConnectWallet\}/g) ?? []).length === 6 &&
       /const id = opened\?\.id \?\? null;\s*close\(\);\s*onConnectWallet\(/.test(rail);
     // And the real pages supply it.
     const wired = /<RealWalletSuggestionsRail[\s\S]{0,300}onConnectWallet=\{onConnectWallet\}/.test(readSrc("src/pages/DashboardPage.tsx")) &&
@@ -2683,7 +2684,10 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const fromPress = /void prefetchSwapQuoteComparison\(legs, \{ fetcher: snapshot\.swapQuoteFetcher \}\)\.then\(/.test(rail);
     // And an open review survives the rail reloading behind it.
     const mountedEverywhere = (rail.match(/\{reviewModal\}/g) ?? []).length === 3;
-    return snapshot && prefetches.length === 1 && fromPress && mountedEverywhere;
+    // The second prefetch is the DCA review's "Buy SOL" — also from a press, on that row's button (2026-12-07).
+    const fromBuySol = /void prefetchSwapQuoteComparison\(swapAction\.legs, \{ fetcher: step\.swapQuoteFetcher \}\)\.then\(/.test(rail) &&
+      /const onDcaLegAction = \(leg: DcaReviewLeg\) => \{/.test(rail);
+    return snapshot && prefetches.length === 2 && fromPress && fromBuySol && mountedEverywhere;
   })(), "frozen proposal");
   add("SWXE-19: only a comparison that NAMED a route counts as an answer worth opening on without a retry", (() => {
     const ok = comparisonSelectedARoute({ ok: true, assessment: assessment() });
@@ -2950,7 +2954,11 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
     return (modal.match(/onSwapProgress=\{onSwapProgress\}/g) ?? []).length === 2 &&
       /onSwapProgress=\{props\.onSwapProgress\}/.test(flow) && /onSwapProgress=\{onSwapProgress\}/.test(flow) &&
-      (rail.match(/onSwapProgress=\{onSwapProgress\}/g) ?? []).length === 2;
+      // The DCA review's SOL purchase reports it too (2026-12-07) — through its own handler, which passes it on and
+      // records "sent" and "landed" on the contribution period as they happen.
+      (rail.match(/onSwapProgress=\{onSwapProgress\}/g) ?? []).length === 2 &&
+      (rail.match(/onSwapProgress=\{onDcaSwapProgress\}/g) ?? []).length === 1 &&
+      /const onDcaSwapProgress = \(progress: SwapProgress\) => \{\s*onSwapProgress\(progress\);/.test(rail);
   })(), "wired through");
   add("SWTR-19: closing a review whose swap landed hides that suggestion and re-reads the wallet; one that was only sent re-reads without hiding", (() => {
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));

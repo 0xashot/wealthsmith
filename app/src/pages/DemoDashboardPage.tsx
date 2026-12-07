@@ -29,7 +29,8 @@ import { withDemoLeftOutCleanup } from "../tokenCleanup/demoLeftOutCleanup";
 import { withDemoKaminoLendReview } from "../suggestions/lendExecution/demoKaminoDeposit";
 import AskSmithAiPanel from "../components/AskSmithAiPanel";
 import type { SavedGoal } from "../types/goal";
-import { buildDemoContributionRail, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
+import { DEMO_PRICED_AS_OF } from "../suggestions/demoContributionScenario";
+import { useDemoContributionRail } from "../suggestions/useDemoContributionRail";
 import { useManualAssets } from "../wallet/manualAssetPositions";
 
 type RightRailMode = "suggestions" | "ask_smith_ai";
@@ -65,7 +66,7 @@ export default function DemoDashboardPage({
   // Allocation MEASUREMENT only, matching the live rail, so the Demo dashboard's
   // allocation card and its Rebalance suggestion always agree.
   const manual = useManualAssets();
-  const demoContributionRail = useMemo(() => buildDemoContributionRail(goal, demoWalletPositions, manual.positions), [goal, manual.positions]);
+  const demoContributionRail = useDemoContributionRail(goal, demoWalletPositions, manual.positions);
   // Ask Smith AI explains the SAME engine output the rail renders, so the panel can
   // never describe a Top Pick (or a locked card) that is not on screen.
   const smithAiContent = useMemo(() => buildDemoSmithAiContent(demoContributionRail.cards), [demoContributionRail]);

@@ -146,6 +146,31 @@ export type CardCategory =
   | "yield_opportunity"
   | "contribution_plan";
 
+/** One asset of a consolidated DCA card: "SOL · 20% · $200". Engine-owned text — the card computes nothing. */
+export interface SuggestionAllocationRow {
+  symbol: string;
+  /** Token icon file ("sol.svg"), resolved through the approved icon registry. */
+  icon: string;
+  /** The asset's share of the contribution: "20%" (kept for the review; the card itself shows no %). */
+  shareText: string;
+  /** The asset's amount: "$200". */
+  amountText: string;
+  /** This period's contribution for the asset is already done. */
+  done?: boolean;
+  /** Once the period is partly done: "Remaining" or "Completed", shown after the amount. */
+  statusText?: string;
+}
+
+/** Progress of a partially completed DCA: what is invested, what remains, and how far along. Engine-owned text. */
+export interface SuggestionCardProgress {
+  /** Whole percent done, 0–100. */
+  percent: number;
+  /** "$430 invested" */
+  completedText: string;
+  /** "$570 remaining" */
+  remainingText: string;
+}
+
 export interface SuggestionCardState {
   id: string;
   title: string;
@@ -169,6 +194,18 @@ export interface SuggestionCardState {
    * every existing suggestion family.
    */
   tag?: string;
+  /**
+   * The consolidated DCA card (2026-12-07): every eligible asset with its share and amount, listed under the
+   * description. Absent for every other suggestion family.
+   */
+  allocationRows?: SuggestionAllocationRow[];
+  /** A partially completed DCA (2026-12-07): invested, remaining and a progress indicator, above the asset rows. */
+  progress?: SuggestionCardProgress;
+  /**
+   * The completed DCA's compact card: when the next contribution is due (ms). The card shows the countdown to it
+   * ("Next DCA in 25 days") and keeps it current by itself — the time left is never stored as text.
+   */
+  nextDcaAtMs?: number;
   /** Step 15H — accessible CTA name for plan-backed cards (e.g. "Review plan: …"). */
   accessibleCtaLabel?: string;
   /**

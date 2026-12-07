@@ -20,12 +20,13 @@ import { useIsMobileViewport } from "./useIsMobileViewport";
 import SolStakingLeaderExplanation from "./SolStakingLeaderExplanation";
 import closeUrl from "../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../assets/icons/ui/chevron-left.svg";
-import { LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, TRIM_ACTION_LABEL } from "../state/approvedCopy";
+import { LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, SWAP_CONFIRM_SUBPAGE_TITLE, TRIM_ACTION_LABEL } from "../state/approvedCopy";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 import { resolveTokenIcon, resolveProtocolIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import type {
   ReviewMetric,
+  ReviewPosition,
   SuggestionReviewDetails,
 } from "../suggestions/engineTypes";
 import type { ContributionPlanReviewDetails } from "../suggestions/contributionPlanReviewDetails";
@@ -41,6 +42,8 @@ import { CLOSE_ACTION_LABEL, closeAfterSellIntro } from "../suggestions/tokenCle
 import SwapExecutionSection, { type SwapProgress } from "./swapExecution/SwapExecutionSection";
 import InfoBanner from "./InfoBanner";
 import AssetIdentity from "./AssetIdentity";
+import RowActionsMenu, { type RowMenuItem } from "./RowActionsMenu";
+import { DISMISS_DURATION_OPTIONS, dismissUntilMs, type DismissDuration } from "../state/dismissedSuggestions";
 import ModalActionsFooter from "./ModalActionsFooter";
 import LendExecutionSection from "./lend/LendExecutionSection";
 import type { LendProgress } from "./lend/LendFlowSection";
@@ -71,6 +74,19 @@ interface Props {
   swapQuoteIsDca?: boolean;
   /** Injected fetcher (real client by default); the /testing gallery injects deterministic presets instead. */
   swapQuoteFetcher?: SwapQuoteFetcher;
+  /**
+   * OPEN STRAIGHT ON THE SWAP REVIEW (2026-12-07 — the DCA's "Swap USDC for SOL"). The person already chose the
+   * swap on the screen before, so this review's own page is skipped: Swap is pressed for them once the route is in,
+   * and Back leaves the modal (there is no page behind it to go back to). If no swap can be offered, the page shows
+   * as usual, with why. Off for every other swap review.
+   */
+  swapStartsAtConfirm?: boolean;
+  /**
+   * With `swapStartsAtConfirm`: the modal stays HIDDEN until there is something to show — the swap review is up, or
+   * no swap can be offered and the page says why — and then this is called once (the host's button stops spinning).
+   * No empty modal is ever shown while it loads.
+   */
+  onSwapStartShown?: () => void;
   /** Deterministic gallery override: preset assessment per legId (no live fetch). */
   swapQuotePresetAssessments?: Record<string, SwapQuoteComparisonAssessment>;
   /** Deterministic gallery override: force the loading state. */
@@ -83,7 +99,12 @@ interface Props {
    * footer. It hides the card for THIS situation only — the engine re-raises it
    * once the underlying condition materially changes.
    */
-  onDismiss?: () => void;
+  onDismiss?: (untilMs: number | null, duration: DismissDuration) => void;
+  /**
+   * Review Yield Positions (2026-12-07): what the app itself can do with a position — the items of its More menu
+   * (Kamino USDC lending: Deposit / Withdraw). A position with none gets "Manage" there, when it has a page.
+   */
+  positionActions?: (p: ReviewPosition) => RowMenuItem[];
   onClose: () => void;
   /**
    * The swap quote gave up after refreshing its allowance with the modal in front of someone.
@@ -168,7 +189,10 @@ function formatCalcValue(v: number, unit?: string): string {
   return `${num1(v)}${unit ? ` ${unit}` : ""}`;
 }
 
-export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome }: Props) {
+/** How long a swap review opened straight on its swap step may stay hidden while it loads. */
+const SWAP_START_SHOW_ANYWAY_MS = 15_000;
+
+export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapStartsAtConfirm, onSwapStartShown, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, positionActions, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome }: Props) {
   useScrollLock();
   // Mobile: token amounts in the modal tables are shown whole (no decimals).
   const isMobile = useIsMobileViewport();
@@ -225,7 +249,30 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       : null;
   const [planState, setPlanState] = useState<SwapPlanState | null>(null);
   const swapStepActive = swapStep?.active === true;
-  const bodyClass = `review-modal__body${swapStepActive ? " review-modal__body--behind-subpage" : ""}`;
+  // Opening straight on the swap review: until it is up, this page stays hidden — unless no swap can be offered.
+  const startingAtConfirm = swapStartsAtConfirm === true && !swapStepActive && quoteState?.notice == null;
+  const bodyClass = `review-modal__body${swapStepActive || startingAtConfirm ? " review-modal__body--behind-subpage" : ""}`;
+  // Hidden until shown (see onSwapStartShown); once shown it stays shown.
+  const [startShown, setStartShown] = useState(false);
+  const startHidden = swapStartsAtConfirm === true && !startShown;
+  useEffect(() => {
+    if (!startHidden || (!swapStepActive && quoteState?.notice == null)) return;
+    setStartShown(true);
+    onSwapStartShown?.();
+    // It could not take focus while hidden.
+    requestAnimationFrame(() => closeRef.current?.focus());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startHidden, swapStepActive, quoteState?.notice]);
+  // Never a button that spins for ever: whatever it is waiting on (a wallet to reconnect, a slow server), the modal
+  // shows itself after a while and says where things stand.
+  useEffect(() => {
+    if (!startHidden) return;
+    const t = setTimeout(() => { setStartShown(true); onSwapStartShown?.(); closeRef.current?.focus(); }, SWAP_START_SHOW_ANYWAY_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startHidden]);
+  // Back from a swap review that was opened directly leaves the modal; otherwise it returns to this page.
+  const stepBack = swapStep?.onBack && swapStartsAtConfirm === true ? onClose : swapStep?.onBack;
 
   // The read-only "Swap Route" section (Rebalance / Trim / eligible DCA), reused across modal variants. Suppressed
   // when the suggestion opts out (details.hideSwapRoute) — e.g. a frozen asset that can't be swapped.
@@ -274,6 +321,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onConnectWallet={onConnectWallet}
       onSwapProgress={onSwapProgress}
       onStepChange={setSwapStep}
+      autoStart={swapStartsAtConfirm === true}
       continueLabel={swapLeg.suggestionCategory === "trim" ? TRIM_ACTION_LABEL : undefined}
       // Every Trim sells a token's whole balance, so the sale leaves an empty account: one more approval closes it.
       followUp={swapLeg.suggestionCategory === "trim" ? { label: CLOSE_ACTION_LABEL, note: closeAfterSellIntro(1), onClick: () => setCloseStep(true) } : undefined}
@@ -465,13 +513,13 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
   if (contributionReview) {
     const cr = contributionReview;
     return (
-      <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} hidden={startHidden}>
         <div ref={dialogRef} className="modal review-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={reasonId} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
           <div className="modal__header">
             <div className="review-modal__heading">
               {swapStepActive
-                ? <SubpageHeading onBack={swapStep!.onBack} backDisabled={swapStep!.backDisabled} title={swapStep!.title} titleId={titleId} />
-                : <h2 id={titleId} className="modal__title">{cr.title}</h2>}
+                ? <SubpageHeading onBack={stepBack} backDisabled={swapStep!.backDisabled} title={swapStep!.title} titleId={titleId} />
+                : <h2 id={titleId} className="modal__title">{startingAtConfirm ? SWAP_CONFIRM_SUBPAGE_TITLE : cr.title}</h2>}
             </div>
             <button ref={closeRef} type="button" className="modal__close" aria-label="Close review details" onClick={onClose}>
               <ButtonIcon src={closeUrl} size={18} />
@@ -490,7 +538,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                   {cr.keyMetrics.map((m, i) => (
                     <div key={`${m.label}-${i}`} className="review-modal__metric">
                       <dt className="review-modal__metric-label">{m.label}</dt>
-                      <dd className="review-modal__metric-value">{m.value}{m.subValue && <span className="review-modal__metric-subvalue">{m.subValue}</span>}</dd>
+                      <dd className={m.emphasis ? "review-modal__metric-value review-modal__metric-value--strong" : "review-modal__metric-value"}>{m.value}{m.subValue && <span className="review-modal__metric-subvalue">{m.subValue}</span>}</dd>
                     </div>
                   ))}
                 </dl>
@@ -775,18 +823,17 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                             <span className="portfolio-table__value">{typeof p.apy === "number" ? `${num1(p.apy)}%` : "—"}</span>
                           </td>
                           <td className="portfolio-table__cell portfolio-table__cell--right">
-                            {manageUrl && (
-                              <a
-                                className="portfolio-table__manage"
-                                href={manageUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={`Manage on ${manageName} in a new tab. No transaction is created.`}
-                              >
-                                <span>Manage</span>
-                                <ButtonIcon src={externalLinkUrl} />
-                              </a>
-                            )}
+                            {/* The row's More menu (2026-12-07), as on the Portfolio: the in-app actions (Kamino USDC
+                                lending: Deposit / Withdraw), or "Manage" on the protocol's page when there are none. */}
+                            {(() => {
+                              const inApp = positionActions?.(p) ?? [];
+                              const items: RowMenuItem[] = inApp.length > 0
+                                ? inApp
+                                : manageUrl
+                                  ? [{ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage on ${manageName} in a new tab. No transaction is created.` }]
+                                  : [];
+                              return items.length > 0 ? <RowActionsMenu label={`More actions for ${assetLabel}${p.assetVenue ? ` (${p.assetVenue})` : ""}`} items={items} /> : null;
+                            })()}
                           </td>
                         </tr>
                       );
@@ -1037,10 +1084,17 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
           <ModalActionsFooter
             onSecondary={onClose}
             primary={{
-              kind: "button",
+              kind: "menu",
               label: "Dismiss",
-              onClick: onDismiss,
-              ariaLabel: "Dismiss this suggestion. It returns if the position changes materially.",
+              // For how long (2026-12-07): 1 day, 1 week, 1 month, or Forever — any of them ends early if the
+              // position changes materially.
+              ariaLabel: "Dismiss this suggestion: choose for how long. It returns earlier if the position changes materially.",
+              items: DISMISS_DURATION_OPTIONS.map((o) => ({
+                kind: "button" as const,
+                label: o.label,
+                accessibleName: o.duration === "forever" ? "Dismiss until the position changes" : `Dismiss for ${o.label}`,
+                onClick: () => onDismiss(dismissUntilMs(o.duration, Date.now()), o.duration),
+              })),
             }}
           />
         )}

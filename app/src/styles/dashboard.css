@@ -1042,6 +1042,13 @@ td.vetting-scores-table__date {
   color: var(--color-text-primary);
 }
 
+/* An info banner's action, under its text (InfoBanner `action`). */
+.alert__actions {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: var(--spacing-inline-gap-xs);
+}
+
 .alert__action {
   margin-left: auto;
   flex-shrink: 0;
@@ -1132,6 +1139,47 @@ td.vetting-scores-table__date {
 
 .progress__fill--danger {
   background: var(--color-feedback-danger-background-solid);
+}
+
+/*
+ * THE ANIMATED PROGRESS BAR (the DCA card and review, 2026-12-07). On first show the fill grows in from nothing; when
+ * the value changes it glides to the new width with a long, soft ease-out; and each time it settles, a band of light
+ * sweeps across the filled part once — a quiet "that counted". Nothing loops. Reduced motion: the bar simply shows
+ * its value.
+ */
+.progress--animated .progress__fill {
+  position: relative;
+  overflow: hidden;
+  transition: width 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* "backwards": the grow-in holds 0 through its delay, then hands over to the fill's own width, so later changes
+     still glide (an animation that kept its end state would override the transition). */
+  animation: progress-fill-grow 1100ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
+}
+.progress__sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.55) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: progress-fill-sheen 1100ms cubic-bezier(0.4, 0, 0.2, 1) 650ms both;
+  pointer-events: none;
+}
+/* Ends at the fill's own value (--progress-to, set with its width). */
+@keyframes progress-fill-grow {
+  from { width: 0; }
+  to { width: var(--progress-to); }
+}
+@keyframes progress-fill-sheen {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress--animated .progress__fill {
+    transition: none;
+    animation: none;
+  }
+  .progress__sheen {
+    display: none;
+  }
 }
 
 .progress__fill--success {
@@ -2127,6 +2175,82 @@ td.vetting-scores-table__date {
   color: var(--color-text-primary);
 }
 
+/* A partially completed DCA: "$430 invested" / "$570 remaining" over the design system's progress bar. */
+.suggestion-card__progress {
+  display: grid;
+  gap: var(--spacing-inline-gap-xs);
+}
+.suggestion-card__progress-figures {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-inline-gap-md);
+  font: var(--typography-label-sm-font);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.suggestion-card__progress-figures > span:first-child {
+  color: var(--color-text-primary);
+}
+.dca-review__progress {
+  padding-bottom: var(--spacing-inline-gap-md);
+}
+
+/* Consolidated DCA card: one row per asset — icon + symbol, its share, its amount (right-aligned, tabular). */
+/* The space on EACH side of a divider is the rows' own padding (8px above the line, 8px below it). No grid gap: a gap
+   sits above the next row's border, so it made the space over the line twice the space under it (Ashot, 2026-12-07).
+   The outer rows keep 4px toward the description and the button, as before. */
+.suggestion-card__allocation {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* Asset · amount · status — shared by every row, so the amounts and statuses line up. */
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--spacing-inline-gap-md);
+}
+.suggestion-card__allocation-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--spacing-inline-gap-sm) 0;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.suggestion-card__allocation-row:first-child {
+  padding-top: var(--spacing-inline-gap-xs);
+}
+.suggestion-card__allocation-row:last-child {
+  padding-bottom: var(--spacing-inline-gap-xs);
+}
+.suggestion-card__allocation-row + .suggestion-card__allocation-row {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.suggestion-card__allocation-asset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+  min-width: 0;
+  font: var(--typography-label-md-font);
+}
+.suggestion-card__allocation-amount {
+  text-align: right;
+  font: var(--typography-label-md-font);
+  white-space: nowrap;
+}
+.suggestion-card__allocation-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-inline-gap-xs);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.suggestion-card__allocation-status--done > :first-child {
+  color: var(--color-feedback-success-background-solid);
+}
+
 .suggestion-card__locked-reason {
   margin: 0;
   font: var(--typography-body-sm-font);
@@ -2150,7 +2274,8 @@ td.vetting-scores-table__date {
 .suggestion-card__apy-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-inline-gap-xs);
+  /* 8px between the icon and the text (2026-12-07; was 4px). */
+  gap: var(--spacing-inline-gap-sm);
 }
 
 .suggestion-card__cta {
@@ -3051,6 +3176,172 @@ td.vetting-scores-table__date {
   text-decoration: none;
   justify-content: space-between;
 }
+/* Consolidated DCA review ("Review", 2026-12-07): one row per asset — its share and amount on the first line, how it
+   is done and its own action on the second — with a divider only BETWEEN rows (no total row above them and no
+   next-contribution line below; both removed at Ashot's request). Tabular figures so the amounts line up. */
+.dca-review__legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.dca-review__leg {
+  display: grid;
+  gap: var(--spacing-inline-gap-sm);
+  padding: var(--spacing-inline-gap-md) 0;
+  font-variant-numeric: tabular-nums;
+}
+.dca-review__leg + .dca-review__leg {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.dca-review__leg:first-child {
+  padding-top: 0;
+}
+.dca-review__leg:last-child {
+  padding-bottom: 0;
+}
+.dca-review__leg-main,
+.dca-review__leg-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-inline-gap-md);
+  min-width: 0;
+}
+/* Always as tall as the row's button (its line, padding and border), so a part that becomes "Allocated" keeps the
+   same row height and the same gap under the asset name (2026-12-07). */
+.dca-review__leg-action {
+  min-height: calc(var(--typography-button-md-line-height) + 2 * var(--spacing-inline-gap-sm) + 2px);
+}
+.dca-review__asset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+  min-width: 0;
+}
+.dca-review__symbol {
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+}
+.dca-review__share {
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
+}
+.dca-review__amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-inline-gap-sm);
+  white-space: nowrap;
+}
+.dca-review__amount-usd {
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+}
+.dca-review__amount-tokens {
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
+}
+.dca-review__note {
+  margin: 0;
+  min-width: 0;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
+}
+/* Each row's own action: the design system's secondary (outlined) button — the footer keeps the primary. */
+.dca-review__button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--spacing-inline-gap-sm) var(--spacing-inline-gap-md);
+  border-radius: var(--radius-control-md);
+  border: 1px solid var(--color-action-secondary-stroke-default);
+  background: transparent;
+  color: var(--color-action-secondary-text-default);
+  font: var(--typography-button-md-font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition-property: var(--motion-interaction-hover-property);
+  transition-duration: var(--motion-interaction-hover-duration);
+  transition-timing-function: var(--motion-interaction-hover-easing);
+}
+.dca-review__button:hover:not(:disabled) {
+  background: var(--color-action-secondary-background-hover);
+}
+.dca-review__button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+/* Busy (a SOL purchase pending, or Buy SOL fetching its route): still the secondary button — the spinner, and for a
+   pending purchase the word "Pending" beside it — held at the swap's busy opacity and not pressable. */
+.dca-review__button.dca-review__button--busy,
+.dca-review__button.dca-review__button--busy:hover {
+  gap: var(--spacing-inline-gap-sm);
+  background: transparent;
+  opacity: 0.75;
+  cursor: default;
+}
+/* Shown, not usable right now: aria-disabled (so its reason can be reached by hover, Tab and tap), in the
+   design system's disabled colours. */
+.dca-review__button.dca-review__button--unavailable,
+.dca-review__button.dca-review__button--unavailable:hover {
+  border-color: var(--color-border-subtle);
+  background: transparent;
+  color: var(--color-text-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.dca-review__done-group {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+}
+.dca-review__check {
+  display: inline-flex;
+  color: var(--color-feedback-success-background-solid);
+}
+/* Undo a confirmed BTC / ETH buy: an icon-only button, the same size and states as the modal's close control. */
+.dca-review__undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-inline-gap-xs);
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.dca-review__undo:hover {
+  background: var(--color-action-tertiary-background-hover);
+  color: var(--color-text-primary);
+}
+.dca-review__undo:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+.dca-review__button--link {
+  gap: var(--spacing-inline-gap-xs);
+  text-decoration: none;
+}
+.dca-review__done {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-xs);
+  font: var(--typography-label-md-font);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+/* A part that is done keeps its name and amount in the same colour and size as the rest (2026-12-07). */
+/* On a phone the note takes its own line and the action sits under it, full width of its content. */
+@media (max-width: 480px) {
+  .dca-review__leg-action {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* A disabled item that says why (Stake More, Ashot 2026-12-05): the reason in a tooltip to the LEFT of the item — the
    menu sits at the table's right edge — on hover and on keyboard focus. The same dark tooltip as Swap's in Demo Mode. */
 .portfolio-table__menu-tip-wrap {
@@ -3169,6 +3460,10 @@ td.vetting-scores-table__date {
   background: var(--color-overlay-scrim);
   animation: modal-scrim-in var(--motion-overlay-enter-duration)
     var(--motion-overlay-enter-easing);
+}
+/* A modal mounted ahead of time, still loading behind another one (the DCA's swap review): not drawn at all. */
+.modal-scrim[hidden] {
+  display: none;
 }
 
 /* Connect Wallet legal note under the wallet list; labels link out in a new tab. */
@@ -3560,6 +3855,10 @@ td.vetting-scores-table__date {
    rather than as a highlighted row. */
 .review-modal__metric-value--primary {
   color: var(--color-action-primary-background-default);
+}
+/* The figure to act on, a little bolder than its neighbours (Add USDC for Your Plan: "Still needed"). */
+.review-modal__metric-value--strong {
+  font-weight: var(--typography-metric-primary-font-weight);
 }
 
 /* Subdued secondary line under a metric value (e.g. the USD value under "3.9 SOL"), matching the description tone. */
@@ -6168,6 +6467,105 @@ td.vetting-scores-table__date {
   color: var(--color-action-primary-background-default);
 }
 
+/* The DCA walkthrough (/swap-walkthrough?dca): the controls of a pretend wallet beside the real suggestions rail.
+   Internal tooling — it borrows the walkthrough's own chips and the shared tokens. */
+.dca-walkthrough__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  gap: var(--spacing-inline-gap-lg);
+  align-items: start;
+  padding: var(--spacing-inline-gap-lg);
+}
+.dca-walkthrough__panel {
+  display: grid;
+  gap: var(--spacing-inline-gap-lg);
+  min-width: 0;
+}
+.dca-walkthrough__panel .dash-section__title {
+  margin: 0 0 var(--spacing-inline-gap-xs);
+}
+.dca-walkthrough__panel button.swap-walkthrough__outcome {
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-main);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.dca-walkthrough__panel button.swap-walkthrough__outcome:hover:not(:disabled) {
+  background: var(--color-action-secondary-background-hover);
+}
+.dca-walkthrough__panel button.swap-walkthrough__outcome:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+.dca-walkthrough__panel button.swap-walkthrough__outcome--current {
+  border-color: var(--color-action-primary-background-default);
+  color: var(--color-action-primary-background-default);
+}
+.dca-walkthrough__panel button.swap-walkthrough__outcome:disabled {
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-subtle);
+  cursor: not-allowed;
+}
+.dca-walkthrough__value {
+  align-self: center;
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.dca-walkthrough__hint {
+  align-self: center;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
+}
+.dca-walkthrough__facts {
+  margin: 0;
+  display: grid;
+  gap: var(--spacing-inline-gap-xs);
+  font: var(--typography-body-sm-font);
+}
+.dca-walkthrough__facts > div {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: var(--spacing-inline-gap-md);
+}
+.dca-walkthrough__facts dt {
+  color: var(--color-text-secondary);
+}
+.dca-walkthrough__facts dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.dca-walkthrough__records {
+  width: 100%;
+  margin-top: var(--spacing-inline-gap-md);
+  border-collapse: collapse;
+  font: var(--typography-body-sm-font);
+  font-variant-numeric: tabular-nums;
+}
+.dca-walkthrough__records caption {
+  text-align: left;
+  padding-bottom: var(--spacing-inline-gap-xs);
+  font: var(--typography-label-md-font);
+  color: var(--color-text-primary);
+}
+.dca-walkthrough__records th,
+.dca-walkthrough__records td {
+  text-align: left;
+  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm) var(--spacing-inline-gap-xs) 0;
+  border-top: 1px solid var(--color-border-subtle);
+  font-weight: 400;
+}
+.dca-walkthrough__records thead th {
+  color: var(--color-text-secondary);
+  border-top: none;
+}
+@media (max-width: 900px) {
+  .dca-walkthrough__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The back control is the close control mirrored: the SAME padding token, radius
    and colour, so the two icon buttons are the same size and sit on the same
    centre line in a `flex-start` header.
@@ -6387,4 +6785,38 @@ td.vetting-scores-table__date {
 .walkthrough-events code {
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+/* The DCA review takes focus itself when the button that was pressed goes away (Confirm / Cancel): no ring on the dialog. */
+.review-modal[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* A SCROLLING MODAL'S FOOTER CASTS A SHADOW (Ashot, 2026-12-07, every review modal): whenever the content scrolls, the
+   footer lifts with a soft shadow up over it — so it reads as "there is more under here" — and it stays at the bottom
+   too, as he asked. A modal that does not scroll has none. Driven by the scroll itself (scroll-driven animation): an
+   animation on a scroll timeline only runs while that box can scroll. The review's body and the confirm step each
+   name their scroll, and the footer follows whichever is on screen. A browser without scroll-driven animations
+   simply shows no shadow. */
+.review-modal {
+  timeline-scope: --review-body-scroll, --review-step-scroll;
+}
+.review-modal__body {
+  scroll-timeline: --review-body-scroll block;
+}
+.review-modal > .swap-confirm {
+  scroll-timeline: --review-step-scroll block;
+}
+.review-modal .review-modal__footer {
+  position: relative;
+  z-index: 1;
+}
+@supports (animation-timeline: scroll()) {
+  .review-modal .review-modal__footer {
+    animation: review-modal-more-below linear both, review-modal-more-below linear both;
+    animation-timeline: --review-body-scroll, --review-step-scroll;
+  }
+}
+@keyframes review-modal-more-below {
+  from, to { box-shadow: 0 -12px 12px -12px rgba(16, 24, 40, 0.22); }
 }

@@ -418,6 +418,12 @@ export interface ReviewPosition {
   assetUrl?: string;
   /** Read-only venue/product subtitle under the asset (e.g. "Steakhouse USDC") so same-token positions differ. */
   assetVenue?: string;
+  /**
+   * The in-app product behind the position, when WealthSmith can act on it itself (2026-12-07): today only Kamino
+   * USDC lending, whose row offers Deposit / Withdraw like the Portfolio's. A registry product id — never an account,
+   * obligation or vault identity.
+   */
+  inAppProduct?: "kamino_usdc_lending";
 }
 
 export interface ReviewCalculation {

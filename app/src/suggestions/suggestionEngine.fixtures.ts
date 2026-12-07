@@ -19,6 +19,12 @@ import { runLendSubmitFixtureChecks } from "./fixtures/lendSubmit.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
 import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
 import { runKaminoScopeRefreshFixtureChecks } from "./fixtures/kaminoScopeRefresh.fixtures";
+import { runContributionScheduleFixtureChecks } from "./fixtures/contributionSchedule.fixtures";
+import { runDcaUsdcFundingFixtureChecks } from "./fixtures/dcaUsdcFunding.fixtures";
+import { runDcaReviewFixtureChecks } from "./fixtures/dcaReview.fixtures";
+import { runDcaProgressFixtureChecks } from "./fixtures/dcaProgress.fixtures";
+import { runDcaAcceptanceFixtureChecks } from "./fixtures/dcaAcceptance.fixtures";
+import { runDcaWalkthroughFixtureChecks } from "./fixtures/dcaWalkthrough.fixtures";
 import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { runKaminoVaultApyFixtureChecks } from "./fixtures/kaminoVaultApy.fixtures";
 import { withNativeStakingSuggestion } from "./solNativeStakingExecutionApproval";
@@ -104,6 +110,12 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
     ...(await runKaminoScopeRefreshFixtureChecks()),
+    ...runContributionScheduleFixtureChecks(),
+    ...runDcaUsdcFundingFixtureChecks(),
+    ...runDcaReviewFixtureChecks(),
+    ...runDcaProgressFixtureChecks(),
+    ...runDcaAcceptanceFixtureChecks(),
+    ...runDcaWalkthroughFixtureChecks(),
     ...runStakeActivationFixtureChecks(),
     ...(await runKaminoVaultApyFixtureChecks()),
     ...(await runSwapExecutionVerificationFixtureChecks()),

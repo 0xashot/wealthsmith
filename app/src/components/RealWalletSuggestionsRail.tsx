@@ -34,8 +34,21 @@ import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import LendReviewModal from "./lend/LendReviewModal";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
+import DcaReviewModal from "./DcaReviewModal";
+import AddManualAssetModal from "./AddManualAssetModal";
+import { DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
+import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent } from "../suggestions/contributionPeriodStore";
+import type { ContributionLegTargetId } from "../suggestions/contributionAllocationSplit";
+import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
+import { isClearingAmount, type ManualAssetChain } from "../state/manualAssets";
 import type { BurnReview } from "../suggestions/tokenCleanup/tokenCleanupContracts";
-import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
+import type { LendReviewModelData, RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
+import { yieldPositionMenuItems } from "./yieldPositionActions";
+import ToastHost, { type ToastData } from "./ToastHost";
+import { DISMISS_DURATION_OPTIONS, type DismissDuration } from "../state/dismissedSuggestions";
+import { dismissedToastText } from "../state/approvedCopy";
+import type { ReviewPosition } from "../suggestions/engineTypes";
+import type { RowMenuItem } from "./RowActionsMenu";
 import type { RailStakeAction } from "../suggestions/stakeExecution/stakeReviewModels";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { isNativeStakingExecutionSuggestionEnabled } from "../suggestions/solNativeStakingExecutionApproval";
@@ -112,7 +125,18 @@ interface OpenedReview {
   stakeAction?: RailStakeAction;
   /** The Burn review (tokens we do not count), when this card carries one. */
   burnReview?: BurnReview;
+  /**
+   * The consolidated DCA review, when this card carries one — as it was when Review was pressed. UNLIKE the rest
+   * of this snapshot it is only the fallback: the open DCA review is drawn from the rail as it is NOW, because its
+   * whole job is to show which parts are done and whether the contribution can still go ahead.
+   */
+  dcaReview?: DcaReview;
 }
+
+/** The one asset's own review or editor, opened from the consolidated DCA review. Closing it returns there. */
+type DcaStep =
+  | { kind: "sol"; review: RailSuggestions["contributionReviewById"][string]; swapAction: SwapActionReadiness; swapQuoteFetcher?: SwapQuoteFetcher; walletUsdcRaw: string | null; periodScope: string | null }
+  | { kind: "manual"; chain: ManualAssetChain };
 
 /**
  * Which portfolio read a suggestion's swap was derived from. Every leg carries the time of the
@@ -144,9 +168,27 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // portfolio read it was made from (see `portfolioStampOf`).
   const swapProgressRef = useRef<SwapProgress | null>(null);
   const [acted, setActed] = useState<Record<string, string>>({});
+  // THE CONSOLIDATED DCA REVIEW. `dcaStep` is the one asset's own review or editor opened from it; `dcaDoneAhead`
+  // the parts shown as done before the next wallet read confirms them (an in-app SOL purchase that just landed).
+  const [dcaStep, setDcaStep] = useState<DcaStep | null>(null);
+  // Snackbars of the rail's own (today: "Suggestion dismissed for 1 day"), drawn whatever the rail shows.
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+  // A Kamino Deposit / Withdraw opened from Review Yield Positions' More menu, and whether it sent a transaction.
+  const [positionLend, setPositionLend] = useState<LendReviewModelData | null>(null);
+  const positionLendSentRef = useRef(false);
+  const [dcaBusy, setDcaBusy] = useState<ContributionLegTargetId | null>(null);
+  const [dcaDoneAhead, setDcaDoneAhead] = useState<ContributionLegTargetId[]>([]);
+  const lastDcaReviewRef = useRef<DcaReview | null>(null);
+  const manualAmounts = useManualAmounts();
   const close = () => {
     const progress = swapProgressRef.current;
     swapProgressRef.current = null;
+    if (pendingRef.current === DCA_SOL_ACTION_ID) pendingRef.current = null;
+    setDcaStep(null);
+    setDcaBusy(null);
+    setDcaDoneAhead([]);
+    lastDcaReviewRef.current = null;
+    setPositionLend(null);
     if (opened != null && progress != null) {
       // The swap landed: the card it came from goes at once, not when the next read arrives —
       // closing "Swap Completed" onto the same suggestion asked for the swap a second time.
@@ -183,6 +225,12 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     const stableYieldReview = rail.stableYieldReviewById[card.id];
     const lendReview = rail.lendReviewById?.[card.id];
     const burnReview = rail.burnReviewById?.[card.id];
+    // The DCA card opens the consolidated review: a row and an action per asset. Nothing is fetched to open it.
+    const dcaReview = rail.dcaReviewById?.[card.id];
+    if (dcaReview) {
+      setOpened({ id: card.id, card, dcaReview });
+      return;
+    }
     if (!details && !contributionReview && !stableYieldReview && !lendReview && !burnReview) return;
     const snapshot: OpenedReview = {
       id: card.id,
@@ -255,6 +303,97 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
     : undefined;
 
+  /**
+   * ONE ASSET'S ACTION, from the consolidated DCA review. Every one reads the rail AS IT IS NOW, not as it was when
+   * Review was pressed — so the SOL purchase is only ever opened from a read on which the Safety Buffer is still
+   * fully funded and the wallet's USDC above it still covers the amount (otherwise the rail carries no swap for it).
+   * BTC and ETH read nothing about USDC. "Buy USDC on Moonpay" is a link and never reaches here.
+   */
+  const onDcaLegAction = (leg: DcaReviewLeg) => {
+    if (!rail || leg.action == null || leg.action.disabledReason != null || pendingRef.current != null || dcaStep != null) return;
+    if (leg.targetId === "btc" || leg.targetId === "eth") {
+      const chain = leg.targetId;
+      // "CONFIRM BTC BUY": the part's amount joins the hand-entered holding, and the part is done — recorded first, so
+      // the next derivation already finds it done and measures any later change from the new amount.
+      if (leg.action.kind === "confirm_buy" && leg.confirm) {
+        const before = Number(manualAmounts[chain] ?? 0);
+        const newTotal = String(Number(((Number.isFinite(before) ? before : 0) + Number(leg.confirm.addAmount)).toFixed(8)));
+        recordManualBuyConfirmed(rail.dcaPeriodScope, chain, { addAmount: leg.confirm.addAmount, newTotal, valueUsd: leg.confirm.valueUsd });
+        setManualAmount(chain, newTotal);
+        return;
+      }
+      // No price to work the amount out: the hand-entry editor.
+      if (leg.action.kind === "manual_entry") setDcaStep({ kind: "manual", chain });
+      return;
+    }
+    const review = rail.contributionReviewById[DCA_SOL_ACTION_ID];
+    const swapAction = rail.swapActionById?.[DCA_SOL_ACTION_ID];
+    if (!review || swapAction?.status !== "ready") return;
+    // Whose contribution period a landed purchase is recorded on comes with the rail — the rail reads no wallet.
+    const step: DcaStep = { kind: "sol", review, swapAction, swapQuoteFetcher: rail.swapQuoteFetcher, walletUsdcRaw: rail.dcaWalletUsdcRaw ?? null, periodScope: rail.dcaPeriodScope ?? null };
+    // The button stays busy until Review Swap is actually ready (2026-12-07): the route is fetched first, then the swap
+    // review mounts HIDDEN behind this one and is shown — and the button released — only once its step is up.
+    pendingRef.current = DCA_SOL_ACTION_ID;
+    setDcaBusy("sol");
+    void prefetchSwapQuoteComparison(swapAction.legs, { fetcher: step.swapQuoteFetcher }).then(() => {
+      if (pendingRef.current !== DCA_SOL_ACTION_ID) return;
+      pendingRef.current = null;
+      setDcaStep(step);
+    });
+  };
+  /**
+   * THE SOL PURCHASE'S PROGRESS, RECORDED AS IT IS REPORTED — not when the review closes, so a reload in the middle of
+   * a swap loses nothing. "sent": the swap left the wallet; SOL cannot be bought again until the wallet's balance says
+   * how it ended (it may still land, or may have failed). "landed": SOL is done, once, at what the swap spent in USD.
+   */
+  const onDcaSwapProgress = (progress: SwapProgress) => {
+    onSwapProgress(progress);
+    if (dcaStep?.kind !== "sol" || dcaStep.walletUsdcRaw == null) return;
+    const spentUsd = dcaStep.swapAction.status === "ready" ? dcaStep.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
+    if (progress === "sent") recordSolSwapSent(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
+    if (progress === "landed") {
+      recordSolBoughtInApp(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
+      setDcaDoneAhead((prev) => (prev.includes("sol") ? prev : [...prev, "sol"]));
+    }
+  };
+  /** Back to the consolidated review. After a swap that was sent — landed or not — the wallet is read again. */
+  const closeDcaStep = () => {
+    const progress = swapProgressRef.current;
+    swapProgressRef.current = null;
+    if (dcaStep?.kind === "sol" && progress != null) requestWalletPortfolioRefresh();
+    setDcaStep(null);
+    setDcaBusy(null);
+  };
+  /** CANCEL a confirmed BTC / ETH buy: the amount it added comes off the holding, and the part is to do again. */
+  const onDcaLegUndo = (leg: DcaReviewLeg) => {
+    if (!rail || !leg.undo || (leg.targetId !== "btc" && leg.targetId !== "eth")) return;
+    const chain = leg.targetId;
+    const left = Number(((Number(manualAmounts[chain] ?? 0) || 0) - Number(leg.undo.addAmount)).toFixed(8));
+    const restored = left > 0 ? String(left) : null;
+    recordManualBuyCancelled(rail.dcaPeriodScope, chain, restored);
+    if (restored) setManualAmount(chain, restored); else clearManualAmount(chain);
+    setDcaDoneAhead((prev) => prev.filter((id) => id !== chain));
+  };
+  /** The existing manual-asset editor's answer, handled exactly as External Holdings handles it. */
+  const confirmDcaManualAmount = (amount: string) => {
+    if (dcaStep?.kind !== "manual") return;
+    if (isClearingAmount(amount)) clearManualAmount(dcaStep.chain);
+    else setManualAmount(dcaStep.chain, amount);
+    setDcaStep(null);
+  };
+  // The DCA review on screen: the rail's CURRENT one; while the rail reloads, the last one seen; and if the rail has
+  // settled without one (the card is gone and nothing says the period is finished), the last one, on hold.
+  const liveDcaReview = opened?.dcaReview ? rail?.dcaReviewById?.[opened.id] : undefined;
+  if (liveDcaReview) lastDcaReviewRef.current = liveDcaReview;
+  const dcaReviewBase = opened?.dcaReview ? liveDcaReview ?? lastDcaReviewRef.current ?? opened.dcaReview : null;
+  const dcaReviewGone = opened?.dcaReview != null && liveDcaReview == null && rail != null && !rail.loading;
+  const dcaReviewDone = dcaReviewBase ? withDcaPartsDone(dcaReviewBase, dcaDoneAhead) : null;
+  const shownDcaReview = dcaReviewDone && dcaReviewGone ? withDcaReviewPaused(dcaReviewDone, "other") : dcaReviewDone;
+
+  const toastHost = toasts.length > 0
+    ? <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+    : null;
+
   const selectedCard = opened?.card;
   // Inject the current comparison into the SOL staking suggestion's modal details (read-only).
   const isStakingSelected = selectedCard != null && (selectedCard.type === "stake_idle_sol" || selectedCard.category === "staked_assets");
@@ -269,15 +408,59 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // Acknowledge an OBSERVATION from its own modal. Only observation cards carry a
   // dismissal signature, so every other family renders no Dismiss control at all.
   const onDismissSelected = selectedCard?.dismissalSignature
-    ? () => {
-        dismiss(selectedCard.dismissalSignature as string);
+    ? (untilMs: number | null, duration: DismissDuration) => {
+        // For how long (2026-12-07): until the chosen moment, or — Forever — until the situation changes.
+        dismiss(selectedCard.dismissalSignature as string, untilMs);
         close();
+        // …and a snackbar says so: "Suggestion dismissed for 1 day".
+        const label = duration === "forever" ? null : DISMISS_DURATION_OPTIONS.find((o) => o.duration === duration)?.label ?? null;
+        setToasts((t) => [...t, { id: Date.now(), message: dismissedToastText(label), variant: "success" }]);
       }
     : undefined;
+  /**
+   * REVIEW YIELD POSITIONS' MORE MENU (2026-12-07): the Kamino USDC lending row gets the Portfolio row's own Deposit
+   * and Withdraw, from the same figures (rail.kaminoUsdcActions). Each opens the existing Kamino review over this one;
+   * closing it comes back here, and after a transaction was sent the wallet is read again.
+   */
+  const openPositionLend = (r: LendReviewModelData) => { positionLendSentRef.current = false; setPositionLend(r); };
+  const positionActions = (p: ReviewPosition): RowMenuItem[] => yieldPositionMenuItems(p, rail?.kaminoUsdcActions, openPositionLend);
+  const closePositionLend = () => {
+    setPositionLend(null);
+    if (positionLendSentRef.current) { positionLendSentRef.current = false; requestWalletPortfolioRefresh(); }
+  };
 
   // A card that carries a Kamino action and NO review of its own (the deposit card) opens the lend
   // review. One that has its own review (a Rebalance whose USDC must first be withdrawn) keeps that
   // review, and the withdrawal becomes its footer.
+  // The consolidated DCA review, or the one asset's own step opened from it (closing a step returns to the review).
+  // The DCA review stays up (its Swap USDC for SOL button busy) while the swap review loads hidden behind it; the
+  // positions below are fixed, so the DCA review is never remounted on the way.
+  const dcaModal = opened?.dcaReview && shownDcaReview ? (
+    <>
+      {(dcaStep == null || (dcaStep.kind === "sol" && dcaBusy === "sol")) && (
+        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onClose={close} />
+      )}
+      {dcaStep?.kind === "sol" && (
+        <SuggestionReviewModal
+          contributionReview={dcaStep.review}
+          swapAction={dcaStep.swapAction}
+          swapQuoteIsDca
+          swapQuoteFetcher={dcaStep.swapQuoteFetcher}
+          swapStartsAtConfirm
+          onSwapStartShown={() => setDcaBusy(null)}
+          onClose={closeDcaStep}
+          demo={demo}
+          demoOutcome={demoOutcome}
+          onSwapQuoteGaveUp={() => { closeDcaStep(); onSwapQuoteGaveUp?.(); }}
+          onConnectWallet={leaveToConnectWallet}
+          onSwapProgress={onDcaSwapProgress}
+        />
+      )}
+      {dcaStep?.kind === "manual" && (
+        <AddManualAssetModal chain={dcaStep.chain} initialAmount={manualAmounts[dcaStep.chain]} onConfirm={confirmDcaManualAmount} onCancel={closeDcaStep} />
+      )}
+    </>
+  ) : null;
   const reviewModal = opened?.lendReview && !opened.details ? (
     // A deposit that landed is reported exactly like a swap that landed: the card goes when the
     // review closes, and the wallet is read again.
@@ -306,9 +489,18 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onConnectWallet={leaveToConnectWallet}
       onSwapProgress={onSwapProgress}
     />
+  ) : detailsForModal && positionLend ? (
+    <LendReviewModal
+      review={positionLend}
+      onConnectWallet={leaveToConnectWallet}
+      onProgress={() => { positionLendSentRef.current = true; }}
+      onClose={closePositionLend}
+      demo={demo}
+    />
   ) : detailsForModal ? (
     <SuggestionReviewModal
       details={detailsForModal}
+      positionActions={positionActions}
       lendAction={opened?.lendReview}
       onLendProgress={onSwapProgress}
       stakeAction={opened?.stakeAction}
@@ -335,7 +527,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onClose={close}
       demo={demo}
     />
-  ) : null;
+  // The DCA card carries none of the reviews above: it opens the consolidated one.
+  ) : dcaModal;
 
   // A suggestion acted on stays hidden for as long as the rail is still built from the SAME
   // portfolio read the swap was made from. Once a newer read arrives, whatever the engine says
@@ -372,6 +565,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       {/* An open review outlives the rail reloading behind it — it is a snapshot, and taking
           it away mid-swap because balances refreshed would lose the reader their place. */}
       {reviewModal}
+      {toastHost}
       </>
     );
   }
@@ -398,6 +592,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
           stakingPresentation={stakingPresentation}
         />
         {reviewModal}
+        {toastHost}
       </>
     );
   }
@@ -416,6 +611,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
         />
       </aside>
       {reviewModal}
+      {toastHost}
     </>
   );
 }

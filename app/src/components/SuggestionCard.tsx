@@ -18,9 +18,12 @@
 import Badge from "./Badge";
 import ButtonIcon from "./ButtonIcon";
 import SolStakingComparisonSummary from "./SolStakingComparisonSummary";
+import DcaCountdown from "./DcaCountdown";
 import type { SuggestionCardState } from "../types/dashboard";
+import { resolveTokenIcon } from "../state/iconRegistry";
 import type { SolStakingSelectorPresentation } from "../suggestions/solStakingSelectorPresentationTypes";
 import shieldCheckUrl from "../../../assets/icons/ui/shield-check.svg";
+import circleCheckUrl from "../../../assets/icons/ui/circle-check.svg";
 import shieldUrl from "../../../assets/icons/ui/shield.svg";
 import fundBufferUrl from "../../../assets/icons/ui/fund-buffer.svg";
 import goalUrl from "../../../assets/icons/ui/goal.svg";
@@ -87,6 +90,7 @@ const GENERIC_ICONS_BY_TYPE: Record<string, string> = {
   sell_left_out: trimUrl, // Sell tokens we do not count — a Trim of them
   burn_left_out: flameUrl, // Burn tokens we do not count that cannot be sold
   review_yield_strategy: slidersHorizontalUrl, // Position Optimization
+  dca_completed: circleCheckUrl, // the completed DCA's compact card
   // On Track multi-card set: goal check / expense benchmark / safety buffer status.
   on_track_goal_check: goalUrl,
   on_track_expense_benchmark: coinsUrl,
@@ -198,7 +202,56 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
       </div>
 
       <p className="suggestion-card__description">{card.description}</p>
-      <p className="suggestion-card__impact">{card.impact_text}</p>
+      {/* A card whose amounts are its asset rows (the consolidated DCA card) has no separate impact line. */}
+      {card.impact_text && <p className="suggestion-card__impact">{card.impact_text}</p>}
+
+      {/* A partially completed DCA: what is invested, what remains, and how far along (engine-owned figures). */}
+      {card.progress && (
+        <div className="suggestion-card__progress">
+          <div className="suggestion-card__progress-figures">
+            <span>{card.progress.completedText}</span>
+            <span>{card.progress.remainingText}</span>
+          </div>
+          <div
+            className="progress progress--animated"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={card.progress.percent}
+            aria-label="Contribution progress"
+            aria-valuetext={`${card.progress.completedText}, ${card.progress.remainingText}`}
+          >
+            {/* Grows in, slides to each new value, and a light sweeps across it once per change (2026-12-07). */}
+            <div className="progress__fill" style={{ width: `${card.progress.percent}%`, ["--progress-to" as string]: `${card.progress.percent}%` }}>
+              {card.progress.percent > 0 && <span key={card.progress.percent} className="progress__sheen" aria-hidden="true" />}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Consolidated DCA: every eligible asset and its amount (engine-owned text). */}
+      {card.allocationRows && card.allocationRows.length > 0 && (
+        <ul className="suggestion-card__allocation" aria-label="Contribution by asset">
+          {card.allocationRows.map((row) => (
+            <li key={row.symbol} className={row.done ? "suggestion-card__allocation-row suggestion-card__allocation-row--done" : "suggestion-card__allocation-row"}>
+              <span className="suggestion-card__allocation-asset">
+                <img src={resolveTokenIcon(row.icon).url} alt="" width={20} height={20} aria-hidden="true" />
+                <span>{row.symbol}</span>
+              </span>
+              <span className="suggestion-card__allocation-amount">{row.amountText}</span>
+              {/* Partly done period: "Remaining", or a success-colour check + "Completed" (2026-12-07). No % on the card. */}
+              {row.statusText ? (
+                <span className={row.done ? "suggestion-card__allocation-status suggestion-card__allocation-status--done" : "suggestion-card__allocation-status"}>
+                  {row.done && <ButtonIcon src={circleCheckUrl} size={16} />}
+                  {row.statusText}
+                </span>
+              ) : (
+                <span aria-hidden="true" />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* The selected protocol is shown via the card icon (resolveCardIcon) and inside the review modal;
           the inline "Suggested protocol to review" text row was removed by request. */}
@@ -219,6 +272,9 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
           </span>
         </p>
       )}
+
+      {/* The completed DCA: the countdown to the next scheduled contribution, kept current by the component. */}
+      {card.nextDcaAtMs != null && <DcaCountdown targetAtMs={card.nextDcaAtMs} />}
 
       {card.statusChip && (
         <p className="suggestion-card__apy-row">

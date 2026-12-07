@@ -5,8 +5,19 @@
  * recommended crypto/stable target — NOT dumped entirely into one asset. This computes, in order:
  *
  *   1. the STABLE vs CRYPTO split (how much of the contribution restores the crypto/stable target), and
- *   2. within the crypto portion, a per-asset split across the growth assets the user actually HOLDS,
- *      via the versioned `growth_target_suballocation_v1` policy (risk-tiered weights).
+ *   2. within the crypto portion, a per-asset split across the ELIGIBLE growth assets (below), via the
+ *      versioned `growth_target_suballocation_v1` policy (risk-tiered weights).
+ *
+ * WHICH ASSETS ARE ELIGIBLE (Ashot, 2026-12-07) — four, each decided on its own:
+ *   SOL   always eligible (bought in-app, via Jupiter or Raydium);
+ *   USDC  always eligible (held as USDC);
+ *   BTC   only if the user added it by hand to the portfolio (External Holdings);
+ *   ETH   only if the user added it by hand to the portfolio.
+ * So: nothing added → SOL and USDC; BTC added → SOL, USDC, BTC; ETH added → SOL, USDC, ETH; both → all four.
+ * SOL does not have to be held already, and holding wrapped BTC / ETH in the wallet does not make them eligible.
+ *
+ * THE LEGS ALWAYS TOTAL THE CONTRIBUTION — as shown, not only before rounding: amounts are whole dollars (cents
+ * when the contribution itself has cents), rounded so they add up exactly ($316 + $684, never $317 + $684).
  *
  * Scope note: the crypto bucket is measured as `total − stable` (all non-stable value), the SAME
  * denominator the "Current vs Recommended Allocation" card uses — so the split is always consistent
@@ -19,6 +30,42 @@ import { buildGrowthSubAllocation, type GrowthSubAllocationTargetId } from "./gr
 
 /** Minimum per-leg contribution shown as a card — matches the existing DCA $50 floor. */
 export const CONTRIBUTION_SPLIT_MIN_LEG_USD = 50;
+
+/** The growth assets that are eligible only when the user added them by hand. */
+export const DCA_MANUAL_ONLY_TARGET_IDS = ["btc", "eth"] as const;
+
+/**
+ * PURE. The growth assets a DCA may buy: SOL always; BTC and ETH each only if it was added by hand — one asset's
+ * eligibility never depends on another's. `manuallyAddedSymbols`: the symbols of the manually added holdings
+ * ("BTC", "eth", …); anything else in the list is ignored. USDC, the stable leg, is always eligible and is not
+ * listed here. Order: SOL, BTC, ETH.
+ */
+export function dcaEligibleGrowthTargetIds(manuallyAddedSymbols: readonly string[]): GrowthSubAllocationTargetId[] {
+  const added = new Set(manuallyAddedSymbols.map((s) => String(s).trim().toLowerCase()));
+  return ["sol", ...DCA_MANUAL_ONLY_TARGET_IDS.filter((id) => added.has(id))];
+}
+
+/**
+ * PURE. Amounts rounded to `unit` (1 = whole dollars, 0.01 = cents) so that they total `total` EXACTLY: every
+ * amount is rounded down, and the units left over go one each to the largest fractions (a tie goes to the larger
+ * amount, then to the earlier one). The order of `amounts` is kept.
+ */
+export function roundToExactTotal(amounts: readonly number[], total: number, unit: number): number[] {
+  const units = Math.round(total / unit);
+  const exact = amounts.map((a) => a / unit);
+  const floors = exact.map((x) => Math.floor(x + 1e-9));
+  let left = units - floors.reduce((s, n) => s + n, 0);
+  const order = exact
+    .map((x, i) => ({ i, frac: x - floors[i], size: x }))
+    .sort((a, b) => (Math.abs(b.frac - a.frac) > 1e-9 ? b.frac - a.frac : Math.abs(b.size - a.size) > 1e-9 ? b.size - a.size : a.i - b.i));
+  for (const o of order) {
+    if (left <= 0) break;
+    floors[o.i] += 1;
+    left -= 1;
+  }
+  const decimals = unit >= 1 ? 0 : 2;
+  return floors.map((n) => Number((n * unit).toFixed(decimals)));
+}
 
 /** Stable destination + the growth assets a contribution can be split across. */
 export type ContributionLegTargetId = "usdc" | GrowthSubAllocationTargetId;
@@ -49,6 +96,10 @@ export interface ContributionAllocationSplit {
   /** Target percentages used, for card copy. */
   targetCryptoPct: number;
   targetStablePct: number;
+  /** "weekly" / "bi-weekly" / "monthly" / "quarterly" — the word in the cards' copy. Absent: "monthly". */
+  cadenceWord?: string;
+  /** With a schedule (contributionSchedule): this period's date and the next one, for the review. */
+  schedule?: { dueAtMs: number; nextDueAtMs: number };
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -82,11 +133,10 @@ function applyMinimum(raw: { targetId: ContributionLegTargetId; usd: number }[],
   // Redistribute the dropped amount across survivors, proportional to their own size. Survivors are
   // already at/above the minimum, so a single pass is enough — this can only make them larger.
   const keptTotal = kept.reduce((s, l) => s + l.usd, 0);
-  const legs: ContributionLeg[] = kept.map((l) => ({
-    targetId: l.targetId,
-    usd: (l.usd / keptTotal) * contributionUsd,
-    applies: true,
-  }));
+  // Whole dollars (cents when the contribution has cents), rounded so the legs total the contribution exactly.
+  const unit = Number.isInteger(contributionUsd) ? 1 : 0.01;
+  const rounded = roundToExactTotal(kept.map((l) => (l.usd / keptTotal) * contributionUsd), contributionUsd, unit);
+  const legs: ContributionLeg[] = kept.map((l, i) => ({ targetId: l.targetId, usd: rounded[i], applies: true }));
   return legs.sort((a, b) => b.usd - a.usd);
 }
 
@@ -101,9 +151,10 @@ export function computeContributionAllocationSplit(args: {
   monthlyContributionUsd: number;
   targetCryptoPct: number;
   /**
-   * Growth assets the user actually holds. With more than one, the crypto portion is split by the
-   * versioned sub-allocation policy. Omitted/empty → the whole crypto portion goes to SOL, preserving
-   * the previous single-asset behavior.
+   * The growth assets the user added by hand ("btc", "eth") — see dcaEligibleGrowthTargetIds. SOL is ALWAYS
+   * eligible and is added here whether or not it is listed, so no caller can leave it out. With more than one
+   * eligible asset the crypto portion is split by the versioned sub-allocation policy; with SOL alone it all
+   * goes to SOL. (The name is historical: before 2026-12-07 this was "the growth assets held".)
    */
   heldGrowthTargetIds?: readonly string[];
   /** Saved risk tolerance — required to split across multiple growth assets. */
@@ -119,9 +170,9 @@ export function computeContributionAllocationSplit(args: {
   const cryptoUsd = Math.min(Math.max((tC / 100) * postTotal - cryptoBucketUsd, 0), C);
   const usdcUsd = C - cryptoUsd; // remainder → stables; the two always total C exactly
 
-  // Split the crypto portion across the HELD growth assets (risk-tiered). One held asset (or an
-  // unusable risk level) keeps the whole crypto portion on a single asset.
-  const held = args.heldGrowthTargetIds ?? [];
+  // Split the crypto portion across the ELIGIBLE growth assets (risk-tiered): SOL always, BTC / ETH when added by
+  // hand. SOL alone (or an unusable risk level) keeps the whole crypto portion on SOL.
+  const held = dcaEligibleGrowthTargetIds(args.heldGrowthTargetIds ?? []);
   const sub = buildGrowthSubAllocation({ growthBucketPct: 100, riskLevel: args.riskLevel ?? null, heldTargetIds: held });
 
   const rawGrowth: { targetId: ContributionLegTargetId; usd: number }[] = [];
@@ -131,9 +182,8 @@ export function computeContributionAllocationSplit(args: {
         rawGrowth.push({ targetId: id, usd: ((sub.sharePctByInvestmentTargetId[id] as number) / 100) * cryptoUsd });
       }
     } else {
-      // Single held growth asset, or none stated → default to SOL (previous behavior).
-      const only = (sub.participatingTargetIds[0] ?? "sol") as ContributionLegTargetId;
-      rawGrowth.push({ targetId: only, usd: cryptoUsd });
+      // SOL is the only eligible growth asset — or the risk level is unusable, and no split is invented: SOL.
+      rawGrowth.push({ targetId: "sol", usd: cryptoUsd });
     }
   }
 

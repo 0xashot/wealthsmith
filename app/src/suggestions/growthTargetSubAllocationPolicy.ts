@@ -9,11 +9,13 @@
  *
  * Two rules, both deliberate:
  *
- * 1. HELD ASSETS ONLY. Only growth assets the user actually holds participate.
- *    WealthSmith never introduces an asset the user has not chosen — telling a
- *    SOL-only holder to start buying BTC would be asset-selection advice, which
- *    the product does not give. Holding nothing yet falls back to the single
- *    enabled growth target (SOL), so existing behavior is unchanged.
+ * 1. ONLY THE ASSETS THE CALLER NAMES. Only the growth assets passed in
+ *    participate. WealthSmith never introduces BTC or ETH the user has not
+ *    chosen — telling a SOL-only holder to start buying BTC would be
+ *    asset-selection advice, which the product does not give. For a DCA the
+ *    caller names them by the eligibility rule of 2026-12-07
+ *    (contributionAllocationSplit.dcaEligibleGrowthTargetIds): SOL always,
+ *    BTC / ETH only when the user added them by hand.
  *
  * 2. RISK-TIERED WEIGHTS. Among the assets held, the split follows the saved
  *    risk level, on the same principle as the risk-based Safety Buffer target:

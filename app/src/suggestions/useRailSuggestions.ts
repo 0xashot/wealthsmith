@@ -17,7 +17,7 @@
  *
  * Never uses demo data — real-wallet positions only.
  */
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
 import type { SuggestionCardState } from "../types/dashboard";
@@ -27,8 +27,18 @@ import {
   deriveSafetyBuffer,
   deriveStableValue,
 } from "../wallet/walletSummary";
-import { computeContributionAllocationSplit } from "./contributionAllocationSplit";
-import { buildContributionSplitCards, type ContributionLegPrices } from "./contributionSplitSuggestion";
+import { computeContributionAllocationSplit, dcaEligibleGrowthTargetIds, type ContributionAllocationSplit } from "./contributionAllocationSplit";
+import { buildGetUsdcSuggestion, computeDcaUsdcFunding, walletUsdcAboveBufferUsd, type DcaUsdcFunding } from "./dcaUsdcFunding";
+import {
+  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
+  type ContributionPeriod, type ContributionPeriodBaseline, type ContributionPeriodProgress, type ContributionPeriodRecord, type DcaBlocker,
+} from "./contributionSchedule";
+import { buildContributionSplitCards, buildDcaCompletedCard, CONTRIBUTION_DCA_CARD_ID, type ContributionLegPrices, type DcaCardProgress } from "./contributionSplitSuggestion";
+import { buildDcaReview, buildDcaSolPurchaseReview, dcaSolPurchaseFunded, DCA_SOL_ACTION_ID, type DcaReview } from "./dcaReview";
+import { getContributionPeriodRecord, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodRecord } from "./contributionPeriodStore";
+import { buildDcaSwapAction, SWAP_USDC, SWAP_WSOL } from "./swapQuote/swapActionContext";
+import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
+import { useLendWallet } from "../components/lend/useLendWallet";
 import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
 import { buildSuggestionEngineInputs } from "./engineInputAdapter";
 import { runSuggestionEngine } from "./engine";
@@ -51,12 +61,11 @@ import { buildPositionOptimizationCardFromAssessment } from "./positionOptimizat
 import { derivePortfolioAssetAccounting } from "../wallet/portfolioAssetAccounting";
 import { toSuggestionCards, warningsToNotice } from "./toSuggestionCard";
 import { deriveContributionSuggestion } from "./contributionProductInput";
-import { deriveSolEconomicExposureUsd } from "./contributionPortfolioAdapter";
 import { deriveStableYieldPlanSuggestion } from "./stableYieldProductInput";
 import { evaluateDirectLendingForRail, type RuntimeSuppressionReason } from "./directUsdcLendingRuntimeAdapter";
 import { KLEND_DIRECT_USDC_IDENTITY, toRuntimeMarketInput, capacityCoversAmount, type KlendDirectUsdcMarketSnapshot } from "./klendDirectUsdcMarketData";
 import { deriveDirectLendingDepositCapital, deriveDirectLendingSuitability, deriveUsdcAboveBufferUsd } from "./directUsdcLendingRailInputs";
-import { aboveBufferRawFromUsd } from "./lendExecution/lendAmountEntry";
+import { aboveBufferRawFromUsd, walletUsdcOf } from "./lendExecution/lendAmountEntry";
 import { buildLendDepositReview, buildLendWithdrawReview, depositAmountRawFromExcess, withdrawAmountRawFromSuggestion, type RailLendReview } from "./lendExecution/lendReviewModels";
 import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
@@ -136,6 +145,30 @@ export interface RailSuggestionsData {
    * this is Safety Buffer money, and the review says so. Real wallet only.
    */
   walletUsdcAboveBufferRaw?: string | null;
+  /**
+   * DCA scheduling (only when the caller supplied `contributionSchedule`): this period, the record the host should
+   * now hold for it (opened on first sight, updated when the wallet shows an asset done; null when no period is
+   * open), whether that differs from the record it passed in, and why no DCA card is shown, when none is.
+   */
+  contributionPeriod?: { period: ContributionPeriod | null; record: ContributionPeriodRecord | null; changed: boolean; blockers: DcaBlocker[]; progress: ContributionPeriodProgress | null };
+  /** The USDC the Solana part of the shown DCA needs, what the wallet has for it, and the shortfall (dcaUsdcFunding). */
+  dcaUsdcFunding?: DcaUsdcFunding;
+  /**
+   * The consolidated investment review behind "Review", keyed by the DCA card's id (dcaReview.ts): one row and
+   * one action per asset. Rebuilt on every wallet read, so the open review always shows what is done — and, when the
+   * contribution can no longer go ahead (the Safety Buffer check, made again), that it is on hold. Present while the
+   * card shows AND, with a schedule, for as long as this period has a record (so a finished period reads as done).
+   * The SOL purchase's own review and swap live under DCA_SOL_ACTION_ID in contributionReviewById / swapActionById.
+   */
+  dcaReviewById?: Record<string, DcaReview>;
+  /** The wallet's own USDC on this read, raw (6 decimals) — what an in-app SOL purchase is recorded against. */
+  dcaWalletUsdcRaw?: string;
+  /**
+   * The Kamino USDC lending position's in-app actions, for Review Yield Positions (2026-12-07) — the same Deposit /
+   * Withdraw as the Portfolio row: the wallet's USDC and the part above the Safety Buffer (Deposit), what can be
+   * withdrawn (null → Withdraw shown greyed), the sourced APY and USDC price. Real wallet with such a position only.
+   */
+  kaminoUsdcActions?: { walletUsdcRaw: string; aboveBufferRaw: string | null; positionRaw: string | null; apyPct: number | null; priceUsd: number | null };
   /**
    * Step 17H.1 — the canonical portfolio-completeness result, computed ONCE over the final merged
    * positions. The dashboard reads `blockingIssues`/`warnings`; Smith AI reads the dimension states. Never
@@ -235,6 +268,12 @@ function deriveRailMarketSummary(ctx: RailTargetContext): RailMarketSummary {
 /** The lifted rail payload (adds the live-read loading flag). */
 export interface RailSuggestions extends RailSuggestionsData {
   loading: boolean;
+  /**
+   * Whose contribution period this rail's DCA belongs to (contributionPeriodStore): the connected wallet's address,
+   * or Demo's own scope. Set by whoever keeps the record; the rail component records a landed SOL purchase under it
+   * and never reads a wallet itself. Absent: there is no period to record on (fixtures, review surfaces).
+   */
+  dcaPeriodScope?: string;
 }
 
 /**
@@ -306,6 +345,15 @@ export function deriveRailSuggestions(args: {
    * supplied → no card that needs a rate. Demo with none supplied uses Demo's own sample figures.
    */
   liveMarket?: LiveMarketFigures | null;
+  /**
+   * DCA SCHEDULING (2026-12-07). The host's clock and the contribution-period record it keeps for this wallet (null
+   * when it has none). With it, DCA cards follow the schedule: only once the Safety Buffer is funded, an amount and a
+   * frequency are set, the scheduled date has arrived and this period's contribution is not completed — and the
+   * period's amounts come from the RECORD, so a refresh or a recalculation never produces a second set. The rail
+   * answers with `contributionPeriod` for the host to save. ABSENT (Demo, review surfaces): the cards behave as
+   * before the schedule existed — monthly plans only, shown whenever the other conditions hold.
+   */
+  contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null };
 }): RailSuggestionsData {
   const { positions, pricedAsOf, goal, klendMarketSnapshot, directLendingExcessUsd, directLendingSuitability } = args;
   const dataMode = args.dataMode ?? "real_wallet";
@@ -487,7 +535,78 @@ export function deriveRailSuggestions(args: {
   // ANY material Rebalance owns the drift (the same conflict authority the engine applies to its DCA —
   // never a Rebalance card and a contribution card pulling in parallel), and for non-monthly cadences
   // (the split copy is monthly-denominated; other cadences keep the cadence-aware pipeline DCA).
-  const splitContribution = (() => {
+  // What the wallet shows now, for the period record: its own USDC and the amounts entered by hand.
+  const scheduleNow: ContributionPeriodBaseline | null = args.contributionSchedule
+    ? (() => {
+        let usdcRaw = 0n;
+        for (const p of positions) {
+          if (p.mint === KLEND_DIRECT_USDC_IDENTITY.liquidityMint && p.type === "token" && p.detection === "direct_wallet_balance") {
+            try { usdcRaw += BigInt(p.amount); } catch { /* malformed base units → ignored */ }
+          }
+        }
+        const manual = (sym: string) => external.find((e) => e.symbol.toUpperCase() === sym)?.amount ?? null;
+        return { walletUsdcRaw: usdcRaw.toString(), manualBtc: manual("BTC"), manualEth: manual("ETH") };
+      })()
+    : null;
+  // The schedule's verdict on this period, and its record after what the wallet shows now is taken into account.
+  const sched: { period: ContributionPeriod | null; record: ContributionPeriodRecord | null; blockers: DcaBlocker[] } = { period: null, record: null, blockers: [] };
+  const splitContributionRaw = (() => {
+    if (args.contributionSchedule && scheduleNow) {
+      const { nowMs, record } = args.contributionSchedule;
+      const eligibility = assessDcaEligibility({
+        safetyBufferFullyFunded: safetyBufferAssessment.presentationState === "complete",
+        monthlySavingGoalUsd: goal?.monthly_saving_goal, contributionFrequency: goal?.contribution_frequency, nowMs, record,
+      });
+      sched.period = eligibility.period;
+      sched.blockers = eligibility.blockers;
+      // THIS period's record, with anything the wallet now shows as done — kept even when no card can show.
+      const current = eligibility.period ? recordForPeriod(record, eligibility.period) : null;
+      // A BTC / ETH amount raised by hand is valued at ITS price now — once, as it is confirmed (never again).
+      const manualPrice = (sym: string) => { const p = external.find((e) => e.symbol.toUpperCase() === sym)?.priceUsd; return typeof p === "number" && p > 0 ? p : null; };
+      const detected = current ? detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null }) : null;
+      // A period nothing has been done in yet follows the plan as it is NOW: BTC or ETH added by hand since, or a new
+      // contribution amount, splits it again below. Once any part is done its amounts are fixed.
+      const openedFor = { eligibleGrowthIds: dcaEligibleGrowthTargetIds(external.map((e) => e.symbol)), contributionUsd: eligibility.contributionUsd };
+      sched.record = detected && periodNeedsReopening(detected, openedFor) ? null : detected;
+      if (!eligibility.actionable || eligibility.period == null || eligibility.contributionUsd == null) return null;
+      // A Rebalance card that will actually be shown owns the drift (the same rule as below).
+      if (rebalanceOverride.material && rebalanceOverride.card != null) return null;
+      if (rebalanceTarget == null || typeof rebalanceTarget.targetCryptoPct !== "number") return null;
+      const measuredTotal = deriveValueBreakdown(measuredPositions).totalUsd ?? total;
+      const stableUsd = deriveStableValue(measuredPositions);
+      const words = { cadenceWord: contributionCadenceWord(eligibility.period.frequency), schedule: { dueAtMs: eligibility.period.dueAtMs, nextDueAtMs: eligibility.period.nextDueAtMs } };
+      if (sched.record) {
+        // The period is open: ITS amounts, and a card only for what is still to do. Nothing is recalculated.
+        const open = new Set(openLegs(sched.record).map((l) => l.targetId));
+        if (open.size === 0) return null;
+        const growth = sched.record.legs.filter((l) => l.targetId !== "usdc");
+        const frozen: ContributionAllocationSplit = {
+          totalUsd: measuredTotal, stableUsd, contributionUsd: sched.record.contributionUsd,
+          legs: sched.record.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, applies: open.has(l.targetId) })),
+          cryptoUsd: growth.reduce((s, l) => s + l.usd, 0),
+          usdcUsd: sched.record.legs.find((l) => l.targetId === "usdc")?.usd ?? 0,
+          growthSubAllocated: growth.length > 1,
+          targetCryptoPct: rebalanceTarget.targetCryptoPct, targetStablePct: 100 - rebalanceTarget.targetCryptoPct,
+          ...words,
+        };
+        return frozen;
+      }
+      // First look at this period: split one contribution, and open the period with exactly these amounts.
+      const fresh = computeContributionAllocationSplit({
+        totalUsd: measuredTotal, stableUsd, monthlyContributionUsd: eligibility.contributionUsd,
+        targetCryptoPct: rebalanceTarget.targetCryptoPct,
+        heldGrowthTargetIds: dcaEligibleGrowthTargetIds(external.map((e) => e.symbol)),
+        riskLevel: goal?.risk_tolerance ?? null,
+      });
+      if (!fresh || !fresh.legs.some((l) => l.applies)) return null;
+      sched.record = openContributionPeriod({
+        period: eligibility.period, contributionUsd: fresh.contributionUsd,
+        legs: fresh.legs.filter((l) => l.applies).map((l) => ({ targetId: l.targetId, usd: l.usd })),
+        baseline: scheduleNow, nowMs,
+        openedFor: { eligibleGrowthIds: openedFor.eligibleGrowthIds, contributionUsd: eligibility.contributionUsd },
+      });
+      return { ...fresh, ...words };
+    }
     if (safetyBufferAssessment.presentationState !== "complete") return null;
     // Suppress the contribution plan only when a Rebalance card will ACTUALLY be
     // shown. `material` reflects the CALCULATION gate alone, so a real drift whose
@@ -500,16 +619,9 @@ export function deriveRailSuggestions(args: {
     if (goal?.contribution_frequency !== "monthly") return null;
     const monthly = goal?.monthly_saving_goal;
     if (!(typeof monthly === "number" && monthly > 0)) return null;
-    // Growth assets the user HOLDS: SOL from the real wallet, BTC/ETH from the
-    // manually added external holdings. Only these participate in the split — the
-    // sub-allocation policy never introduces an asset the user has not chosen.
-    const heldGrowthTargetIds: string[] = [];
-    if (deriveSolEconomicExposureUsd(positions) > 0) heldGrowthTargetIds.push("sol");
-    for (const e of external) {
-      const sym = e.symbol.toUpperCase();
-      if (sym === "BTC" && !heldGrowthTargetIds.includes("btc")) heldGrowthTargetIds.push("btc");
-      if (sym === "ETH" && !heldGrowthTargetIds.includes("eth")) heldGrowthTargetIds.push("eth");
-    }
+    // DCA ELIGIBILITY (Ashot, 2026-12-07), each asset on its own: SOL always (held or not), USDC always, BTC and
+    // ETH only if the user added them by hand (External Holdings). One rule, in dcaEligibleGrowthTargetIds.
+    const heldGrowthTargetIds = dcaEligibleGrowthTargetIds(external.map((e) => e.symbol));
     // Measured total/stable (includes external holdings) so the split agrees with
     // the allocation card and the Rebalance measurement.
     const measuredTotal = deriveValueBreakdown(measuredPositions).totalUsd ?? total;
@@ -522,6 +634,43 @@ export function deriveRailSuggestions(args: {
       riskLevel: goal?.risk_tolerance ?? null,
     });
   })();
+  // USDC FUNDING for the Solana part of the DCA (2026-12-07, dcaUsdcFunding): required = the SOL purchase and the
+  // USDC contribution still to do (never BTC or ETH); available = the wallet's own USDC above the Safety Buffer, less
+  // what this period has already committed. Short → a "Get USDC" card before the DCA cards; enough → none.
+  let splitContribution = splitContributionRaw;
+  let dcaFunding: DcaUsdcFunding | null = null;
+  if (splitContributionRaw && splitContributionRaw.legs.some((l) => l.applies) && buffer != null) {
+    let walletUsdcUsd = 0;
+    for (const p of positions) {
+      // USDC sitting in the wallet only — USDC lent or held in a position is not available for immediate use.
+      if (p.mint === KLEND_DIRECT_USDC_IDENTITY.liquidityMint && p.type === "token" && p.detection === "direct_wallet_balance" && typeof p.uiAmount === "number" && typeof p.priceUsd === "number") {
+        walletUsdcUsd += p.uiAmount * p.priceUsd;
+      }
+    }
+    // Prices unresolved → no funding verdict, and no card built on a guess.
+    const aboveBufferUsd = pricedAsOf != null
+      ? walletUsdcAboveBufferUsd({ walletUsdcUsd, bufferTargetUsd: buffer.targetUsd, bufferCountedStableUsd: buffer.stableUsd ?? 0 })
+      : null;
+    if (aboveBufferUsd != null) {
+      const fundingOf = (split: ContributionAllocationSplit, record: ContributionPeriodRecord | null): DcaUsdcFunding => computeDcaUsdcFunding({
+        // A SOL purchase that was sent and is not confirmed needs no MORE USDC: its amount is spoken for (below).
+        legs: split.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.applies && !(l.targetId === "sol" && solSwapAwaitingConfirmation(record)) })),
+        usdcAboveBufferUsd: aboveBufferUsd,
+        // The USDC contribution once held; an in-app SOL purchase this wallet read does not show yet; and one that was
+        // sent and is still to be confirmed.
+        committedUsd: record ? record.legs.filter((l) => l.targetId === "usdc" && l.completedAtMs != null).reduce((sum, l) => sum + l.usd, 0) + pendingSwapSpendUsd(record) + solSwapAttemptUsd(record) : 0,
+      });
+      dcaFunding = fundingOf(splitContributionRaw, sched.record);
+      // ENOUGH USDC is in the wallet for everything still planned: the USDC contribution is simply held — done. From
+      // here its amount is committed, so it can no longer also pay for the SOL purchase.
+      if (args.contributionSchedule && sched.record && dcaFunding.shortfallUsd === 0 && dcaFunding.usdcUsd > 0) {
+        // "usdc_held": it was simply there — fulfilled, but not an action of the user's (the period stays pending).
+        sched.record = markLegCompleted(sched.record, "usdc", "usdc_held", args.contributionSchedule.nowMs);
+        splitContribution = { ...splitContributionRaw, legs: splitContributionRaw.legs.map((l) => (l.targetId === "usdc" ? { ...l, applies: false } : l)) };
+        dcaFunding = fundingOf(splitContribution, sched.record);
+      }
+    }
+  }
   const splitApplies = !!splitContribution && splitContribution.legs.some((l) => l.applies);
   // Sourced per-asset prices for the modal's token amounts: SOL from the wallet
   // read, BTC/ETH from the manual positions' own sourced price feed.
@@ -534,11 +683,77 @@ export function deriveRailSuggestions(args: {
       if (sym === "ETH") legPrices.eth = e.priceUsd;
     }
   }
-  const splitCards = splitApplies && splitContribution ? buildContributionSplitCards(splitContribution, legPrices) : null;
+  // PROGRESS (2026-12-07): read from the period's execution records — the recorded USD values, never today's prices.
+  const periodProgress = args.contributionSchedule && sched.record ? contributionPeriodProgress(sched.record) : null;
+  const executedUsdById = Object.fromEntries((sched.record?.legs ?? []).filter((l) => l.completedAtMs != null && l.executedUsd != null).map((l) => [l.targetId, l.executedUsd])) as DcaCardProgress["executedUsdById"];
+  const cardProgress: DcaCardProgress | null = periodProgress && periodProgress.status !== "completed"
+    ? { status: periodProgress.status, completedUsd: periodProgress.completedUsd, remainingUsd: periodProgress.remainingUsd, percent: periodProgress.percent, executedUsdById }
+    : null;
+  const dcaCards = splitApplies && splitContribution ? buildContributionSplitCards(splitContribution, legPrices, cardProgress) : null;
+  // "Get USDC" goes BEFORE the DCA cards. It is derived, never stored: with enough USDC it is not produced.
+  const getUsdc = dcaCards && dcaFunding ? buildGetUsdcSuggestion(dcaFunding) : null;
+  const splitCards = dcaCards && getUsdc
+    ? { cards: [getUsdc.card, ...dcaCards.cards], contributionReviewById: { ...dcaCards.contributionReviewById, [getUsdc.card.id]: getUsdc.review } }
+    : dcaCards;
+
+  // INVESTMENT EXECUTION (2026-12-07, dcaReview): "Review" opens one review with a row and an action per asset.
+  // SOL is the in-app USDC → SOL swap for the SOL amount, built here and ONLY while the wallet's eligible USDC (above
+  // the Safety Buffer, on this read) covers it — the source is USDC that is in the wallet, never an assumed one.
+  const generatedAtIso = new Date(pricedAsOf ?? Date.now()).toISOString();
+  const openSolUsd = splitApplies && splitContribution ? splitContribution.legs.filter((l) => l.targetId === "sol" && l.applies).reduce((sum, l) => sum + l.usd, 0) : 0;
+  const dcaSolSwap = openSolUsd > 0 && dcaSolPurchaseFunded(dcaFunding)
+    ? buildDcaSwapAction({
+        actionId: DCA_SOL_ACTION_ID, suggestionId: DCA_SOL_ACTION_ID, generatedAt: generatedAtIso,
+        planKind: "staged_excess_usdc_dca", sourceAssetId: SWAP_USDC.mint, sourceUnitPriceUsd: 1,
+        targetAssetId: SWAP_WSOL.mint, targetSymbol: SWAP_WSOL.symbol, targetDecimals: SWAP_WSOL.decimals, amountUsd: openSolUsd,
+      })
+    : null;
+  // NOTHING TO DO IN THE DCA BUT GET USDC → ONLY GET USDC SHOWS (Ashot, 2026-12-07). While Get USDC is on the rail,
+  // the DCA card is left out when nothing in it can be done without more USDC: no BTC / ETH to update, and the SOL
+  // purchase cannot be made (not enough USDC, or one already being confirmed). When BTC or ETH is still to do, or
+  // SOL can already be bought, the DCA card stays below Get USDC — insufficient USDC never blocks those. Once the
+  // USDC arrives, Get USDC goes and the DCA card is back by itself. Its review (dcaReviewById) is still built either
+  // way, so a review already open keeps showing what the wallet does.
+  const dcaHiddenBehindGetUsdc = getUsdc != null && splitContribution != null &&
+    !splitContribution.legs.some((l) => l.applies && (l.targetId === "btc" || l.targetId === "eth")) &&
+    dcaSolSwap?.status !== "ready";
+  const shownSplitCards = splitCards && dcaHiddenBehindGetUsdc
+    ? { ...splitCards, cards: splitCards.cards.filter((c) => c.id !== CONTRIBUTION_DCA_CARD_ID) }
+    : splitCards;
+  const dcaReview = (() => {
+    const fromRecord = args.contributionSchedule ? sched.record : null;
+    const legs = splitApplies && splitContribution
+      ? splitContribution.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.applies, executedUsd: executedUsdById[l.targetId] ?? null, addedAmount: sched.record?.legs.find((r) => r.targetId === l.targetId)?.addedAmount ?? null }))
+      : fromRecord ? fromRecord.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.completedAtMs == null, executedUsd: l.executedUsd, addedAmount: l.addedAmount ?? null })) : null;
+    if (!legs) return null;
+    // No card, and the period is not finished: the contribution cannot go ahead on this read.
+    const paused = splitApplies || (fromRecord != null && periodCompleted(fromRecord))
+      ? null
+      : sched.blockers.includes("safety_buffer_not_fully_funded") ? "safety_buffer" as const : "other" as const;
+    return buildDcaReview({
+      cardId: CONTRIBUTION_DCA_CARD_ID,
+      cadenceWord: splitContribution?.cadenceWord ?? (fromRecord ? contributionCadenceWord(fromRecord.frequency) : undefined),
+      periodDueAtMs: splitContribution?.schedule?.dueAtMs ?? fromRecord?.dueAtMs ?? null,
+      contributionUsd: splitContribution?.contributionUsd ?? fromRecord?.contributionUsd ?? 0,
+      legs,
+      funding: splitApplies ? dcaFunding : null,
+      progress: periodProgress,
+      solSwapReady: dcaSolSwap?.status === "ready",
+      solConfirming: solSwapAwaitingConfirmation(fromRecord),
+      prices: legPrices,
+      paused,
+    });
+  })();
 
   // The plan-backed BUFFER candidate is now normalized into the assessment above — do not also pass it to the
   // engine as a contributionSuggestion. When the split applies it REPLACES the single SOL DCA candidate.
-  const contributionCandidate = splitApplies ? null : (contribution.suggestion?.category === "buffer" ? null : contribution.suggestion);
+  // WITH A SCHEDULE the split is the one scheduled DCA: the older single-asset DCA never steps in when the schedule
+  // shows none (period completed, date not arrived, no frequency…) — it knows nothing of periods and would be the
+  // duplicate the period record exists to prevent (found 2026-12-07: "Add $1,000 of SOL" after a completed December).
+  // While DCA cards show, the older stable-yield card (Demo's Kamino card) is listed by the rail BELOW them, not
+  // ranked by the engine above them. The real-wallet in-app deposit card has its own rule (appended last).
+  const stableYieldBelowDca = splitApplies && stableYield.suggestion != null;
+  const contributionCandidate = splitApplies || args.contributionSchedule ? null : (contribution.suggestion?.category === "buffer" ? null : contribution.suggestion);
 
   // THE KAMINO DEPOSIT CARD IS DECIDED BEFORE THE ENGINE RUNS. When it shows, it owns the stablecoin-yield
   // slot: the older "Put Stablecoins to Work" review covers the same USDC with no in-app step, so it steps
@@ -566,7 +781,14 @@ export function deriveRailSuggestions(args: {
     const capital = directLendingExcessUsd !== undefined
       ? null
       : deriveDirectLendingDepositCapital({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
-    const excessUsd = directLendingExcessUsd !== undefined ? directLendingExcessUsd : capital?.totalUsd ?? null;
+    // THE DCA COMES FIRST (Ashot, 2026-12-07): while this period's DCA cards are showing, the USDC it has spoken
+    // for is not offered to Kamino as well — it comes out of the part above the Safety Buffer, never out of the
+    // buffer share. Two cards never claim the same dollars.
+    const dcaReservedUsd = splitApplies && dcaFunding && capital ? Math.min(dcaFunding.reservedForDcaUsd, capital.aboveBufferUsd) : 0;
+    const capitalAfterDca = capital && dcaReservedUsd > 0
+      ? { totalUsd: Math.round((capital.totalUsd - dcaReservedUsd) * 100) / 100, aboveBufferUsd: Math.round((capital.aboveBufferUsd - dcaReservedUsd) * 100) / 100, fromBufferUsd: capital.fromBufferUsd }
+      : capital;
+    const excessUsd = directLendingExcessUsd !== undefined ? directLendingExcessUsd : capitalAfterDca && capitalAfterDca.totalUsd > 0 ? capitalAfterDca.totalUsd : null;
     const market: KlendDirectUsdcMarketSnapshot | undefined = klendMarketSnapshot;
     const capacityCovers = market != null && excessUsd != null ? capacityCoversAmount(market, excessUsd) : false;
     const marketInput = market ? toRuntimeMarketInput(market) : undefined;
@@ -629,17 +851,29 @@ export function deriveRailSuggestions(args: {
     // actual candidate set is assembled) from the SHARED Safety Buffer + Rebalance assessments + completeness;
     // the legacy bucket-allocation On Track rule is no longer mounted. No second calculation is introduced.
     { safetyBufferAssessment, rebalanceAssessment, portfolioCompleteness: completeness.result },
-    { stableYieldReplacedByInAppDeposit: directLending?.shows === true },
+    // The engine leaves the stable-yield card out of its ranking (so it is never Top Pick) in two cases: the in-app
+    // deposit card replaces it, or a DCA is showing — then the rail lists it itself, right below the DCA cards.
+    { stableYieldReplacedByInAppDeposit: directLending?.shows === true || stableYieldBelowDca },
   );
   const cards = toSuggestionCards(engineResult.suggestions);
   // Insert the allocation-split contribution cards (SOL leg + USDC leg) BEFORE any review-style card
   // (Position Optimization "Review Your SOL Exposure" / Capital Efficiency "Review Idle Assets"):
   // actionable contribution plans read above the informational reviews. Otherwise appended last.
   // Never Top Pick, never reorders anything else.
-  if (splitCards) {
-    const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets");
-    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...splitCards.cards);
-    else cards.push(...splitCards.cards);
+  if (shownSplitCards) {
+    // THE DCA'S PLACE IN THE PRIORITY ORDER (topPick.CATEGORY_PRIORITY: … staking 5, stable_yield 6, dca 7,
+    // position_optimization 8, on_track 99): after everything ranked above it, before the reviews and the informational
+    // On Track cards. No other card changes place because of it.
+    const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets" || c.type.startsWith("on_track"));
+    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...shownSplitCards.cards);
+    else cards.push(...shownSplitCards.cards);
+    // KAMINO GOES JUST BELOW THE DCA (Ashot, 2026-12-07) — as the in-app deposit card already does for real wallets
+    // (it is appended last). The older stable-yield card (Demo) is listed here, after the last DCA card, never Top Pick.
+    if (stableYieldBelowDca && stableYield.suggestion) {
+      const [yieldCard] = toSuggestionCards([{ ...stableYield.suggestion, is_top_pick: false }]);
+      const lastDca = cards.reduce((at, c, i) => (shownSplitCards.cards.some((d) => d.id === c.id) ? i : at), -1);
+      if (yieldCard) cards.splice(lastDca + 1, 0, yieldCard);
+    }
   }
 
   // Step 16H-S.3/S.4 — the approved Kamino Direct USDC-lending suggestion, evaluated through the SAME
@@ -687,6 +921,36 @@ export function deriveRailSuggestions(args: {
     } else directLendingSuppression = dl.suppressionReason;
   }
 
+  // GET USDC IS THE TOP PICK WHENEVER IT SHOWS (Ashot, 2026-12-07): without the USDC the scheduled contribution cannot
+  // start, so it is the one thing to do first. There is exactly one Top Pick, so whichever card the engine chose gives
+  // it up for as long as Get USDC is on the rail — and gets it back, by the engine's own choice, once the USDC is there.
+  if (getUsdc) {
+    for (let i = 0; i < cards.length; i++) {
+      const top = cards[i].id === getUsdc.card.id;
+      if (cards[i].is_top_pick !== top || top) cards[i] = { ...cards[i], is_top_pick: top, badge: top ? "Top Pick" : "" };
+    }
+  }
+
+  // THE TOP PICK IS ALWAYS THE FIRST CARD IN THE FEED (Ashot, 2026-12-07: "top pick always should be on the top of
+  // suggestions"). Whichever card holds it — the engine's choice, or Get USDC — is moved to the top; every other card
+  // keeps its place relative to the rest. (The card mapper still does not sort — fixture "Mh"; this is the rail's own
+  // last word on the order.) The cards added after this — the Kamino deposit, Sell / Burn, the completed DCA — are
+  // never the Top Pick, so they cannot end up above it.
+  const topPickAt = cards.findIndex((c) => c.is_top_pick);
+  if (topPickAt > 0) cards.unshift(...cards.splice(topPickAt, 1));
+
+  // THE COMPLETED PERIOD (Ashot, 2026-12-07): every planned asset is fulfilled → the DCA card is gone (nothing is left
+  // to do) and ONE compact card stands LAST in the feed: the total invested, from the recorded values, and the
+  // countdown to the next scheduled contribution. It comes from the current period's record alone, so completed cards
+  // never pile up, and when the next period opens it gives way to that period's actionable DCA card.
+  if (args.contributionSchedule && sched.record && periodProgress?.status === "completed") {
+    cards.push(buildDcaCompletedCard({
+      cadenceWord: contributionCadenceWord(sched.record.frequency),
+      investedUsd: periodProgress.completedUsd,
+      nextDueAtMs: sched.record.nextDueAtMs,
+    }));
+  }
+
   // Engine-owned review details, keyed by the SAME stable suggestion id the
   // cards use, so the rail can open the Review modal without re-running anything.
   const reviewDetailsById: Record<string, SuggestionReviewDetails> = {};
@@ -719,18 +983,40 @@ export function deriveRailSuggestions(args: {
   // "unvetted USDC position" review, the authoritative modal is the buffer card's own reviewDetails ("Move Your
   // Safety Buffer USDC"); the contribution review would otherwise SHADOW it (the rail resolves contribution reviews
   // before reviewDetails), opening the wrong "Directing $X from your next contribution" modal. Drop it in that case.
-  const contributionReviewById = { ...contribution.reviewById, ...(splitCards ? splitCards.contributionReviewById : {}) };
+  const contributionReviewById: Record<string, ContributionPlanReviewDetails> = {
+    ...contribution.reviewById,
+    ...(splitCards ? splitCards.contributionReviewById : {}),
+    ...(dcaSolSwap?.status === "ready" && splitContribution
+      ? { [DCA_SOL_ACTION_ID]: buildDcaSolPurchaseReview({ solUsd: openSolUsd, contributionUsd: splitContribution.contributionUsd, cadenceWord: splitContribution.cadenceWord }) }
+      : {}),
+  };
   if (safetyBufferAssessment.bufferPositionReview != null) delete contributionReviewById[BUFFER_SUGGESTION_ID];
   // Step 23C.1 — exact quote-ready swap actions per card, derived ONLY through the Step-23A boundary adapters
   // (no financial recalculation here). USDC funding uses the coverage's $1 basis; native SOL uses the fresh SOL
   // price; the 0.1 SOL reserve is already enforced inside `nativeSolSource.technicallyAvailableLamports`.
   const swapActionById = deriveRailSwapActions({
     cards,
-    generatedAt: new Date(pricedAsOf ?? Date.now()).toISOString(),
+    generatedAt: generatedAtIso,
     rebalance: { assessment: rebalanceAssessment, usdcSource, nativeSolSource, usdcUnitPriceUsd: 1, solUnitPriceUsd: solPrice },
     trimHoldings: trimAssessment.candidateHoldings,
     contributionSuggestion: (contribution.suggestion as ContributionPlanSuggestion | null),
   });
+  // The consolidated DCA's SOL purchase — keyed by its own id, never by a card's (the DCA card itself has no swap).
+  if (dcaSolSwap) swapActionById[DCA_SOL_ACTION_ID] = dcaSolSwap;
+  // Review Yield Positions' Kamino row (2026-12-07): the Portfolio row's Deposit / Withdraw, from the same figures.
+  const kaminoUsdcActions = (() => {
+    if (dataMode !== "real_wallet") return null;
+    const row = positions.find((p) => p.candidateId === "kamino_usdc_lending" && p.existingPositionOnly === true && p.mint === KLEND_DIRECT_USDC_IDENTITY.liquidityMint);
+    if (!row) return null;
+    const wallet = walletUsdcOf(positions);
+    return {
+      walletUsdcRaw: wallet.raw.toString(),
+      aboveBufferRaw: directLending?.aboveBufferRaw ?? null,
+      positionRaw: kaminoWithdrawableRaw(row),
+      apyPct: typeof row.apy === "number" ? row.apy : null,
+      priceUsd: wallet.priceUsd ?? (typeof row.priceUsd === "number" ? row.priceUsd : null),
+    };
+  })();
   return {
     cards,
     reviewDetailsById,
@@ -743,6 +1029,13 @@ export function deriveRailSuggestions(args: {
     available: cards.length > 0,
     directLendingSuppression,
     ...(directLending ? { walletUsdcAboveBufferRaw: directLending.aboveBufferRaw } : {}),
+    ...(dcaFunding && splitApplies ? { dcaUsdcFunding: dcaFunding } : {}),
+    ...(dcaReview ? { dcaReviewById: { [dcaReview.cardId]: dcaReview } } : {}),
+    ...(scheduleNow ? { dcaWalletUsdcRaw: scheduleNow.walletUsdcRaw } : {}),
+    ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}),
+    ...(args.contributionSchedule
+      ? { contributionPeriod: { period: sched.period, record: sched.record, changed: sched.record != null && JSON.stringify(sched.record) !== JSON.stringify(args.contributionSchedule.record), blockers: sched.blockers, progress: periodProgress } }
+      : {}),
     // 17H.1 — canonical completeness for the dashboard + Smith AI (computed once; never recomputed).
     portfolioCompleteness: completeness.result,
     // 22F slice 2 — the shared canonical-target context (real-wallet only; undefined otherwise).
@@ -785,12 +1078,20 @@ export function useRailSuggestions(args: {
   // Live market figures from our server (staking rates, commission, epoch length). Only figures still
   // inside their age window come back; with none, the cards that need one are simply not produced.
   const liveMarket = useMarketData();
+  // DCA SCHEDULING (2026-12-07): this wallet's contribution period, kept by the app between recalculations so a
+  // refresh never produces a second DCA for the same period. Only on a settled, priced read of a connected wallet —
+  // an empty or failed read must never be taken for "the wallet's USDC went down".
+  const { publicKey: contributionScope } = useLendWallet(useContext(LendExecutionSeamContext));
+  const periodRecord = useContributionPeriodRecord(contributionScope);
+  const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions.length > 0
+    ? { nowMs: Date.now(), record: periodRecord }
+    : null;
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
   // read it yet — nothing consumes the canonical target in Slice 2, so it is intentionally not lifted to the page.
   // EVERY `…ById` the pure rail returns must be lifted below. `stakeActionById` was left out until
   // 2026-12-01: a real wallet's staking review then opened with no footer at all (no Cancel, no Stake) —
   // while the walkthrough, which builds its rail with the pure function, looked fine. NSF-12 pins this.
-  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary, walletUsdcAboveBufferRaw } = deriveRailSuggestions({
+  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary, walletUsdcAboveBufferRaw, dcaReviewById, dcaWalletUsdcRaw, kaminoUsdcActions, contributionPeriod } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -800,7 +1101,19 @@ export function useRailSuggestions(args: {
     marketConditionsCacheState: marketCache.cacheState,
     targetGeneratedAt: pricedAsOf ?? undefined,
     liveMarket,
+    ...(contributionSchedule ? { contributionSchedule } : {}),
   });
+  // When the next scheduled contribution becomes due, derive again by itself: the completed card (or a lapsed DCA)
+  // gives way to the new period's actionable DCA, built from the wallet, plan and eligible assets as they are then.
+  useContributionDueTick(contributionSchedule ? contributionPeriod?.period?.nextDueAtMs : null);
+  // Keep what the rail answered with: the period opened on first sight, and every part the wallet now shows done.
+  const periodRecordJson = contributionPeriod?.changed && contributionPeriod.record ? JSON.stringify(contributionPeriod.record) : null;
+  useEffect(() => {
+    if (periodRecordJson == null || !contributionScope) return;
+    // Another mounted rail may have saved it first — the store ignores an identical record.
+    if (JSON.stringify(getContributionPeriodRecord(contributionScope)) === periodRecordJson) return;
+    saveContributionPeriodRecord(contributionScope, JSON.parse(periodRecordJson));
+  }, [periodRecordJson, contributionScope]);
   // The Sell and Burn cards for tokens we do not count, after the engine's own (never part of the engine's input).
   const cleanup = TOKEN_CLEANUP_SUGGESTIONS_ENABLED && !loading
     ? buildLeftOutCleanupRail({ leftOut: leftOutPositions ?? [], dispositions, solPriceUsd: solPriceFromPositions(positions), generatedAt: new Date(pricedAsOf ?? 0).toISOString() })
@@ -819,6 +1132,10 @@ export function useRailSuggestions(args: {
       actionability: c.actionability,
       disabled_reason_text: c.disabled_reason_text ?? "",
       cta: c.cta.label,
+      // DCA progress and the completed card's due date: a change in either lifts a fresh card.
+      progress: c.progress ?? null,
+      rows: c.allocationRows ?? null,
+      nextDcaAtMs: c.nextDcaAtMs ?? null,
     })),
     // Include review details so a details-only change (same card display) still
     // lifts a fresh payload for the modal. The rail has ≤5 cards, so this stays small.
@@ -831,13 +1148,18 @@ export function useRailSuggestions(args: {
     targetSummary: targetSummary ?? null,
     // Slice 6 — a market-state/score/band change lifts a fresh payload so the Market Conditions surface updates once.
     marketSummary: marketSummary ?? null,
+    // The open DCA review is rebuilt from every read: a part done, or the contribution put on hold, lifts it.
+    dca: dcaReviewById ?? null,
+    dcaWalletUsdcRaw: dcaWalletUsdcRaw ?? null,
+    dcaSolSwapReady: engineSwapActionById?.[DCA_SOL_ACTION_ID]?.status ?? null,
+    kaminoUsdcActions: kaminoUsdcActions ?? null,
   });
   const lastSignature = useRef<string | null>(null);
   useEffect(() => {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), ...(dcaReviewById ? { dcaReviewById } : {}), ...(dcaWalletUsdcRaw != null ? { dcaWalletUsdcRaw } : {}), ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}), ...(contributionSchedule && contributionScope ? { dcaPeriodScope: contributionScope } : {}), notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);
