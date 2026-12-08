@@ -491,7 +491,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /<LendExecutionSeamContext\.Provider value=\{lendSeam\}>\s*<SwapFlowEventsContext\.Provider value=\{recordFlowEvent\}>\s*<LendReviewModal/.test(page) &&
       // The seam, when present, replaces the wallet's submitter outright — never a fallback to it.
       flow.includes("const submit = seam ? seam.submit : walletSubmit;") && flow.includes("const walletPublicKey = useLendWallet(seam).publicKey;") &&
-      readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8").includes("return { publicKey: seam ? seam.walletPublicKey : adapterKey, link };");
+      readFileSync(join(root, "components/lend/useLendWallet.ts"), "utf8").includes("return { publicKey: seam ? seam.walletPublicKey : adapterKey, sessionPublicKey: seam ? seam.walletPublicKey : adapterKey, link };");
   })(), "boundaries");
 
   add("KL-24: the card's deposit amount is the engine's excess — whole cents, never more than the excess or the wallet, and nothing under 1 USDC", (() => {

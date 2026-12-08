@@ -23,6 +23,13 @@ import type { LendExecutionSeam } from "./lendExecutionSeam";
 export interface LendWallet {
   /** The wallet a plan may be built for; null while no usable wallet link is open. */
   publicKey: string | null;
+  /**
+   * WHOSE PORTFOLIO IS ON SCREEN — the signed-in wallet, whether or not its link is open right now. What belongs to
+   * the wallet and needs no signature is keyed by this (the DCA period record, 2026-12-08): in a host app the sign-in
+   * survives a page refresh while the link does not, and progress must not disappear with the link. Never used to
+   * build or approve a transaction — that is `publicKey`.
+   */
+  sessionPublicKey: string | null;
   /** Reopens the link on request. */
   link: WalletReconnect;
 }
@@ -35,5 +42,6 @@ export function useLendWallet(seam: Pick<LendExecutionSeam, "walletPublicKey" | 
   const { publicKey, connected } = useWallet();
   const link = useWalletReconnect(null, seam);
   const adapterKey = connected ? publicKey?.toBase58() ?? null : null;
-  return { publicKey: seam ? seam.walletPublicKey : adapterKey, link };
+  // This prototype has no session of its own: the wallet on screen is the connected one.
+  return { publicKey: seam ? seam.walletPublicKey : adapterKey, sessionPublicKey: seam ? seam.walletPublicKey : adapterKey, link };
 }

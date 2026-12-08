@@ -10,7 +10,8 @@
  *   DRM-7  an action done after the server's last write is kept and sent; an older one it lacks stays undone;
  *   DRM-8  Demo never asks or tells a server;
  *   DRM-9  the pure rules: reconcileWithRemote and sameContributionPeriodRecord;
- *   DRM-10 wiring: the rail withholds every DCA while the record is pending.
+ *   DRM-10 wiring: the rail withholds every DCA while the record is pending;
+ *   DRM-11 the period is keyed by the signed-in wallet, not the open wallet link (a refresh keeps the record).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -196,6 +197,14 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
       // Never Demo, and never before the server has answered.
       /if \(!remote \|\| !persists\(scope\) \|\| remoteState\[scope\] !== "ready"\) return;/.test(store);
   })(), "wiring");
+
+  add("DRM-11: the period is keyed by the SIGNED-IN wallet, not the open wallet link — a page refresh (link closed, still signed in) keeps the record", (() => {
+    const hook = src("src/suggestions/useRailSuggestions.ts").replace(/^\s*\/\/.*$/gm, "");
+    const wallet = src("src/components/lend/useLendWallet.ts");
+    return /const \{ sessionPublicKey: contributionScope \} = useLendWallet\(useContext\(LendExecutionSeamContext\)\);/.test(hook) &&
+      !/publicKey: contributionScope \} = useLendWallet/.test(hook.replace("sessionPublicKey: contributionScope", "")) &&
+      /sessionPublicKey: string \| null;/.test(wallet) && /sessionPublicKey: seam \? seam\.walletPublicKey : adapterKey/.test(wallet);
+  })(), "signed-in wallet");
 
   return checks;
 }

@@ -1087,7 +1087,9 @@ export function useRailSuggestions(args: {
   // DCA SCHEDULING (2026-12-07): this wallet's contribution period, kept by the app between recalculations so a
   // refresh never produces a second DCA for the same period. Only on a settled, priced read of a connected wallet —
   // an empty or failed read must never be taken for "the wallet's USDC went down".
-  const { publicKey: contributionScope } = useLendWallet(useContext(LendExecutionSeamContext));
+  // The SIGNED-IN wallet, not the open wallet link: a page refresh closes the link, and the period must not vanish
+  // with it (found 2026-12-08 — after a refresh the record was not read and a completed part could be offered again).
+  const { sessionPublicKey: contributionScope } = useLendWallet(useContext(LendExecutionSeamContext));
   const periodRecord = useContributionPeriodRecord(contributionScope);
   // With a host server: not before it has answered for this wallet (the record may hold another device's actions).
   const periodReady = useContributionPeriodReady(contributionScope);
