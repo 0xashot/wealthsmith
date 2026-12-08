@@ -93,8 +93,17 @@ export function contributionAmountPerPeriodUsd(monthlySavingGoalUsd: unknown, fr
   return cents > 0 ? cents / 100 : null;
 }
 
+/** The plan's frequency is "Occasional" (any of its accepted spellings): no schedule — occasionalContribution.ts. */
+export function isOccasionalFrequency(frequency: unknown): boolean {
+  return resolveContributionFrequencyId(frequency) === "occasional";
+}
+
 /** "monthly" → "monthly", "biweekly" → "bi-weekly" — the word in "your $1,000 monthly contribution". */
-export function contributionCadenceWord(frequency: ScheduledFrequencyId): string {
+export function contributionCadenceWord(frequency: ScheduledFrequencyId): string;
+export function contributionCadenceWord(frequency: ScheduledFrequencyId | "occasional"): string | undefined;
+export function contributionCadenceWord(frequency: ScheduledFrequencyId | "occasional"): string | undefined {
+  // An occasional contribution has no cadence word: its copy does not name a frequency at all.
+  if (frequency === "occasional") return undefined;
   return frequency === "biweekly" ? "bi-weekly" : frequency;
 }
 
@@ -153,7 +162,8 @@ export interface ContributionPeriodRecord {
   /** The consolidated status — kept in step with the assets' records by every function that changes them. */
   status: ContributionPeriodStatus;
   periodId: string;
-  frequency: ScheduledFrequencyId;
+  /** "occasional": a contribution with no schedule (occasionalContribution.ts) — its dates are when it was opened. */
+  frequency: ScheduledFrequencyId | "occasional";
   dueAtMs: number;
   nextDueAtMs: number;
   /** The whole contribution for this period. The legs total it exactly. */
@@ -179,6 +189,13 @@ export interface ContributionPeriodRecord {
    * is settled by the wallet's own balance — see resolveSolSwapAttempt — never by assuming either outcome.
    */
   solSwapAttempt?: { usd: number; walletUsdcRawBefore: string; sentAtMs: number } | null;
+  /**
+   * OCCASIONAL contributions only (occasionalContribution.ts). `source`: what opened this contribution — USDC that
+   * arrived, or an amount the user typed; null while the record only watches (it then has no assets).
+   * `watermarkUsdcRaw`: the wallet's USDC "at rest", which arrivals are counted from — set while watching, null
+   * while a contribution is open.
+   */
+  occasional?: { source: "new_usdc" | "manual" | null; watermarkUsdcRaw: string | null };
 }
 
 /**
@@ -576,8 +593,16 @@ export function parseContributionPeriodRecord(raw: unknown): ContributionPeriodR
   if (raw == null || typeof raw !== "object") return null;
   const r = raw as Partial<ContributionPeriodRecord>;
   if (r.schemaVersion !== 1 || typeof r.periodId !== "string" || typeof r.dueAtMs !== "number" || typeof r.nextDueAtMs !== "number") return null;
-  if (r.frequency !== "weekly" && r.frequency !== "biweekly" && r.frequency !== "monthly" && r.frequency !== "quarterly") return null;
-  if (!validUsd(r.contributionUsd) || !Array.isArray(r.legs) || r.legs.length === 0 || r.baseline == null || typeof r.baseline.walletUsdcRaw !== "string") return null;
+  if (r.frequency !== "weekly" && r.frequency !== "biweekly" && r.frequency !== "monthly" && r.frequency !== "quarterly" && r.frequency !== "occasional") return null;
+  // Only an occasional record may hold no assets: between contributions it just watches the wallet's USDC.
+  if (!validUsd(r.contributionUsd) || !Array.isArray(r.legs) || (r.legs.length === 0 && r.frequency !== "occasional") || r.baseline == null || typeof r.baseline.walletUsdcRaw !== "string") return null;
+  if (r.frequency === "occasional") {
+    const o = r.occasional;
+    if (o == null || typeof o !== "object") return null;
+    if (o.source !== null && o.source !== "new_usdc" && o.source !== "manual") return null;
+    if (o.watermarkUsdcRaw != null && !(typeof o.watermarkUsdcRaw === "string" && /^[0-9]+$/.test(o.watermarkUsdcRaw))) return null;
+    if (r.legs.length === 0 && o.watermarkUsdcRaw == null) return null;
+  }
   const ids = ["sol", "usdc", "btc", "eth"];
   const legs: ContributionPeriodLeg[] = [];
   for (const l of r.legs as Partial<ContributionPeriodLeg>[]) {

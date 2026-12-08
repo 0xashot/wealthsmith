@@ -79,7 +79,9 @@ const titleCase = (word: string): string => word.split("-").map((w) => w.charAt(
  * "Your December Investment" (2026-12-07; was "Invest Your Monthly Contribution"): a monthly plan names the month the
  * period is due (UTC); any other frequency, or no schedule, names the frequency — "Your Weekly Investment".
  */
-export function dcaCardTitle(cadenceWord: string | undefined, periodDueAtMs?: number | null): string {
+export function dcaCardTitle(cadenceWord: string | undefined, periodDueAtMs?: number | null, occasional?: { source: "new_usdc" | "manual"; contributionUsd: number } | null): string {
+  // An occasional contribution names no frequency (2026-12-08): the money that arrived, or the amount the user typed.
+  if (occasional) return occasional.source === "new_usdc" ? "Your New Investment" : `Your ${usd0(occasional.contributionUsd)} Investment`;
   const cadence = cadenceWord ?? "monthly";
   const word = cadence === "monthly" && typeof periodDueAtMs === "number" && Number.isFinite(periodDueAtMs)
     ? new Date(periodDueAtMs).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })
@@ -91,7 +93,9 @@ export function dcaCardTitle(cadenceWord: string | undefined, periodDueAtMs?: nu
  * "Split your $1,000 monthly contribution as shown below to move your portfolio toward your target allocation." — the
  * DCA card's description before anything is done, and the review's opening line (2026-12-07): one sentence, one place.
  */
-export function dcaSplitDescription(contributionUsd: number, cadenceWord: string | undefined): string {
+export function dcaSplitDescription(contributionUsd: number, cadenceWord: string | undefined, occasionalSource?: "new_usdc" | "manual" | null): string {
+  if (occasionalSource === "new_usdc") return `You have ${usd0(contributionUsd)} of new USDC in your wallet. Split it as shown below to move your portfolio toward your target allocation.`;
+  if (occasionalSource === "manual") return `Split your ${usd0(contributionUsd)} contribution as shown below to move your portfolio toward your target allocation.`;
   return `Split your ${usd0(contributionUsd)} ${cadenceWord ?? "monthly"} contribution as shown below to move your portfolio toward your target allocation.`;
 }
 
@@ -125,7 +129,8 @@ export function buildContributionSplitCards(
 
   const C = split.contributionUsd;
   const cadence = split.cadenceWord ?? "monthly";
-  const title = dcaCardTitle(split.cadenceWord, split.schedule?.dueAtMs);
+  const occasional = split.occasionalSource ? { source: split.occasionalSource, contributionUsd: C } : null;
+  const title = dcaCardTitle(split.cadenceWord, split.schedule?.dueAtMs, occasional);
   // Each asset's share of THIS contribution, in whole percents that total 100 (the amounts are the split's own).
   const shares = roundToExactTotal(legs.map((l) => (C > 0 ? (l.usd / C) * 100 : 0)), 100, 1);
   const allocation = `${pct1(split.targetCryptoPct)}% crypto / ${pct1(split.targetStablePct)}% stablecoin`;
@@ -139,8 +144,8 @@ export function buildContributionSplitCards(
     ? new Date(split.schedule.dueAtMs).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })
     : cadence;
   const description = partial && progress
-    ? `You’ve invested ${usd0(progress.completedUsd)} of your ${usd0(C)} ${targetWord} target. You have ${usd0(progress.remainingUsd)} left to invest in ${remainingList}.`
-    : dcaSplitDescription(C, cadence);
+    ? `You’ve invested ${usd0(progress.completedUsd)} of your ${usd0(C)} ${occasional ? "contribution" : `${targetWord} target`}. You have ${usd0(progress.remainingUsd)} left to invest in ${remainingList}.`
+    : dcaSplitDescription(C, cadence, split.occasionalSource);
   const ctaLabel = partial ? CONTRIBUTION_DCA_CONTINUE_LABEL : CONTRIBUTION_DCA_CTA_LABEL;
 
   const allRows: SuggestionAllocationRow[] = legs.map((l, i) => ({
@@ -206,7 +211,7 @@ export function buildContributionSplitCards(
     ],
     whySection: {
       title: "Why this plan",
-      body: `Your ${usd0(C)} ${cadence} contribution is split to match your financial plan: ${legListText(legs)}. This keeps your portfolio at your recommended ${allocation} allocation. ${howText(legs)}`,
+      body: `Your ${usd0(C)} ${occasional ? "" : `${cadence} `}contribution is split to match your financial plan: ${legListText(legs)}. This keeps your portfolio at your recommended ${allocation} allocation. ${howText(legs)}`,
     },
     safetyBufferSection: { title: "Safety Buffer", rows: [{ label: "Status", value: "Preserved" }] },
     fundingSection: {
@@ -217,10 +222,12 @@ export function buildContributionSplitCards(
             { label: "Scheduled", value: day(split.schedule.dueAtMs) },
             { label: "Next contribution", value: day(split.schedule.nextDueAtMs) },
           ]
-        : [
-            { label: "Source", value: "Upcoming contribution" },
-            { label: "Timing", value: "Expected future contribution" },
-          ],
+        : occasional
+          ? [{ label: "Source", value: occasional.source === "new_usdc" ? "New USDC in your wallet" : "Your contribution" }]
+          : [
+              { label: "Source", value: "Upcoming contribution" },
+              { label: "Timing", value: "Expected future contribution" },
+            ],
     },
     readOnlyNotice: CONTRIBUTION_PLAN_READ_ONLY_NOTICE,
     closeLabel: "Close",

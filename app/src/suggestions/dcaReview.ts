@@ -51,7 +51,11 @@ export interface DcaReviewLeg {
   state: DcaLegState;
   /** One line: how this part is done, or what it is waiting for. */
   note: string;
-  /** The row's one action — null once the part is done. `disabledReason`: shown, not usable, and why. */
+  /**
+   * The row's one action — null once the part is done, and for a part that needs no action and is not counted yet
+   * (state "open": an occasional contribution's USDC, kept once the rest is done). `disabledReason`: shown, not
+   * usable, and why.
+   */
   action: { kind: DcaLegActionKind; label: string; disabledReason?: string; href?: string } | null;
   /** confirm_buy: the token amount to add to the holding ("0.0019"), and the value recorded for it. */
   confirm?: { addAmount: string; valueUsd: number };
@@ -71,6 +75,13 @@ export interface DcaReview {
   paused: { title: string; description: string } | null;
   /** Every part is done. */
   completed: boolean;
+  /** An occasional contribution (no schedule): closing its finished review lets the next one open at once. */
+  occasional: boolean;
+  /**
+   * OCCASIONAL contributions only (2026-12-08): they never lapse on a date, so the review can end one. What was done
+   * stays done; the parts still to do are dropped. null for a scheduled contribution, and once everything is done.
+   */
+  cancel: { label: string; description: string } | null;
   /** What is invested (recorded values), what remains, and how far along — always shown, $0 invested included. */
   progress: { percent: number; completedText: string; remainingText: string };
 }
@@ -98,6 +109,15 @@ export const DCA_BUY_USDC_LABEL = "Buy USDC on Moonpay";
 export const dcaConfirmBuyLabel = (symbol: string): string => `Record ${symbol} Buy`;
 /** The icon-only Undo on a confirmed BTC / ETH buy: its tooltip (Ashot, 2026-12-07 — was a "Cancel" text button). */
 export const DCA_CANCEL_BUY_LABEL = "Undo";
+/**
+ * Ends an occasional contribution from its review (2026-12-08). Two labels, by what ending it means — "Cancel
+ * Investment" read as undoing an investment (Ashot, same day), which it never does:
+ *   some of it invested   → "Skip Remaining": what is invested stays, the parts still to do are dropped, and a
+ *                           fresh contribution takes its place — the review stays open on it;
+ *   nothing invested yet  → "Discard Plan", for money that ARRIVED only: that plan goes, nothing else changes.
+ */
+export const DCA_DISCARD_PLAN_LABEL = "Discard Plan";
+export const DCA_SKIP_REMAINING_LABEL = "Skip Remaining";
 const DCA_USDC_UNAVAILABLE = "Your USDC balance isn’t available right now.";
 export const DCA_SOL_CONFIRMING_NOTE = "Your SOL purchase was sent and is being confirmed.";
 /** The SOL row's button while that purchase is being confirmed: a spinner and this word (Ashot, 2026-12-07). */
@@ -143,6 +163,13 @@ export function buildDcaReview(args: {
   solConfirming?: boolean;
   prices: ContributionLegPrices;
   paused?: DcaPauseReason | null;
+  /** An occasional contribution: what opened it. The copy names no frequency, and the review can end it. */
+  occasionalSource?: "new_usdc" | "manual" | null;
+  /**
+   * The USER has completed a part of it (SOL bought in the app, a BTC / ETH buy recorded) — USDC that was simply
+   * already in the wallet does not count. Absent: read from the parts as they stand.
+   */
+  actedOn?: boolean;
 }): DcaReview | null {
   const legs = LEG_ORDER.flatMap((id) => args.legs.filter((l) => l.targetId === id));
   if (legs.length === 0) return null;
@@ -181,7 +208,10 @@ export function buildDcaReview(args: {
       };
     }
     if (l.targetId === "usdc") {
-      // Nothing to buy. Held once the wallet has the USDC for everything still planned on Solana.
+      // Nothing to buy. Held once the wallet has the USDC for everything still planned on Solana…
+      // …except in an OCCASIONAL contribution, where it is counted LAST (2026-12-08): while other parts are still to
+      // do it is simply what will be kept — not yet "Allocated", no button, and nothing in the progress for it.
+      if (l.open && args.occasionalSource && f != null && shortUsd === 0) return { ...base, state: "open", note: usdcKeepNote(l.usd), action: null };
       if (!l.open || (f != null && shortUsd === 0)) return { ...base, state: "done", note: usdcKeepNote(l.usd), action: null };
       // Straight to MoonPay (Ashot, 2026-12-07): the row's button is the purchase itself, not another review.
       const buy = { kind: "buy_usdc" as const, label: DCA_BUY_USDC_LABEL, href: GET_USDC_MOONPAY_URL };
@@ -224,13 +254,20 @@ export function buildDcaReview(args: {
 
   return {
     cardId: args.cardId,
-    title: dcaCardTitle(cadence, args.periodDueAtMs),
+    title: dcaCardTitle(cadence, args.periodDueAtMs, args.occasionalSource ? { source: args.occasionalSource, contributionUsd: C } : null),
     // The card's own sentence (2026-12-07; was "Your monthly target is $1,000. Swap $429 of USDC for SOL and …").
-    intro: dcaSplitDescription(C, cadence),
+    intro: dcaSplitDescription(C, cadence, args.occasionalSource),
     legs: shown,
     fundingNotice,
     paused,
     completed: done === shown.length,
+    occasional: args.occasionalSource != null,
+    // Skip Remaining once part of it is invested. Untouched: only money that ARRIVED can be discarded — a contribution
+    // of the goal's amount would simply be there again.
+    cancel: !args.occasionalSource || done === shown.length ? null
+      : (args.actedOn ?? done > 0) ? { label: DCA_SKIP_REMAINING_LABEL, description: "What you’ve already invested stays invested. The remaining parts are dropped and a new plan starts." }
+      : args.occasionalSource === "new_usdc" ? { label: DCA_DISCARD_PLAN_LABEL, description: "Nothing has been invested yet. The plan for this USDC is removed." }
+      : null,
     // ALWAYS SHOWN in the review (Ashot, 2026-12-07), "$0 invested" included. From the period's execution records when
     // there are any; without a record (no schedule), from the parts as they stand.
     progress: (() => {
@@ -268,7 +305,7 @@ export function withDcaReviewPaused(review: DcaReview, reason: DcaPauseReason): 
 }
 
 /** The SOL purchase's own review: the existing swap review, for the SOL amount of this contribution. */
-export function buildDcaSolPurchaseReview(args: { solUsd: number; contributionUsd: number; cadenceWord?: string }): ContributionPlanReviewDetails {
+export function buildDcaSolPurchaseReview(args: { solUsd: number; contributionUsd: number; cadenceWord?: string; occasional?: boolean }): ContributionPlanReviewDetails {
   const cadence = args.cadenceWord ?? "monthly";
   return {
     // The swap review keeps its own title (unchanged on purpose — only the DCA review's button was renamed).
@@ -277,11 +314,11 @@ export function buildDcaSolPurchaseReview(args: { solUsd: number; contributionUs
     // The amount of SOL is the route's to say (the quote below, and the confirm step) — never a second estimate here.
     keyMetrics: [
       { label: "From your wallet", value: `${usd(args.solUsd)} of USDC` },
-      { label: `${titleCase(cadence)} contribution`, value: usd(args.contributionUsd) },
+      { label: args.occasional ? "Contribution" : `${titleCase(cadence)} contribution`, value: usd(args.contributionUsd) },
     ],
     whySection: {
       title: "Why this plan",
-      body: `This is the SOL part of your ${usd(args.contributionUsd)} ${cadence} contribution: ${usd(args.solUsd)} of USDC from your wallet, swapped for SOL. Only USDC above your Safety Buffer is used.`,
+      body: `This is the SOL part of your ${usd(args.contributionUsd)} ${args.occasional ? "" : `${cadence} `}contribution: ${usd(args.solUsd)} of USDC from your wallet, swapped for SOL. Only USDC above your Safety Buffer is used.`,
     },
     safetyBufferSection: { title: "Safety Buffer", rows: [{ label: "Status", value: "Preserved" }] },
     fundingSection: { title: "Funding source", rows: [{ label: "Source", value: "USDC in your wallet" }] },

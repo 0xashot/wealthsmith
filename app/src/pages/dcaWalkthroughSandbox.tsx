@@ -21,6 +21,7 @@ import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
 import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
 import { deriveRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
+import type { OccasionalRequest } from "../suggestions/occasionalContribution";
 import { DEMO_GOAL } from "../suggestions/demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../suggestions/demoMarketConditions";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
@@ -28,7 +29,7 @@ import {
   markSolBoughtInApp, markSolSwapSent, solSwapAwaitingConfirmation, SOL_SWAP_CONFIRM_WINDOW_MS, type ContributionPeriodRecord,
 } from "../suggestions/contributionSchedule";
 import {
-  recordSolSwapSent, replaceContributionPeriodRecord, resetContributionPeriodRecords, saveContributionPeriodRecord, useContributionPeriodRecord,
+  recordSolSwapSent, replaceContributionPeriodRecord, resetContributionPeriodRecords, saveContributionPeriodRecord, useContributionPeriodRecord, useOccasionalRequest,
 } from "../suggestions/contributionPeriodStore";
 import { dcaCountdownText } from "../suggestions/contributionSplitSuggestion";
 
@@ -100,11 +101,11 @@ function externalOf(manual: DcaSandboxManual, s: DcaSandboxState): WalletPositio
 const goalOf = (s: DcaSandboxState): SavedGoal => ({ ...DEMO_GOAL, monthly_saving_goal: s.monthlyUsd, contribution_frequency: s.frequency } as SavedGoal);
 
 /** The rail for a sandbox wallet at `nowMs` — the same call a connected wallet's rail makes. Pure. */
-export function deriveDcaSandbox(s: DcaSandboxState, manual: DcaSandboxManual, record: ContributionPeriodRecord | null, nowMs: number) {
+export function deriveDcaSandbox(s: DcaSandboxState, manual: DcaSandboxManual, record: ContributionPeriodRecord | null, nowMs: number, occasionalRequest: OccasionalRequest | null = null) {
   return deriveRailSuggestions({
     positions: positionsOf(s), pricedAsOf: nowMs, goal: goalOf(s), dataMode: "demo_fixture", externalMeasurementPositions: externalOf(manual, s),
     marketConditionsCacheInput: buildDemoMarketCacheInput(nowMs), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: nowMs,
-    contributionSchedule: { nowMs, record },
+    contributionSchedule: { nowMs, record, occasionalRequest },
   });
 }
 
@@ -230,12 +231,16 @@ export function useDcaSandbox() {
   const btc = amounts.btc ?? null;
   const eth = amounts.eth ?? null;
   const record = useContributionPeriodRecord(DCA_WALKTHROUGH_SCOPE);
+  // An occasional plan: Start New Investment on "Invest When You're Ready", or Discard Plan / Skip Remaining, for the next derivation.
+  const occasionalRequest = useOccasionalRequest(DCA_WALKTHROUGH_SCOPE);
 
   // The rail, from the wallet as it is now and the sandbox's clock — the pipeline a connected wallet runs.
   const derived = useMemo(() => {
     const nowMs = Date.now() + state.clockOffsetMs;
-    return { nowMs, data: deriveDcaSandbox(state, { btc, eth }, record, nowMs) };
-  }, [state, btc, eth, record]);
+    // The request carries the real clock; the sandbox's clock may be moved, so it is brought onto the sandbox's.
+    const request = occasionalRequest ? { ...occasionalRequest, atMs: occasionalRequest.atMs + state.clockOffsetMs } : null;
+    return { nowMs, data: deriveDcaSandbox(state, { btc, eth }, record, nowMs, request) };
+  }, [state, btc, eth, record, occasionalRequest]);
   const { nowMs, data } = derived;
 
   // Keep what the rail answered with, as the app does for a wallet.
@@ -395,7 +400,7 @@ export function DcaSandboxPanel({ sandbox }: { sandbox: DcaSandbox }) {
           <div><dt>Period</dt><dd>{record ? `${record.periodId} — ${record.status.replace("_", " ")}` : "none open"}</dd></div>
           <div><dt>Progress</dt><dd>{progress ? `${usd(progress.completedUsd)} invested · ${usd(progress.remainingUsd)} remaining · ${progress.percent}%` : "—"}</dd></div>
           <div><dt>USDC above the buffer</dt><dd>{funding ? `${usd(funding.availableEligibleUsd)} available · ${usd(funding.requiredUsd)} needed · ${usd(funding.shortfallUsd)} short` : "—"}</dd></div>
-          <div><dt>Next contribution</dt><dd>{record ? `${day(record.nextDueAtMs)} UTC — ${dcaCountdownText(record.nextDueAtMs, nowMs)}` : "—"}</dd></div>
+          <div><dt>Next contribution</dt><dd>{record == null ? "—" : record.frequency === "occasional" ? "No schedule — opens when USDC arrives or Start New Investment is pressed" : `${day(record.nextDueAtMs)} UTC — ${dcaCountdownText(record.nextDueAtMs, nowMs)}`}</dd></div>
           <div><dt>SOL swap</dt><dd>{attempt ? `sent ${usd(attempt.usd)}, not confirmed` : record?.pendingSwapSpend ? "landed — waiting for the wallet read" : "nothing in flight"}</dd></div>
           <div><dt>Feed order</dt><dd>{data.cards.map((c) => `${c.title}${c.is_top_pick ? " (Top Pick)" : ""}`).join(" → ") || "no suggestions"}</dd></div>
         </dl>

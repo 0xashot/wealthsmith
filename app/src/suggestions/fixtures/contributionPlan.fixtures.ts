@@ -2874,7 +2874,8 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
     // only appear as the third (measurement-only) argument, never as positions.
     // (Through useDemoContributionRail since 2026-12-07 — the same three arguments, plus Demo's DCA period.)
     const demoRailRealOnly = /useDemoContributionRail\(goal, demoWalletPositions, manual\.positions\)/.test(demo) && !/useDemoContributionRail\(goal, displayPositions/.test(demo) &&
-      /buildDemoContributionRail\(goal, positions, externalMeasurementPositions, undefined, \{ nowMs: Date\.now\(\), record \}\)/.test(readSrc("src/suggestions/useDemoContributionRail.ts"));
+      // AMENDED 2026-12-08: …and an occasional plan's typed amount / Cancel (OCC-13).
+      /buildDemoContributionRail\(goal, positions, externalMeasurementPositions, undefined, \{ nowMs: Date\.now\(\), record, occasionalRequest \}\)/.test(readSrc("src/suggestions/useDemoContributionRail.ts"));
     const demoDisplayMerged = /PortfolioAllocationDonuts positions=\{displayPositions\}/.test(demo) && /getLiquidPositions\(demoWalletPositions\)/.test(demo);
     // Staked/Yield keep reading real positions (manual assets are spot holdings).
     const stakedRealOnly = /getStakedPositions\(positions\)/.test(rw) && /getStakedPositions\(demoWalletPositions\)/.test(demo);

@@ -169,7 +169,9 @@ export function runContributionScheduleFixtureChecks(): FixtureCheck[] {
       !!wCard && wCard.title === "Your Weekly Investment" && /^Split your \$230\.77 weekly contribution as shown below to move your portfolio toward your target allocation\.$/.test(wCard.description) &&
       Math.round((weekly.contributionPeriod?.record?.legs.reduce((s, l) => s + l.usd, 0) ?? 0) * 100) === 23077 &&
       quarterly.contributionPeriod?.record?.contributionUsd === 3000 && quarterly.contributionPeriod?.record?.periodId === "quarterly:2026-10-01" &&
-      dca(occasional) === "" && occasional.contributionPeriod?.record === null && occasional.contributionPeriod?.blockers.join() === "no_contribution_frequency" &&
+      // AMENDED 2026-12-08 (occasional contributors — OCC-1): an occasional plan with an amount in the goal now gets
+      // the contribution of that amount (no schedule: its id is the moment it was opened), and nothing blocks it.
+      dca(occasional) !== "" && occasional.contributionPeriod?.record?.frequency === "occasional" && occasional.contributionPeriod.record.contributionUsd === 1000 && occasional.contributionPeriod.blockers.length === 0 &&
       dca(noAmount) === "" && noAmount.contributionPeriod?.blockers.join() === "no_contribution_amount" &&
       dca(noBuffer) === "" && noBuffer.contributionPeriod?.record === null && (noBuffer.contributionPeriod?.blockers ?? []).includes("safety_buffer_not_fully_funded");
   })(), "rail conditions");
@@ -189,7 +191,9 @@ export function runContributionScheduleFixtureChecks(): FixtureCheck[] {
     const done = (["btc", "sol", "usdc"] as const).reduce((r, id) => markLegCompleted(r, id, id === "sol" ? "in_app_swap" : id === "usdc" ? "usdc_arrived" : "manual_entry", at("2026-12-07T11:00:00Z")), rec);
     const after = rail({ positions: [sol(3536), usdc(3800)], external: btc, record: done, now: "2026-12-20T10:00:00Z" });
     const occasional = rail({ positions: wallet, external: btc, goal: { ...DEMO_GOAL, contribution_frequency: "occasional" } });
-    return !after.cards.some((c) => c.type === "dca_buy") && !occasional.cards.some((c) => c.type === "dca_buy");
+    // AMENDED 2026-12-08: an occasional plan has its own contribution card now (OCC-1) — one, and never the older
+    // single-asset DCA either.
+    return !after.cards.some((c) => c.type === "dca_buy") && occasional.cards.filter((c) => c.type === "dca_buy").length === 1 && occasional.cards.find((c) => c.type === "dca_buy")?.allocationRows != null;
   })(), "no stand-in");
 
   return checks;

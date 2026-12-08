@@ -28,14 +28,18 @@ import {
   deriveStableValue,
 } from "../wallet/walletSummary";
 import { computeContributionAllocationSplit, dcaEligibleGrowthTargetIds, type ContributionAllocationSplit } from "./contributionAllocationSplit";
-import { buildGetUsdcSuggestion, computeDcaUsdcFunding, walletUsdcAboveBufferUsd, type DcaUsdcFunding } from "./dcaUsdcFunding";
+import { buildGetUsdcSuggestion, computeDcaUsdcFunding, dcaCanUseWalletUsdc, dcaCommittedUsd, walletUsdcAboveBufferUsd, type DcaUsdcFunding } from "./dcaUsdcFunding";
 import {
-  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, periodSplitMoved, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
+  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, isOccasionalFrequency, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, periodSplitMoved, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
   type ContributionPeriod, type ContributionPeriodBaseline, type ContributionPeriodProgress, type ContributionPeriodRecord, type DcaBlocker,
 } from "./contributionSchedule";
 import { buildContributionSplitCards, buildDcaCompletedCard, CONTRIBUTION_DCA_CARD_ID, type ContributionLegPrices, type DcaCardProgress } from "./contributionSplitSuggestion";
+import {
+  cancelOccasionalContribution, followOccasionalWatermarkDown, isOccasionalRecord, occasionalActedOn, occasionalNewUsdcMoved, occasionalNewUsdcUsd, occasionalSourceOf, occasionalWatching,
+  occasionalGoalAmountUsd, openOccasionalContribution, openOccasionalWatch, reopenedOccasional, settleFinishedOccasional, OCCASIONAL_MIN_CONTRIBUTION_USD, OCCASIONAL_NEXT_AFTER_MS, type OccasionalRequest,
+} from "./occasionalContribution";
 import { buildDcaReview, buildDcaSolPurchaseReview, dcaSolPurchaseFunded, DCA_SOL_ACTION_ID, type DcaReview } from "./dcaReview";
-import { getContributionPeriodRecord, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodReady, useContributionPeriodRecord } from "./contributionPeriodStore";
+import { getContributionPeriodRecord, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodReady, useContributionPeriodRecord, useOccasionalRequest } from "./contributionPeriodStore";
 import { buildDcaSwapAction, SWAP_USDC, SWAP_WSOL } from "./swapQuote/swapActionContext";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { useLendWallet } from "../components/lend/useLendWallet";
@@ -353,7 +357,11 @@ export function deriveRailSuggestions(args: {
    * answers with `contributionPeriod` for the host to save. ABSENT (Demo, review surfaces): the cards behave as
    * before the schedule existed — monthly plans only, shown whenever the other conditions hold.
    */
-  contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null };
+  contributionSchedule?: {
+    nowMs: number; record: ContributionPeriodRecord | null;
+    /** OCCASIONAL plans: what the user asked for since the record was last saved — to start a contribution, or to end the open one. */
+    occasionalRequest?: OccasionalRequest | null;
+  };
   /**
    * The wallet's period record is still being fetched from the host's server (contributionPeriodStore): NO DCA of any
    * kind is produced until it is — what another device already completed is not known yet, and must not be offered.
@@ -468,7 +476,6 @@ export function deriveRailSuggestions(args: {
     positions: measuredPositions, portfolioCompleteness: completeness.result, safetyBufferCoverage: bufferCoverage,
     targetAllocation: rebalanceTarget, targetState: rebalanceTargetState, requiredBufferUsd, generatedAt: pricedAsOf ?? Date.now(),
   });
-  const usdcSource = selectRebalanceUsdcSource(positions, requiredBufferUsd, pricedAsOf ?? Date.now());
   const solPrice = positions.find((p) => p.type === "native")?.priceUsd ?? null;
   const solPriceFresh = pricedAsOf != null && typeof solPrice === "number";
   // Step 18F — ONE canonical native-SOL source derivation per refresh (over the SAME merged positions),
@@ -476,13 +483,8 @@ export function deriveRailSuggestions(args: {
   // completeness result (no new portfolio/buffer/completeness derivation). No RPC.
   const walletFresh = completeness.result.freshnessState !== "stale";
   const nativeSolSource = deriveNativeSolRebalanceSource(positions, solPrice, solPriceFresh, REBALANCE_NATIVE_SOL_RESERVE_POLICY, walletFresh, pricedAsOf ?? Date.now());
-  const rebalanceCard = buildRebalanceCardFromAssessment(rebalanceAssessment, usdcSource, nativeSolSource, solPrice, solPriceFresh, pricedAsOf ?? 0);
-  // Step 18E — a PROVEN material crypto_to_stables need (calculation allowed) suppresses new staking.
-  const rebalanceOverride = {
-    card: rebalanceCard,
-    material: isRebalanceMaterial(rebalanceAssessment),
-    materialCryptoToStables: isMaterialCryptoToStables(rebalanceAssessment),
-  };
+  // (The Rebalance CARD is built further down, once this period's contribution has said which wallet USDC it needs —
+  // "DCA first", 2026-12-08. The assessment above is the one measurement both of them read.)
 
   // Step 19C — ONE canonical Trim assessment per refresh over the SAME merged positions + shared completeness +
   // shared SafetyBufferCoverage (no second wallet aggregation, no second completeness/buffer derivation). The
@@ -560,10 +562,121 @@ export function deriveRailSuggestions(args: {
   const allocationMeasure = rebalanceAssessment.calculationGate.status === "allowed" && rebalanceAssessment.allocatableAssetValueUsd > 0
     ? { totalUsd: rebalanceAssessment.allocatableAssetValueUsd, stableUsd: Math.max(0, rebalanceAssessment.allocatableAssetValueUsd - rebalanceAssessment.cryptoAssetValueUsd) }
     : null;
+  // The wallet's OWN USDC above the Safety Buffer on this read (USDC lent or held in a position is not available for
+  // immediate use) — what a contribution's Solana part can be paid from. null: prices unresolved, or no buffer verdict.
+  const usdcAboveBufferNow: number | null = (() => {
+    if (buffer == null || pricedAsOf == null) return null;
+    let walletUsdcUsd = 0;
+    for (const p of positions) {
+      if (p.mint === KLEND_DIRECT_USDC_IDENTITY.liquidityMint && p.type === "token" && p.detection === "direct_wallet_balance" && typeof p.uiAmount === "number" && typeof p.priceUsd === "number") {
+        walletUsdcUsd += p.uiAmount * p.priceUsd;
+      }
+    }
+    return walletUsdcAboveBufferUsd({ walletUsdcUsd, bufferTargetUsd: buffer.targetUsd, bufferCountedStableUsd: buffer.stableUsd ?? 0 });
+  })();
   // The schedule's verdict on this period, and its record after what the wallet shows now is taken into account.
   const sched: { period: ContributionPeriod | null; record: ContributionPeriodRecord | null; blockers: DcaBlocker[] } = { period: null, record: null, blockers: [] };
   const splitContributionRaw = (() => {
     if (args.contributionPeriodPending) return null;
+    // AN OCCASIONAL PLAN HAS NO SCHEDULE (Ashot, 2026-12-08: "new money + manual" — occasionalContribution.ts). A
+    // contribution of the amount in the goal is simply there (no amount is typed: it is changed in the goal); with no
+    // amount in the goal, one is opened by USDC arriving in the wallet above the Safety Buffer;
+    // from there it is split, recorded and acted on exactly like a scheduled one. Between contributions the record
+    // only watches the wallet's USDC.
+    if (args.contributionSchedule && scheduleNow && isOccasionalFrequency(goal?.contribution_frequency)) {
+      const { nowMs, record } = args.contributionSchedule;
+      const request = args.contributionSchedule.occasionalRequest ?? null;
+      const bufferFunded = safetyBufferAssessment.presentationState === "complete";
+      sched.blockers = bufferFunded ? [] : ["safety_buffer_not_fully_funded"];
+      const targetCryptoPct = rebalanceTarget != null && typeof rebalanceTarget.targetCryptoPct === "number" ? rebalanceTarget.targetCryptoPct : null;
+      const eligibleGrowthIds = dcaEligibleGrowthTargetIds(external.map((e) => e.symbol));
+      // What they invest each time, from their goal — null: none given (or below the minimum).
+      const goalAmountUsd = occasionalGoalAmountUsd(goal?.monthly_saving_goal);
+      // Today's split of an amount. `inWallet`: the money is ALREADY part of the measured portfolio (USDC that arrived)
+      // — it is taken out of the measurement first, so it is not counted both as held and as the contribution.
+      const splitOf = (amountUsd: number, inWallet: boolean) => {
+        if (!allocationMeasure || targetCryptoPct == null) return null;
+        const measure = inWallet
+          ? { totalUsd: Math.max(0, allocationMeasure.totalUsd - amountUsd), stableUsd: Math.max(0, allocationMeasure.stableUsd - amountUsd) }
+          : allocationMeasure;
+        return computeContributionAllocationSplit({ ...measure, monthlyContributionUsd: amountUsd, targetCryptoPct, heldGrowthTargetIds: eligibleGrowthIds, riskLevel: goal?.risk_tolerance ?? null });
+      };
+      const legsOf = (split: ContributionAllocationSplit | null) => (split ? split.legs.filter((l) => l.applies).map((l) => ({ targetId: l.targetId, usd: l.usd })) : []);
+      const manualPrice = (sym: string) => { const price = external.find((e) => e.symbol.toUpperCase() === sym)?.priceUsd; return typeof price === "number" && price > 0 ? price : null; };
+
+      // (A finished contribution with a part taken back — Undo — is open again.)
+      let current = isOccasionalRecord(record) ? reopenedOccasional(record) : null;
+      // 1. AN OPEN CONTRIBUTION: what the wallet now shows as done; the user's Cancel; and, untouched, money that moved.
+      if (current && !occasionalWatching(current)) {
+        current = detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null });
+        if (request?.kind === "cancel" && request.atMs >= current.openedAtMs) current = cancelOccasionalContribution(scheduleNow, nowMs);
+        else current = occasionalNewUsdcMoved(current, scheduleNow, nowMs) ?? current;
+      }
+      // 2. A FINISHED ONE starts watching; with no record at all, the watching starts now — what is already in the
+      // wallet is not "new".
+      current = current ? settleFinishedOccasional(current, scheduleNow.walletUsdcRaw) : openOccasionalWatch({ baseline: scheduleNow, nowMs });
+      // 3. WATCHING → THE NEXT CONTRIBUTION.
+      //   WITH AN AMOUNT IN THE GOAL (Ashot, 2026-12-08: no entry card — "start directly with Your $1,000 Investment"):
+      //   the contribution of that amount is simply there, whenever one can be made. After Skip Remaining, or the first
+      //   time, at once; after one is FINISHED, when its review is closed (the host asks) or a minute later — so the
+      //   review on screen reads "done" before a fresh one takes its place.
+      //   WITHOUT ONE: USDC that arrived opens a contribution of that money.
+      if (occasionalWatching(current)) {
+        current = followOccasionalWatermarkDown(current, scheduleNow.walletUsdcRaw);
+        const canOpen = bufferFunded && targetCryptoPct != null && allocationMeasure != null;
+        const finishedAtMs = current.legs.reduce((latest, l) => Math.max(latest, l.completedAtMs ?? 0), 0);
+        const nextAsked = request?.kind === "open" && request.atMs >= finishedAtMs;
+        const goalDue = goalAmountUsd != null && (current.legs.length === 0 || nextAsked || nowMs - finishedAtMs >= OCCASIONAL_NEXT_AFTER_MS);
+        const newUsd = goalAmountUsd == null ? occasionalNewUsdcUsd(current, scheduleNow.walletUsdcRaw, usdcAboveBufferNow) : 0;
+        const opening = !canOpen ? null
+          : goalDue && goalAmountUsd != null ? { source: "manual" as const, split: splitOf(goalAmountUsd, false) }
+          : newUsd >= OCCASIONAL_MIN_CONTRIBUTION_USD ? { source: "new_usdc" as const, split: splitOf(newUsd, true) }
+          : null;
+        const openingLegs = legsOf(opening?.split ?? null);
+        // A goal contribution with nothing to BUY (the whole amount stays in USDC) is not opened: there would be nothing
+        // for the user to do, it would finish by itself, and the next one would open — again and again.
+        const somethingToDo = opening?.source === "new_usdc" || openingLegs.some((l) => l.targetId !== "usdc");
+        if (opening?.split && openingLegs.length > 0 && somethingToDo) {
+          current = openOccasionalContribution({ source: opening.source, contributionUsd: opening.split.contributionUsd, legs: openingLegs, baseline: scheduleNow, openedAtMs: nowMs, eligibleGrowthIds });
+        }
+      }
+      sched.record = current;
+      if (occasionalWatching(current)) return null;
+      const source = occasionalSourceOf(current) ?? "manual";
+      // 4. UNTIL THE USER ACTS, IT FOLLOWS THE PLAN AS IT IS NOW — the scheduled DCA's own rule (periodSplitMoved).
+      if (!occasionalActedOn(current)) {
+        // One the user started follows THE GOAL'S AMOUNT too: changed in the goal section, it is split again for the
+        // new amount (periodNeedsReopening — the scheduled DCA's own rule). Money that arrived is what it is.
+        const wantUsd = source === "manual" && goalAmountUsd != null ? goalAmountUsd : current.contributionUsd;
+        const fresh = splitOf(wantUsd, source === "new_usdc");
+        const freshLegs = legsOf(fresh);
+        if (source === "manual" && fresh && freshLegs.length > 0 && !freshLegs.some((l) => l.targetId !== "usdc")) {
+          // The plan has moved so that nothing is left to buy: the untouched contribution is withdrawn (see above).
+          sched.record = cancelOccasionalContribution(scheduleNow, nowMs);
+          return null;
+        }
+        if (fresh && freshLegs.length > 0 && (periodNeedsReopening(current, { eligibleGrowthIds, contributionUsd: wantUsd }) || periodSplitMoved(current, freshLegs, scheduleNow.walletUsdcRaw))) {
+          current = openOccasionalContribution({ source, contributionUsd: fresh.contributionUsd, legs: freshLegs, baseline: scheduleNow, openedAtMs: current.openedAtMs, eligibleGrowthIds });
+          sched.record = current;
+        }
+      }
+      if (!bufferFunded || targetCryptoPct == null) return null;
+      const open = new Set(openLegs(current).map((l) => l.targetId));
+      if (open.size === 0) return null;
+      const growth = current.legs.filter((l) => l.targetId !== "usdc");
+      const frozen: ContributionAllocationSplit = {
+        totalUsd: allocationMeasure?.totalUsd ?? deriveValueBreakdown(measuredPositions).totalUsd ?? total,
+        stableUsd: allocationMeasure?.stableUsd ?? deriveStableValue(measuredPositions),
+        contributionUsd: current.contributionUsd,
+        legs: current.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, applies: open.has(l.targetId) })),
+        cryptoUsd: growth.reduce((sum, l) => sum + l.usd, 0),
+        usdcUsd: current.legs.find((l) => l.targetId === "usdc")?.usd ?? 0,
+        growthSubAllocated: growth.length > 1,
+        targetCryptoPct, targetStablePct: 100 - targetCryptoPct,
+        occasionalSource: source,
+      };
+      return frozen;
+    }
     if (args.contributionSchedule && scheduleNow) {
       const { nowMs, record } = args.contributionSchedule;
       const eligibility = assessDcaEligibility({
@@ -652,23 +765,16 @@ export function deriveRailSuggestions(args: {
   // what this period has already committed. Short → a "Get USDC" card before the DCA cards; enough → none.
   let splitContribution = splitContributionRaw;
   let dcaFunding: DcaUsdcFunding | null = null;
+  // The same funding figures with some of the wallet's USDC taken by another card (Rebalance — see "DCA first" below).
+  let dcaFundingLess: ((takenUsd: number) => DcaUsdcFunding) | null = null;
   if (splitContributionRaw && splitContributionRaw.legs.some((l) => l.applies) && buffer != null) {
-    let walletUsdcUsd = 0;
-    for (const p of positions) {
-      // USDC sitting in the wallet only — USDC lent or held in a position is not available for immediate use.
-      if (p.mint === KLEND_DIRECT_USDC_IDENTITY.liquidityMint && p.type === "token" && p.detection === "direct_wallet_balance" && typeof p.uiAmount === "number" && typeof p.priceUsd === "number") {
-        walletUsdcUsd += p.uiAmount * p.priceUsd;
-      }
-    }
     // Prices unresolved → no funding verdict, and no card built on a guess.
-    const aboveBufferUsd = pricedAsOf != null
-      ? walletUsdcAboveBufferUsd({ walletUsdcUsd, bufferTargetUsd: buffer.targetUsd, bufferCountedStableUsd: buffer.stableUsd ?? 0 })
-      : null;
+    const aboveBufferUsd = usdcAboveBufferNow;
     if (aboveBufferUsd != null) {
-      const fundingOf = (split: ContributionAllocationSplit, record: ContributionPeriodRecord | null): DcaUsdcFunding => computeDcaUsdcFunding({
+      const fundingOf = (split: ContributionAllocationSplit, record: ContributionPeriodRecord | null, availableUsd: number = aboveBufferUsd): DcaUsdcFunding => computeDcaUsdcFunding({
         // A SOL purchase that was sent and is not confirmed needs no MORE USDC: its amount is spoken for (below).
         legs: split.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.applies && !(l.targetId === "sol" && solSwapAwaitingConfirmation(record)) })),
-        usdcAboveBufferUsd: aboveBufferUsd,
+        usdcAboveBufferUsd: availableUsd,
         // The USDC contribution once held; an in-app SOL purchase this wallet read does not show yet; and one that was
         // sent and is still to be confirmed.
         committedUsd: record ? record.legs.filter((l) => l.targetId === "usdc" && l.completedAtMs != null).reduce((sum, l) => sum + l.usd, 0) + pendingSwapSpendUsd(record) + solSwapAttemptUsd(record) : 0,
@@ -676,15 +782,52 @@ export function deriveRailSuggestions(args: {
       dcaFunding = fundingOf(splitContributionRaw, sched.record);
       // ENOUGH USDC is in the wallet for everything still planned: the USDC contribution is simply held — done. From
       // here its amount is committed, so it can no longer also pay for the SOL purchase.
-      if (args.contributionSchedule && sched.record && dcaFunding.shortfallUsd === 0 && dcaFunding.usdcUsd > 0) {
+      // AN OCCASIONAL CONTRIBUTION counts its USDC part LAST (Ashot, 2026-12-08: after Skip Remaining the fresh plan
+      // must read $0 — USDC that merely sits in the wallet is not something the user has invested). It is what is left
+      // once every other part is done; only then is it held.
+      const usdcMayBeHeld = sched.record == null || sched.record.frequency !== "occasional" || sched.record.legs.every((l) => l.targetId === "usdc" || l.completedAtMs != null);
+      if (args.contributionSchedule && sched.record && usdcMayBeHeld && dcaFunding.shortfallUsd === 0 && dcaFunding.usdcUsd > 0) {
         // "usdc_held": it was simply there — fulfilled, but not an action of the user's (the period stays pending).
         sched.record = markLegCompleted(sched.record, "usdc", "usdc_held", args.contributionSchedule.nowMs);
         splitContribution = { ...splitContributionRaw, legs: splitContributionRaw.legs.map((l) => (l.targetId === "usdc" ? { ...l, applies: false } : l)) };
         dcaFunding = fundingOf(splitContribution, sched.record);
       }
+      const splitForFunding = splitContribution ?? splitContributionRaw;
+      const recordForFunding = sched.record;
+      dcaFundingLess = (takenUsd) => fundingOf(splitForFunding, recordForFunding, Math.max(0, aboveBufferUsd - takenUsd));
     }
   }
   const splitApplies = !!splitContribution && splitContribution.legs.some((l) => l.applies);
+  // THE CONTRIBUTION COMES FIRST (Ashot — the Kamino card, 2026-12-07; Rebalance, 2026-12-08: "DCA first"). While this
+  // period's DCA is showing, the wallet USDC it has spoken for — what it will use of the USDC above the Safety Buffer,
+  // plus what it is already holding as its USDC part — is not offered by another card as well. Two cards never claim
+  // the same dollars. The same for every kind of contribution — scheduled, or an occasional one (whose card is always
+  // there: it keeps first call on the wallet's spare USDC up to what it needs, and Rebalance has the rest).
+  const dcaReservedUsdAll = splitApplies && dcaFunding ? dcaFunding.reservedForDcaUsd : 0;
+  // …UNLESS THE PLAN CANNOT USE THAT USDC YET (Ashot, 2026-12-08, on seeing "$700 there, $1,000 needed" leave nothing
+  // to do but add USDC): its SOL purchase is not covered, so the USDC in the wallet would only sit there. Then only
+  // what the plan has ALREADY committed stays set aside; Rebalance may use the rest NOW — and whatever it takes is no
+  // longer counted as the plan's (below), so the two still never promise the same dollars.
+  const dcaCanAct = dcaFunding != null && dcaCanUseWalletUsdc(dcaFunding);
+  const dcaSpokenForUsd = splitApplies && dcaFunding ? (dcaCanAct ? dcaFunding.reservedForDcaUsd : dcaCommittedUsd(dcaFunding)) : 0;
+  // REBALANCE'S USDC, AFTER THE CONTRIBUTION'S (its card was held back until here for this). Its need is the shared
+  // measurement's; only the wallet USDC it may draw on is reduced — to nothing, if the contribution needs it all, in
+  // which case the Kamino position is the source as usual, or there is no card.
+  const usdcSource = selectRebalanceUsdcSource(positions, requiredBufferUsd, pricedAsOf ?? Date.now(), dcaSpokenForUsd);
+  const rebalanceCard = buildRebalanceCardFromAssessment(rebalanceAssessment, usdcSource, nativeSolSource, solPrice, solPriceFresh, pricedAsOf ?? 0);
+  // The plan could not use the wallet's USDC, and Rebalance is taking some of it (wallet USDC only — never what it
+  // draws from Kamino): those dollars are Rebalance's now. The plan's figures leave them out — "You need 1,000 USDC",
+  // not "you already have 700" — on its card, in its review and in Add USDC for Your Plan alike.
+  if (splitApplies && dcaFunding && !dcaCanAct && dcaFundingLess && rebalanceCard != null && rebalanceAssessment.direction === "stables_to_crypto" && usdcSource.sourceType === "direct_wallet_usdc") {
+    const takenUsd = Math.min(rebalanceCard.amount?.valueUsd ?? 0, usdcSource.verifiedExcessValueUsd);
+    if (takenUsd > 0) dcaFunding = dcaFundingLess(takenUsd);
+  }
+  // Step 18E — a PROVEN material crypto_to_stables need (calculation allowed) suppresses new staking.
+  const rebalanceOverride = {
+    card: rebalanceCard,
+    material: isRebalanceMaterial(rebalanceAssessment),
+    materialCryptoToStables: isMaterialCryptoToStables(rebalanceAssessment),
+  };
   // Sourced per-asset prices for the modal's token amounts: SOL from the wallet
   // read, BTC/ETH from the manual positions' own sourced price feed.
   const legPrices: ContributionLegPrices = {};
@@ -704,7 +847,9 @@ export function deriveRailSuggestions(args: {
     : null;
   const dcaCards = splitApplies && splitContribution ? buildContributionSplitCards(splitContribution, legPrices, cardProgress) : null;
   // "Get USDC" goes BEFORE the DCA cards. It is derived, never stored: with enough USDC it is not produced.
-  const getUsdc = dcaCards && dcaFunding ? buildGetUsdcSuggestion(dcaFunding) : null;
+  // …but NOT for an occasional contribution (2026-12-08): its card is always there, so a card (and Top Pick) asking for
+  // USDC would be there for good. Its own review says what is missing ("Add 601 USDC to Continue").
+  const getUsdc = dcaCards && dcaFunding && splitContribution?.occasionalSource == null ? buildGetUsdcSuggestion(dcaFunding) : null;
   const splitCards = dcaCards && getUsdc
     ? { cards: [getUsdc.card, ...dcaCards.cards], contributionReviewById: { ...dcaCards.contributionReviewById, [getUsdc.card.id]: getUsdc.review } }
     : dcaCards;
@@ -734,7 +879,8 @@ export function deriveRailSuggestions(args: {
     ? { ...splitCards, cards: splitCards.cards.filter((c) => c.id !== CONTRIBUTION_DCA_CARD_ID) }
     : splitCards;
   const dcaReview = (() => {
-    const fromRecord = args.contributionSchedule ? sched.record : null;
+    // A record that only watches (an occasional plan between contributions) has nothing to review.
+    const fromRecord = args.contributionSchedule && sched.record && sched.record.legs.length > 0 ? sched.record : null;
     const legs = splitApplies && splitContribution
       ? splitContribution.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.applies, executedUsd: executedUsdById[l.targetId] ?? null, addedAmount: sched.record?.legs.find((r) => r.targetId === l.targetId)?.addedAmount ?? null }))
       : fromRecord ? fromRecord.legs.map((l) => ({ targetId: l.targetId, usd: l.usd, open: l.completedAtMs == null, executedUsd: l.executedUsd, addedAmount: l.addedAmount ?? null })) : null;
@@ -755,6 +901,8 @@ export function deriveRailSuggestions(args: {
       solConfirming: solSwapAwaitingConfirmation(fromRecord),
       prices: legPrices,
       paused,
+      occasionalSource: splitContribution?.occasionalSource ?? occasionalSourceOf(fromRecord),
+      ...(periodProgress ? { actedOn: periodProgress.status === "partially_completed" } : {}),
     });
   })();
 
@@ -794,10 +942,10 @@ export function deriveRailSuggestions(args: {
     const capital = directLendingExcessUsd !== undefined
       ? null
       : deriveDirectLendingDepositCapital({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
-    // THE DCA COMES FIRST (Ashot, 2026-12-07): while this period's DCA cards are showing, the USDC it has spoken
-    // for is not offered to Kamino as well — it comes out of the part above the Safety Buffer, never out of the
-    // buffer share. Two cards never claim the same dollars.
-    const dcaReservedUsd = splitApplies && dcaFunding && capital ? Math.min(dcaFunding.reservedForDcaUsd, capital.aboveBufferUsd) : 0;
+    // THE DCA COMES FIRST (Ashot, 2026-12-07): the USDC it has spoken for is not offered to Kamino as well — it comes
+    // out of the part above the Safety Buffer, never out of the buffer share. (All of it, as always: where the plan
+    // cannot use it yet, it is Rebalance that may — see above — not a deposit.)
+    const dcaReservedUsd = capital ? Math.min(dcaReservedUsdAll, capital.aboveBufferUsd) : 0;
     const capitalAfterDca = capital && dcaReservedUsd > 0
       ? { totalUsd: Math.round((capital.totalUsd - dcaReservedUsd) * 100) / 100, aboveBufferUsd: Math.round((capital.aboveBufferUsd - dcaReservedUsd) * 100) / 100, fromBufferUsd: capital.fromBufferUsd }
       : capital;
@@ -869,23 +1017,24 @@ export function deriveRailSuggestions(args: {
     { stableYieldReplacedByInAppDeposit: directLending?.shows === true || stableYieldBelowDca },
   );
   const cards = toSuggestionCards(engineResult.suggestions);
+  const placedSplitCards = shownSplitCards;
   // Insert the allocation-split contribution cards (SOL leg + USDC leg) BEFORE any review-style card
   // (Position Optimization "Review Your SOL Exposure" / Capital Efficiency "Review Idle Assets"):
   // actionable contribution plans read above the informational reviews. Otherwise appended last.
   // Never Top Pick, never reorders anything else.
-  if (shownSplitCards) {
+  if (placedSplitCards) {
     // THE DCA'S PLACE IN THE PRIORITY ORDER (topPick.CATEGORY_PRIORITY: … staking 5, stable_yield 6, dca 7,
     // position_optimization 8, on_track 99): after everything ranked above it, before the reviews and the informational
     // On Track cards. No other card changes place because of it.
     const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets" || c.type.startsWith("on_track"));
-    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...shownSplitCards.cards);
-    else cards.push(...shownSplitCards.cards);
+    if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...placedSplitCards.cards);
+    else cards.push(...placedSplitCards.cards);
     // BELOW THE REBALANCE CARD, always (2026-12-08): wherever the engine listed Rebalance, the DCA cards (Add USDC for
     // Your Plan included) come after it.
     const rebalanceAt = rebalanceOverride.card ? cards.findIndex((c) => c.id === rebalanceOverride.card?.id) : -1;
-    const firstDcaAt = cards.findIndex((c) => shownSplitCards.cards.some((d) => d.id === c.id));
+    const firstDcaAt = cards.findIndex((c) => placedSplitCards.cards.some((d) => d.id === c.id));
     if (rebalanceAt >= 0 && firstDcaAt >= 0 && firstDcaAt < rebalanceAt) {
-      const moved = cards.filter((c) => shownSplitCards.cards.some((d) => d.id === c.id));
+      const moved = cards.filter((c) => placedSplitCards.cards.some((d) => d.id === c.id));
       const rest = cards.filter((c) => !moved.includes(c));
       const at = rest.findIndex((c) => c.id === rebalanceOverride.card?.id);
       cards.splice(0, cards.length, ...rest.slice(0, at + 1), ...moved, ...rest.slice(at + 1));
@@ -894,7 +1043,7 @@ export function deriveRailSuggestions(args: {
     // (it is appended last). The older stable-yield card (Demo) is listed here, after the last DCA card, never Top Pick.
     if (stableYieldBelowDca && stableYield.suggestion) {
       const [yieldCard] = toSuggestionCards([{ ...stableYield.suggestion, is_top_pick: false }]);
-      const lastDca = cards.reduce((at, c, i) => (shownSplitCards.cards.some((d) => d.id === c.id) ? i : at), -1);
+      const lastDca = cards.reduce((at, c, i) => (placedSplitCards.cards.some((d) => d.id === c.id) ? i : at), -1);
       if (yieldCard) cards.splice(lastDca + 1, 0, yieldCard);
     }
   }
@@ -969,7 +1118,8 @@ export function deriveRailSuggestions(args: {
   // to do) and ONE compact card stands LAST in the feed: the total invested, from the recorded values, and the
   // countdown to the next scheduled contribution. It comes from the current period's record alone, so completed cards
   // never pile up, and when the next period opens it gives way to that period's actionable DCA card.
-  if (args.contributionSchedule && sched.record && periodProgress?.status === "completed") {
+  // An OCCASIONAL contribution has no next date to count down to: once done, the entry card is simply back.
+  if (args.contributionSchedule && sched.record && sched.record.frequency !== "occasional" && periodProgress?.status === "completed") {
     cards.push(buildDcaCompletedCard({
       cadenceWord: contributionCadenceWord(sched.record.frequency),
       investedUsd: periodProgress.completedUsd,
@@ -1013,7 +1163,7 @@ export function deriveRailSuggestions(args: {
     ...contribution.reviewById,
     ...(splitCards ? splitCards.contributionReviewById : {}),
     ...(dcaSolSwap?.status === "ready" && splitContribution
-      ? { [DCA_SOL_ACTION_ID]: buildDcaSolPurchaseReview({ solUsd: openSolUsd, contributionUsd: splitContribution.contributionUsd, cadenceWord: splitContribution.cadenceWord }) }
+      ? { [DCA_SOL_ACTION_ID]: buildDcaSolPurchaseReview({ solUsd: openSolUsd, contributionUsd: splitContribution.contributionUsd, cadenceWord: splitContribution.cadenceWord, occasional: splitContribution.occasionalSource != null }) }
       : {}),
   };
   if (safetyBufferAssessment.bufferPositionReview != null) delete contributionReviewById[BUFFER_SUGGESTION_ID];
@@ -1113,8 +1263,10 @@ export function useRailSuggestions(args: {
   const periodRecord = useContributionPeriodRecord(contributionScope);
   // With a host server: not before it has answered for this wallet (the record may hold another device's actions).
   const periodReady = useContributionPeriodReady(contributionScope);
+  // OCCASIONAL plans: an amount the user typed, or their Cancel, waiting for the next derivation to act on it.
+  const occasionalRequest = useOccasionalRequest(contributionScope);
   const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions.length > 0 && periodReady
-    ? { nowMs: Date.now(), record: periodRecord }
+    ? { nowMs: Date.now(), record: periodRecord, occasionalRequest }
     : null;
   // `targetContext` is derived inside deriveRailSuggestions (available to Slices 3–5 + fixtures); the hook does not
   // read it yet — nothing consumes the canonical target in Slice 2, so it is intentionally not lifted to the page.

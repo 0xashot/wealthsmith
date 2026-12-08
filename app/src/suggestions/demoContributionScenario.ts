@@ -12,6 +12,7 @@
  * SOL $5,500 · BONK $1,200 · USDC $800 (3-month buffer target $3,000 vs $800 eligible → incomplete).
  */
 import type { ContributionPeriodRecord } from "./contributionSchedule";
+import type { OccasionalRequest } from "./occasionalContribution";
 import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
@@ -50,7 +51,7 @@ export function buildDemoContributionRail(
    * connected wallet's does — one contribution per period, a completed part stays completed. Absent for every fixture
    * and review surface, which stay byte-identical and clock-free.
    */
-  contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null },
+  contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null; occasionalRequest?: OccasionalRequest | null },
 ): RailSuggestions {
   // Step 22F (slice 7) — Demo consumes the SAME production five-factor target path via a DETERMINISTIC governed market
   // fixture (no real cache, no provider, no wall-clock). The canonical target + Market Conditions surface are derived,

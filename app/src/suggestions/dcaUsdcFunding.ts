@@ -93,6 +93,21 @@ export function computeDcaUsdcFunding(args: {
   };
 }
 
+/**
+ * THE PLAN CAN USE THE WALLET'S USDC RIGHT NOW: its SOL purchase is covered (the purchase is made for its whole
+ * amount, never part of it) — or, with no SOL left to buy, its USDC part is. When it cannot, the USDC that is there
+ * does nothing for the plan until more arrives: Rebalance may use it instead (Ashot, 2026-12-08), and the plan then
+ * asks for what it needs without counting it.
+ */
+export function dcaCanUseWalletUsdc(f: DcaUsdcFunding): boolean {
+  return f.solUsd > 0 ? f.availableEligibleUsd + 0.005 >= f.solUsd : f.shortfallUsd === 0;
+}
+
+/** The part of `reservedForDcaUsd` the plan has ALREADY committed (its USDC part held, a SOL purchase on its way). */
+export function dcaCommittedUsd(f: DcaUsdcFunding): number {
+  return cents(Math.max(0, f.reservedForDcaUsd - Math.min(f.requiredUsd, f.availableEligibleUsd)));
+}
+
 const usd = (n: number): string =>
   Math.abs(n - Math.round(n)) < 0.005 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 

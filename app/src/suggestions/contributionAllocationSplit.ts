@@ -100,6 +100,11 @@ export interface ContributionAllocationSplit {
   cadenceWord?: string;
   /** With a schedule (contributionSchedule): this period's date and the next one, for the review. */
   schedule?: { dueAtMs: number; nextDueAtMs: number };
+  /**
+   * An OCCASIONAL contribution (occasionalContribution.ts) — no cadence and no schedule; what opened it: USDC that
+   * arrived in the wallet, or an amount the user typed. The copy then names no frequency.
+   */
+  occasionalSource?: "new_usdc" | "manual";
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);

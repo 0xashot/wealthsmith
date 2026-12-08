@@ -245,7 +245,8 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       // lands; the wallet is read again when the step closes back to the review.
       /if \(progress === "sent"\) recordSolSwapSent\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*setDcaDoneAhead\(/.test(rl) &&
       /if \(dcaStep\?\.kind === "sol" && progress != null\) requestWalletPortfolioRefresh\(\);/.test(rl) &&
-      /onClose=\{closeDcaStep\}/.test(rl) && /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onClose=\{close\} \/>/.test(rl) &&
+      /onClose=\{closeDcaStep\}/.test(rl) && // AMENDED 2026-12-08: the review also carries Discard Plan / Skip Remaining (occasional contributions only — OCC-13).
+      /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onCancelInvestment=\{onCancelInvestment\} onClose=\{close\} \/>/.test(rl) &&
       // "Confirm BTC Buy": recorded first, then the holding raised; Cancel takes the same amount back off (2026-12-07).
       /recordManualBuyConfirmed\(rail\.dcaPeriodScope, chain, \{ addAmount: leg\.confirm\.addAmount, newTotal, valueUsd: leg\.confirm\.valueUsd \}\);\s*setManualAmount\(chain, newTotal\);/.test(rl) &&
       /recordManualBuyCancelled\(rail\.dcaPeriodScope, chain, restored\);\s*if \(restored\) setManualAmount\(chain, restored\); else clearManualAmount\(chain\);/.test(rl) &&

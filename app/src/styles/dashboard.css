@@ -6134,6 +6134,12 @@ td.vetting-scores-table__date {
   pointer-events: none;
   transition: opacity 120ms ease;
 }
+/* For a button at the LEFT of a dialog (Discard Plan / Skip Remaining): the tip grows rightward from the button's left edge.
+   Anchored to the right edge, as the others are, it ran past the dialog's left edge and was cut off. */
+.swap-confirm__approve-tip--start {
+  right: auto;
+  left: 0;
+}
 .swap-confirm__approve-wrap:hover .swap-confirm__approve-tip,
 .swap-confirm__approve-wrap:focus-within .swap-confirm__approve-tip {
   opacity: 1;

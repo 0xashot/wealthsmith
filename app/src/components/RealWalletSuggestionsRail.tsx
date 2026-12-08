@@ -37,7 +37,7 @@ import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
 import AddManualAssetModal from "./AddManualAssetModal";
 import { DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
-import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent } from "../suggestions/contributionPeriodStore";
+import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, requestOccasionalCancel, requestOccasionalContribution } from "../suggestions/contributionPeriodStore";
 import type { ContributionLegTargetId } from "../suggestions/contributionAllocationSplit";
 import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
 import { isClearingAmount, type ManualAssetChain } from "../state/manualAssets";
@@ -181,6 +181,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const lastDcaReviewRef = useRef<DcaReview | null>(null);
   const manualAmounts = useManualAmounts();
   const close = () => {
+    // An occasional contribution has no next date: once its FINISHED review is closed, the next one may open at once
+    // (otherwise it opens by itself a minute later).
+    const closing = lastDcaReviewRef.current;
+    if (opened?.dcaReview && closing?.occasional && withDcaPartsDone(closing, dcaDoneAhead).completed) requestOccasionalContribution(rail?.dcaPeriodScope);
     const progress = swapProgressRef.current;
     swapProgressRef.current = null;
     if (pendingRef.current === DCA_SOL_ACTION_ID) pendingRef.current = null;
@@ -295,6 +299,14 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     const timer = setTimeout(() => setResumeId(null), RESUME_AFTER_CONNECT_CAP_MS);
     return () => clearTimeout(timer);
   }, [resumeId]);
+  // SKIP REMAINING / DISCARD PLAN (occasional contributions): the rail ends the contribution on its next derivation.
+  // THE REVIEW STAYS OPEN (Ashot, 2026-12-08): with an amount in the goal a fresh contribution takes its place, from
+  // $0 — so nothing shown "done ahead" may carry over to it.
+  const onCancelInvestment = () => {
+    if (!rail) return;
+    requestOccasionalCancel(rail.dcaPeriodScope);
+    setDcaDoneAhead([]);
+  };
   const leaveToConnectWallet = onConnectWallet
     ? () => {
         const id = opened?.id ?? null;
@@ -438,7 +450,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const dcaModal = opened?.dcaReview && shownDcaReview ? (
     <>
       {(dcaStep == null || (dcaStep.kind === "sol" && dcaBusy === "sol")) && (
-        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onClose={close} />
+        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onCancelInvestment={onCancelInvestment} onClose={close} />
       )}
       {dcaStep?.kind === "sol" && (
         <SuggestionReviewModal

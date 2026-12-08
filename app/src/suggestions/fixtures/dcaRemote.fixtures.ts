@@ -189,9 +189,11 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
   add("DRM-10: wiring — while the record is pending the rail produces no DCA at all; every save goes to the server, Undo with reopen", (() => {
     const hook = src("src/suggestions/useRailSuggestions.ts");
     const store = src("src/suggestions/contributionPeriodStore.ts");
-    return /if \(args\.contributionPeriodPending\) return null;\s*if \(args\.contributionSchedule && scheduleNow\) \{/.test(hook) &&
+    // AMENDED 2026-12-08: the occasional branch now sits between the two — still after the "pending" return.
+    return /if \(args\.contributionPeriodPending\) return null;[\s\S]{0,900}?if \(args\.contributionSchedule && scheduleNow && isOccasionalFrequency\(/.test(hook) &&
+      hook.indexOf("if (args.contributionPeriodPending) return null;") < hook.indexOf("if (args.contributionSchedule && scheduleNow) {") &&
       /const periodReady = useContributionPeriodReady\(contributionScope\);/.test(hook) &&
-      /positions\.length > 0 && periodReady\s*\? \{ nowMs: Date\.now\(\), record: periodRecord \}/.test(hook) &&
+      /positions\.length > 0 && periodReady\s*\? \{ nowMs: Date\.now\(\), record: periodRecord, occasionalRequest \}/.test(hook) &&
       /\.\.\.\(contributionScope && !periodReady \? \{ contributionPeriodPending: true \} : \{\}\)/.test(hook) &&
       /if \(persists\(scope\)\) writeStored\(scope, next\);\s*sendRemote\(scope\);/.test(store) && /sendRemote\(scope, targetId\);/.test(store) &&
       // Never Demo, and never before the server has answered.

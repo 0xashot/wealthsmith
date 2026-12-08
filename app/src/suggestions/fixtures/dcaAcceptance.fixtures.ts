@@ -15,6 +15,7 @@
  *   DPR-10 while Get USDC shows, the DCA card is left out when nothing in it can be done without more USDC
  *   DPR-11 a Rebalance card no longer holds the DCA back: both show, the DCA below Rebalance (2026-12-08)
  *   DPR-12 one measurement for Rebalance and the DCA; an untouched period follows the plan as it is now
+ *   DPR-13 DCA first: wallet USDC the contribution has spoken for is not offered by Rebalance as well (2026-12-08)
  *
  * THE ACCEPTANCE SCENARIOS — DAC-1 … DAC-21, in the order they were given.
  */
@@ -30,9 +31,10 @@ import {
 } from "../contributionSchedule";
 import { dcaCountdownText, CONTRIBUTION_DCA_CARD_ID, CONTRIBUTION_DCA_COMPLETED_CARD_ID } from "../contributionSplitSuggestion";
 import { DCA_PAUSED_BUFFER, DCA_SOL_ACTION_ID, DCA_SOL_CONFIRMING_REASON } from "../dcaReview";
-import { GET_USDC_CARD_ID } from "../dcaUsdcFunding";
+import { dcaCanUseWalletUsdc, dcaCommittedUsd, GET_USDC_CARD_ID } from "../dcaUsdcFunding";
 import { getContributionPeriodRecord, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, type ContributionPeriodStorage } from "../contributionPeriodStore";
 import { CATEGORY_PRIORITY } from "../topPick";
+import { selectRebalanceUsdcSource } from "../rebalanceAssessment";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import type { SavedGoal } from "../../types/goal";
 
@@ -40,6 +42,8 @@ const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 const sol = (usd: number) => ({ id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(Math.round((usd / 150) * 1e9)), uiAmount: usd / 150, decimals: 9, priceUsd: 150, valueUsd: usd, detection: "direct_wallet_balance" }) as unknown as WalletPosition;
 const usdc = (usd: number) => ({ id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: USDC, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, detection: "direct_wallet_balance" }) as unknown as WalletPosition;
+/** USDC lent on Kamino (the vetted Direct position): counts toward the Safety Buffer first, and can fund a Rebalance after a withdrawal. */
+const kaminoUsdc = (usd: number) => ({ id: "kamino-usdc", source: "wallet", type: "token", symbol: "USDC", name: "Kamino USDC", mint: USDC, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, liquidValueUsd: usd, detection: "protocol_position", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable" }) as unknown as WalletPosition;
 const usdt = (usd: number) => ({ id: "usdt", source: "wallet", type: "token", symbol: "USDT", name: "Tether USD", mint: USDT, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, detection: "direct_wallet_balance" }) as unknown as WalletPosition;
 const manual = (sym: string, amount: number, price: number) => ({ id: `manual-${sym}`, source: "wallet", type: "token", symbol: sym, name: sym, amount: String(amount), uiAmount: amount, decimals: 8, priceUsd: price, valueUsd: amount * price, detection: "manual_entry" }) as unknown as WalletPosition;
 
@@ -62,6 +66,8 @@ function rail(opts: { positions: WalletPosition[]; external?: WalletPosition[]; 
     contributionSchedule: { nowMs, record: opts.record ?? null },
   });
 }
+/** The same wallet with no contribution planned — what Rebalance does on its own. */
+const noDcaOn = (positions: WalletPosition[]): Rail => rail({ positions, goal: { ...DEMO_GOAL, monthly_saving_goal: 0 } });
 const ids = (r: Rail) => r.cards.map((c) => c.id);
 const dca = (r: Rail) => r.cards.find((c) => c.id === CONTRIBUTION_DCA_CARD_ID);
 const completedCard = (r: Rail) => r.cards.find((c) => c.id === CONTRIBUTION_DCA_COMPLETED_CARD_ID);
@@ -115,8 +121,10 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
     const waiting = rail({ positions: wallet(4200 - solUsd, 5400 + solUsd), external: [btc(BTC0 + 0.002)], record: f2, nowMs: Date.parse("2026-12-20T10:00:00Z") });
     const occasional = rail({ positions: wallet(4200), external: [btc()], goal: { ...DEMO_GOAL, contribution_frequency: "occasional" } });
     return dca(waiting) === undefined && getUsdc(waiting) === undefined && waiting.contributionPeriod?.blockers.includes("period_already_completed") === true &&
-      dca(occasional) === undefined && occasional.contributionPeriod?.blockers.includes("no_contribution_frequency") === true &&
-      !occasional.cards.some((c) => c.type === "dca_buy" || c.type === "get_usdc");
+      // AMENDED 2026-12-08: an occasional plan has no schedule to be "not due" on — its contribution of the goal's
+      // amount is simply there (OCC-1), and it never gets the Add USDC card (OCC-2).
+      dca(occasional) !== undefined && occasional.contributionPeriod?.record?.frequency === "occasional" && occasional.contributionPeriod.record.contributionUsd === 1000 &&
+      !occasional.cards.some((c) => c.type === "get_usdc");
   })(), "not due");
 
   add("DPR-3: due, insufficient USDC → Get USDC before the DCA — first in the feed, as the Top Pick", (() => {
@@ -220,6 +228,56 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       // Without a Rebalance card, Add USDC is still the Top Pick (DPR-3).
       getUsdc(short)?.is_top_pick === true;
   })(), "with Rebalance");
+
+  add("DPR-13: DCA FIRST — wallet USDC the contribution has spoken for is not offered by Rebalance as well; when the plan cannot use it yet, Rebalance may, and the plan stops counting it", (() => {
+    const swapUsd = (r: Rail) => { const m = /\$([0-9,]+) of USDC/.exec(r.cards.find((c) => c.type === "rebalance_to_plan")?.description ?? ""); return m ? Number(m[1].replace(/,/g, "")) : null; };
+    // $3,000 of USDC above the buffer; the contribution needs $1,000 of it. Without a contribution Rebalance would take all $3,000.
+    const both = rail({ positions: [sol(2000), usdc(6000)] });
+    const alone = noDcaOn([sol(2000), usdc(6000)]);
+    const reserved = both.dcaUsdcFunding?.reservedForDcaUsd ?? 0;
+    // The contribution needs ALL the spare USDC ($1,000): Rebalance has none of it, and there is no Rebalance card.
+    const all = rail({ positions: [sol(2000), usdc(4000)] });
+    // …BUT when the contribution cannot use what is there ($700 in the wallet, $1,000 needed for its SOL purchase),
+    // that USDC would only sit: Rebalance may swap it NOW, and the plan no longer counts it — it asks for all $1,000.
+    const short700 = rail({ positions: [sol(600), usdc(3700)] });
+    const f700 = short700.dcaUsdcFunding;
+    // The two never add up to more than the wallet's USDC above the buffer.
+    const total = (swapUsd(both) ?? 0) + reserved;
+    // An occasional plan's card is always there: it has first call the same way.
+    const occasional = rail({ positions: [sol(2000), usdc(6000)], goal: { ...DEMO_GOAL, contribution_frequency: "occasional" } });
+    // The selector itself.
+    const usdcOnly = [usdc(5000)];
+    const plain = selectRebalanceUsdcSource(usdcOnly, 3000, NOW);
+    const less = selectRebalanceUsdcSource(usdcOnly, 3000, NOW, 800);
+    const none = selectRebalanceUsdcSource(usdcOnly, 3000, NOW, 9999);
+    const junk = selectRebalanceUsdcSource(usdcOnly, 3000, NOW, Number.NaN);
+    const negative = selectRebalanceUsdcSource(usdcOnly, 3000, NOW, -50);
+    // With USDC lent on Kamino: the buffer counts from Kamino first, so the wallet's $5,000 is all excess; with all of
+    // it spoken for, the Kamino position (above the buffer) is the source — a contribution never reserves that.
+    const withKamino = selectRebalanceUsdcSource([usdc(5000), kaminoUsdc(8000)], 3000, NOW, 5000);
+    return swapUsd(alone) === 3000 && reserved === 1000 && swapUsd(both) === 2000 && total === 3000 && !!dca(both) &&
+      all.dcaUsdcFunding?.reservedForDcaUsd === 1000 && swapUsd(all) === null && !!dca(all) &&
+      swapUsd(noDcaOn([sol(2000), usdc(4000)])) === 1000 &&
+      swapUsd(short700) === 700 && swapUsd(noDcaOn([sol(600), usdc(3700)])) === 700 && short700.cards.find((c) => c.type === "rebalance_to_plan")?.is_top_pick === true &&
+      !!getUsdc(short700) && getUsdc(short700)?.is_top_pick === false &&
+      f700?.requiredUsd === 1000 && f700.availableEligibleUsd === 0 && f700.shortfallUsd === 1000 && f700.reservedForDcaUsd === 0 &&
+      getUsdc(short700)?.description === "Your plan needs 1,000 USDC: $1,000 to buy SOL." && getUsdc(short700)?.impact_text === "Add $1,000 of USDC" &&
+      review(short700)?.fundingNotice?.title === "Add 1,000 USDC to Continue" &&
+      // Never the same dollars: what Rebalance swaps plus what the plan still counts is the wallet's $700.
+      (swapUsd(short700) ?? 0) + (f700?.availableEligibleUsd ?? 0) === 700 &&
+      // The plan's own test of "can use it now": the SOL purchase covered — or, with no SOL to buy, the USDC part.
+      dcaCanUseWalletUsdc({ solUsd: 400, usdcUsd: 600, requiredUsd: 1000, availableEligibleUsd: 400, shortfallUsd: 600, reservedForDcaUsd: 400 }) === true &&
+      dcaCanUseWalletUsdc({ solUsd: 400, usdcUsd: 600, requiredUsd: 1000, availableEligibleUsd: 399, shortfallUsd: 601, reservedForDcaUsd: 399 }) === false &&
+      dcaCanUseWalletUsdc({ solUsd: 0, usdcUsd: 600, requiredUsd: 600, availableEligibleUsd: 500, shortfallUsd: 100, reservedForDcaUsd: 500 }) === false &&
+      dcaCanUseWalletUsdc({ solUsd: 0, usdcUsd: 600, requiredUsd: 600, availableEligibleUsd: 600, shortfallUsd: 0, reservedForDcaUsd: 600 }) === true &&
+      dcaCommittedUsd({ solUsd: 400, usdcUsd: 0, requiredUsd: 400, availableEligibleUsd: 300, shortfallUsd: 100, reservedForDcaUsd: 900 }) === 600 &&
+      swapUsd(occasional) === 2000 && !!dca(occasional) &&
+      plain.verifiedExcessValueUsd === 2000 && plain.reservedForContributionUsd === undefined && plain.selectionState === "selected" &&
+      less.verifiedExcessValueUsd === 1200 && less.reservedForContributionUsd === 800 && less.reservedForSafetyBufferUsd === 3000 &&
+      none.verifiedExcessValueUsd === 0 && none.reservedForContributionUsd === 2000 && none.selectionState === "no_excess" &&
+      junk.verifiedExcessValueUsd === 2000 && negative.verifiedExcessValueUsd === 2000 &&
+      withKamino.sourceType === "kamino_direct_usdc" && withKamino.requiresPriorWithdrawal === true && withKamino.verifiedExcessValueUsd === 5000 && withKamino.reservedForContributionUsd === undefined;
+  })(), "DCA first");
 
   add("DPR-12: the DCA never says the opposite of the Rebalance card — one measurement for both; a period opened on a bad read is put right at the next good one", (() => {
     // A period that was opened saying "keep it all in USDC" (as an incomplete read once made it), nothing done in it…

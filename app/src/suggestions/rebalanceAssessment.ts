@@ -424,6 +424,12 @@ export interface RebalanceUsdcSource {
   selectedSourcePositionIds: string[];
   verifiedTransferableValueUsd: number;
   reservedForSafetyBufferUsd: number;
+  /**
+   * Wallet USDC above the Safety Buffer that this period's CONTRIBUTION (DCA) has spoken for, and that is therefore
+   * not offered to Rebalance as well (Ashot, 2026-12-08: "DCA first"). Already taken out of `verifiedExcessValueUsd`.
+   * Absent or 0: nothing is set aside. Never applies to USDC in Kamino — a contribution only ever uses wallet USDC.
+   */
+  reservedForContributionUsd?: number;
   verifiedExcessValueUsd: number;
   selectionState: UsdcSourceSelectionState;
   exclusionReasons: string[];
@@ -438,7 +444,18 @@ export interface RebalanceUsdcSource {
  * Never counts protocol-held / Kamino / Steakhouse / jlUSDC / Token-2022-other-mint / recognized-only value
  * as a SOURCE here; the Kamino position only covers the buffer (and is the fallback source below).
  */
-export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredBufferUsd: number, generatedAt?: number): RebalanceUsdcSource {
+export function selectRebalanceUsdcSource(
+  positions: WalletPosition[],
+  requiredBufferUsd: number,
+  generatedAt?: number,
+  /**
+   * THE CONTRIBUTION COMES FIRST (Ashot, 2026-12-08): the wallet USDC this period's DCA will use or is holding
+   * (dcaUsdcFunding's `reservedForDcaUsd`). It is taken out of the wallet's excess before Rebalance may use it, so the
+   * two cards never offer the same dollars. What is left may be nothing — then, as always, the Kamino position is the
+   * source, or there is none.
+   */
+  reservedForContributionUsd: number = 0,
+): RebalanceUsdcSource {
   const ids: string[] = [];
   const exclusionReasons = new Set<string>();
   let transferable = 0;
@@ -473,7 +490,10 @@ export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredB
   const bufferCoveredByKaminoUsd = kamino ? Math.min(num(kamino.liquidValueUsd) as number, requiredBuffer) : 0;
   const bufferLeftForWalletUsd = requiredBuffer - bufferCoveredByKaminoUsd;
   const reservedForSafetyBufferUsd = round2(Math.min(transferable, bufferLeftForWalletUsd));
-  const verifiedExcessValueUsd = round2(Math.max(0, transferable - bufferLeftForWalletUsd));
+  const excessBeforeContributionUsd = Math.max(0, transferable - bufferLeftForWalletUsd);
+  // Never more than the excess that is there, never negative, and nothing for a figure that is not a number.
+  const contributionReservedUsd = round2(Math.min(excessBeforeContributionUsd, Number.isFinite(reservedForContributionUsd) ? Math.max(0, reservedForContributionUsd) : 0));
+  const verifiedExcessValueUsd = round2(Math.max(0, excessBeforeContributionUsd - contributionReservedUsd));
   let selectionState: UsdcSourceSelectionState;
   if (ids.length === 0) selectionState = "unsupported";
   else if (verifiedExcessValueUsd <= 0) selectionState = "no_excess";
@@ -511,7 +531,8 @@ export function selectRebalanceUsdcSource(positions: WalletPosition[], requiredB
   return {
     assetId: "USDC", mint: CANONICAL_USDC_MINT, tokenProgram: CLASSIC_TOKEN_PROGRAM, displaySymbol: "USDC",
     sourceType: "direct_wallet_usdc", requiresPriorWithdrawal: false, selectedSourcePositionIds: ids, verifiedTransferableValueUsd: round2(transferable),
-    reservedForSafetyBufferUsd, verifiedExcessValueUsd, selectionState, exclusionReasons: [...exclusionReasons],
+    reservedForSafetyBufferUsd, ...(contributionReservedUsd > 0 ? { reservedForContributionUsd: contributionReservedUsd } : {}),
+    verifiedExcessValueUsd, selectionState, exclusionReasons: [...exclusionReasons],
     observedAt: new Date(generatedAt ?? Date.now()).toISOString(),
   };
 }

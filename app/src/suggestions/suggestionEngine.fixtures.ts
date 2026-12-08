@@ -26,6 +26,7 @@ import { runDcaUsdcFundingFixtureChecks } from "./fixtures/dcaUsdcFunding.fixtur
 import { runDcaReviewFixtureChecks } from "./fixtures/dcaReview.fixtures";
 import { runDcaProgressFixtureChecks } from "./fixtures/dcaProgress.fixtures";
 import { runDcaAcceptanceFixtureChecks } from "./fixtures/dcaAcceptance.fixtures";
+import { runOccasionalContributionFixtureChecks } from "./fixtures/occasionalContribution.fixtures";
 import { runDcaWalkthroughFixtureChecks } from "./fixtures/dcaWalkthrough.fixtures";
 import { runStakeActivationFixtureChecks } from "./fixtures/stakeActivation.fixtures";
 import { runKaminoVaultApyFixtureChecks } from "./fixtures/kaminoVaultApy.fixtures";
@@ -119,6 +120,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runDcaReviewFixtureChecks(),
     ...runDcaProgressFixtureChecks(),
     ...runDcaAcceptanceFixtureChecks(),
+    ...runOccasionalContributionFixtureChecks(),
     ...runDcaWalkthroughFixtureChecks(),
     ...runStakeActivationFixtureChecks(),
     ...(await runKaminoVaultApyFixtureChecks()),

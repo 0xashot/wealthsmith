@@ -31,10 +31,12 @@ interface Props {
   onLegAction: (leg: DcaReviewLeg) => void;
   /** Cancel a confirmed BTC / ETH buy. */
   onLegUndo?: (leg: DcaReviewLeg) => void;
+  /** "Discard Plan / Skip Remaining" — occasional contributions only (review.cancel); absent, the button is not drawn. */
+  onCancelInvestment?: () => void;
   onClose: () => void;
 }
 
-export default function DcaReviewModal({ review, busyTargetId, onLegAction, onLegUndo, onClose }: Props) {
+export default function DcaReviewModal({ review, busyTargetId, onLegAction, onLegUndo, onCancelInvestment, onClose }: Props) {
   useScrollLock();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -80,6 +82,9 @@ export default function DcaReviewModal({ review, busyTargetId, onLegAction, onLe
   };
 
   const action = (leg: DcaReviewLeg) => {
+    // A part that needs no action and is not counted yet (an occasional contribution's USDC, kept once the rest is
+    // done): its note says it all — no button, and no "Allocated".
+    if (leg.action == null && leg.state !== "done") return null;
     if (leg.action == null) {
       return (
         <span className="dca-review__done-group">
@@ -232,7 +237,18 @@ export default function DcaReviewModal({ review, busyTargetId, onLegAction, onLe
         </div>
         <div className="review-modal__footer review-modal__footer--actions">
           {/* No "1 of 2 done" here (Ashot, 2026-12-07): the progress bar above says it. */}
-          <div className="review-modal__footer-lead" />
+          <div className="review-modal__footer-lead">
+            {/* An occasional contribution never lapses on a date, so it can be ended here (2026-12-08). Not while a
+                purchase is being prepared or confirmed — that one has to settle first. */}
+            {review.cancel && onCancelInvestment && busyTargetId == null && !review.legs.some((l) => l.state === "confirming") && (
+              <span className="swap-confirm__approve-wrap">
+                <button type="button" className="review-modal__tertiary-action" aria-describedby={`${tipBase}-cancel`} onClick={onCancelInvestment}>
+                  <span>{review.cancel.label}</span>
+                </button>
+                <span className="swap-confirm__approve-tip swap-confirm__approve-tip--start" role="tooltip" id={`${tipBase}-cancel`}>{review.cancel.description}</span>
+              </span>
+            )}
+          </div>
           <button type="button" className={review.completed ? "review-modal__primary-action" : "review-modal__tertiary-action"} onClick={onClose}>
             <span>{review.completed ? DCA_REVIEW_DONE_LABEL : DCA_REVIEW_CLOSE_LABEL}</span>
           </button>

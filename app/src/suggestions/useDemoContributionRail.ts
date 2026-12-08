@@ -10,17 +10,19 @@ import type { SavedGoal } from "../types/goal";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { RailSuggestions } from "./useRailSuggestions";
 import { buildDemoContributionRail } from "./demoContributionScenario";
-import { DEMO_CONTRIBUTION_SCOPE, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodRecord } from "./contributionPeriodStore";
+import { DEMO_CONTRIBUTION_SCOPE, saveContributionPeriodRecord, useContributionDueTick, useContributionPeriodRecord, useOccasionalRequest } from "./contributionPeriodStore";
 
 export function useDemoContributionRail(goal: SavedGoal, positions: WalletPosition[], externalMeasurementPositions: WalletPosition[]): RailSuggestions {
   const record = useContributionPeriodRecord(DEMO_CONTRIBUTION_SCOPE);
+  // An occasional plan in Demo: the visitor's Start New Investment, or their Cancel, for the next derivation.
+  const occasionalRequest = useOccasionalRequest(DEMO_CONTRIBUTION_SCOPE);
   // Derived again by itself when the next contribution becomes due (the completed card gives way to the new DCA).
   const [nextDueAtMs, setNextDueAtMs] = useState<number | null>(null);
   const dueTick = useContributionDueTick(nextDueAtMs);
   const rail = useMemo(
-    () => buildDemoContributionRail(goal, positions, externalMeasurementPositions, undefined, { nowMs: Date.now(), record }),
+    () => buildDemoContributionRail(goal, positions, externalMeasurementPositions, undefined, { nowMs: Date.now(), record, occasionalRequest }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [goal, positions, externalMeasurementPositions, record, dueTick],
+    [goal, positions, externalMeasurementPositions, record, occasionalRequest, dueTick],
   );
   const due = rail.contributionPeriod?.period?.nextDueAtMs ?? null;
   useEffect(() => setNextDueAtMs(due), [due]);

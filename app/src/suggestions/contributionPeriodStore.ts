@@ -20,6 +20,7 @@
  * It stores and returns records; every decision about them is contributionSchedule's.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { OccasionalRequest } from "./occasionalContribution";
 import { cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "./contributionSchedule";
 
 /** The scope Demo Mode keeps its record under — never a wallet address, and never written to storage. */
@@ -244,6 +245,12 @@ export function getContributionPeriodRecord(scope: string | null | undefined): C
 export function saveContributionPeriodRecord(scope: string | null | undefined, record: ContributionPeriodRecord): void {
   if (!scope) return;
   ensureLoaded(scope);
+  // The rail has acted on what the user asked for (an occasional record opened at or after the request): it is done.
+  const asked = occasionalRequests[scope];
+  if (asked && record.frequency === "occasional" && record.openedAtMs >= asked.atMs) {
+    const { [scope]: _done, ...rest } = occasionalRequests;
+    occasionalRequests = rest;
+  }
   const next = mergeContributionPeriodRecords(records[scope], record);
   if (JSON.stringify(records[scope] ?? null) === JSON.stringify(next)) return;
   records = { ...records, [scope]: next };
@@ -296,6 +303,48 @@ export function recordManualBuyCancelled(scope: string | null | undefined, targe
   emit();
 }
 
+/* ------------------------------------------------------------------ *
+ * Occasional contributions: what the user asked for
+ * ------------------------------------------------------------------ */
+
+/**
+ * An occasional contributor's own step — starting a contribution, or the end of the open one — kept here until
+ * the rail's next derivation acts on it (it is the rail that knows the split and the wallet's balances). In memory
+ * only: it lives for moments. One that the rail cannot act on (the plan cannot be measured right now) is dropped
+ * after OCCASIONAL_REQUEST_TTL_MS, so it can never open a contribution later, by surprise.
+ */
+let occasionalRequests: Record<string, OccasionalRequest> = {};
+export const OCCASIONAL_REQUEST_TTL_MS = 60_000;
+
+function setOccasionalRequest(scope: string, request: OccasionalRequest): void {
+  occasionalRequests = { ...occasionalRequests, [scope]: request };
+  emit();
+  setTimeout(() => {
+    if (occasionalRequests[scope] !== request) return;
+    const { [scope]: _expired, ...rest } = occasionalRequests;
+    occasionalRequests = rest;
+    emit();
+  }, OCCASIONAL_REQUEST_TTL_MS);
+}
+
+/** "Start New Investment": the rail opens a contribution of the goal's amount on its next derivation. */
+export function requestOccasionalContribution(scope: string | null | undefined, nowMs: number = Date.now()): void {
+  if (!scope) return;
+  setOccasionalRequest(scope, { kind: "open", atMs: nowMs });
+}
+
+/** "Discard Plan / Skip Remaining": the rail ends the open occasional contribution on its next derivation. */
+export function requestOccasionalCancel(scope: string | null | undefined, nowMs: number = Date.now()): void {
+  if (!scope) return;
+  setOccasionalRequest(scope, { kind: "cancel", atMs: nowMs });
+}
+
+/** The request waiting for the rail under this scope — null when there is none. Re-renders when it changes. */
+export function useOccasionalRequest(scope: string | null | undefined): OccasionalRequest | null {
+  const all = useSyncExternalStore(subscribe, () => occasionalRequests, () => occasionalRequests);
+  return scope ? all[scope] ?? null : null;
+}
+
 /**
  * REVIEW SURFACES ONLY (the DCA walkthrough): put EXACTLY this record under a scope — or none — in memory and in
  * storage, with no merge. The app never calls it: for a wallet, a completed action is never dropped (save, above).
@@ -322,6 +371,7 @@ export function replaceContributionPeriodRecord(scope: string, record: Contribut
  */
 export function resetContributionPeriodRecords(testStorage?: ContributionPeriodStorage | null): void {
   records = {};
+  occasionalRequests = {};
   loaded.clear();
   remoteEpoch += 1;
   remoteState = {};
