@@ -3015,9 +3015,11 @@ export function runDcaContributionCanonicalMountFixtureChecks(): FixtureCheck[] 
   // will ACTUALLY render. A material drift whose SOURCE gate is blocked produces no
   // card, and suppressing on materiality alone left the rail with neither the
   // Rebalance nor the contribution plan — see OBS-18.
-  add("CAS-9: rail split gate — buffer complete + ANY-material-Rebalance-THAT-RENDERS conflict authority (not just crypto→stables) + monthly-cadence gate + fail-closed target; the split REPLACES the pipeline DCA candidate", (() => {
+  add("CAS-9: rail split gate — buffer complete + monthly-cadence gate + fail-closed target; a Rebalance card does NOT hold the split back (2026-12-08); the split REPLACES the pipeline DCA candidate", (() => {
     const r = readSrc("src/suggestions/useRailSuggestions.ts");
-    return /safetyBufferAssessment\.presentationState !== "complete"\) return null;[\s\S]{0,600}rebalanceOverride\.material && rebalanceOverride\.card != null\) return null;/.test(r)
+    return /safetyBufferAssessment\.presentationState !== "complete"\) return null;/.test(r)
+      // AMENDED 2026-12-08 ("show both, DCA below Rebalance"): no Rebalance state returns the split as null any more.
+      && !/rebalanceOverride\.material && rebalanceOverride\.card != null\) return null;/.test(r)
       && !/rebalanceOverride\.materialCryptoToStables\) return null;/.test(r)
       && /goal\?\.contribution_frequency !== "monthly"\) return null;/.test(r)
       && /rebalanceTarget == null \|\| typeof rebalanceTarget\.targetCryptoPct !== "number"\) return null;/.test(r)

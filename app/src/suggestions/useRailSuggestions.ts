@@ -30,7 +30,7 @@ import {
 import { computeContributionAllocationSplit, dcaEligibleGrowthTargetIds, type ContributionAllocationSplit } from "./contributionAllocationSplit";
 import { buildGetUsdcSuggestion, computeDcaUsdcFunding, walletUsdcAboveBufferUsd, type DcaUsdcFunding } from "./dcaUsdcFunding";
 import {
-  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
+  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, periodSplitMoved, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
   type ContributionPeriod, type ContributionPeriodBaseline, type ContributionPeriodProgress, type ContributionPeriodRecord, type DcaBlocker,
 } from "./contributionSchedule";
 import { buildContributionSplitCards, buildDcaCompletedCard, CONTRIBUTION_DCA_CARD_ID, type ContributionLegPrices, type DcaCardProgress } from "./contributionSplitSuggestion";
@@ -553,6 +553,13 @@ export function deriveRailSuggestions(args: {
         return { walletUsdcRaw: usdcRaw.toString(), manualBtc: manual("BTC"), manualEth: manual("ETH") };
       })()
     : null;
+  // ONE MEASUREMENT OF THE PORTFOLIO for Rebalance and the DCA split (2026-12-08): the Rebalance assessment's own
+  // crypto and total, and only while that calculation is allowed (no unknown or stale value in it). Before, the
+  // split measured for itself — and a period opened on a read the Rebalance would not have trusted said the opposite
+  // of the Rebalance card beside it. Not measurable → no split is made (a period the user acted on keeps its own).
+  const allocationMeasure = rebalanceAssessment.calculationGate.status === "allowed" && rebalanceAssessment.allocatableAssetValueUsd > 0
+    ? { totalUsd: rebalanceAssessment.allocatableAssetValueUsd, stableUsd: Math.max(0, rebalanceAssessment.allocatableAssetValueUsd - rebalanceAssessment.cryptoAssetValueUsd) }
+    : null;
   // The schedule's verdict on this period, and its record after what the wallet shows now is taken into account.
   const sched: { period: ContributionPeriod | null; record: ContributionPeriodRecord | null; blockers: DcaBlocker[] } = { period: null, record: null, blockers: [] };
   const splitContributionRaw = (() => {
@@ -573,13 +580,25 @@ export function deriveRailSuggestions(args: {
       // A period nothing has been done in yet follows the plan as it is NOW: BTC or ETH added by hand since, or a new
       // contribution amount, splits it again below. Once any part is done its amounts are fixed.
       const openedFor = { eligibleGrowthIds: dcaEligibleGrowthTargetIds(external.map((e) => e.symbol)), contributionUsd: eligibility.contributionUsd };
-      sched.record = detected && periodNeedsReopening(detected, openedFor) ? null : detected;
+      // Today's split of one contribution — when the portfolio can be measured and the target is known.
+      const fresh = allocationMeasure && eligibility.contributionUsd != null && rebalanceTarget != null && typeof rebalanceTarget.targetCryptoPct === "number"
+        ? computeContributionAllocationSplit({
+            ...allocationMeasure, monthlyContributionUsd: eligibility.contributionUsd,
+            targetCryptoPct: rebalanceTarget.targetCryptoPct,
+            heldGrowthTargetIds: openedFor.eligibleGrowthIds,
+            riskLevel: goal?.risk_tolerance ?? null,
+          })
+        : null;
+      const freshLegs = fresh ? fresh.legs.filter((l) => l.applies).map((l) => ({ targetId: l.targetId, usd: l.usd })) : [];
+      // …and until the user acts, the period follows it (periodSplitMoved) — it never contradicts the Rebalance card.
+      sched.record = detected && (periodNeedsReopening(detected, openedFor) || periodSplitMoved(detected, freshLegs, scheduleNow.walletUsdcRaw)) ? null : detected;
       if (!eligibility.actionable || eligibility.period == null || eligibility.contributionUsd == null) return null;
-      // A Rebalance card that will actually be shown owns the drift (the same rule as below).
-      if (rebalanceOverride.material && rebalanceOverride.card != null) return null;
+      // A REBALANCE CARD NO LONGER HOLDS THE DCA BACK (Ashot, 2026-12-08: "show both, DCA below Rebalance"). They use
+      // different money — Rebalance moves what is already held, the DCA invests this period's contribution — and a
+      // period that is never offered lapses for good. The DCA is listed below the Rebalance card (see the placement).
       if (rebalanceTarget == null || typeof rebalanceTarget.targetCryptoPct !== "number") return null;
-      const measuredTotal = deriveValueBreakdown(measuredPositions).totalUsd ?? total;
-      const stableUsd = deriveStableValue(measuredPositions);
+      const measuredTotal = allocationMeasure?.totalUsd ?? deriveValueBreakdown(measuredPositions).totalUsd ?? total;
+      const stableUsd = allocationMeasure?.stableUsd ?? deriveStableValue(measuredPositions);
       const words = { cadenceWord: contributionCadenceWord(eligibility.period.frequency), schedule: { dueAtMs: eligibility.period.dueAtMs, nextDueAtMs: eligibility.period.nextDueAtMs } };
       if (sched.record) {
         // The period is open: ITS amounts, and a card only for what is still to do. Nothing is recalculated.
@@ -597,30 +616,19 @@ export function deriveRailSuggestions(args: {
         };
         return frozen;
       }
-      // First look at this period: split one contribution, and open the period with exactly these amounts.
-      const fresh = computeContributionAllocationSplit({
-        totalUsd: measuredTotal, stableUsd, monthlyContributionUsd: eligibility.contributionUsd,
-        targetCryptoPct: rebalanceTarget.targetCryptoPct,
-        heldGrowthTargetIds: dcaEligibleGrowthTargetIds(external.map((e) => e.symbol)),
-        riskLevel: goal?.risk_tolerance ?? null,
-      });
-      if (!fresh || !fresh.legs.some((l) => l.applies)) return null;
+      // No record for this period (first look, or re-split above): open it with today's split, exactly these amounts.
+      if (!fresh || freshLegs.length === 0) return null;
       sched.record = openContributionPeriod({
         period: eligibility.period, contributionUsd: fresh.contributionUsd,
-        legs: fresh.legs.filter((l) => l.applies).map((l) => ({ targetId: l.targetId, usd: l.usd })),
+        legs: freshLegs,
         baseline: scheduleNow, nowMs,
         openedFor: { eligibleGrowthIds: openedFor.eligibleGrowthIds, contributionUsd: eligibility.contributionUsd },
       });
       return { ...fresh, ...words };
     }
     if (safetyBufferAssessment.presentationState !== "complete") return null;
-    // Suppress the contribution plan only when a Rebalance card will ACTUALLY be
-    // shown. `material` reflects the CALCULATION gate alone, so a real drift whose
-    // SOURCE gate is blocked — e.g. every stablecoin is protocol-held and therefore
-    // existing-position-only — is material but renders nothing. Suppressing on
-    // materiality alone then left the user with neither suggestion: a silent dead
-    // zone where the only remaining card was an observation.
-    if (rebalanceOverride.material && rebalanceOverride.card != null) return null;
+    // A Rebalance card that is shown no longer suppresses the contribution plan (2026-12-08, as above): both show,
+    // the contribution below the Rebalance card.
     if (rebalanceTarget == null || typeof rebalanceTarget.targetCryptoPct !== "number") return null;
     if (goal?.contribution_frequency !== "monthly") return null;
     const monthly = goal?.monthly_saving_goal;
@@ -630,10 +638,9 @@ export function deriveRailSuggestions(args: {
     const heldGrowthTargetIds = dcaEligibleGrowthTargetIds(external.map((e) => e.symbol));
     // Measured total/stable (includes external holdings) so the split agrees with
     // the allocation card and the Rebalance measurement.
-    const measuredTotal = deriveValueBreakdown(measuredPositions).totalUsd ?? total;
+    if (!allocationMeasure) return null;
     return computeContributionAllocationSplit({
-      totalUsd: measuredTotal,
-      stableUsd: deriveStableValue(measuredPositions),
+      ...allocationMeasure,
       monthlyContributionUsd: monthly,
       targetCryptoPct: rebalanceTarget.targetCryptoPct,
       heldGrowthTargetIds,
@@ -873,6 +880,16 @@ export function deriveRailSuggestions(args: {
     const reviewIdx = cards.findIndex((c) => c.type === "review_yield_strategy" || c.type === "review_idle_assets" || c.type.startsWith("on_track"));
     if (reviewIdx >= 0) cards.splice(reviewIdx, 0, ...shownSplitCards.cards);
     else cards.push(...shownSplitCards.cards);
+    // BELOW THE REBALANCE CARD, always (2026-12-08): wherever the engine listed Rebalance, the DCA cards (Add USDC for
+    // Your Plan included) come after it.
+    const rebalanceAt = rebalanceOverride.card ? cards.findIndex((c) => c.id === rebalanceOverride.card?.id) : -1;
+    const firstDcaAt = cards.findIndex((c) => shownSplitCards.cards.some((d) => d.id === c.id));
+    if (rebalanceAt >= 0 && firstDcaAt >= 0 && firstDcaAt < rebalanceAt) {
+      const moved = cards.filter((c) => shownSplitCards.cards.some((d) => d.id === c.id));
+      const rest = cards.filter((c) => !moved.includes(c));
+      const at = rest.findIndex((c) => c.id === rebalanceOverride.card?.id);
+      cards.splice(0, cards.length, ...rest.slice(0, at + 1), ...moved, ...rest.slice(at + 1));
+    }
     // KAMINO GOES JUST BELOW THE DCA (Ashot, 2026-12-07) — as the in-app deposit card already does for real wallets
     // (it is appended last). The older stable-yield card (Demo) is listed here, after the last DCA card, never Top Pick.
     if (stableYieldBelowDca && stableYield.suggestion) {
@@ -930,7 +947,10 @@ export function deriveRailSuggestions(args: {
   // GET USDC IS THE TOP PICK WHENEVER IT SHOWS (Ashot, 2026-12-07): without the USDC the scheduled contribution cannot
   // start, so it is the one thing to do first. There is exactly one Top Pick, so whichever card the engine chose gives
   // it up for as long as Get USDC is on the rail — and gets it back, by the engine's own choice, once the USDC is there.
-  if (getUsdc) {
+  // …EXCEPT BESIDE A REBALANCE CARD (2026-12-08): the DCA and its Add USDC card sit below Rebalance, which keeps the
+  // Top Pick the engine gave it.
+  const rebalanceShown = rebalanceOverride.card != null && cards.some((c) => c.id === rebalanceOverride.card?.id);
+  if (getUsdc && !rebalanceShown) {
     for (let i = 0; i < cards.length; i++) {
       const top = cards[i].id === getUsdc.card.id;
       if (cards[i].is_top_pick !== top || top) cards[i] = { ...cards[i], is_top_pick: top, badge: top ? "Top Pick" : "" };

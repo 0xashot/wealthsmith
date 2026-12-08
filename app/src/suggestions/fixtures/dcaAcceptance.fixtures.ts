@@ -13,6 +13,8 @@
  *   DPR-8  unrelated suggestions keep their order and their Top Pick; the DCA sits at its own place in the order
  *   DPR-9  the Top Pick is always the first card in the feed
  *   DPR-10 while Get USDC shows, the DCA card is left out when nothing in it can be done without more USDC
+ *   DPR-11 a Rebalance card no longer holds the DCA back: both show, the DCA below Rebalance (2026-12-08)
+ *   DPR-12 one measurement for Rebalance and the DCA; an untouched period follows the plan as it is now
  *
  * THE ACCEPTANCE SCENARIOS — DAC-1 … DAC-21, in the order they were given.
  */
@@ -199,6 +201,42 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       getUsdc(short) !== undefined && dca(short) !== undefined &&
       ids(short).indexOf(GET_USDC_CARD_ID) < ids(short).indexOf(CONTRIBUTION_DCA_CARD_ID);
   })(), "Get USDC alone");
+
+  add("DPR-11: a Rebalance card no longer holds the DCA back — both show, the DCA (and Add USDC) below Rebalance, which keeps the Top Pick", (() => {
+    // Crypto far under target, with USDC above the buffer: a Rebalance card shows. The contribution is due as well.
+    const both = rail({ positions: [sol(2000), usdc(6000)] });
+    const at = (r: Rail, id: string) => ids(r).indexOf(id);
+    const rebalance = both.cards.find((c) => c.type === "rebalance_to_plan");
+    // …and with too little USDC for the SOL part: Add USDC for Your Plan shows — below Rebalance, not as the Top Pick.
+    const shortToo = rail({ positions: [sol(600), usdc(3700)] });
+    const rebalanceShort = shortToo.cards.find((c) => c.type === "rebalance_to_plan");
+    return !!rebalance && rebalance.is_top_pick === true && at(both, rebalance.id) === 0 &&
+      !!dca(both) && at(both, CONTRIBUTION_DCA_CARD_ID) > at(both, rebalance.id) && dca(both)?.is_top_pick === false &&
+      // The period is opened and split as usual — it is not skipped, so it cannot lapse unseen.
+      rec(both)?.status === "pending" && sum(rec(both)) === rec(both)?.contributionUsd &&
+      !!rebalanceShort && rebalanceShort.is_top_pick === true && at(shortToo, rebalanceShort.id) === 0 &&
+      !!getUsdc(shortToo) && getUsdc(shortToo)?.is_top_pick === false && at(shortToo, GET_USDC_CARD_ID) > at(shortToo, rebalanceShort.id) &&
+      (shortToo.cards.filter((c) => c.is_top_pick).length === 1) &&
+      // Without a Rebalance card, Add USDC is still the Top Pick (DPR-3).
+      getUsdc(short)?.is_top_pick === true;
+  })(), "with Rebalance");
+
+  add("DPR-12: the DCA never says the opposite of the Rebalance card — one measurement for both; a period opened on a bad read is put right at the next good one", (() => {
+    // A period that was opened saying "keep it all in USDC" (as an incomplete read once made it), nothing done in it…
+    const period = rec(rail({ positions: [sol(2000), usdc(6000)] }));
+    if (!period) return false;
+    const wrong: ContributionPeriodRecord = { ...period, legs: [{ targetId: "usdc", usd: period.contributionUsd, completedAtMs: null, completedBy: null, executedUsd: null }] };
+    // …while the portfolio is far UNDER its crypto target and a Rebalance card says to buy SOL.
+    const healed = rail({ positions: [sol(2000), usdc(6000)], record: wrong });
+    const rebalance = healed.cards.find((c) => c.type === "rebalance_to_plan");
+    const hook = code("src/suggestions/useRailSuggestions.ts");
+    return !!rebalance && /SOL/.test(`${rebalance.description} ${rebalance.impact_text}`) &&
+      // The period is split again from the same read: SOL, not USDC — and the record is rewritten.
+      (rec(healed)?.legs ?? []).map((l) => l.targetId).join() === "sol" && healed.contributionPeriod?.changed === true && symbols(healed) === "SOL" &&
+      // Both read the Rebalance assessment's measurement, and only while its calculation is allowed.
+      /const allocationMeasure = rebalanceAssessment\.calculationGate\.status === "allowed" && rebalanceAssessment\.allocatableAssetValueUsd > 0/.test(hook) &&
+      (hook.match(/\.\.\.allocationMeasure,/g) ?? []).length === 2 && /if \(!allocationMeasure\) return null;/.test(hook);
+  })(), "one measurement");
 
   /* ---------------- the acceptance scenarios ---------------- */
   add("DAC-1: no manually added BTC or ETH → SOL and USDC only, totalling the contribution", (() => {

@@ -226,6 +226,33 @@ export function periodNeedsReopening(record: ContributionPeriodRecord, now: { el
   return was !== is || Math.round(record.openedFor.contributionUsd * 100) !== Math.round(now.contributionUsd * 100);
 }
 
+/**
+ * UNTIL THE USER ACTS, THE PERIOD FOLLOWS THE PLAN AS IT IS NOW (2026-12-08). The split a period was opened with was
+ * frozen for the month — so a period opened on an incomplete portfolio read, or simply early in a month the market
+ * then moved in, went on saying "keep it in USDC" while Rebalance, which recalculates on every read, said "buy SOL".
+ * While nothing has been done in it (no in-app SOL purchase sent or landed, no BTC / ETH buy recorded), the period is
+ * split again when today's split has MOVED: other assets, or an asset's amount different by 5% of the contribution
+ * (at least $1) — small price ticks do not re-split it. From the first action on, its amounts are fixed, as before.
+ *
+ * ADDING THE USDC IS ACTING TOO: once the wallet holds more USDC than when the period opened (by $1 or more), the
+ * contribution has started to arrive and the split stands. Otherwise the money the card asked for would itself move
+ * the plan — it becomes part of the portfolio the plan is measured from — the moment it arrived.
+ */
+export function periodSplitMoved(record: ContributionPeriodRecord, legsNow: ReadonlyArray<{ targetId: ContributionLegTargetId; usd: number }>, walletUsdcRawNow: string): boolean {
+  if (record.pendingSwapSpend != null || record.solSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry" || l.completedBy === "usdc_arrived")) return false;
+  if (legsNow.length === 0) return false;
+  try {
+    if (BigInt(walletUsdcRawNow) - BigInt(record.baseline.walletUsdcRaw) >= 1_000_000n) return false;
+  } catch {
+    return false; // a balance that cannot be read is never a reason to re-split
+  }
+  const was = new Map(record.legs.map((l) => [l.targetId, l.usd]));
+  const is = new Map(legsNow.map((l) => [l.targetId, l.usd]));
+  if (was.size !== is.size || [...is.keys()].some((id) => !was.has(id))) return true;
+  const tolerance = Math.max(1, record.contributionUsd * 0.05);
+  return [...is].some(([id, usd]) => Math.abs(usd - (was.get(id) ?? 0)) >= tolerance);
+}
+
 /** The record, if it is THIS period's. A record of an earlier period (or a different frequency) has lapsed: null. */
 export function recordForPeriod(record: ContributionPeriodRecord | null | undefined, period: ContributionPeriod): ContributionPeriodRecord | null {
   return record != null && record.schemaVersion === 1 && record.periodId === period.periodId ? record : null;

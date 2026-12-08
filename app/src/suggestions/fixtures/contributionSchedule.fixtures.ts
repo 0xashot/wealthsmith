@@ -108,16 +108,34 @@ export function runContributionScheduleFixtureChecks(): FixtureCheck[] {
   const first = rail({ positions: wallet, external: btc });
   const rec = first.contributionPeriod?.record ?? null;
 
-  add("CSH-5: the period is a record — opened once with its amounts; recalculating, even with a changed portfolio, returns the same amounts and no new set", (() => {
+  add("CSH-5: the period is a record — recalculating returns the same amounts and no new set; UNTIL THE USER ACTS it follows the plan as it is now, and from the first action (or once USDC has arrived) its amounts are fixed", (() => {
     if (!rec || first.contributionPeriod?.changed !== true) return false;
     const again = rail({ positions: wallet, external: btc, record: rec });
-    // A different portfolio a day later (SOL up 40%): a fresh split would give other amounts — the record does not.
-    const moved = rail({ positions: [sol(4480), usdc(3800)], external: btc, record: rec, now: "2026-12-08T09:00:00Z" });
-    const unrecorded = rail({ positions: [sol(4480), usdc(3800)], external: btc, now: "2026-12-08T09:00:00Z" });
+    const legsOf = (r: ReturnType<typeof rail>) => (r.contributionPeriod?.record?.legs ?? []).map((l) => `${l.targetId}:${l.usd}`).join();
+    // A different portfolio a day later (SOL up 40%): a fresh split gives other amounts.
+    const day2 = "2026-12-08T09:00:00Z";
+    const unrecorded = rail({ positions: [sol(4480), usdc(3800)], external: btc, now: day2 });
+    // AMENDED 2026-12-08 — nothing done yet: the period follows today's plan (it is split again), so it can never
+    // say the opposite of a Rebalance card calculated on the same read. (Before: it kept the amounts it opened with.)
+    const moved = rail({ positions: [sol(4480), usdc(3800)], external: btc, record: rec, now: day2 });
+    // A small move (SOL up 1%) is not a new plan: the amounts stand and nothing is written.
+    const ticked = rail({ positions: [sol(3232), usdc(3800)], external: btc, record: rec, now: day2 });
+    // The user has acted — SOL bought in the app: the same move no longer changes the other amounts.
+    const solUsd = rec.legs.find((l) => l.targetId === "sol")?.usd ?? 0;
+    const acted = markLegCompleted(rec, "sol", "in_app_swap", at(day2));
+    const fixed = rail({ positions: [sol(4480 + solUsd), usdc(3800 - solUsd)], external: btc, record: acted, now: day2 });
+    // The contribution has started to arrive (wallet USDC up by $500): that is acting too — the split stands.
+    const arrived = rail({ positions: [sol(4480), usdc(4300)], external: btc, record: rec, now: day2 });
+    const usdOf = (r: ReturnType<typeof rail>, id: string) => r.contributionPeriod?.record?.legs.find((l) => l.targetId === id)?.usd;
+    const recUsd = (id: string) => rec.legs.find((l) => l.targetId === id)?.usd;
     return rec.periodId === "monthly:2026-12-01" && rec.contributionUsd === 1000 && rec.legs.reduce((s, l) => s + l.usd, 0) === 1000 &&
       rec.baseline.walletUsdcRaw === "3800000000" && rec.legs.map((l) => l.targetId).sort().join() === "btc,sol,usdc" &&
       dca(first) !== "" && dca(again) === dca(first) && again.contributionPeriod?.changed === false &&
-      dca(moved) === dca(first) && moved.contributionPeriod?.changed === false && dca(unrecorded) !== dca(first);
+      dca(unrecorded) !== dca(first) &&
+      dca(moved) === dca(unrecorded) && moved.contributionPeriod?.changed === true && legsOf(moved) === legsOf(unrecorded) &&
+      dca(ticked) === dca(first) && ticked.contributionPeriod?.changed === false &&
+      usdOf(fixed, "btc") === recUsd("btc") && usdOf(fixed, "usdc") === recUsd("usdc") && usdOf(fixed, "sol") === recUsd("sol") &&
+      usdOf(arrived, "btc") === recUsd("btc") && usdOf(arrived, "sol") === recUsd("sol") && usdOf(arrived, "usdc") === recUsd("usdc");
   })(), "record");
 
   add("CSH-6: the schedule ignores when a contribution was completed — Dec 1's, completed Dec 7, is followed by Jan 1's; a missed period lapses", (() => {

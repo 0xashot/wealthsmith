@@ -288,6 +288,8 @@ Completely independent, unchanged, always highest priority. Market fear cannot r
 - **Degraded (market-excluded)** → may be used **if approved**; the explanation must disclose the excluded market component.
 - **Unavailable / blocked** → no target-based DCA allocation.
 - No "buy the fear" / FOMO copy.
+- **Shown together with Rebalance (amended 2026-12-08, Ashot: "show both, DCA below Rebalance").** A Rebalance card no longer holds the DCA back. They use different money — Rebalance moves what is already held; the DCA invests the period's new contribution — and a period that is never offered lapses for good. The DCA card (and "Add USDC for Your Plan", which is then not the Top Pick) is listed below the Rebalance card, which keeps the Top Pick. Before: a Rebalance card that was shown suppressed the contribution card.
+- **One measurement, and the split follows the plan until the user acts (2026-12-08).** The DCA split reads the Rebalance assessment's own measurement of the portfolio (and is not made while that calculation is not allowed), so the two cards cannot disagree about which side is under target. A period nobody has acted on is split again when today's split has moved (other assets, or an amount different by 5% of the contribution); it is fixed from the first action — an in-app SOL purchase, a recorded BTC / ETH buy, or the wallet's USDC rising by $1 or more (the contribution arriving). Before: the split was frozen when the period opened.
 
 ### Staking and direct lending
 No direct market trigger. Eligibility/amount continue to defer to the **canonical Rebalance / material-allocation signal** as conflict authority. No standalone sentiment triggers.

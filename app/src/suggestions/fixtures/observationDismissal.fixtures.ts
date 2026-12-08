@@ -120,13 +120,11 @@ export function runObservationDismissalFixtureChecks(): FixtureCheck[] {
     // …and a BORROWED stable is a liability, never stable asset value.
     return Math.round(wsStableValue([klend, sol])) === 15261 && wsStableValue([borrowed]) === 0;
   })(), "protocol stable");
-  add("OBS-18: a material Rebalance with NO renderable card must not silence the contribution plan", (() => {
-    // The dead zone: `material` reflects the CALCULATION gate only. When the SOURCE
-    // gate is blocked (every stablecoin protocol-held → existing-position-only) the
-    // Rebalance card is null, so suppressing on materiality alone left the rail with
-    // nothing but an observation.
+  add("OBS-18: a Rebalance — rendered or not — never silences the contribution plan", (() => {
+    // Was: only a Rebalance with NO renderable card must not silence it (the dead zone). Since 2026-12-08 a Rebalance
+    // card that IS shown does not either: the DCA shows below it (DPR-11).
     const src = (() => { try { return readFileSync(`${process.cwd()}/src/suggestions/useRailSuggestions.ts`, "utf8"); } catch { return ""; } })();
-    return /rebalanceOverride\.material && rebalanceOverride\.card != null/.test(src);
+    return src.length > 0 && !/rebalanceOverride\.material && rebalanceOverride\.card != null\) return null;/.test(src);
   })(), "no dead zone");
   add("OBS-17: dismissal gates no suggestion, amount, or eligibility", (() => {
     // The store must be imported ONLY by the view + the signature producer — never
