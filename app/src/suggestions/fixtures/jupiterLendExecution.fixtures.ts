@@ -55,6 +55,11 @@ import { formatAmount } from "../../components/deployTable";
 import { JUPITER_LEND_REDEMPTION_VALUATION, buildJupiterLendRedemptionSimulation, readJupiterLendRedemption, redemptionExchangeRate } from "../../wallet/jupiterLendRedemptionValuation";
 import { SOURCE_TO_ACCOUNT_APPLICABILITY } from "../../wallet/jupiterLendShareAccounting";
 import { classifyPositionCoverage } from "../../wallet/safetyBufferCoverage";
+import { assessPositionCompleteness } from "../../wallet/portfolioCompleteness";
+import { deriveRailSuggestions } from "../useRailSuggestions";
+import { DEMO_GOAL } from "../demoContributionScenario";
+import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
+import type { WalletPosition } from "../../wallet/walletPosition";
 import { JUPITER_LEND_TOKENS_URL, fetchJupiterLendUsdcRate, parseJupiterLendUsdcRate } from "../../wallet/jupiterLendPublishedRate";
 
 const WALLET = "GdxxRejTS1VWftHBxecT6nGpNzqfDKHBYk6ddfurCu9L";
@@ -583,6 +588,35 @@ export async function runJupiterLendExecutionFixtureChecks(): Promise<FixtureChe
   add("JLY-4: the wallet read asks for the value and the rate together, and hands the rate to the row",
     walletRead.includes("const [redemption, publishedRate] = await Promise.all([readJupiterLendRedemption(connection, owner.toBase58()), fetchJupiterLendUsdcRate()]);") &&
     walletRead.includes("publishedApyPct: publishedRate?.totalApyPct ?? null,") && portfolio.includes('const apyPct = typeof p.apy === "number" ? p.apy : null;'), "wiring");
+
+  /* ---------------- JLR: a held Jupiter Lend position and the rest of the rail (Ashot, 2026-12-09: "did you lost rebalance") ---------------- */
+  // Opening a 1 USDC Jupiter Lend position took Rebalance, Add USDC and Review Yield Positions off a $15.5k wallet: the
+  // completeness check marked ANY Jupiter Lend row "value could not be verified", which makes the whole allocation
+  // unmeasurable. A VALUED row is now complete; an unvalued one still holds the rail back (fail closed, as before).
+  const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const walletLike = (): WalletPosition[] => [
+    { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112", amount: "2000000000", uiAmount: 2, decimals: 9, priceUsd: 150, valueUsd: 300, detection: "direct_wallet_balance" },
+    { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: USDC_MINT, amount: "5000000", uiAmount: 5, decimals: 6, priceUsd: 1, valueUsd: 5, detection: "direct_wallet_balance" },
+    { id: "kamino-usdc", source: "wallet", type: "token", symbol: "USDC", name: "Kamino USDC", mint: USDC_MINT, amount: "15514000000", uiAmount: 15514, decimals: 6, priceUsd: 1, valueUsd: 15514, liquidValueUsd: 15514, detection: "protocol_position", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable" },
+  ] as unknown as WalletPosition[];
+  const NOW_R = Date.parse("2026-12-09T10:00:00Z");
+  const railIds = (positions: WalletPosition[]) => {
+    const r = deriveRailSuggestions({ positions, pricedAsOf: NOW_R, goal: DEMO_GOAL, dataMode: "demo_fixture", externalMeasurementPositions: [],
+      marketConditionsCacheInput: buildDemoMarketCacheInput(NOW_R), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW_R, contributionSchedule: { nowMs: NOW_R, record: null } });
+    return r.cards.map((c) => c.id);
+  };
+  const without = railIds(walletLike());
+  const withValued = rowFull ? railIds([...walletLike(), rowFull]) : [];
+  const withUnvalued = unvalued ? railIds([...walletLike(), unvalued]) : [];
+  add("JLR-1: a valued Jupiter Lend position leaves the rail as it was — Rebalance included",
+    without.includes("rebalance_to_plan") && json(withValued) === json(without), `${without.join(",")} | ${withValued.join(",")}`);
+  add("JLR-1: an unvalued one still holds back what needs the whole allocation (fail closed, as before the valuation)",
+    !withUnvalued.includes("rebalance_to_plan"), withUnvalued.join(","));
+  add("JLR-2: the completeness check: valued → complete; unvalued → 'could not be verified'",
+    rowFull != null && unvalued != null && assessPositionCompleteness(rowFull).valueState === "complete" && assessPositionCompleteness(unvalued).valueState === "unresolved", "completeness");
+  add("JLR-3: a valued Jupiter Lend position is on the stable side, and never a source the app proposes moving money out of",
+    /p\.candidateId === "kamino_usdc_lending" \|\| p\.candidateId === "kamino_steakhouse_usdc" \|\| p\.candidateId === "jupiter_lend_usdc"/.test(read("suggestions/rebalanceAssessment.ts")) &&
+    /if \(cls === "jupiter_lend"\) return exclude\("existing_position_only"/.test(read("suggestions/rebalanceAssessment.ts")), "rebalance");
   return checks;
 }
 

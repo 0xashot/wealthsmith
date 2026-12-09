@@ -173,7 +173,8 @@ function isStableAsset(p: WalletPosition): boolean {
   // A Jupiter-verified stablecoin outside our registry: stable for the allocation split.
   if (isVerifiedStableToken(p)) return true;
   if (p.type === "protocol" && typeof p.valueUsd === "number") {
-    if (p.candidateId === "kamino_usdc_lending" || p.candidateId === "kamino_steakhouse_usdc") return true;
+    // Jupiter Lend USDC, once valued (2026-12-09), is USDC lent out — the stable side, like the Kamino positions.
+    if (p.candidateId === "kamino_usdc_lending" || p.candidateId === "kamino_steakhouse_usdc" || p.candidateId === "jupiter_lend_usdc") return true;
     if (p.legs && p.legs.length > 0 && p.legs.every((l) => l.side !== "debt") && p.legs.every((l) => /USDC|USDT|USDH|DAI/i.test(l.mint) || false)) return true;
   }
   return false;
@@ -221,7 +222,9 @@ function buildSourceCandidate(p: WalletPosition, bucket: "crypto" | "stable"): R
     return exclude("existing_position_only", "Kamino Direct is not currently withdrawable-verified (or not a stable-bucket source)");
   }
   if (cls === "steakhouse") return exclude("existing_position_only", "Steakhouse is existing-position-only / excluded from suggestions");
-  if (cls === "jupiter_lend") return exclude("unresolved", "Jupiter Lend value unresolved; never source-eligible");
+  // Counted in the allocation once valued, but never a source: Jupiter Lend is not a suggested product, so the app
+  // never proposes moving money out of it (the user may still withdraw from its Portfolio row).
+  if (cls === "jupiter_lend") return exclude("existing_position_only", "Jupiter Lend is existing-position-only; never source-eligible");
   if (cls === "lp") return exclude("unavailable", "LP is visibility-only; unwind required");
   if (cls === "hubble_debt") return exclude("unsupported", "debt is a liability, not an asset source");
   if (cls === "unknown_token" || cls === "layered_receipt") return exclude("unsupported", "unknown / layered receipt is never source-eligible");

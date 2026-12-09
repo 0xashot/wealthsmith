@@ -138,7 +138,9 @@ export function assessPositionCompleteness(p: WalletPosition): PositionCompleten
   let valueState: CompletenessState;
   let unresolvedMagnitude: number | null = 0;
   if (!positive) { valueState = "not_applicable"; }
-  else if (cls === "jupiter_lend") { valueState = "unresolved"; unresolvedMagnitude = null; reasons.push("recognized USD value could not be verified"); }
+  // Jupiter Lend (amended 2026-12-09): complete once the wallet read VALUED it — a simulated withdrawal of everything
+  // (jupiterLendRedemptionValuation.ts) sets recognizedValueUsd. Without that value it stays unresolved, as before.
+  else if (cls === "jupiter_lend" && recognized === null) { valueState = "unresolved"; unresolvedMagnitude = null; reasons.push("recognized USD value could not be verified"); }
   else if (cls === "unknown_token") { valueState = "unresolved"; unresolvedMagnitude = null; reasons.push("current value could not be verified"); }
   else if (value === null) { valueState = "unresolved"; unresolvedMagnitude = null; reasons.push(cls === "hubble_debt" ? "debt value could not be verified" : "current value could not be verified"); }
   else { valueState = "complete"; unresolvedMagnitude = 0; }
