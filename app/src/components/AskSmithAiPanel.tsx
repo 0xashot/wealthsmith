@@ -18,6 +18,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { SmithAiContent } from "../types/dashboard";
 import OnboardingMessage from "./OnboardingMessage";
 import SmithTypingIndicator from "./SmithTypingIndicator";
+import SmithText from "./SmithText";
 import SmithInitialLoadingState from "./SmithInitialLoadingState";
 import ConfirmDialog from "./ConfirmDialog";
 import ButtonIcon from "./ButtonIcon";
@@ -387,7 +388,7 @@ export default function AskSmithAiPanel({ content, onClose, pushToast }: Props) 
               )}
               <OnboardingMessage>
                 <p className="chat-question">
-                  {isLast ? typedResponse : entry.response}
+                  <SmithText text={isLast ? typedResponse : entry.response} />
                   {isLast && writing && <span className="chat-caret" aria-hidden="true" />}
                 </p>
                 {isLast && writing && <SmithTypingIndicator />}
