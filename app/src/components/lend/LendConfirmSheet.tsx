@@ -12,6 +12,8 @@ import alertCircleUrl from "../../../../assets/icons/ui/alert-circle-solid.svg";
 import clockUrl from "../../../../assets/icons/ui/clock-solid.svg";
 import xCircleUrl from "../../../../assets/icons/ui/x-circle-solid.svg";
 import checkBadgeUrl from "../../../../assets/icons/ui/check-badge-solid.svg";
+import { useContext } from "react";
+import { LendVenueContext } from "./lendVenueContext";
 import { resolveProtocolIcon, resolveTokenIcon } from "../../state/iconRegistry";
 import { formatFeeUsd, solscanTransactionUrl } from "../swapExecution/swapConfirmPresentation";
 import { rawToDecimalString, type LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
@@ -20,8 +22,8 @@ import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendV
 import {
   LEND_ACCOUNT_RENT_LABEL, LEND_APPROVE_LABEL, LEND_APY_LABEL, LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CLOSE_LABEL, LEND_REFRESH_LABEL,
   LEND_CONFIRMING, LEND_DONE_LABEL, LEND_RENT_RETURNED_LABEL, LEND_NETWORK_FEE_LABEL, LEND_PREPARING, LEND_RETRY_LABEL, LEND_SETUP_INFO, LEND_SETUP_INFO_LABEL,
-  LEND_SETUP_LABEL, LEND_VENUE_VALUE, LEND_VIEW_TRANSACTION, lendAmountLabel, lendConfirmDemoDisabled, lendCompleteLabel,
-  lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel,
+  LEND_SETUP_LABEL, LEND_VIEW_TRANSACTION, lendAmountLabel, lendConfirmDemoDisabled, lendCompleteLabel,
+  lendCompleteNote, lendFailureCopy, lendSubpageTitle, lendVenueLabel, lendVenueValue,
 } from "../../state/approvedCopy";
 
 export interface LendConfirmSheetProps {
@@ -61,6 +63,7 @@ export function formatUsdcTokens(raw: string): string {
 }
 
 export default function LendConfirmSheet(props: LendConfirmSheetProps) {
+  const venue = useContext(LendVenueContext);
   const { kind, phase, amountText, availableRaw = null, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
   const label = lendSubpageTitle(kind);
   const explorer = signature ? solscanTransactionUrl(signature) : null;
@@ -82,7 +85,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
             <img className="swap-confirm__settled-icon" src={usdcIcon.url} alt="" width={24} height={24} />
             <span>{moved}</span>
           </p>
-          <p className="swap-confirm__settled-swapped">{lendCompleteNote(kind)}</p>
+          <p className="swap-confirm__settled-swapped">{lendCompleteNote(kind, venue)}</p>
         </div>
         <ModalActionsFooter
           secondary={
@@ -149,7 +152,8 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
     t && lamports != null ? formatFeeUsd(lamportsToUsd(lamports.replace(/^-/, ""), t.solPriceUsd)) : null;
   const rentUsd = usdUnder(t?.accountRentLamports);
   const feeUsd = usdUnder(t?.networkFeeLamports);
-  const kaminoIcon = resolveProtocolIcon("kamino.svg");
+  // Only Kamino has an approved protocol icon; another destination is named in text alone.
+  const kaminoIcon = venue === "kamino" ? resolveProtocolIcon("kamino.svg") : null;
 
   return (
     <section className="review-modal__section swap-confirm" aria-label={label}>
@@ -163,7 +167,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
           <dt className="review-modal__metric-label">{lendVenueLabel(kind)}</dt>
           <dd className="review-modal__metric-value swap-quote__route-value">
             {kaminoIcon && <img className="swap-quote__provider-logo" src={kaminoIcon} alt="" width={20} height={20} aria-hidden="true" />}
-            <span>{LEND_VENUE_VALUE}</span>
+            <span>{lendVenueValue(venue)}</span>
           </dd>
         </div>
         {kind === "deposit" && apyText && (

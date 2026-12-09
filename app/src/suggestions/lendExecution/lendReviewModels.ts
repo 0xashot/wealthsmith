@@ -5,8 +5,11 @@
  */
 import { DIRECT_USDC_LENDING_CARD_COPY } from "../directUsdcLendingSuggestionCard";
 import type { LendActionKind } from "./kaminoLendVerification";
-import { LEND_WITHDRAW_MIN_RAW } from "./lendExecutionContracts";
-import { LEND_NO_RATE_DESCRIPTION, LEND_ROW_DEPOSIT_DESCRIPTION, LEND_ROW_DEPOSIT_TITLE, lendExternalCtaLabel } from "../../state/approvedCopy";
+import { LEND_WITHDRAW_MIN_RAW, type LendVenueId } from "./lendExecutionContracts";
+import {
+  JUPITER_LEND_ROW_DEPOSIT_DESCRIPTION, JUPITER_LEND_ROW_DEPOSIT_TITLE, JUPITER_LEND_WITHDRAW_DESCRIPTION, JUPITER_LEND_WITHDRAW_TITLE,
+  LEND_NO_RATE_DESCRIPTION, LEND_ROW_DEPOSIT_DESCRIPTION, LEND_ROW_DEPOSIT_TITLE, lendExternalCtaLabel,
+} from "../../state/approvedCopy";
 import type { LendAmountEntry } from "./lendAmountEntry";
 
 /** Kamino's own app — the approved protocol page (components/deployTable PROTOCOL_MANAGE_URLS.Kamino). */
@@ -14,6 +17,8 @@ export const KAMINO_APP_URL = "https://app.kamino.finance";
 
 export interface LendReviewModelData {
   id: string;
+  /** Where it goes. Absent = Kamino. */
+  venue?: LendVenueId;
   kind: LendActionKind;
   title: string;
   description: string;
@@ -160,5 +165,39 @@ export function buildLendRowWithdrawReview(opts: { id: string; positionRaw: stri
     // No key-fact bullets on the row's withdrawal either (Ashot, 2026-12-04).
     keyFacts: [],
     amountEntry: { kind: "withdraw", availableRaw: opts.positionRaw, apyPct: opts.apyPct, priceUsd: opts.priceUsd },
+  };
+}
+
+/**
+ * JUPITER LEND, FROM ITS PORTFOLIO ROW (2026-12-09) — only for a wallet that already holds the position. The same
+ * screen as the Kamino row's: one amount field with Max. The rate is the position's own live figure — the one its
+ * Portfolio row shows (Jupiter's published rate); without one the screen says "Not available".
+ */
+export function buildJupiterLendRowDepositReview(opts: { id: string; walletUsdcRaw: string; aboveBufferRaw: string | null; apyPct: number | null; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    venue: "jupiter_lend",
+    kind: "deposit",
+    title: JUPITER_LEND_ROW_DEPOSIT_TITLE,
+    description: JUPITER_LEND_ROW_DEPOSIT_DESCRIPTION,
+    amountRaw: "0",
+    apyText: lendApyText(opts.apyPct),
+    keyFacts: [],
+    amountEntry: { venue: "jupiter_lend", kind: "deposit", availableRaw: opts.walletUsdcRaw, aboveBufferRaw: opts.aboveBufferRaw, apyPct: opts.apyPct, priceUsd: opts.priceUsd },
+  };
+}
+
+/** `positionRaw`: the position's value in raw USDC — what a withdrawal of everything would bring right now. */
+export function buildJupiterLendRowWithdrawReview(opts: { id: string; positionRaw: string; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    venue: "jupiter_lend",
+    kind: "withdraw",
+    title: JUPITER_LEND_WITHDRAW_TITLE,
+    description: JUPITER_LEND_WITHDRAW_DESCRIPTION,
+    amountRaw: "0",
+    apyText: null,
+    keyFacts: [],
+    amountEntry: { venue: "jupiter_lend", kind: "withdraw", availableRaw: opts.positionRaw, apyPct: null, priceUsd: opts.priceUsd },
   };
 }

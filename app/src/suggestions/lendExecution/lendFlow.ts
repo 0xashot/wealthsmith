@@ -14,7 +14,9 @@
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import type { SubmitOutcome } from "../swapExecution/submitResolution";
 import { LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
-import { LEND_DEPOSIT_ROUNDING_RAW, LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan } from "./lendExecutionContracts";
+import { LEND_DEPOSIT_ROUNDING_RAW, LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan, type LendVenueId } from "./lendExecutionContracts";
+import { JUPITER_LEND_USDC_ACCOUNTS, verifyJupiterLendTransaction } from "./jupiterLendVerification";
+import { judgeJupiterLendEffect } from "./jupiterLendContracts";
 import type { LendExecutionClientResult } from "./lendExecutionClient";
 
 export type LendPhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "confirming" | "confirmed" | "failed";
@@ -42,6 +44,8 @@ export const LEND_FLOW_INITIAL: LendFlowState = { phase: "idle", plan: null, fai
 export type LendPlanResolution = { ok: true; plan: LendExecutionPlan } | { ok: false; failure: LendFailureKey; availableRaw?: string };
 
 export interface LendPlanContext {
+  /** Absent = Kamino. */
+  venue?: LendVenueId;
   kind: LendActionKind;
   /** USDC raw, or "all" for a withdrawal of the whole position. */
   amountRaw: string;
@@ -64,6 +68,7 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
   const bad: LendPlanResolution = { ok: false, failure: "verification_failed" };
   const plan = result.plan;
   const t = plan.terms;
+  if ((ctx.venue ?? "kamino") === "jupiter_lend") return resolveJupiterLendPlan(plan, ctx);
   // 1. It is the plan that was asked for.
   const all = ctx.kind === "withdraw" && ctx.amountRaw === LEND_WITHDRAW_ALL;
   if (t.kind !== ctx.kind || t.providerId !== "kamino" || t.assetMint !== POSITION_IDENTITY.liquidityMint || t.withdrawAll !== all) return bad;
@@ -89,6 +94,39 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
   const feeFromTransaction = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
   // Rent below zero is SOL coming back — only a withdrawal of everything does that (judged above).
   if (feeFromTransaction == null || fee !== feeFromTransaction || (rent < 0n && !all) || fee + rent !== solCost) return bad;
+  return { ok: true, plan };
+}
+
+/**
+ * THE APP'S OWN CHECK of a JUPITER LEND plan — the same four questions as for Kamino, with Jupiter's rule set and
+ * figures: it is what was asked; it has not expired; its transaction is exactly the one known instruction for this
+ * wallet and amount; and every figure it states (USDC, jlUSDC, SOL, fee, rent) is possible and agrees with the rest.
+ */
+function resolveJupiterLendPlan(plan: LendExecutionPlan, ctx: LendPlanContext): LendPlanResolution {
+  const bad: LendPlanResolution = { ok: false, failure: "verification_failed" };
+  const t = plan.terms;
+  const all = ctx.kind === "withdraw" && ctx.amountRaw === LEND_WITHDRAW_ALL;
+  if (t.kind !== ctx.kind || t.providerId !== "jupiter_lend" || t.assetMint !== JUPITER_LEND_USDC_ACCOUNTS.mint || t.shareMint !== JUPITER_LEND_USDC_ACCOUNTS.fTokenMint) return bad;
+  if (t.withdrawAll !== all || t.firstTimeSetup !== false) return bad;
+  if (all ? t.amountRaw !== plan.verification.simulatedAssetDeltaRaw : t.amountRaw !== ctx.amountRaw) return bad;
+  if (!(Date.parse(plan.expiresAt) > ctx.nowMs)) return { ok: false, failure: "expired" };
+  const structure = verifyJupiterLendTransaction(plan.unsignedTransaction, { kind: ctx.kind, walletPublicKey: ctx.walletPublicKey, amountRaw: ctx.amountRaw });
+  if (!structure.ok) return bad;
+  let amount: bigint, usdcDelta: bigint, shareDelta: bigint, solCost: bigint, fee: bigint, rent: bigint;
+  try {
+    amount = all ? 0n : BigInt(t.amountRaw); usdcDelta = BigInt(plan.verification.simulatedAssetDeltaRaw); shareDelta = BigInt(t.shareDeltaRaw ?? "x");
+    solCost = BigInt(t.solCostLamports); fee = BigInt(t.networkFeeLamports); rent = BigInt(t.accountRentLamports);
+  } catch {
+    return bad;
+  }
+  if (plan.verification.simulatedSolCostLamports !== t.solCostLamports) return bad;
+  // What the wallet held before is not ours to know here; "everything" is held to: every jlUSDC stated as burned
+  // came back as at least that many USDC. The server checked it against the balance itself.
+  if (judgeJupiterLendEffect({ kind: ctx.kind, amountRaw: amount, all, shareBalanceBeforeRaw: all ? -shareDelta : 0n }, usdcDelta, shareDelta, solCost) != null) return bad;
+  const decoded = decodeKaminoLendTransaction(plan.unsignedTransaction);
+  const feeFromTransaction = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
+  // SOL never comes back from a Jupiter Lend action: rent is zero, or one token account's.
+  if (feeFromTransaction == null || fee !== feeFromTransaction || rent < 0n || fee + rent !== solCost) return bad;
   return { ok: true, plan };
 }
 

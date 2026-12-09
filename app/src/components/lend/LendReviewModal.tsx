@@ -20,10 +20,11 @@ import { useScrollLock } from "../useScrollLock";
 import closeUrl from "../../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../../assets/icons/ui/chevron-left.svg";
 import LendExecutionSection, { type LendStep } from "./LendExecutionSection";
+import { LendVenueContext } from "./lendVenueContext";
 import type { LendFlowPreset, LendProgress } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_RATE_UNAVAILABLE_TOOLTIP, LEND_RATE_UNAVAILABLE_VALUE, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendWithdrawAllText } from "../../state/approvedCopy";
+import { LEND_APY_LABEL, LEND_FROM_BUFFER_LABEL, LEND_RATE_UNAVAILABLE_TOOLTIP, LEND_RATE_UNAVAILABLE_VALUE, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, lendAmountLabel, lendFromBufferTooltip, lendWithdrawAllText } from "../../state/approvedCopy";
 import InfoPopover from "../InfoPopover";
 import ModalActionsFooter from "../ModalActionsFooter";
 import { assessLendAmount, formatUsdcCents, sanitizeUsdcInput, usdcRawToInput, type LendAmountAssessment, type LendAmountEntry } from "../../suggestions/lendExecution/lendAmountEntry";
@@ -33,6 +34,8 @@ import { LEND_AMOUNT_FIELD_LABEL, LEND_BELOW_MIN_TEXT, LEND_CLOSES_ACCOUNT_NOTE,
 export interface LendReviewModel {
   /** The suggestion this review belongs to — also the action id sent with the request. */
   id: string;
+  /** Where it goes. Absent = Kamino. */
+  venue?: "kamino" | "jupiter_lend";
   kind: LendActionKind;
   title: string;
   description: string;
@@ -90,6 +93,8 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
   // THE AMOUNT FIELD (Portfolio row only). Max writes the whole balance into the field and stays "picked" until
   // the field is edited — so a withdrawal by Max asks for everything ("all"), accrued interest included.
   const entry = review.amountEntry ?? null;
+  // Where this goes: Kamino unless the review says otherwise (the Jupiter Lend row).
+  const venue = review.venue ?? "kamino";
   const inputRef = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const fieldNoteId = useId();
@@ -124,7 +129,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
   const fieldProblem = entry && assessment
     ? assessment.state === "invalid" ? LEND_INVALID_AMOUNT_TEXT
       : assessment.state === "below_min" ? LEND_BELOW_MIN_TEXT
-      : assessment.state === "too_much" ? lendTooMuchText(entry.kind, formatUsdcCents(entry.availableRaw))
+      : assessment.state === "too_much" ? lendTooMuchText(entry.kind, formatUsdcCents(entry.availableRaw), venue)
       : null
     : null;
   const price = entry && typeof entry.priceUsd === "number" && entry.priceUsd > 0 ? entry.priceUsd : null;
@@ -168,7 +173,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
               <div className="goal-field lend-amount">
                 <div className="lend-amount__top">
                   <label className="goal-field__label" htmlFor={fieldId}>{LEND_AMOUNT_FIELD_LABEL}</label>
-                  <span className="goal-field__helper">{lendAvailableText(entry.kind, formatUsdcCents(entry.availableRaw))}</span>
+                  <span className="goal-field__helper">{lendAvailableText(entry.kind, formatUsdcCents(entry.availableRaw), venue)}</span>
                 </div>
                 <div className="lend-amount__control">
                   <input
@@ -243,7 +248,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                       <dd className={`review-modal__metric-value${assessment.estYearlyUsd != null ? " lend-amount__earnings" : ""}`}>{assessment.estYearlyUsd != null ? lendEstEarningsValue(usdCents(assessment.estYearlyUsd)) : "—"}</dd>
                     </div>
                     <div className="review-modal__metric">
-                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
+                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue)}</InfoPopover></dt>
                       <dd className="review-modal__metric-value">{fromBuffer != null ? `${formatUsdcTokens(fromBuffer.toString())} USDC` : "—"}</dd>
                     </div>
                     <div className="review-modal__metric">
@@ -256,7 +261,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
               {!entry && review.fromBufferRaw != null && review.staysInWalletRaw != null && (
                 <>
                   <div className="review-modal__metric">
-                    <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{LEND_FROM_BUFFER_TOOLTIP}</InfoPopover></dt>
+                    <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue)}</InfoPopover></dt>
                     <dd className="review-modal__metric-value">{formatUsdcTokens(review.fromBufferRaw)} USDC</dd>
                   </div>
                   <div className="review-modal__metric">
@@ -289,6 +294,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
             }}
           />
         ) : (
+        <LendVenueContext.Provider value={venue}>
         <LendExecutionSection
           kind={review.kind}
           actionId={review.id}
@@ -306,6 +312,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
           demo={demo}
           preset={preset}
         />
+        </LendVenueContext.Provider>
         )}
       </div>
     </div>

@@ -18,7 +18,7 @@
  *     account and returns its rent; the screen says so in one line (Ashot: "Yes, one line").
  *   - More than there is: the button says so ("Not Enough USDC") instead of an error banner.
  */
-import { LEND_WITHDRAW_MIN_RAW } from "./lendExecutionContracts";
+import { LEND_WITHDRAW_MIN_RAW, type LendVenueId } from "./lendExecutionContracts";
 import type { LendActionKind } from "./kaminoLendVerification";
 import type { WalletPosition } from "../../wallet/walletPosition";
 
@@ -27,6 +27,11 @@ export const LEND_ENTRY_MIN_RAW = 1_000_000n;
 
 /** What the amount screen is given about the wallet. */
 export interface LendAmountEntry {
+  /**
+   * Absent = Kamino. JUPITER LEND differs in two ways: taking everything closes no account (nothing comes back, no
+   * note), and Max is usable even when the whole position is under 1 USDC — a small position must not be stranded.
+   */
+  venue?: LendVenueId;
   kind: LendActionKind;
   /** Deposit: the wallet's USDC. Withdraw: what an in-app withdrawal can take from the position. Raw USDC. */
   availableRaw: string;
@@ -119,6 +124,9 @@ export function assessLendAmount(entry: LendAmountEntry, text: string, maxPicked
   if (typed < 0n) return { ...base, state: "invalid" };
   if (typed === 0n) return { ...base, state: "empty" };
   if (typed > available) return { ...base, state: "too_much" };
+  const jupiter = entry.venue === "jupiter_lend";
+  // Jupiter Lend: Max on a position under the minimum still withdraws all of it.
+  if (jupiter && entry.kind === "withdraw" && maxPicked) return { ...base, state: "ok", amountRaw: "all", approxAllRaw: available.toString(), closesAccount: false };
   if (typed < LEND_ENTRY_MIN_RAW) return { ...base, state: "below_min" };
 
   if (entry.kind === "deposit") {
@@ -139,7 +147,7 @@ export function assessLendAmount(entry: LendAmountEntry, text: string, maxPicked
   // Withdraw. Everything — by Max, or by an amount that would leave less than the minimum behind.
   const remaining = available - typed;
   if (maxPicked || remaining < LEND_WITHDRAW_MIN_RAW) {
-    return { ...base, state: "ok", amountRaw: "all", approxAllRaw: available.toString(), closesAccount: true };
+    return { ...base, state: "ok", amountRaw: "all", approxAllRaw: available.toString(), closesAccount: !jupiter };
   }
   return { ...base, state: "ok", amountRaw: typed.toString(), remainingRaw: remaining.toString() };
 }

@@ -21,7 +21,7 @@
  * visible, USD null, and an explicit unresolved reason — it must not disappear, and must not read zero.
  * Identity is bound by EXACT mint + program chain, never by symbol/name/logo/APY.
  */
-import type { WalletPosition } from "./walletPosition";
+import { lookupMint, type WalletPosition } from "./walletPosition";
 
 export const JUPITER_LEND_POSITION_VERSION = "1.0.0" as const;
 export const JUPITER_LEND_CANDIDATE_ID = "jupiter_lend_usdc" as const;
@@ -278,6 +278,11 @@ export interface JupiterLendPositionInput {
   walletFresh: boolean;
   sourceAccounts?: string[];
   unresolvedReasons?: string[];
+  /**
+   * The yearly rate Jupiter itself publishes for this market, percent — read live with the wallet
+   * (jupiterLendPublishedRate.ts), or null/absent: then the row shows no rate. Never recorded or written in.
+   */
+  publishedApyPct?: number | null;
 }
 
 export interface JupiterLendPositionResult {
@@ -298,6 +303,8 @@ export interface JupiterLendPositionResult {
   exchangeRate: JupiterLendExchangeRate | null;
   recognizedValueUsd: number | null;
   liquidValueUsd: number | null;
+  /** Jupiter's own published yearly rate, percent — null when it was not read. */
+  publishedApyPct: number | null;
   withdrawalState: JupiterLendWithdrawalState;
   freshness: "fresh" | "stale" | "unresolved";
   observedAt: string;
@@ -318,6 +325,7 @@ export function buildJupiterLendExistingPosition(input: JupiterLendPositionInput
     dedupeKey: JUPITER_LEND_POSITION_DEDUPE_KEY,
     productName: JUPITER_LEND_IDENTITY.productName,
     protocol: JUPITER_LEND_IDENTITY.protocol,
+    publishedApyPct: typeof input.publishedApyPct === "number" && Number.isFinite(input.publishedApyPct) && input.publishedApyPct > 0 ? input.publishedApyPct : null,
     receiptTokenMint: JUPITER_LEND_IDENTITY.receiptTokenMint,
     underlyingUsdcMint: JUPITER_LEND_IDENTITY.underlyingUsdcMint,
     observedAt: input.observedAt,
@@ -420,22 +428,28 @@ export function buildJupiterLendExistingPosition(input: JupiterLendPositionInput
  */
 export function toJupiterLendWalletPosition(r: JupiterLendPositionResult, opts: { name?: string; icon?: string } = {}): WalletPosition | null {
   if (!r.positionExists) return null;
+  // WHAT THE ROW SHOWS (2026-12-09, after Ashot saw "932329 USDC" with no logo on a real position):
+  //   recognized   → the claim, in USDC;
+  //   unrecognized → the receipt balance for what it is — jlUSDC, in token units (0.932329), never raw units
+  //                  under a USDC label. The value stays unknown; the amount is exact.
+  // The logo is the underlying asset's, as on the Kamino row.
+  const recognized = r.recognizedUnderlyingRaw != null;
   return {
     id: JUPITER_LEND_POSITION_ID,
     source: "jupiter",
     type: "protocol",
-    symbol: "USDC",
+    symbol: recognized ? "USDC" : JUPITER_LEND_IDENTITY.receiptTokenSymbol,
     name: opts.name ?? "Jupiter Lend USDC",
-    icon: opts.icon,
+    icon: opts.icon ?? lookupMint(r.underlyingUsdcMint)?.icon,
     // The row is identified by the UNDERLYING USDC mint for pricing, but deduped by the receipt economic key.
     mint: r.underlyingUsdcMint,
     amount: r.recognizedUnderlyingRaw ?? r.receiptBalanceRaw,
-    uiAmount: r.recognizedUnderlyingAmount ?? undefined,
+    uiAmount: r.recognizedUnderlyingAmount ?? r.receiptBalanceAmount ?? undefined,
     decimals: JUPITER_LEND_IDENTITY.underlyingUsdcDecimals,
     protocol: JUPITER_LEND_IDENTITY.protocol,
     detection: "protocol_api",
     side: "supplied",
-    apy: null, // no sourced APY in this task (research-only); never invented
+    apy: r.publishedApyPct, // Jupiter's own published rate, read live — null when it was not read; never invented
     valueUsd: r.recognizedValueUsd, // recognized value only; null until verified
     recognizedValueUsd: r.recognizedValueUsd,
     liquidValueUsd: r.liquidValueUsd,

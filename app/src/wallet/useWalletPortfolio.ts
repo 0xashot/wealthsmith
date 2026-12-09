@@ -47,7 +47,8 @@ import {
   mergeJupiterLendPosition,
   type JupiterLendTokenAccountInput,
 } from "./jupiterLendExistingPosition";
-import { resolveJupiterLendExchangeRate } from "./jupiterLendShareAccounting";
+import { readJupiterLendRedemption } from "./jupiterLendRedemptionValuation";
+import { fetchJupiterLendUsdcRate } from "./jupiterLendPublishedRate";
 import { applyToken2022Assessment, type Token2022PositionResult } from "./token2022PositionAssessment";
 import { isSupportedLstMint, normalizeLstBacking, applyLstNormalization, type LstPoolFacts } from "./lstUnderlyingNormalization";
 import type { VrtInfo } from "./jitoRestaking";
@@ -682,14 +683,13 @@ export function useWalletPortfolio(): WalletPortfolio {
       // exact jlUSDC receipt-token accounts from the already-read classic SPL token accounts and, when a
       // confirmed holding exists, produce ONE canonical existing-position row.
       //
-      // RECOGNIZED underlying is gated on the source-to-account applicability determination
-      // (jupiterLendShareAccounting.ts): it is currently `unresolved` (no vendored IDL / no Rust source; the
-      // governing liquidity binary postdates the only published IDL), so resolveJupiterLendExchangeRate()
-      // returns null WITHOUT any RPC — recognized + USD stay null, exactly the Step 17D behavior. The wiring
-      // is future-ready: a verified layout flips applicability and supplies a decoded pool observation here.
-      // LIQUIDITY stays unresolved (no limiter-aware methodology). Ownership stays visible; the generic
-      // "Unknown token" jlUSDC row is deduped. Jupiter is excluded_from_suggestions; this NEVER makes it
-      // suggestion/selector/Top-Pick/optimization eligible. Never symbol-matched; any failure → strict no-op.
+      // VALUE (amended 2026-12-09, Ashot): the position is valued by SIMULATING this wallet's own withdrawal of
+      // everything and reading what the deployed program would pay out (jupiterLendRedemptionValuation.ts) — no
+      // layout is decoded, the July finding stands. When that cannot be established the row is mounted unvalued,
+      // as before: the receipt balance stays visible and its value reads as not verified.
+      // Ownership stays visible; the generic "Unknown token" jlUSDC row is deduped. Jupiter is
+      // excluded_from_suggestions; a value NEVER makes it suggestion/selector/Top-Pick/optimization eligible.
+      // Never symbol-matched; any failure → strict no-op.
       try {
         const jlAccounts: JupiterLendTokenAccountInput[] = (splOk ? accountsOf(splRes.value) : [])
           .map((a) => a?.account?.data?.parsed?.info)
@@ -704,16 +704,18 @@ export function useWalletPortfolio(): WalletPortfolio {
           }));
         const discovery = discoverJlUsdcAccounts(jlAccounts, owner.toBase58());
         if (BigInt(discovery.aggregateRaw) > 0n) {
-          // Applicability-gated: null while share accounting is unresolved (no pool fetch performed).
-          const exchangeRate = resolveJupiterLendExchangeRate();
+          // What a withdrawal of everything would pay out right now — or null: then the position stays unvalued.
+          // With it, the yearly rate Jupiter itself publishes for this market — or null: then the row shows none.
+          const [redemption, publishedRate] = await Promise.all([readJupiterLendRedemption(connection, owner.toBase58()), fetchJupiterLendUsdcRate()]);
           const usdcPrice = pricedAsOf != null ? merged.find((p) => p.mint === JUPITER_LEND_IDENTITY.underlyingUsdcMint)?.priceUsd ?? null : null;
           const record = buildJupiterLendExistingPosition({
             receiptBalanceRaw: discovery.aggregateRaw,
-            exchangeRate,               // null (unresolved) → recognized stays null
-            liquidity: null,            // unresolved (no verified withdrawal methodology)
+            exchangeRate: redemption?.exchangeRate ?? null,   // null → recognized stays null
+            liquidity: redemption?.liquidity ?? null,         // what the simulation proved withdrawable now
+            publishedApyPct: publishedRate?.totalApyPct ?? null,
             price: { usdcPriceUsd: usdcPrice, fresh: pricedAsOf != null && typeof usdcPrice === "number" },
             observedAt: new Date().toISOString(),
-            sourceSlot: 0,
+            sourceSlot: redemption?.exchangeRate.sourceSlot ?? 0,
             walletFresh: true,
             sourceAccounts: discovery.accounts.map((a) => a.address),
           });

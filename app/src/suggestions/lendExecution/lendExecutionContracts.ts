@@ -10,7 +10,12 @@ import type { LendActionKind } from "./kaminoLendVerification";
 
 export const LEND_EXECUTION_CONTRACT_VERSION = "lend_execution_contract_1.0.0" as const;
 
+/** Where an in-app deposit or withdrawal goes. Kamino is the approved destination; Jupiter Lend is for a position already held. */
+export type LendVenueId = "kamino" | "jupiter_lend";
+
 export interface LendExecutionRequest {
+  /** Absent = Kamino. Chooses the ROUTE only; the destination's accounts are the server's, never the caller's. */
+  venue?: LendVenueId;
   actionId: string;
   kind: LendActionKind;
   /** USDC, raw (6 decimals) — or "all" (LEND_WITHDRAW_ALL) for a withdrawal of the whole position. */
@@ -20,8 +25,8 @@ export interface LendExecutionRequest {
 
 export interface LendExecutionTerms {
   kind: LendActionKind;
-  providerId: "kamino";
-  venueName: "Kamino";
+  providerId: LendVenueId;
+  venueName: "Kamino" | "Jupiter Lend";
   assetSymbol: "USDC";
   assetMint: string;
   assetDecimals: 6;
@@ -48,6 +53,14 @@ export interface LendExecutionTerms {
    * server that predates it) when no price was available; then no dollar figure is shown at all.
    */
   solPriceUsd?: number | null;
+  /**
+   * JUPITER LEND ONLY: the receipt token (jlUSDC) and its signed change in simulation — positive for a deposit,
+   * negative for a withdrawal. Absent on a Kamino plan.
+   */
+  shareSymbol?: "jlUSDC";
+  shareMint?: string;
+  shareDecimals?: 6;
+  shareDeltaRaw?: string;
 }
 
 export interface LendExecutionVerification {

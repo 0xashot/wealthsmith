@@ -18,6 +18,7 @@ import { runTokenCleanupFixtureChecks } from "./fixtures/tokenCleanup.fixtures";
 import { runKaminoLiveRateFixtureChecks } from "./fixtures/kaminoLiveRate.fixtures";
 import { runLendAmountEntryFixtureChecks } from "./fixtures/lendAmountEntry.fixtures";
 import { runLendSubmitFixtureChecks } from "./fixtures/lendSubmit.fixtures";
+import { runJupiterLendExecutionFixtureChecks } from "./fixtures/jupiterLendExecution.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
 import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
 import { runKaminoScopeRefreshFixtureChecks } from "./fixtures/kaminoScopeRefresh.fixtures";
@@ -113,6 +114,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runKaminoLiveRateFixtureChecks()),
     ...(await runLendAmountEntryFixtureChecks()),
     ...(await runLendSubmitFixtureChecks()),
+    ...(await runJupiterLendExecutionFixtureChecks()),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
     ...(await runKaminoScopeRefreshFixtureChecks()),

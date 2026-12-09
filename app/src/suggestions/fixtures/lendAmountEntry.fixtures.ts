@@ -40,7 +40,7 @@ export async function runLendAmountEntryFixtureChecks(): Promise<FixtureCheck[]>
       // The balance above the field reads to the cent, rounded down (Ashot, 2026-12-04): "In Kamino: 15,496.52 USDC".
       formatUsdcCents("15496523861") === "15,496.52" && formatUsdcCents("3500000000") === "3,500.00" && formatUsdcCents("14163887") === "14.16" &&
       formatUsdcCents("999999") === "0.99" && formatUsdcCents(0n) === "0.00" &&
-      /lendAvailableText\(entry\.kind, formatUsdcCents\(entry\.availableRaw\)\)/.test(readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8")) &&
+      /lendAvailableText\(entry\.kind, formatUsdcCents\(entry\.availableRaw\), venue\)/.test(readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8")) &&
       // Letters never get into the field (Ashot, 2026-12-04): digits and one point, at most 6 decimals.
       sanitizeUsdcInput("abc") === "" && sanitizeUsdcInput("12a3") === "123" && sanitizeUsdcInput("1,234.5") === "1234.5" &&
       sanitizeUsdcInput("12.5.1") === "12.51" && sanitizeUsdcInput("-5 USDC") === "5" && sanitizeUsdcInput("1e3") === "13" &&

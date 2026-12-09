@@ -185,7 +185,7 @@ export async function runJupiterApiFixtureChecks(): Promise<FixtureCheck[]> {
       JSON.stringify(readers.sort()) === JSON.stringify(["server/swapQuote/providerConfig.ts", "wallet/jupiterApi.ts"]);
   })(), "never in a browser build");
 
-  add("JA-10: the key is attached in one module, which neither logs nor returns it, and both server lanes and both wallet calls go through it", (() => {
+  add("JA-10: the key is attached in one module, which neither logs nor returns it, and both server lanes and every wallet call to Jupiter go through it", (() => {
     const api = readFileSync(join(process.cwd(), "src/wallet/jupiterApi.ts"), "utf8");
     const code = api.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     const quiet = !/console\.|logger\.|JSON\.stringify/.test(code);
@@ -199,7 +199,8 @@ export async function runJupiterApiFixtureChecks(): Promise<FixtureCheck[]> {
       .filter((f) => !/[\\/]fixtures[\\/]|[Ff]ixtures\.ts$/.test(f) && !f.endsWith("jupiterApi.ts"))
       .filter((f) => /["'`]x-api-key["'`]/i.test(readFileSync(f, "utf8")));
     return quiet && handRolled.length === 0 &&
-      JSON.stringify(users) === JSON.stringify(["server/swapExecution/executionServer.ts", "server/swapQuote/nodeServerEntry.ts", "wallet/tokenListings.ts", "wallet/tokenPrices.ts"]);
+      // (2026-12-09: a third wallet call — Jupiter Lend's published rate — goes through it too.)
+      JSON.stringify(users) === JSON.stringify(["server/swapExecution/executionServer.ts", "server/swapQuote/nodeServerEntry.ts", "wallet/jupiterLendPublishedRate.ts", "wallet/tokenListings.ts", "wallet/tokenPrices.ts"]);
   })(), "one module");
 
   return checks;

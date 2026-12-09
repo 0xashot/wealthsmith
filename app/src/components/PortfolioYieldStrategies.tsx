@@ -14,7 +14,9 @@
 import { useRef, useState } from "react";
 import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
-import { buildLendRowDepositReview, buildLendRowWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
+import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_ENTRY_MIN_RAW } from "../suggestions/lendExecution/lendAmountEntry";
 import { lendContinueLabel } from "../state/approvedCopy";
@@ -26,6 +28,12 @@ const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 /** The Kamino USDC lending row — the one row with in-app Deposit / Withdraw. */
 const isKaminoUsdcRow = (p: WalletPosition) => p.candidateId === "kamino_usdc_lending" && p.existingPositionOnly === true && p.mint === USDC_MINT;
+
+/**
+ * The Jupiter Lend USDC row (2026-12-09) — Deposit and Withdraw too, but only ever on a position the wallet already
+ * holds: the row exists only then, the app never suggests Jupiter Lend, and the server refuses a wallet without one.
+ */
+const isJupiterLendRow = (p: WalletPosition) => p.candidateId === JUPITER_LEND_ROW_CANDIDATE_ID && p.existingPositionOnly === true;
 
 interface Props {
   title: string;
@@ -56,6 +64,14 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
     if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); }
   };
   const open = (r: LendReviewModelData) => { sentRef.current = false; setReview(r); };
+  // What the Jupiter Lend position is worth in USDC, for Withdraw. The row says so itself once the wallet read has
+  // valued it (its amount is then USDC). A row that arrived unvalued — the read could not value it, or a server that
+  // does not value it yet — gets the figure from the execute server instead (never in Demo Mode), read again whenever
+  // the balance changes. Until one of the two is known, Withdraw is shown greyed.
+  const jupiterRow = demo ? undefined : positions.find(isJupiterLendRow);
+  const jupiterRowRaw = jupiterRow != null && jupiterRow.symbol === "USDC" && jupiterRow.uiAmount != null && /^[1-9][0-9]*$/.test(jupiterRow.amount) ? jupiterRow.amount : null;
+  const jupiterServerRaw = useJupiterLendPositionValue(jupiterRow != null && jupiterRowRaw == null, jupiterRow?.amount ?? "");
+  const jupiterValueRaw = jupiterRowRaw ?? jupiterServerRaw;
 
   return (
     <>
@@ -68,6 +84,25 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         onManageOpen={onManageOpen}
         completeness={completeness}
         rowActions={(p) => {
+          if (isJupiterLendRow(p) && !demo) {
+            const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
+            const priceUsd = walletUsdc.priceUsd ?? (typeof p.priceUsd === "number" ? p.priceUsd : null);
+            const apyPct = typeof p.apy === "number" ? p.apy : null;
+            return [
+              {
+                label: lendContinueLabel("deposit"),
+                accessibleName: `${lendContinueLabel("deposit")} ${name}`,
+                disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,
+                onClick: () => open(buildJupiterLendRowDepositReview({ id: `row-deposit:${p.id}`, walletUsdcRaw: walletUsdc.raw.toString(), aboveBufferRaw, apyPct, priceUsd })),
+              },
+              {
+                label: lendContinueLabel("withdraw"),
+                accessibleName: `${lendContinueLabel("withdraw")} ${name}`,
+                disabled: jupiterValueRaw == null,
+                onClick: () => { if (jupiterValueRaw != null) open(buildJupiterLendRowWithdrawReview({ id: `row-withdraw:${p.id}`, positionRaw: jupiterValueRaw, priceUsd })); },
+              },
+            ];
+          }
           if (!isKaminoUsdcRow(p)) return [];
           const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
           const apyPct = typeof p.apy === "number" ? p.apy : null;

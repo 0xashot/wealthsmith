@@ -6,7 +6,7 @@
  * shape here and for SUBSTANCE in lendPlanResolution before anything is shown as approvable.
  */
 import { scanForForbiddenExecutionFields } from "../swapExecution/executionGuard";
-import type { LendExecutionPlan, LendExecutionRequest } from "./lendExecutionContracts";
+import type { LendExecutionPlan, LendExecutionRequest, LendVenueId } from "./lendExecutionContracts";
 
 export type LendExecutionClientError =
   | "disabled" | "unavailable" | "insufficient_balance" | "insufficient_sol" | "no_position"
@@ -27,6 +27,9 @@ export interface FetchLendExecutionPlanOptions {
   apiBase?: string;
 }
 
+/** One route per destination — each its own handler and kill switch on the server. */
+export const LEND_PLAN_ROUTE: Record<LendVenueId, string> = { kamino: "/api/lend-execute", jupiter_lend: "/api/jupiter-lend-execute" };
+
 /** Same base as the swap execution route — the two live on one server. Empty = same origin. */
 export function resolveLendApiBase(): string {
   try {
@@ -41,7 +44,7 @@ const isString = (v: unknown): v is string => typeof v === "string" && v.length 
 const isAmount = (v: unknown): v is string => typeof v === "string" && /^-?[0-9]+$/.test(v);
 
 /** Shape only. Every field the app reads must be present and of the right kind. */
-export function validateLendPlanShape(body: unknown): LendExecutionClientError | null {
+export function validateLendPlanShape(body: unknown, venue: LendVenueId = "kamino"): LendExecutionClientError | null {
   if (body == null || typeof body !== "object") return "invalid_plan";
   if (!scanForForbiddenExecutionFields(body).clean) return "forbidden_field_in_plan";
   const p = body as Partial<LendExecutionPlan>;
@@ -49,7 +52,9 @@ export function validateLendPlanShape(body: unknown): LendExecutionClientError |
   const v = p.verification as Partial<LendExecutionPlan["verification"]> | undefined;
   if (!isString(p.planId) || !isString(p.actionId) || !isString(p.unsignedTransaction)) return "invalid_plan";
   if (typeof p.lastValidBlockHeight !== "number" || !Number.isFinite(Date.parse(String(p.expiresAt)))) return "invalid_plan";
-  if (t == null || (t.kind !== "deposit" && t.kind !== "withdraw") || t.providerId !== "kamino" || !isString(t.assetMint)) return "invalid_plan";
+  if (t == null || (t.kind !== "deposit" && t.kind !== "withdraw") || t.providerId !== venue || !isString(t.assetMint)) return "invalid_plan";
+  // Jupiter Lend states what happened to the receipt token as well.
+  if (venue === "jupiter_lend" && (!isAmount(t.shareDeltaRaw) || !isString(t.shareMint))) return "invalid_plan";
   if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean" || typeof t.withdrawAll !== "boolean") return "invalid_plan";
   if (!isAmount(t.solCostLamports) || !isAmount(t.networkFeeLamports) || !isAmount(t.accountRentLamports)) return "invalid_plan";
   if (v == null || !isAmount(v.simulatedAssetDeltaRaw) || !isAmount(v.simulatedSolCostLamports)) return "invalid_plan";
@@ -63,7 +68,7 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
   const base = opts.apiBase ?? resolveLendApiBase();
   let res: Response;
   try {
-    res = await fetchImpl(`${base}/api/lend-execute`, {
+    res = await fetchImpl(`${base}${LEND_PLAN_ROUTE[request.venue ?? "kamino"]}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actionId: request.actionId, kind: request.kind, amountRaw: request.amountRaw, walletPublicKey: request.walletPublicKey }),
@@ -89,7 +94,7 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
   if (!res.ok) return { ok: false, error: "http_error" };
   let json: unknown;
   try { json = await res.json(); } catch { return { ok: false, error: "invalid_plan" }; }
-  const failure = validateLendPlanShape(json);
+  const failure = validateLendPlanShape(json, request.venue ?? "kamino");
   if (failure) return { ok: false, error: failure };
   return { ok: true, plan: json as LendExecutionPlan };
 }

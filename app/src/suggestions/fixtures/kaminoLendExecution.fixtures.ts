@@ -960,7 +960,8 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       LEND_STATES.some((st) => st.key === "signed-late" && st.preset?.(walkthroughLendPlan(st.tx, NOW)).failure === "not_landed") &&
       // The screen prepares a fresh plan on Approve, checks it the same way, sends the last valid block of the plan it
       // actually signed, and shows no link for a transaction that never existed.
-      /const fresh = resolveLendPlan\(await planFetcher\(\{ actionId, kind, amountRaw, walletPublicKey: wallet \}\), \{ kind, amountRaw, walletPublicKey: wallet, nowMs: Date\.now\(\) \}\);/.test(section) &&
+      // (2026-12-09: the request and the check now also carry the destination — Kamino unless the review says Jupiter Lend.)
+      /const fresh = resolveLendPlan\(await planFetcher\(\{ venue, actionId, kind, amountRaw, walletPublicKey: wallet \}\), \{ venue, kind, amountRaw, walletPublicKey: wallet, nowMs: Date\.now\(\) \}\);/.test(section) &&
       /if \(fresh\.ok && !sameShownLendTerms\(shown\.terms, fresh\.plan\.terms\)\) \{\s*sendingRef\.current = false;\s*dispatch\(\{ type: "replan", plan: fresh\.plan \}\);\s*return;/.test(section) &&
       /if \(fresh\.ok\) \{ toSend = fresh\.plan; dispatch\(\{ type: "refreshed", plan: fresh\.plan \}\); \}/.test(section) &&
       /sentPlanRef\.current = toSend;\s*const outcome = await submit\(toSend\);/.test(section) &&
