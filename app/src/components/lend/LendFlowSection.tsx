@@ -225,6 +225,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     if (state.phase === "awaiting_wallet") approvedAtRef.current = Date.now();
     const event = lendEventForTransition(previous, state.phase, {
       kind,
+      venue,
       failure: state.failure,
       firstTimeSetup: state.plan?.terms.firstTimeSetup === true,
       sinceApprovalMs: approvedAtRef.current == null ? null : Date.now() - approvedAtRef.current,

@@ -840,32 +840,36 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
   })(), "withdraw all amount");
 
   add("KL-41: analytics — the deposit / withdraw funnel reports itself from the flow's own transitions, once per arrival", (() => {
-    const ctx = (over: Partial<LendTransitionContext> = {}): LendTransitionContext => ({ kind: "deposit", failure: null, firstTimeSetup: false, sinceApprovalMs: null, alreadyOpened: false, alreadyReady: false, ...over });
+    const ctx = (over: Partial<LendTransitionContext> = {}): LendTransitionContext => ({ kind: "deposit", venue: "kamino", failure: null, firstTimeSetup: false, sinceApprovalMs: null, alreadyOpened: false, alreadyReady: false, ...over });
     const ev = (previous: LendFlowState["phase"], next: LendFlowState["phase"], over: Partial<LendTransitionContext> = {}) => JSON.stringify(lendEventForTransition(previous, next, ctx(over)));
     const happy =
-      ev("idle", "preparing") === '{"name":"lend_confirm_opened","kind":"deposit"}' &&
-      ev("preparing", "ready", { firstTimeSetup: true }) === '{"name":"lend_terms_ready","kind":"deposit","firstTimeSetup":true}' &&
-      ev("ready", "awaiting_wallet") === '{"name":"lend_approved","kind":"deposit"}' &&
-      ev("awaiting_wallet", "confirming") === '{"name":"lend_submitted","kind":"deposit"}' &&
-      ev("confirming", "confirmed", { sinceApprovalMs: 1840.6 }) === '{"name":"lend_confirmed","kind":"deposit","durationMs":1841}' &&
-      ev("confirming", "confirmed", { sinceApprovalMs: null }) === '{"name":"lend_confirmed","kind":"deposit","durationMs":0}' &&
-      ev("idle", "preparing", { kind: "withdraw" }) === '{"name":"lend_confirm_opened","kind":"withdraw"}';
+      ev("idle", "preparing") === '{"name":"lend_confirm_opened","kind":"deposit","venue":"kamino"}' &&
+      ev("preparing", "ready", { firstTimeSetup: true }) === '{"name":"lend_terms_ready","kind":"deposit","venue":"kamino","firstTimeSetup":true}' &&
+      ev("ready", "awaiting_wallet") === '{"name":"lend_approved","kind":"deposit","venue":"kamino"}' &&
+      ev("awaiting_wallet", "confirming") === '{"name":"lend_submitted","kind":"deposit","venue":"kamino"}' &&
+      ev("confirming", "confirmed", { sinceApprovalMs: 1840.6 }) === '{"name":"lend_confirmed","kind":"deposit","venue":"kamino","durationMs":1841}' &&
+      ev("confirming", "confirmed", { sinceApprovalMs: null }) === '{"name":"lend_confirmed","kind":"deposit","venue":"kamino","durationMs":0}' &&
+      ev("idle", "preparing", { kind: "withdraw" }) === '{"name":"lend_confirm_opened","kind":"withdraw","venue":"kamino"}';
     const endings =
-      ev("awaiting_wallet", "failed", { failure: "declined" }) === '{"name":"lend_declined","kind":"deposit"}' &&
-      ev("confirming", "failed", { failure: "confirm_timeout" }) === '{"name":"lend_confirm_timeout","kind":"deposit"}' &&
+      ev("awaiting_wallet", "failed", { failure: "declined" }) === '{"name":"lend_declined","kind":"deposit","venue":"kamino"}' &&
+      ev("confirming", "failed", { failure: "confirm_timeout" }) === '{"name":"lend_confirm_timeout","kind":"deposit","venue":"kamino"}' &&
       // After Approve: the wallet could not send it, or the chain rejected it.
-      ev("awaiting_wallet", "failed", { failure: "submit_failed" }) === '{"name":"lend_failed","kind":"deposit","reason":"submit_failed"}' &&
-      ev("confirming", "failed", { failure: "reverted" }) === '{"name":"lend_failed","kind":"deposit","reason":"reverted"}' &&
+      ev("awaiting_wallet", "failed", { failure: "submit_failed" }) === '{"name":"lend_failed","kind":"deposit","venue":"kamino","reason":"submit_failed"}' &&
+      ev("confirming", "failed", { failure: "reverted" }) === '{"name":"lend_failed","kind":"deposit","venue":"kamino","reason":"reverted"}' &&
       // Before Approve: we could not, or would not, offer terms — each with our own key.
       (["unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired"] as const)
-        .every((f) => ev("preparing", "failed", { failure: f }) === `{"name":"lend_not_offered","kind":"deposit","reason":"${f}"}`);
+        .every((f) => ev("preparing", "failed", { failure: f }) === `{"name":"lend_not_offered","kind":"deposit","venue":"kamino","reason":"${f}"}`);
     const once =
       // A retry runs preparing → ready again; neither arrival is counted twice, and nothing else is suppressed.
       ev("failed", "preparing", { alreadyOpened: true }) === "null" && ev("preparing", "ready", { alreadyReady: true }) === "null" &&
-      ev("ready", "awaiting_wallet", { alreadyOpened: true, alreadyReady: true }) === '{"name":"lend_approved","kind":"deposit"}' &&
+      ev("ready", "awaiting_wallet", { alreadyOpened: true, alreadyReady: true }) === '{"name":"lend_approved","kind":"deposit","venue":"kamino"}' &&
       // No phase change, or back to the start: nothing happened.
       ev("ready", "ready") === "null" && ev("failed", "idle") === "null" && ev("preparing", "failed", { failure: null }) === "null";
-    return happy && endings && once;
+    // Amended 2026-12-10: every event says where — Kamino lending, Jupiter Lend or a Kamino vault.
+    const venues = ev("idle", "preparing", { venue: "jupiter_lend" }) === '{"name":"lend_confirm_opened","kind":"deposit","venue":"jupiter_lend"}' &&
+      ev("ready", "awaiting_wallet", { venue: "kamino_vault" }) === '{"name":"lend_approved","kind":"deposit","venue":"kamino_vault"}' &&
+      ev("preparing", "failed", { venue: "kamino_vault", failure: "no_position" }) === '{"name":"lend_not_offered","kind":"deposit","venue":"kamino_vault","reason":"no_position"}';
+    return happy && endings && once && venues;
   })(), "lend funnel");
 
   add("KL-42: analytics — no event can carry an amount, a balance, a SOL cost, an address or a signature", (() => {
@@ -880,15 +884,15 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const phases: Array<LendFlowState["phase"]> = ["idle", "preparing", "ready", "awaiting_wallet", "confirming", "confirmed", "failed"];
     const failures: Array<LendFlowState["failure"]> = [null, "unavailable", "insufficient_balance", "insufficient_sol", "no_position", "verification_failed", "expired", "declined", "submit_failed", "reverted", "confirm_timeout"];
     const events: LendEvent[] = [];
-    for (const kind of ["deposit", "withdraw"] as const) for (const a of phases) for (const b of phases) for (const failure of failures) for (const first of [true, false]) {
-      const e = lendEventForTransition(a, b, { kind, failure, firstTimeSetup: first, sinceApprovalMs: 1234, alreadyOpened: false, alreadyReady: false });
+    for (const venue of ["kamino", "jupiter_lend", "kamino_vault"] as const) for (const kind of ["deposit", "withdraw"] as const) for (const a of phases) for (const b of phases) for (const failure of failures) for (const first of [true, false]) {
+      const e = lendEventForTransition(a, b, { kind, venue, failure, firstTimeSetup: first, sinceApprovalMs: 1234, alreadyOpened: false, alreadyReady: false });
       if (e) events.push(e);
     }
-    const allowedKeys = new Set(["name", "kind", "firstTimeSetup", "durationMs", "reason"]);
+    const allowedKeys = new Set(["name", "kind", "venue", "firstTimeSetup", "durationMs", "reason"]);
     const names = new Set(events.map((e) => e.name));
     const closed = events.length > 0 && events.every((e) => Object.keys(e).every((k) => allowedKeys.has(k)));
     const clean = events.every((e) => lendEventPropertyValues(e).every((v) =>
-      typeof v === "boolean" || v === "deposit" || v === "withdraw" || (typeof v === "number" && v === 1234) ||
+      typeof v === "boolean" || v === "deposit" || v === "withdraw" || v === "kamino" || v === "jupiter_lend" || v === "kamino_vault" || (typeof v === "number" && v === 1234) ||
       (typeof v === "string" && /^[a-z_]+$/.test(v) && !secrets.includes(v))));
     const noSecret = events.every((e) => { const text = JSON.stringify(e); return secrets.every((x) => x.length < 4 || !text.includes(x)); });
     // All nine names are reachable, and nothing else exists.
@@ -946,14 +950,14 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       // The allowance is ONLY for a withdrawal of everything: a stated amount must match to the last unit.
       !sameShownLendTerms({ ...all, withdrawAll: false }, { ...all, withdrawAll: false, amountRaw: "15493198953" });
 
-    const ev = (failure: LendFlowState["failure"]) => JSON.stringify(lendEventForTransition("confirming", "failed", { kind: "deposit", failure, firstTimeSetup: false, sinceApprovalMs: 40_000, alreadyOpened: true, alreadyReady: true }));
+    const ev = (failure: LendFlowState["failure"]) => JSON.stringify(lendEventForTransition("confirming", "failed", { kind: "deposit", venue: "kamino", failure, firstTimeSetup: false, sinceApprovalMs: 40_000, alreadyOpened: true, alreadyReady: true }));
     const copy = lendFailureCopy("deposit", "not_landed"), copyW = lendFailureCopy("withdraw", "not_landed");
     const root = join(process.cwd(), "src");
     const section = readFileSync(join(root, "components/lend/LendFlowSection.tsx"), "utf8");
     const sheet = readFileSync(join(root, "components/lend/LendConfirmSheet.tsx"), "utf8");
     return flow && same &&
       // Counted with the confirmations that did not arrive — no new event name, nothing new in an event.
-      ev("not_landed") === '{"name":"lend_confirm_timeout","kind":"deposit"}' &&
+      ev("not_landed") === '{"name":"lend_confirm_timeout","kind":"deposit","venue":"kamino"}' &&
       copy.title === "Your Deposit Expired" && copyW.title === "Your Withdrawal Expired" && /^Your funds haven’t moved\./.test(copy.desc) && copy.desc === copyW.desc &&
       copy.desc === stakeFailureCopy("stake", "not_landed").desc &&
       // The gallery shows it.

@@ -1515,13 +1515,13 @@ export const lendVenueLabel = (kind: LendCopyKind): string => (kind === "deposit
 export const LEND_VENUE_VALUE = "Kamino USDC lending";
 /**
  * JUPITER LEND (2026-12-09) — in-app Deposit / Withdraw on a position the wallet already holds. Written to mirror
- * the Kamino lines; NOT YET REVIEWED by Ashot. Jupiter Lend is never suggested, so there is no card copy.
+ * the Kamino lines; reviewed by Ashot 2026-12-10 ("wordings are good"). Jupiter Lend is never suggested, so there is no card copy.
  */
 export const JUPITER_LEND_VENUE_VALUE = "Jupiter Lend USDC";
 /**
  * KAMINO VAULTS (2026-12-10) — in-app Deposit / Withdraw on any Kamino USDC vault the wallet already holds. Each vault
  * is named by its own on-chain name ("Steakhouse USDC", "Allez USDC"…); with no name, "Kamino vault". Written to
- * mirror the Jupiter Lend lines; NOT YET REVIEWED by Ashot. No vault is ever suggested, so there is no card copy.
+ * mirror the Jupiter Lend lines; reviewed by Ashot 2026-12-10 ("wordings are good"). No vault is ever suggested, so there is no card copy.
  */
 const vaultLabel = (vaultName?: string | null): string => (vaultName && vaultName.trim() ? `the ${vaultName.trim()} vault` : "the Kamino vault");
 /** How a sentence names the place the USDC is in: "In Kamino", "In Jupiter Lend", "In the Allez USDC vault". */
