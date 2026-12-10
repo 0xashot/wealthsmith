@@ -1495,7 +1495,7 @@ export const SWAP_ENTRY_CHECKING_AGAIN = "Checking for updated quotes";
 
 export type LendCopyKind = "deposit" | "withdraw";
 /** Where the deposit or withdrawal goes. Absent everywhere = Kamino, so every Kamino line reads exactly as before. */
-export type LendCopyVenue = "kamino" | "jupiter_lend";
+export type LendCopyVenue = "kamino" | "jupiter_lend" | "kamino_vault";
 
 /** The card's button. Opens the review; it does not deposit. */
 export const LEND_CARD_REVIEW_LABEL = "Review Deposit";
@@ -1518,7 +1518,27 @@ export const LEND_VENUE_VALUE = "Kamino USDC lending";
  * the Kamino lines; NOT YET REVIEWED by Ashot. Jupiter Lend is never suggested, so there is no card copy.
  */
 export const JUPITER_LEND_VENUE_VALUE = "Jupiter Lend USDC";
-export const lendVenueValue = (venue: LendCopyVenue = "kamino"): string => (venue === "jupiter_lend" ? JUPITER_LEND_VENUE_VALUE : LEND_VENUE_VALUE);
+/**
+ * KAMINO VAULTS (2026-12-10) — in-app Deposit / Withdraw on any Kamino USDC vault the wallet already holds. Each vault
+ * is named by its own on-chain name ("Steakhouse USDC", "Allez USDC"…); with no name, "Kamino vault". Written to
+ * mirror the Jupiter Lend lines; NOT YET REVIEWED by Ashot. No vault is ever suggested, so there is no card copy.
+ */
+const vaultLabel = (vaultName?: string | null): string => (vaultName && vaultName.trim() ? `the ${vaultName.trim()} vault` : "the Kamino vault");
+/** How a sentence names the place the USDC is in: "In Kamino", "In Jupiter Lend", "In the Allez USDC vault". */
+const lendVenuePlace = (venue: LendCopyVenue, vaultName?: string | null): string =>
+  venue === "jupiter_lend" ? "Jupiter Lend" : venue === "kamino_vault" ? vaultLabel(vaultName) : "Kamino";
+/** "Allez USDC (Kamino vault)"; "Kamino vault" when the vault has no name. */
+export const kaminoVaultVenueValue = (vaultName?: string | null): string =>
+  vaultName && vaultName.trim() ? `${vaultName.trim()} (Kamino vault)` : "Kamino vault";
+export const lendVenueValue = (venue: LendCopyVenue = "kamino", vaultName?: string | null): string =>
+  venue === "jupiter_lend" ? JUPITER_LEND_VENUE_VALUE : venue === "kamino_vault" ? kaminoVaultVenueValue(vaultName) : LEND_VENUE_VALUE;
+export const kaminoVaultRowDepositTitle = (vaultName?: string | null): string => `Deposit USDC into ${vaultLabel(vaultName)}`;
+export const kaminoVaultRowDepositDescription = (vaultName?: string | null): string => `Add USDC to your position in ${vaultLabel(vaultName)} on Kamino.`;
+export const kaminoVaultWithdrawTitle = (vaultName?: string | null): string => `Withdraw USDC from ${vaultLabel(vaultName)}`;
+export const kaminoVaultWithdrawDescription = (vaultName?: string | null): string => `Withdraw USDC from your position in ${vaultLabel(vaultName)} back to your wallet.`;
+/** The Kamino line, for a vault: a valued position counts toward the buffer for as much as can be withdrawn now. */
+export const kaminoVaultFromBufferTooltip = (vaultName?: string | null): string =>
+  `This part still counts toward your Safety Buffer while it can be withdrawn from ${vaultLabel(vaultName)}.`;
 export const JUPITER_LEND_ROW_DEPOSIT_TITLE = "Deposit USDC into Jupiter Lend";
 export const JUPITER_LEND_ROW_DEPOSIT_DESCRIPTION = "Add USDC to your Jupiter Lend position.";
 export const JUPITER_LEND_WITHDRAW_TITLE = "Withdraw USDC from Jupiter Lend";
@@ -1545,7 +1565,8 @@ export const lendExternalCtaLabel = (protocol: string): string => `Deposit on ${
 /** The card's amount line when there is no rate to estimate with: "$2,600.00 eligible USDC". */
 export const lendNoRateAmountText = (usd: string): string => `${usd} eligible USDC`;
 export const LEND_FROM_BUFFER_TOOLTIP = "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.";
-export const lendFromBufferTooltip = (venue: LendCopyVenue = "kamino"): string => (venue === "jupiter_lend" ? JUPITER_LEND_FROM_BUFFER_TOOLTIP : LEND_FROM_BUFFER_TOOLTIP);
+export const lendFromBufferTooltip = (venue: LendCopyVenue = "kamino", vaultName?: string | null): string =>
+  venue === "jupiter_lend" ? JUPITER_LEND_FROM_BUFFER_TOOLTIP : venue === "kamino_vault" ? kaminoVaultFromBufferTooltip(vaultName) : LEND_FROM_BUFFER_TOOLTIP;
 export const LEND_STAYS_IN_WALLET_LABEL = "Stays in your wallet";
 export const LEND_NETWORK_FEE_LABEL = "Network fee";
 /** First deposit only. Approved by Ashot 2026-11-28. */
@@ -1555,6 +1576,9 @@ export const LEND_SETUP_INFO_LABEL = "What is the one-time setup?";
 export const LEND_SETUP_INFO = "This SOL funds the creation of your Kamino lending account. It isn’t a WealthSmith fee.";
 /** A withdrawal of everything closes the wallet's Kamino account; its rent comes back. */
 export const LEND_RENT_RETURNED_LABEL = "Kamino account rent returned";
+/** The vault: taking everything closes the wallet's emptied vault-share token account — a token account, not a Kamino account. */
+export const KAMINO_VAULT_RENT_RETURNED_LABEL = "Account rent returned";
+export const lendRentReturnedLabel = (venue: LendCopyVenue = "kamino"): string => (venue === "kamino_vault" ? KAMINO_VAULT_RENT_RETURNED_LABEL : LEND_RENT_RETURNED_LABEL);
 /**
  * DEPOSIT / WITHDRAW FROM THE PORTFOLIO ROW, with an amount the user types (Ashot, 2026-12-04, after a Mobbin
  * review: Kraken, Uniswap, Glow, Base). One USDC field with Max inside it, the dollar value under it, the
@@ -1568,13 +1592,15 @@ export const LEND_AMOUNT_FIELD_LABEL = "Amount";
 export const LEND_MAX_LABEL = "Max";
 export const lendMaxAccessibleName = (kind: LendCopyKind): string => (kind === "deposit" ? "Use all the USDC in your wallet" : "Withdraw everything");
 /** Beside the field: where the amount comes from. */
-export const lendAvailableText = (kind: LendCopyKind, tokens: string, venue: LendCopyVenue = "kamino"): string =>
-  kind === "deposit" ? `In wallet: ${tokens} USDC` : `In ${venue === "jupiter_lend" ? "Jupiter Lend" : "Kamino"}: ${tokens} USDC`;
+// A withdrawal: "Available: 1.99 USDC", for every venue (Ashot, 2026-12-10 — replaces "In Kamino: …"); the place is
+// already named in the title. `venue` and `vaultName` are kept so every caller reads the same; a deposit is unchanged.
+export const lendAvailableText = (kind: LendCopyKind, tokens: string, _venue: LendCopyVenue = "kamino", _vaultName?: string | null): string =>
+  kind === "deposit" ? `In wallet: ${tokens} USDC` : `Available: ${tokens} USDC`;
 /** Under the field, when the amount cannot be used. The button stays Deposit / Withdraw, disabled (Ashot, 2026-12-04). */
 export const LEND_INVALID_AMOUNT_TEXT = "Enter a number, like 250 or 250.50.";
 export const LEND_BELOW_MIN_TEXT = "The minimum is 1 USDC.";
-export const lendTooMuchText = (kind: LendCopyKind, tokens: string, venue: LendCopyVenue = "kamino"): string =>
-  kind === "deposit" ? `You have ${tokens} USDC in your wallet.` : `You have ${tokens} USDC in ${venue === "jupiter_lend" ? "Jupiter Lend" : "Kamino"}.`;
+export const lendTooMuchText = (kind: LendCopyKind, tokens: string, venue: LendCopyVenue = "kamino", vaultName?: string | null): string =>
+  kind === "deposit" ? `You have ${tokens} USDC in your wallet.` : `You have ${tokens} USDC in ${lendVenuePlace(venue, vaultName)}.`;
 export const LEND_EST_EARNINGS_LABEL = "Est. earnings";
 export const lendEstEarningsValue = (usd: string): string => `+${usd}/yr`;
 /** Withdraw everything (Ashot: "Yes, one line"). The exact rent is on the confirm step, from the simulation. */
@@ -1598,9 +1624,11 @@ export const LEND_VIEW_TRANSACTION = "View on Solscan";
 
 export const lendCompleteTitle = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit Complete" : "Withdrawal Complete");
 export const lendCompleteLabel = (kind: LendCopyKind): string => (kind === "deposit" ? "You deposited" : "You withdrew");
-export const lendCompleteNote = (kind: LendCopyKind, venue: LendCopyVenue = "kamino"): string =>
+export const lendCompleteNote = (kind: LendCopyKind, venue: LendCopyVenue = "kamino", vaultName?: string | null): string =>
   kind !== "deposit" ? "The USDC is back in your wallet."
-    : venue === "jupiter_lend" ? "Your USDC was deposited into Jupiter Lend." : "Your USDC was deposited into Kamino’s SOL/BTC lending market.";
+    : venue === "jupiter_lend" ? "Your USDC was deposited into Jupiter Lend."
+    : venue === "kamino_vault" ? `Your USDC was deposited into ${vaultLabel(vaultName)}.`
+    : "Your USDC was deposited into Kamino’s SOL/BTC lending market.";
 
 const NOTHING_SENT = "No transaction was submitted, and your funds haven’t moved.";
 const noun = (kind: LendCopyKind): string => (kind === "deposit" ? "Deposit" : "Withdrawal");

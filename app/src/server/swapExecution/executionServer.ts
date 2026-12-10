@@ -24,6 +24,8 @@ import { createSwapExecuteHandler, isExecutionEnabled } from "./executionHandler
 import { createLendExecuteHandler } from "../lendExecution/lendExecutionHandler";
 import { createJupiterLendExecuteHandler } from "../lendExecution/jupiterLendExecutionHandler";
 import { createJupiterLendRpcFromEnv } from "../lendExecution/connectionJupiterLendRpc";
+import { createKaminoVaultExecuteHandler } from "../lendExecution/kaminoVaultExecutionHandler";
+import { createKaminoVaultRpcFromEnv } from "../lendExecution/connectionKaminoVaultRpc";
 import { createLendRpcFromEnv } from "../lendExecution/connectionLendRpc";
 import { createLendSubmitHandler } from "../lendExecution/lendSubmitHandler";
 import { createStakeExecuteHandler } from "../stakeExecution/stakeExecutionHandler";
@@ -137,6 +139,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   // JUPITER LEND (USDC deposit / withdraw on a position the wallet already holds) shares the listener the same way:
   // its own handler and its own kill switch (JUPITER_LEND_EXECUTION_ENABLED, default off). It calls no provider.
   const jupiterLendHandler = createJupiterLendExecuteHandler({ env, rpc: createJupiterLendRpcFromEnv(env), now: opts.now, solUsdPrice });
+  const kaminoVaultHandler = createKaminoVaultExecuteHandler({ env, rpc: createKaminoVaultRpcFromEnv(env), now: opts.now, solUsdPrice });
   // The SIGNED transaction, sent through our RPC (Phantom's guidance for its simulation warning, 2026-12-04).
   const lendSubmitHandler = createLendSubmitHandler({ env, rpc: lendRpc });
   // NATIVE STAKING (stake / unstake / withdraw through the approved validator) shares the listener the same
@@ -218,9 +221,10 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     const isLendSubmit = req.method === "POST" && req.url?.startsWith("/api/lend-execute/submit") === true;
     const isLend = !isLendSubmit && req.method === "POST" && req.url?.startsWith("/api/lend-execute") === true;
     const isJupiterLend = req.method === "POST" && req.url?.startsWith("/api/jupiter-lend-execute") === true;
+    const isKaminoVault = req.method === "POST" && req.url?.startsWith("/api/kamino-vault-execute") === true;
     const isStake = req.method === "POST" && req.url?.startsWith("/api/stake-execute") === true;
     const isCleanup = req.method === "POST" && req.url?.startsWith("/api/burn-execute") === true;
-    if (!isLend && !isLendSubmit && !isJupiterLend && !isStake && !isCleanup && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
+    if (!isLend && !isLendSubmit && !isJupiterLend && !isKaminoVault && !isStake && !isCleanup && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
       send(404, { error: "not_found" });
       return;
     }
@@ -244,7 +248,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       let body: unknown;
       try { body = JSON.parse(raw); } catch { limiter.release(); send(400, { error: "invalid_json" }); return; }
       try {
-        const result = isJupiterLend ? await jupiterLendHandler({ method: "POST", body }) : isCleanup ? await cleanupHandler({ method: "POST", body }) : isStake ? await stakeHandler({ method: "POST", body }) : isLendSubmit ? await lendSubmitHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
+        const result = isKaminoVault ? await kaminoVaultHandler({ method: "POST", body }) : isJupiterLend ? await jupiterLendHandler({ method: "POST", body }) : isCleanup ? await cleanupHandler({ method: "POST", body }) : isStake ? await stakeHandler({ method: "POST", body }) : isLendSubmit ? await lendSubmitHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
         send(result.status, result.body);
       } catch {
         // Never a stack trace, never a provider error. The client has one correct response to all

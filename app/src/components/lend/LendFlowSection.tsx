@@ -14,7 +14,7 @@
 import { demoLendPlan } from "../../suggestions/lendExecution/demoKaminoDeposit";
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
-import { LendVenueContext } from "./lendVenueContext";
+import { LendVaultContext, LendVenueContext } from "./lendVenueContext";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
 import { useLendWallet } from "./useLendWallet";
@@ -76,6 +76,8 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   const seam = useContext(LendExecutionSeamContext);
   // Kamino unless the review above says Jupiter Lend. It picks the route and the rule set — nothing else changes.
   const venue = useContext(LendVenueContext);
+  // The Kamino Vault: the vault goes with every request, and the plan is checked against it.
+  const vault = useContext(LendVaultContext)?.address;
   const walletSubmit = useWalletLendSubmitter();
   // The one wallet a plan may be built for — decided in one place, for the review and for this step.
   const walletPublicKey = useLendWallet(seam).publicKey;
@@ -114,9 +116,9 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     }
     const controller = new AbortController();
     let cancelled = false;
-    void planFetcher({ venue, actionId, kind, amountRaw, walletPublicKey }, { signal: controller.signal }).then((result) => {
+    void planFetcher({ venue, actionId, kind, amountRaw, walletPublicKey, vault }, { signal: controller.signal }).then((result) => {
       if (cancelled) return;
-      dispatch({ type: "plan", resolution: resolveLendPlan(result, { venue, kind, amountRaw, walletPublicKey, nowMs: Date.now() }) });
+      dispatch({ type: "plan", resolution: resolveLendPlan(result, { venue, kind, amountRaw, walletPublicKey, vault, nowMs: Date.now() }) });
     });
     return () => { cancelled = true; controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,7 +155,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       // unexpired) is sent.
       let toSend = shown;
       if (wallet != null && !justPrepared) {
-        const fresh = resolveLendPlan(await planFetcher({ venue, actionId, kind, amountRaw, walletPublicKey: wallet }), { venue, kind, amountRaw, walletPublicKey: wallet, nowMs: Date.now() });
+        const fresh = resolveLendPlan(await planFetcher({ venue, actionId, kind, amountRaw, walletPublicKey: wallet, vault }), { venue, kind, amountRaw, walletPublicKey: wallet, vault, nowMs: Date.now() });
         if (fresh.ok && !sameShownLendTerms(shown.terms, fresh.plan.terms)) {
           sendingRef.current = false;
           dispatch({ type: "replan", plan: fresh.plan });

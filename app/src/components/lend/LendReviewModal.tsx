@@ -20,7 +20,7 @@ import { useScrollLock } from "../useScrollLock";
 import closeUrl from "../../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../../assets/icons/ui/chevron-left.svg";
 import LendExecutionSection, { type LendStep } from "./LendExecutionSection";
-import { LendVenueContext } from "./lendVenueContext";
+import { LendVaultContext, LendVenueContext } from "./lendVenueContext";
 import type { LendFlowPreset, LendProgress } from "./LendFlowSection";
 import { formatUsdcTokens } from "./LendConfirmSheet";
 import type { LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
@@ -35,7 +35,9 @@ export interface LendReviewModel {
   /** The suggestion this review belongs to — also the action id sent with the request. */
   id: string;
   /** Where it goes. Absent = Kamino. */
-  venue?: "kamino" | "jupiter_lend";
+  venue?: "kamino" | "jupiter_lend" | "kamino_vault";
+  /** KAMINO VAULT ONLY: which vault, and its name. */
+  vault?: { address: string; name: string | null };
   kind: LendActionKind;
   title: string;
   description: string;
@@ -95,6 +97,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
   const entry = review.amountEntry ?? null;
   // Where this goes: Kamino unless the review says otherwise (the Jupiter Lend row).
   const venue = review.venue ?? "kamino";
+  const vault = venue === "kamino_vault" ? review.vault ?? null : null;
   const inputRef = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const fieldNoteId = useId();
@@ -129,7 +132,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
   const fieldProblem = entry && assessment
     ? assessment.state === "invalid" ? LEND_INVALID_AMOUNT_TEXT
       : assessment.state === "below_min" ? LEND_BELOW_MIN_TEXT
-      : assessment.state === "too_much" ? lendTooMuchText(entry.kind, formatUsdcCents(entry.availableRaw), venue)
+      : assessment.state === "too_much" ? lendTooMuchText(entry.kind, formatUsdcCents(entry.availableRaw), venue, vault?.name)
       : null
     : null;
   const price = entry && typeof entry.priceUsd === "number" && entry.priceUsd > 0 ? entry.priceUsd : null;
@@ -173,7 +176,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
               <div className="goal-field lend-amount">
                 <div className="lend-amount__top">
                   <label className="goal-field__label" htmlFor={fieldId}>{LEND_AMOUNT_FIELD_LABEL}</label>
-                  <span className="goal-field__helper">{lendAvailableText(entry.kind, formatUsdcCents(entry.availableRaw), venue)}</span>
+                  <span className="goal-field__helper">{lendAvailableText(entry.kind, formatUsdcCents(entry.availableRaw), venue, vault?.name)}</span>
                 </div>
                 <div className="lend-amount__control">
                   <input
@@ -248,7 +251,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
                       <dd className={`review-modal__metric-value${assessment.estYearlyUsd != null ? " lend-amount__earnings" : ""}`}>{assessment.estYearlyUsd != null ? lendEstEarningsValue(usdCents(assessment.estYearlyUsd)) : "—"}</dd>
                     </div>
                     <div className="review-modal__metric">
-                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue)}</InfoPopover></dt>
+                      <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue, vault?.name)}</InfoPopover></dt>
                       <dd className="review-modal__metric-value">{fromBuffer != null ? `${formatUsdcTokens(fromBuffer.toString())} USDC` : "—"}</dd>
                     </div>
                     <div className="review-modal__metric">
@@ -261,7 +264,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
               {!entry && review.fromBufferRaw != null && review.staysInWalletRaw != null && (
                 <>
                   <div className="review-modal__metric">
-                    <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue)}</InfoPopover></dt>
+                    <dt className="review-modal__metric-label">{LEND_FROM_BUFFER_LABEL} <InfoPopover label={`${LEND_FROM_BUFFER_LABEL} — more info`} strategy="fixed">{lendFromBufferTooltip(venue, vault?.name)}</InfoPopover></dt>
                     <dd className="review-modal__metric-value">{formatUsdcTokens(review.fromBufferRaw)} USDC</dd>
                   </div>
                   <div className="review-modal__metric">
@@ -295,6 +298,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
           />
         ) : (
         <LendVenueContext.Provider value={venue}>
+        <LendVaultContext.Provider value={vault}>
         <LendExecutionSection
           kind={review.kind}
           actionId={review.id}
@@ -312,6 +316,7 @@ export default function LendReviewModal({ review, onClose, onConnectWallet, onPr
           demo={demo}
           preset={preset}
         />
+        </LendVaultContext.Provider>
         </LendVenueContext.Provider>
         )}
       </div>

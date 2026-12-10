@@ -12,9 +12,10 @@
  * wallets and never reaches a submitter — the review it opens does that, behind its own seam.
  */
 import { useRef, useState } from "react";
+import { yieldRowSubLabel } from "./yieldPositionActions";
 import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
-import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
+import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildKaminoVaultRowDepositReview, buildKaminoVaultRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, kaminoVaultRow, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
@@ -83,6 +84,7 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         loading={loading}
         onManageOpen={onManageOpen}
         completeness={completeness}
+        subLabel={yieldRowSubLabel}
         rowActions={(p) => {
           if (isJupiterLendRow(p) && !demo) {
             const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
@@ -103,8 +105,32 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
               },
             ];
           }
+          // KAMINO VAULTS (2026-12-10): every Kamino USDC vault row — any vault the wallet already holds. Deposit and
+          // Withdraw on the same terms as Jupiter Lend: never suggested, and refused by the server without a position.
+          const vaultRow = demo ? null : kaminoVaultRow(p);
+          if (vaultRow) {
+            const name = `USDC (${yieldRowSubLabel(p) ?? "Kamino vault"})`;
+            const priceUsd = walletUsdc.priceUsd ?? (typeof p.priceUsd === "number" ? p.priceUsd : null);
+            const apyPct = typeof p.apy === "number" ? p.apy : null;
+            // The row's own USDC value. A row that could not be valued shows Withdraw greyed.
+            const vaultRaw = vaultRow.withdrawableRaw;
+            return [
+              {
+                label: lendContinueLabel("deposit"),
+                accessibleName: `${lendContinueLabel("deposit")} ${name}`,
+                disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,
+                onClick: () => open(buildKaminoVaultRowDepositReview({ id: `row-deposit:${p.id}`, vault: vaultRow.vault, walletUsdcRaw: walletUsdc.raw.toString(), aboveBufferRaw, apyPct, priceUsd })),
+              },
+              {
+                label: lendContinueLabel("withdraw"),
+                accessibleName: `${lendContinueLabel("withdraw")} ${name}`,
+                disabled: vaultRaw == null,
+                onClick: () => { if (vaultRaw != null) open(buildKaminoVaultRowWithdrawReview({ id: `row-withdraw:${p.id}`, vault: vaultRow.vault, positionRaw: vaultRaw, priceUsd })); },
+              },
+            ];
+          }
           if (!isKaminoUsdcRow(p)) return [];
-          const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
+          const name = `USDC (${yieldRowSubLabel(p) ?? "Kamino"})`;
           const apyPct = typeof p.apy === "number" ? p.apy : null;
           const priceUsd = walletUsdc.priceUsd ?? (typeof p.priceUsd === "number" ? p.priceUsd : null);
           const positionRaw = kaminoWithdrawableRaw(p);

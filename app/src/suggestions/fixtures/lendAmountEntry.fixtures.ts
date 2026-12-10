@@ -37,10 +37,11 @@ export async function runLendAmountEntryFixtureChecks(): Promise<FixtureCheck[]>
       parseUsdcInput("1.2.3") === -1n && parseUsdcInput("1.1234567") === -1n && parseUsdcInput("-5") === -1n && parseUsdcInput("1e3") === -1n && parseUsdcInput("$5") === -1n &&
       usdcRawToInput(15_496_523_861n) === "15496.523861" && usdcRawToInput(2_500_000n) === "2.5" && usdcRawToInput(3_000_000n) === "3" &&
       parseUsdcInput(".") === null &&
-      // The balance above the field reads to the cent, rounded down (Ashot, 2026-12-04): "In Kamino: 15,496.52 USDC".
+      // The balance above the field reads to the cent, rounded down (Ashot, 2026-12-04): "Available: 15,496.52 USDC" (wording 2026-12-10).
       formatUsdcCents("15496523861") === "15,496.52" && formatUsdcCents("3500000000") === "3,500.00" && formatUsdcCents("14163887") === "14.16" &&
       formatUsdcCents("999999") === "0.99" && formatUsdcCents(0n) === "0.00" &&
-      /lendAvailableText\(entry\.kind, formatUsdcCents\(entry\.availableRaw\), venue\)/.test(readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8")) &&
+      // Amended 2026-12-10: a Kamino vault is named by its own name (undefined for every other venue).
+      /lendAvailableText\(entry\.kind, formatUsdcCents\(entry\.availableRaw\), venue, vault\?\.name\)/.test(readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8")) &&
       // Letters never get into the field (Ashot, 2026-12-04): digits and one point, at most 6 decimals.
       sanitizeUsdcInput("abc") === "" && sanitizeUsdcInput("12a3") === "123" && sanitizeUsdcInput("1,234.5") === "1234.5" &&
       sanitizeUsdcInput("12.5.1") === "12.51" && sanitizeUsdcInput("-5 USDC") === "5" && sanitizeUsdcInput("1e3") === "13" &&

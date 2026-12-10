@@ -132,7 +132,7 @@ interface ProviderInstruction { programAddress: string; data: string; accounts: 
 const unavailable = (reason: string): KaminoLendBuildResult => ({ kind: "unavailable", reason });
 
 /** Strict shape check of the provider's response. Anything unexpected is refused, never repaired. */
-export function parseKaminoInstructionResponse(body: unknown): { instructions: ProviderInstruction[]; lookupTableAddresses: string[] } | null {
+export function parseKaminoInstructionResponse(body: unknown, limits: { maxAccounts?: number } = {}): { instructions: ProviderInstruction[]; lookupTableAddresses: string[] } | null {
   if (body == null || typeof body !== "object") return null;
   const b = body as { instructions?: unknown; lutsByAddress?: unknown };
   if (!Array.isArray(b.instructions) || b.instructions.length === 0 || b.instructions.length > MAX_INSTRUCTIONS) return null;
@@ -142,7 +142,7 @@ export function parseKaminoInstructionResponse(body: unknown): { instructions: P
     const ix = raw as { programAddress?: unknown; data?: unknown; accounts?: unknown };
     if (typeof ix.programAddress !== "string" || !PUBKEY_RE.test(ix.programAddress)) return null;
     if (typeof ix.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(ix.data)) return null;
-    if (!Array.isArray(ix.accounts) || ix.accounts.length > 40) return null;
+    if (!Array.isArray(ix.accounts) || ix.accounts.length > (limits.maxAccounts ?? 40)) return null;
     const accounts: ProviderAccount[] = [];
     for (const rawAccount of ix.accounts) {
       const a = rawAccount as { address?: unknown; role?: unknown } | null;

@@ -28,8 +28,9 @@ export const LEND_ENTRY_MIN_RAW = 1_000_000n;
 /** What the amount screen is given about the wallet. */
 export interface LendAmountEntry {
   /**
-   * Absent = Kamino. JUPITER LEND differs in two ways: taking everything closes no account (nothing comes back, no
-   * note), and Max is usable even when the whole position is under 1 USDC — a small position must not be stranded.
+   * Absent = Kamino. JUPITER LEND and the KAMINO VAULT differ in two ways: taking everything closes no Kamino account
+   * (no "closes your account" note), and Max is usable even when the whole position is under 1 USDC — a small
+   * position must not be stranded.
    */
   venue?: LendVenueId;
   kind: LendActionKind;
@@ -94,7 +95,7 @@ export function parseUsdcInput(text: string): bigint | null {
 
 /**
  * A balance for reading, to the cent and ROUNDED DOWN, grouped: 15496523861 → "15,496.52" (Ashot, 2026-12-04:
- * "In Kamino: 15,496.52 USDC"). Never more than is there. The field itself still takes the exact amount (Max).
+ * "Available: 15,496.52 USDC"). Never more than is there. The field itself still takes the exact amount (Max).
  */
 export function formatUsdcCents(raw: string | bigint): string {
   const r = typeof raw === "bigint" ? raw : BigInt(raw);
@@ -124,8 +125,9 @@ export function assessLendAmount(entry: LendAmountEntry, text: string, maxPicked
   if (typed < 0n) return { ...base, state: "invalid" };
   if (typed === 0n) return { ...base, state: "empty" };
   if (typed > available) return { ...base, state: "too_much" };
-  const jupiter = entry.venue === "jupiter_lend";
-  // Jupiter Lend: Max on a position under the minimum still withdraws all of it.
+  // A position the wallet merely holds (Jupiter Lend, the Kamino Vault) — not the Kamino lending account.
+  const jupiter = entry.venue === "jupiter_lend" || entry.venue === "kamino_vault";
+  // There, Max on a position under the minimum still withdraws all of it.
   if (jupiter && entry.kind === "withdraw" && maxPicked) return { ...base, state: "ok", amountRaw: "all", approxAllRaw: available.toString(), closesAccount: false };
   if (typed < LEND_ENTRY_MIN_RAW) return { ...base, state: "below_min" };
 

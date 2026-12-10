@@ -28,7 +28,7 @@ export interface FetchLendExecutionPlanOptions {
 }
 
 /** One route per destination — each its own handler and kill switch on the server. */
-export const LEND_PLAN_ROUTE: Record<LendVenueId, string> = { kamino: "/api/lend-execute", jupiter_lend: "/api/jupiter-lend-execute" };
+export const LEND_PLAN_ROUTE: Record<LendVenueId, string> = { kamino: "/api/lend-execute", jupiter_lend: "/api/jupiter-lend-execute", kamino_vault: "/api/kamino-vault-execute" };
 
 /** Same base as the swap execution route — the two live on one server. Empty = same origin. */
 export function resolveLendApiBase(): string {
@@ -53,8 +53,11 @@ export function validateLendPlanShape(body: unknown, venue: LendVenueId = "kamin
   if (!isString(p.planId) || !isString(p.actionId) || !isString(p.unsignedTransaction)) return "invalid_plan";
   if (typeof p.lastValidBlockHeight !== "number" || !Number.isFinite(Date.parse(String(p.expiresAt)))) return "invalid_plan";
   if (t == null || (t.kind !== "deposit" && t.kind !== "withdraw") || t.providerId !== venue || !isString(t.assetMint)) return "invalid_plan";
-  // Jupiter Lend states what happened to the receipt token as well.
-  if (venue === "jupiter_lend" && (!isAmount(t.shareDeltaRaw) || !isString(t.shareMint))) return "invalid_plan";
+  // Jupiter Lend and the Kamino Vault state what happened to the receipt token as well.
+  if ((venue === "jupiter_lend" || venue === "kamino_vault") && (!isAmount(t.shareDeltaRaw) || !isString(t.shareMint))) return "invalid_plan";
+  // The Kamino Vault also says which vault, and that vault's farm and lookup table (each an address or null).
+  const keyOrNull = (v: unknown) => v === null || isString(v);
+  if (venue === "kamino_vault" && (!isString(t.vaultAddress) || !keyOrNull(t.vaultFarm) || !keyOrNull(t.vaultLookupTable))) return "invalid_plan";
   if (!isAmount(t.amountRaw) || !isString(t.amountTokens) || typeof t.firstTimeSetup !== "boolean" || typeof t.withdrawAll !== "boolean") return "invalid_plan";
   if (!isAmount(t.solCostLamports) || !isAmount(t.networkFeeLamports) || !isAmount(t.accountRentLamports)) return "invalid_plan";
   if (v == null || !isAmount(v.simulatedAssetDeltaRaw) || !isAmount(v.simulatedSolCostLamports)) return "invalid_plan";
@@ -71,7 +74,11 @@ export async function fetchLendExecutionPlan(request: LendExecutionRequest, opts
     res = await fetchImpl(`${base}${LEND_PLAN_ROUTE[request.venue ?? "kamino"]}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ actionId: request.actionId, kind: request.kind, amountRaw: request.amountRaw, walletPublicKey: request.walletPublicKey }),
+      body: JSON.stringify({
+        actionId: request.actionId, kind: request.kind, amountRaw: request.amountRaw, walletPublicKey: request.walletPublicKey,
+        // Only the Kamino Vault route takes a vault; the others refuse any named destination.
+        ...(request.venue === "kamino_vault" && request.vault ? { vault: request.vault } : {}),
+      }),
       signal: opts.signal,
     });
   } catch (e) {

@@ -13,10 +13,12 @@
  */
 import { POSITION_IDENTITY } from "../klendDirectLendingPosition";
 import type { SubmitOutcome } from "../swapExecution/submitResolution";
-import { LEND_WITHDRAW_ALL, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
+import { LEND_WITHDRAW_ALL, U64_MAX, decodeKaminoLendTransaction, kaminoLendNetworkFeeLamports, verifyKaminoLendTransaction, type LendActionKind } from "./kaminoLendVerification";
 import { LEND_DEPOSIT_ROUNDING_RAW, LEND_WITHDRAW_TOLERANCE_BPS, judgeLendEffect, type LendExecutionPlan, type LendVenueId } from "./lendExecutionContracts";
 import { JUPITER_LEND_USDC_ACCOUNTS, verifyJupiterLendTransaction } from "./jupiterLendVerification";
 import { judgeJupiterLendEffect } from "./jupiterLendContracts";
+import { KAMINO_VAULT_USDC_MINT, deriveKaminoVaultIdentity, verifyKaminoVaultTransaction } from "./kaminoVaultVerification";
+import { judgeKaminoVaultEffect } from "./kaminoVaultContracts";
 import type { LendExecutionClientResult } from "./lendExecutionClient";
 
 export type LendPhase = "idle" | "preparing" | "ready" | "awaiting_wallet" | "confirming" | "confirmed" | "failed";
@@ -46,6 +48,8 @@ export type LendPlanResolution = { ok: true; plan: LendExecutionPlan } | { ok: f
 export interface LendPlanContext {
   /** Absent = Kamino. */
   venue?: LendVenueId;
+  /** KAMINO VAULT ONLY: the vault the user acted on. */
+  vault?: string;
   kind: LendActionKind;
   /** USDC raw, or "all" for a withdrawal of the whole position. */
   amountRaw: string;
@@ -69,6 +73,7 @@ export function resolveLendPlan(result: LendExecutionClientResult, ctx: LendPlan
   const plan = result.plan;
   const t = plan.terms;
   if ((ctx.venue ?? "kamino") === "jupiter_lend") return resolveJupiterLendPlan(plan, ctx);
+  if (ctx.venue === "kamino_vault") return resolveKaminoVaultPlan(plan, ctx);
   // 1. It is the plan that was asked for.
   const all = ctx.kind === "withdraw" && ctx.amountRaw === LEND_WITHDRAW_ALL;
   if (t.kind !== ctx.kind || t.providerId !== "kamino" || t.assetMint !== POSITION_IDENTITY.liquidityMint || t.withdrawAll !== all) return bad;
@@ -131,6 +136,48 @@ function resolveJupiterLendPlan(plan: LendExecutionPlan, ctx: LendPlanContext): 
 }
 
 /**
+ * THE APP'S OWN CHECK of a KAMINO VAULT plan — the same four questions, with the vault's rule set and figures: it
+ * is what was asked; it has not expired; its transaction is the vault's known instructions for this wallet and
+ * amount, on the pinned vault and farm; and every figure it states (USDC, shares, SOL, fee, rent) is possible and
+ * agrees with the rest.
+ */
+function resolveKaminoVaultPlan(plan: LendExecutionPlan, ctx: LendPlanContext): LendPlanResolution {
+  const bad: LendPlanResolution = { ok: false, failure: "verification_failed" };
+  const t = plan.terms;
+  const all = ctx.kind === "withdraw" && ctx.amountRaw === LEND_WITHDRAW_ALL;
+  // The vault asked about — its own derived addresses, with the farm and lookup table the plan says its state names.
+  // Those two are the one thing taken from the server; everything the farm steps touch is derived from the farm.
+  if (ctx.vault == null || t.vaultAddress !== ctx.vault) return bad;
+  const vault = deriveKaminoVaultIdentity(ctx.vault, t.vaultFarm ?? null, t.vaultLookupTable ?? null);
+  if (vault == null) return bad;
+  if (t.kind !== ctx.kind || t.providerId !== "kamino_vault" || t.assetMint !== KAMINO_VAULT_USDC_MINT || t.shareMint !== vault.sharesMint) return bad;
+  if (t.withdrawAll !== all || t.firstTimeSetup !== false) return bad;
+  if (all ? t.amountRaw !== plan.verification.simulatedAssetDeltaRaw : t.amountRaw !== ctx.amountRaw) return bad;
+  if (!(Date.parse(plan.expiresAt) > ctx.nowMs)) return { ok: false, failure: "expired" };
+  const structure = verifyKaminoVaultTransaction(plan.unsignedTransaction, { kind: ctx.kind, walletPublicKey: ctx.walletPublicKey, amountRaw: ctx.amountRaw }, vault);
+  if (!structure.ok) return bad;
+  let amount: bigint, usdcDelta: bigint, shareDelta: bigint, solCost: bigint, fee: bigint, rent: bigint;
+  try {
+    amount = all ? 0n : BigInt(t.amountRaw); usdcDelta = BigInt(plan.verification.simulatedAssetDeltaRaw); shareDelta = BigInt(t.shareDeltaRaw ?? "x");
+    solCost = BigInt(t.solCostLamports); fee = BigInt(t.networkFeeLamports); rent = BigInt(t.accountRentLamports);
+  } catch {
+    return bad;
+  }
+  if (plan.verification.simulatedSolCostLamports !== t.solCostLamports) return bad;
+  // A withdrawal burns the shares its instructions name — the transaction and the figure must say the same. (Only a
+  // withdrawal of everything by the program's own sentinel names no number; there, every share held is judged below.)
+  if (ctx.kind === "withdraw" && structure.sharesRaw !== U64_MAX.toString() && structure.sharesRaw !== (-shareDelta).toString()) return bad;
+  // What the wallet held before is not ours to know here; "everything" is held to: every share stated as gone came
+  // back as at least that many USDC. The server checked it against the balance itself.
+  if (judgeKaminoVaultEffect({ kind: ctx.kind, amountRaw: amount, all, opensFarmAccount: structure.opensFarmAccount, shareBalanceBeforeRaw: all ? -shareDelta : 0n }, usdcDelta, shareDelta, solCost) != null) return bad;
+  const decoded = decodeKaminoLendTransaction(plan.unsignedTransaction);
+  const feeFromTransaction = decoded.ok ? kaminoLendNetworkFeeLamports(decoded.instructions) : null;
+  // Rent below zero is SOL coming back — only a withdrawal of everything does that (the closed share account).
+  if (feeFromTransaction == null || fee !== feeFromTransaction || (rent < 0n && !all) || fee + rent !== solCost) return bad;
+  return { ok: true, plan };
+}
+
+/**
  * PURE. Does a freshly prepared plan state exactly what the user was shown on the confirm step — what,
  * where, how much, and every SOL figure? If so it can be signed in place of the one shown; if not, the
  * new figures are shown first. (The SOL price is display-only and is not compared.)
@@ -142,6 +189,8 @@ function resolveJupiterLendPlan(plan: LendExecutionPlan, ctx: LendPlanContext): 
  */
 export function sameShownLendTerms(a: LendExecutionPlan["terms"], b: LendExecutionPlan["terms"]): boolean {
   if (a.kind !== b.kind || a.providerId !== b.providerId || a.assetMint !== b.assetMint || a.withdrawAll !== b.withdrawAll || a.firstTimeSetup !== b.firstTimeSetup) return false;
+  // The same vault (Kamino Vault plans; absent on the others, so equal there).
+  if (a.vaultAddress !== b.vaultAddress) return false;
   if (a.solCostLamports !== b.solCostLamports || a.networkFeeLamports !== b.networkFeeLamports || a.accountRentLamports !== b.accountRentLamports) return false;
   if (!a.withdrawAll) return a.amountRaw === b.amountRaw;
   if (!/^[0-9]+$/.test(a.amountRaw) || !/^[0-9]+$/.test(b.amountRaw)) return false;

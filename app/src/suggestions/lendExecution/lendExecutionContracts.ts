@@ -10,12 +10,20 @@ import type { LendActionKind } from "./kaminoLendVerification";
 
 export const LEND_EXECUTION_CONTRACT_VERSION = "lend_execution_contract_1.0.0" as const;
 
-/** Where an in-app deposit or withdrawal goes. Kamino is the approved destination; Jupiter Lend is for a position already held. */
-export type LendVenueId = "kamino" | "jupiter_lend";
+/**
+ * Where an in-app deposit or withdrawal goes. Kamino (its USDC lending reserve) is the approved destination; Jupiter
+ * Lend and the Kamino Vault (Steakhouse USDC) are for a position already held.
+ */
+export type LendVenueId = "kamino" | "jupiter_lend" | "kamino_vault";
 
 export interface LendExecutionRequest {
   /** Absent = Kamino. Chooses the ROUTE only; the destination's accounts are the server's, never the caller's. */
   venue?: LendVenueId;
+  /**
+   * KAMINO VAULT ONLY: which vault — one whose position the wallet already holds. The server reads it from the chain
+   * and refuses anything that is not a Kamino USDC vault or that the wallet holds no shares in.
+   */
+  vault?: string;
   actionId: string;
   kind: LendActionKind;
   /** USDC, raw (6 decimals) — or "all" (LEND_WITHDRAW_ALL) for a withdrawal of the whole position. */
@@ -26,7 +34,7 @@ export interface LendExecutionRequest {
 export interface LendExecutionTerms {
   kind: LendActionKind;
   providerId: LendVenueId;
-  venueName: "Kamino" | "Jupiter Lend";
+  venueName: "Kamino" | "Jupiter Lend" | "Kamino Vault";
   assetSymbol: "USDC";
   assetMint: string;
   assetDecimals: 6;
@@ -54,13 +62,18 @@ export interface LendExecutionTerms {
    */
   solPriceUsd?: number | null;
   /**
-   * JUPITER LEND ONLY: the receipt token (jlUSDC) and its signed change in simulation — positive for a deposit,
-   * negative for a withdrawal. Absent on a Kamino plan.
+   * JUPITER LEND AND THE KAMINO VAULT: the receipt token (jlUSDC; the vault's shares, wallet + farm) and its signed
+   * change in simulation — positive for a deposit, negative for a withdrawal. Absent on a Kamino lending plan.
+   * `shareSymbol` is Jupiter's only: vault shares have no ticker a user would recognise.
    */
   shareSymbol?: "jlUSDC";
   shareMint?: string;
   shareDecimals?: 6;
   shareDeltaRaw?: string;
+  /** KAMINO VAULT ONLY: the vault, and its farm and lookup table as its on-chain state names them (null = none). */
+  vaultAddress?: string;
+  vaultFarm?: string | null;
+  vaultLookupTable?: string | null;
 }
 
 export interface LendExecutionVerification {

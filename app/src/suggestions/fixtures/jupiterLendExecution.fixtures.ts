@@ -438,7 +438,7 @@ export async function runJupiterLendExecutionFixtureChecks(): Promise<FixtureChe
   })(), "reviews");
   add("JLA-4: every line that names the destination names Jupiter Lend — and the Kamino lines read as before",
     lendVenueValue("jupiter_lend") === "Jupiter Lend USDC" && lendVenueValue() === "Kamino USDC lending" &&
-    lendAvailableText("withdraw", "1.00", "jupiter_lend") === "In Jupiter Lend: 1.00 USDC" && lendAvailableText("withdraw", "1.00") === "In Kamino: 1.00 USDC" && lendAvailableText("deposit", "1.00", "jupiter_lend") === "In wallet: 1.00 USDC" &&
+    /* Amended 2026-12-10: "Available:" on every withdraw screen (Ashot). */ lendAvailableText("withdraw", "1.00", "jupiter_lend") === "Available: 1.00 USDC" && lendAvailableText("withdraw", "1.00") === "Available: 1.00 USDC" && lendAvailableText("deposit", "1.00", "jupiter_lend") === "In wallet: 1.00 USDC" &&
     lendTooMuchText("withdraw", "1.00", "jupiter_lend") === "You have 1.00 USDC in Jupiter Lend." && lendTooMuchText("withdraw", "1.00") === "You have 1.00 USDC in Kamino." &&
     lendCompleteNote("deposit", "jupiter_lend") === "Your USDC was deposited into Jupiter Lend." && lendCompleteNote("deposit") === "Your USDC was deposited into Kamino’s SOL/BTC lending market." &&
     lendCompleteNote("withdraw", "jupiter_lend") === lendCompleteNote("withdraw") &&
@@ -453,7 +453,9 @@ export async function runJupiterLendExecutionFixtureChecks(): Promise<FixtureChe
   add("JLA-4: the review hands its destination down; the flow asks and checks for that destination; the sheet names it",
     /const venue = review\.venue \?\? "kamino";/.test(modal) && /<LendVenueContext\.Provider value=\{venue\}>/.test(modal) &&
     (flow.match(/planFetcher\(\{ venue, actionId, kind, amountRaw/g) ?? []).length === 2 && (flow.match(/resolveLendPlan\([^;]*\{ venue, kind, amountRaw/g) ?? []).length === 2 &&
-    /\{lendVenueValue\(venue\)\}/.test(sheet) && /\{lendCompleteNote\(kind, venue\)\}/.test(sheet) && /venue === "kamino" \? resolveProtocolIcon\("kamino\.svg"\) : null/.test(sheet), "threading");
+    // Amended 2026-12-10: the sheet also passes the Kamino vault's name (null for Jupiter Lend).
+    /\{lendVenueValue\(venue, vaultName\)\}/.test(sheet) && /\{lendCompleteNote\(kind, venue, vaultName\)\}/.test(sheet) && // Amended 2026-12-10: the sheet shows Kamino's mark for the Kamino Vault as well — still never for Jupiter Lend.
+    /venue === "kamino" \|\| venue === "kamino_vault" \? resolveProtocolIcon\("kamino\.svg"\) : null/.test(sheet), "threading");
   add("JLA-4: the position's value comes from a checked withdraw-everything plan, and is dropped when the wallet or balance changes",
     /amountRaw: LEND_WITHDRAW_ALL/.test(hook) && /resolveLendPlan\(result, \{ venue: "jupiter_lend"/.test(hook) && /value\.key === key \? value\.raw : null/.test(hook) && !/useWalletLendSubmitter|signTransaction|sendTransaction/.test(hook), "value");
 

@@ -8,6 +8,7 @@ import type { LendActionKind } from "./kaminoLendVerification";
 import { LEND_WITHDRAW_MIN_RAW, type LendVenueId } from "./lendExecutionContracts";
 import {
   JUPITER_LEND_ROW_DEPOSIT_DESCRIPTION, JUPITER_LEND_ROW_DEPOSIT_TITLE, JUPITER_LEND_WITHDRAW_DESCRIPTION, JUPITER_LEND_WITHDRAW_TITLE,
+  kaminoVaultRowDepositDescription, kaminoVaultRowDepositTitle, kaminoVaultWithdrawDescription, kaminoVaultWithdrawTitle,
   LEND_NO_RATE_DESCRIPTION, LEND_ROW_DEPOSIT_DESCRIPTION, LEND_ROW_DEPOSIT_TITLE, lendExternalCtaLabel,
 } from "../../state/approvedCopy";
 import type { LendAmountEntry } from "./lendAmountEntry";
@@ -19,6 +20,8 @@ export interface LendReviewModelData {
   id: string;
   /** Where it goes. Absent = Kamino. */
   venue?: LendVenueId;
+  /** KAMINO VAULT ONLY: which vault, and its own name for the screens (null = it has none). */
+  vault?: KaminoVaultRef;
   kind: LendActionKind;
   title: string;
   description: string;
@@ -200,4 +203,75 @@ export function buildJupiterLendRowWithdrawReview(opts: { id: string; positionRa
     keyFacts: [],
     amountEntry: { venue: "jupiter_lend", kind: "withdraw", availableRaw: opts.positionRaw, apyPct: null, priceUsd: opts.priceUsd },
   };
+}
+
+/** A Kamino vault, as the screens and the request need it. */
+export interface KaminoVaultRef {
+  address: string;
+  name: string | null;
+}
+
+/**
+ * KAMINO VAULTS, FROM THEIR PORTFOLIO ROWS (2026-12-10) — any Kamino USDC vault the wallet already holds. The same
+ * screen as the other rows': one amount field with Max. The rate is the row's own figure (Kamino's published rate,
+ * shown only when the chain agrees with it); without one the screen says "Not available".
+ */
+export function buildKaminoVaultRowDepositReview(opts: { id: string; vault: KaminoVaultRef; walletUsdcRaw: string; aboveBufferRaw: string | null; apyPct: number | null; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    venue: "kamino_vault",
+    vault: opts.vault,
+    kind: "deposit",
+    title: kaminoVaultRowDepositTitle(opts.vault.name),
+    description: kaminoVaultRowDepositDescription(opts.vault.name),
+    amountRaw: "0",
+    apyText: lendApyText(opts.apyPct),
+    keyFacts: [],
+    amountEntry: { venue: "kamino_vault", kind: "deposit", availableRaw: opts.walletUsdcRaw, aboveBufferRaw: opts.aboveBufferRaw, apyPct: opts.apyPct, priceUsd: opts.priceUsd },
+  };
+}
+
+/** `positionRaw`: the position's value in raw USDC (kaminoVaultRow(...).withdrawableRaw). */
+export function buildKaminoVaultRowWithdrawReview(opts: { id: string; vault: KaminoVaultRef; positionRaw: string; priceUsd: number | null }): LendReviewModelData {
+  return {
+    id: opts.id,
+    venue: "kamino_vault",
+    vault: opts.vault,
+    kind: "withdraw",
+    title: kaminoVaultWithdrawTitle(opts.vault.name),
+    description: kaminoVaultWithdrawDescription(opts.vault.name),
+    amountRaw: "0",
+    apyText: null,
+    keyFacts: [],
+    amountEntry: { venue: "kamino_vault", kind: "withdraw", availableRaw: opts.positionRaw, apyPct: null, priceUsd: opts.priceUsd },
+  };
+}
+
+const VAULT_ROW_ID_PREFIX = "kamino-vault-";
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const STEAKHOUSE_ROW_CANDIDATE_ID = "kamino_steakhouse_usdc";
+
+/**
+ * PURE. Whether a Portfolio row is a Kamino USDC vault position, and if so which vault and what an in-app withdrawal
+ * can be asked for. Every vault row the wallet read makes carries the vault's address in its id ("kamino-vault-…")
+ * and the vault's token as its mint; only USDC vaults qualify. Whether the address really is a Kamino USDC vault is
+ * the SERVER's question (it reads the vault from the chain) — a row can only ask.
+ *   withdrawableRaw — the position's USDC value, raw: the Steakhouse row's exact recognized amount, any other
+ *   vault's from its USDC amount (rounded down). null when the row could not be valued or is empty: Withdraw greyed.
+ */
+export function kaminoVaultRow(p: { id: string; source?: string; type?: string; mint?: string | null; name?: string | null; amount: string; uiAmount?: number | null; candidateId?: string | null; curatedLending?: { productName?: string | null } | null }):
+  | { vault: KaminoVaultRef; withdrawableRaw: string | null }
+  | null {
+  if (!p.id.startsWith(VAULT_ROW_ID_PREFIX) || p.source !== "kamino" || p.type !== "protocol" || p.mint !== USDC_MINT) return null;
+  const address = p.id.slice(VAULT_ROW_ID_PREFIX.length);
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return null;
+  const name = (p.curatedLending?.productName ?? p.name ?? "").trim() || null;
+  let withdrawableRaw: string | null = null;
+  if (typeof p.uiAmount === "number" && Number.isFinite(p.uiAmount) && p.uiAmount > 0) {
+    withdrawableRaw = p.candidateId === STEAKHOUSE_ROW_CANDIDATE_ID && /^[1-9][0-9]*$/.test(p.amount)
+      ? p.amount
+      : String(Math.floor(p.uiAmount * 1_000_000));
+    if (!/^[1-9][0-9]*$/.test(withdrawableRaw)) withdrawableRaw = null;
+  }
+  return { vault: { address, name }, withdrawableRaw };
 }

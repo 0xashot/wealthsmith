@@ -1,6 +1,6 @@
 /**
  * useJupiterLendPositionValue — what the wallet's Jupiter Lend position is worth in USDC right now, for the
- * Withdraw screen's "In Jupiter Lend: …" and Max.
+ * Withdraw screen's "Available: …" and Max.
  *
  * The Portfolio row itself shows the receipt balance (jlUSDC): the app has no verified conversion of its own.
  * The exact figure exists on the server, though — a withdrawal of EVERYTHING is simulated before it is offered,

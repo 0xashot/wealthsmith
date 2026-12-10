@@ -33,3 +33,20 @@ export function yieldPositionMenuItems(
     },
   ];
 }
+
+/** Kamino's name for the market the app's Kamino USDC lending is in (formerly "Main Market"; EXISTING_POSITION_SEMANTICS). */
+const KAMINO_LENDING_MARKET_NAME = "SOL/BTC Market";
+
+/**
+ * The second line under a Yield Strategies row's asset (2026-12-10). The protocol, as before — except on Kamino, where
+ * it also names WHERE: "Kamino · SOL/BTC Market" for its USDC lending, "Kamino · Allez USDC" for a vault. Without
+ * that, a vault and the lending both read "Kamino" (Ashot: "it shows kamino for both"; "should we name the top one as
+ * well?"). A vault row is one the wallet read made for a Kamino vault (its id carries the vault's address); its name
+ * is the vault's own on-chain name. No name → "Kamino vault".
+ */
+export function yieldRowSubLabel(p: { id: string; source?: string; protocol?: string; candidateId?: string | null; name?: string | null; curatedLending?: { productName?: string | null } | null }): string | undefined {
+  if (p.candidateId === "kamino_usdc_lending") return `${p.protocol ?? "Kamino"} · ${KAMINO_LENDING_MARKET_NAME}`;
+  if (!p.id.startsWith("kamino-vault-") || p.source !== "kamino") return p.protocol;
+  const name = (p.curatedLending?.productName ?? p.name ?? "").trim();
+  return name ? `${p.protocol ?? "Kamino"} · ${name}` : `${p.protocol ?? "Kamino"} vault`;
+}
