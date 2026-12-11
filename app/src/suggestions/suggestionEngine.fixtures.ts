@@ -24,6 +24,7 @@ import { runLstExecutionRouteFixtureChecks } from "./fixtures/lstExecutionRoute.
 import { runLstSwapFixtureChecks } from "./fixtures/lstSwap.fixtures";
 import { runStakingOptionChoiceFixtureChecks } from "./fixtures/stakingOptionChoice.fixtures";
 import { runLstExitFixtureChecks } from "./fixtures/lstExit.fixtures";
+import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
 import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
 import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
@@ -104,6 +105,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runSwapQuoteFixtureChecks(),
     ...runSwapExecutionFixtureChecks(),
     ...(await runSwapExecutionServerFixtureChecks()),
+    ...(await runMeteoraRemoveFixtureChecks()),
     ...(await runTokenListingsFixtureChecks()),
     ...(await runJupiterApiFixtureChecks()),
     ...(await runRaydiumExecutionFixtureChecks()),
