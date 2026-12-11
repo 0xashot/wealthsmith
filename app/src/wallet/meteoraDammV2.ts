@@ -10,15 +10,16 @@
  * and so a later Remove acts on one position. Each side's amount is what the position's liquidity is worth in the
  * pool right now — unlocked, vested and permanently locked liquidity together, in both of the pool's modes
  * (concentrated and compounding). The value comes later from the two legs' prices; there is no APY (the Meteora
- * decision of 2026-12-11: such a row will show fees earned instead, not built yet).
+ * decision of 2026-12-11): the row shows the position's unclaimed fees instead (lpFeesEarned).
  *
  * Lazy-imported so the SDK stays off the main bundle. READ-ONLY: account reads only; no signing.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import {
-  CpAmm, Rounding, getAmountAFromLiquidityDelta, getAmountBFromLiquidityDelta, positionLiquidity,
+  CpAmm, Rounding, getAmountAFromLiquidityDelta, getAmountBFromLiquidityDelta, getUnClaimLpFee, positionLiquidity,
 } from "@meteora-ag/cp-amm-sdk";
 import { lookupMint, shortMint, type WalletPosition } from "./walletPosition";
+import { feeLegs } from "./lpFeesEarned";
 
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 });
 const symOf = (mint: string) => lookupMint(mint)?.symbol ?? shortMint(mint);
@@ -72,6 +73,8 @@ export async function fetchMeteoraDammV2Positions(connection: Connection, ownerB
     const bUi = Number(rawB.toString()) / 10 ** decB;
     if (!(aUi > 0) && !(bUi > 0)) continue;
 
+    // Fees earned and not yet claimed (shown instead of an APY).
+    const unclaimed = getUnClaimLpFee(pool, o.positionState);
     const nftMint = o.positionState.nftMint.toBase58();
     const symA = symOf(mintA);
     const symB = symOf(mintB);
@@ -91,7 +94,8 @@ export async function fetchMeteoraDammV2Positions(connection: Connection, ownerB
       ],
       detection: "protocol_api",
       valueUsd: null,
-      apy: null, // Meteora LP: "Fees earned" instead of an APY (decision 2026-12-11), not built yet
+      apy: null, // An LP position has no steady APY: its row shows fees earned instead (decision 2026-12-11)
+      feesEarned: feeLegs({ mint: mintA, raw: Number(unclaimed.feeTokenA.toString()), decimals: decA }, { mint: mintB, raw: Number(unclaimed.feeTokenB.toString()), decimals: decB }),
     });
   }
   return positions;

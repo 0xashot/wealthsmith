@@ -15,6 +15,8 @@
 import { useState } from "react";
 
 interface Props {
+  /** A two-token pool position: both tokens' icons, overlapping, in place of the one icon. */
+  pairIconUrls?: readonly [string, string];
   /** Fully resolved icon URL; null renders the text alone (no invented icon). */
   iconUrl: string | null;
   /**
@@ -33,14 +35,21 @@ interface Props {
   note?: string;
 }
 
-export default function AssetIdentity({ iconUrl, iconFallbackUrl, label, href, sub, note }: Props) {
+export default function AssetIdentity({ iconUrl, iconFallbackUrl, pairIconUrls, label, href, sub, note }: Props) {
   // Which URL failed — keyed by URL, so a row re-used for another token starts fresh.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const failed = iconUrl != null && failedUrl === iconUrl;
   const shownIcon = failed ? iconFallbackUrl ?? null : iconUrl;
   return (
     <span className="asset-identity">
-      {shownIcon && (
+      {pairIconUrls ? (
+        // A pool position of two tokens: both icons, overlapping (Ashot, 2026-12-11: "like mastercard").
+        <span className="asset-identity__pair" aria-hidden="true">
+          {pairIconUrls.map((url, i) => (
+            <img key={i} className="asset-identity__pair-icon" src={url} referrerPolicy="no-referrer" alt="" width={20} height={20} />
+          ))}
+        </span>
+      ) : shownIcon && (
         <img
           className="asset-identity__icon"
           src={shownIcon}

@@ -1444,6 +1444,12 @@ td.vetting-scores-table__date {
   border-radius: var(--radius-surface-md);
   box-shadow: var(--shadow-card-default);
 }
+/* Small — components/tooltip.md "Sizes: Small … very short labels": the same card (padding, radius, type), only as wide
+   as its text instead of 320px (Ashot, 2026-12-11: "may be we can just change the width"). */
+.info-popover__popover--sm {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 2 * var(--spacing-card-padding-md)));
+}
 /* Right-aligned variant — grows leftward from the icon so it stays inside a right-edge container (e.g. a metric card). */
 .info-popover__popover--right {
   left: auto;
@@ -3397,6 +3403,20 @@ td.vetting-scores-table__date {
 .asset-identity__icon {
   flex-shrink: 0;
   border-radius: var(--radius-control-pill);
+}
+/* A two-token pool position: both icons, overlapping side by side (2026-12-11, "like mastercard"). */
+.asset-identity__pair {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.asset-identity__pair-icon {
+  border-radius: var(--radius-control-pill);
+  box-shadow: 0 0 0 2px var(--color-surface-canvas);
+  background: var(--color-surface-canvas);
+}
+.asset-identity__pair-icon + .asset-identity__pair-icon {
+  margin-left: -7px;
 }
 
 .asset-identity__text {
@@ -6844,4 +6864,18 @@ td.vetting-scores-table__date {
 }
 @keyframes review-modal-more-below {
   from, to { box-shadow: 0 -12px 12px -12px rgba(16, 24, 40, 0.22); }
+}
+
+/* A Meteora LP row's APY cell: the unclaimed fees, with an info icon beside them (2026-12-11). */
+.portfolio-table__fees {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-xs, 4px);
+}
+/* Its popover reads like the suggestion reviews' (which inherit the metric label's style): small, regular, grey, left
+   aligned — not the cell's bold figure style (Ashot, 2026-12-11). */
+.portfolio-table__fees .info-popover__popover {
+  font: var(--typography-label-sm-font);
+  color: var(--color-text-secondary);
+  text-align: left;
 }

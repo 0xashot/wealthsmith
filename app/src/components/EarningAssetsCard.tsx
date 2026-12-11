@@ -23,7 +23,7 @@
  * what opens (`rowDetail`). Clicks on the row's own links and buttons keep theirs.
  */
 import { useId } from "react";
-import type { WalletPosition } from "../wallet/walletPosition";
+import { lookupMint, type WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 import { positionCompletenessNote } from "./portfolioCompletenessUi";
 import { usd0, formatAmount, formatAmountWhole, explorerUrl, manageUrlFor } from "./deployTable";
@@ -33,7 +33,24 @@ import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
 import AssetIdentity from "./AssetIdentity";
-import { VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
+import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
+import InfoPopover from "./InfoPopover";
+
+/**
+ * A two-token pool position (an LP pair — Meteora, Orca, Raydium): both tokens' approved icons, or null. Not a
+ * lending position with a debt leg, and not a token we have no icon for (that one keeps the single icon).
+ */
+function lpPairIconUrls(p: WalletPosition): readonly [string, string] | null {
+  const legs = p.legs ?? [];
+  if (legs.length !== 2 || legs.some((l) => l.side !== "long") || !p.symbol.includes("/")) return null;
+  const urls = legs.map((l) => {
+    const icon = lookupMint(l.mint)?.icon;
+    return icon ? resolveTokenIcon(icon).url : fallbackTokenUrl;
+  });
+  return [urls[0], urls[1]];
+}
+
+const usd2 = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Sourced APY (percent) → "5.24%", or "—". */
 const formatApy = (apy: number | null | undefined) =>
@@ -185,6 +202,7 @@ export default function EarningAssetsCard({
                 // Approved icon when the token has one; safe fallback otherwise
                 // (the visible label still identifies the asset).
                 const iconUrl = p.icon ? resolveTokenIcon(p.icon).url : fallbackTokenUrl;
+                const pairIconUrls = lpPairIconUrls(p);
                 const url = explorerUrl(p);
                 const manageUrl = manageUrlFor(p);
                 const estYr = estimateYearlyUsd(p);
@@ -257,6 +275,7 @@ export default function EarningAssetsCard({
                     <td className="portfolio-table__cell">
                       <AssetIdentity
                         iconUrl={iconUrl}
+                        {...(pairIconUrls ? { pairIconUrls } : {})}
                         label={primary}
                         {...(url ? { href: url } : {})}
                         {...(sub ? { sub } : {})}
@@ -277,7 +296,22 @@ export default function EarningAssetsCard({
                       </span>
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
-                      <span className="portfolio-table__value">{formatApy(p.apy)}</span>
+                      {p.feesEarned ? (
+                        // A Meteora LP row: its unclaimed fees, in place of an APY — the amount, and an info icon that says
+                        // what it is (Ashot, 2026-12-11: no label under it; the icon's hover says "Unclaimed fees").
+                        // The icon only beside an amount (Ashot, 2026-12-11: "show info only if there is a value"); its
+                        // popover as in the suggestion reviews — the text as the popover's own content.
+                        p.feesEarned.valueUsd != null ? (
+                          <span className="portfolio-table__value portfolio-table__fees">
+                            {usd2(p.feesEarned.valueUsd)}
+                            <InfoPopover label={LP_UNCLAIMED_FEES_ARIA} strategy="fixed" size="sm">{LP_UNCLAIMED_FEES_INFO}</InfoPopover>
+                          </span>
+                        ) : (
+                          <span className="portfolio-table__value">—</span>
+                        )
+                      ) : (
+                        <span className="portfolio-table__value">{formatApy(p.apy)}</span>
+                      )}
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {estYr != null ? (

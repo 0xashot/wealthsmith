@@ -14,6 +14,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import DLMM from "@meteora-ag/dlmm";
 import { lookupMint, shortMint, type WalletPosition } from "./walletPosition";
+import { feeLegs } from "./lpFeesEarned";
 
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 });
 const symOf = (mint: string) => lookupMint(mint)?.symbol ?? shortMint(mint);
@@ -34,9 +35,14 @@ export async function fetchMeteoraDlmmPositions(
     // Aggregate all of the user's positions in this pair into one row.
     let rawX = 0;
     let rawY = 0;
+    // Fees earned and not yet claimed, across the user's positions in this pair (shown instead of an APY).
+    let feeX = 0;
+    let feeY = 0;
     for (const pos of v.lbPairPositionsData) {
       rawX += Number(pos.positionData.totalXAmount);
       rawY += Number(pos.positionData.totalYAmount);
+      feeX += Number(pos.positionData.feeX?.toString() ?? 0);
+      feeY += Number(pos.positionData.feeY?.toString() ?? 0);
     }
     const xUi = rawX / 10 ** decX;
     const yUi = rawY / 10 ** decY;
@@ -58,7 +64,8 @@ export async function fetchMeteoraDlmmPositions(
       ],
       detection: "protocol_api",
       valueUsd: null,
-      apy: null, // Meteora's DLMM APY API is unavailable → no sourced APY yet
+      apy: null, // An LP position has no steady APY: its row shows fees earned instead (decision 2026-12-11)
+      feesEarned: feeLegs({ mint: mintX, raw: feeX, decimals: decX }, { mint: mintY, raw: feeY, decimals: decY }),
     });
   }
   return positions;

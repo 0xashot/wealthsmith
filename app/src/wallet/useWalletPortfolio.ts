@@ -23,6 +23,7 @@
  * re-reads happen on manual refresh and on window focus (throttled), so returning
  * from an external handoff (e.g. a Kamino withdrawal) picks up the new balances.
  */
+import { priceFeesEarned } from "./lpFeesEarned";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -602,7 +603,8 @@ export function useWalletPortfolio(): WalletPortfolio {
         ).catch(() => new Map<string, { priceUsd: number; change24hPct?: number }>());
         if (cancelled || myReq !== reqId.current) return;
         if (prices.size > 0) {
-          merged = merged.map((p) => applyPrice(p, prices));
+          // …and a Meteora LP row's fees earned, from the same prices (lpFeesEarned).
+          merged = merged.map((p) => priceFeesEarned(applyPrice(p, prices), prices));
           pricedAsOf = Date.now();
           sourcedUsdcPriceUsd = prices.get(KLEND_DIRECT_IDENTITY.liquidityMint)?.priceUsd ?? null;
           // Step 17C — fill the Steakhouse existing-position USD from the fresh USDC price. applyPrice

@@ -16,7 +16,14 @@ const NATIVE_SOL_ID = "So11111111111111111111111111111111111111111";
 export const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /** On-chain amount + symbol, rounded for display, e.g. "0.11 SOL", "15,224.51 USDC". */
+/**
+ * A row whose amount is already a phrase naming its tokens ("4.2 SOL + 610 USDC" — an LP position; a Hubble loan):
+ * shown as it is. Adding the row's symbol after it doubled the pair ("4.2 SOL + 610 USDC SOL/USDC"), 2026-12-11.
+ */
+const isAmountPhrase = (p: WalletPosition): boolean => p.uiAmount == null && typeof p.amount === "string" && !/^[0-9.,]+$/.test(p.amount.trim());
+
 export function formatAmount(p: WalletPosition): string {
+  if (isAmountPhrase(p)) return p.amount;
   const amount =
     p.uiAmount != null
       ? p.uiAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })
@@ -31,6 +38,7 @@ export function formatAmount(p: WalletPosition): string {
  * desktop and via the asset's explorer link.
  */
 export function formatAmountWhole(p: WalletPosition): string {
+  if (isAmountPhrase(p)) return p.amount;
   const amount =
     p.uiAmount != null ? Math.trunc(p.uiAmount).toLocaleString("en-US") : p.amount;
   return `${amount} ${positionDisplaySymbol(p)}`;

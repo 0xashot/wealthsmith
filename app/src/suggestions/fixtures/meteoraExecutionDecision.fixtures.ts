@@ -10,6 +10,9 @@ import type { FixtureCheck } from "./fixtureCheck";
 import { METEORA_EXECUTION_DECISION, meteoraActionAllowed } from "../meteoraExecutionDecision";
 import { METEORA_ASSESSMENT_BINDING } from "../meteoraRubricV1AutomatedAssessment";
 import { CP_AMM_PROGRAM_ID } from "@meteora-ag/cp-amm-sdk";
+import { feeLegs, priceFeesEarned } from "../../wallet/lpFeesEarned";
+import { formatAmount, formatAmountWhole } from "../../components/deployTable";
+import type { WalletPosition } from "../../wallet/walletPosition";
 
 export function runMeteoraExecutionDecisionFixtureChecks(): FixtureCheck[] {
   const checks: FixtureCheck[] = [];
@@ -41,5 +44,31 @@ export function runMeteoraExecutionDecisionFixtureChecks(): FixtureCheck[] {
   add("MXD-3: the portfolio read runs it for every connected wallet, its failure is reported, and its rows join the LP rows",
     portfolio.includes('withTimeout(loadMeteoraDammV2(connection, owner.toBase58()), PROTOCOL_TIMEOUT_MS, "meteora_damm_v2")')
       && portfolio.includes('| "meteora_damm_v2"') && portfolio.includes('...(meteoraDammV2Res.status === "fulfilled" ? meteoraDammV2Res.value : []),'), "wired");
+
+  /* MXD-4 — Fees earned on Meteora rows (2026-12-11), in place of an APY. */
+  const SOL = "So11111111111111111111111111111111111111112", USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const fees = feeLegs({ mint: SOL, raw: 31_000_000, decimals: 9 }, { mint: USDC, raw: 7_940_000, decimals: 6 });
+  const row = { id: "r", type: "protocol", amount: "4.2 SOL + 610 USDC", symbol: "SOL/USDC", feesEarned: fees } as unknown as WalletPosition;
+  const priced = priceFeesEarned(row, new Map([[SOL, { priceUsd: 150 }], [USDC, { priceUsd: 1 }]]));
+  const unpriced = priceFeesEarned(row, new Map([[SOL, { priceUsd: 150 }]]));
+  const onlyPricedSide = priceFeesEarned({ ...row, feesEarned: feeLegs({ mint: SOL, raw: 0, decimals: 9 }, { mint: USDC, raw: 7_940_000, decimals: 6 }) } as WalletPosition, new Map([[USDC, { priceUsd: 1 }]]));
+  add("MXD-4: fees earned are priced from the same sourced prices — any unpriced fee token → no value (never a partial sum); a zero side needs no price",
+    Math.abs((priced.feesEarned?.valueUsd ?? 0) - 12.59) < 1e-9 && unpriced.feesEarned?.valueUsd === null && onlyPricedSide.feesEarned?.valueUsd === 7.94
+      && priceFeesEarned({ ...row, feesEarned: undefined } as WalletPosition, new Map()) .feesEarned === undefined, String(priced.feesEarned?.valueUsd));
+  const dlmm = readFileSync(join(root, "wallet/meteoraDlmm.ts"), "utf8");
+  const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
+  add("MXD-4: read on chain — DLMM each position's feeX / feeY, DAMM v2 the SDK's unclaimed LP fee; priced after the legs in the portfolio read",
+    dlmm.includes("pos.positionData.feeX") && dlmm.includes("feesEarned: feeLegs(") && reader.includes("getUnClaimLpFee(pool, o.positionState)") && reader.includes("feesEarned: feeLegs(")
+      && portfolio.includes("priceFeesEarned(applyPrice(p, prices), prices)"), "readers");
+  add("MXD-4: the APY cell shows the unclaimed fees with an info icon (hover: \"Unclaimed fees\", no label under it) for a row that has them, and the APY otherwise",
+    card.includes("{p.feesEarned ? (") && card.includes("<InfoPopover label={LP_UNCLAIMED_FEES_ARIA} strategy=\"fixed\" size=\"sm\">{LP_UNCLAIMED_FEES_INFO}</InfoPopover>") && !card.includes("LP_FEES_EARNED_LABEL") && card.includes("formatApy(p.apy)")
+      // …only beside an amount (no icon beside "—").
+      && card.includes("p.feesEarned.valueUsd != null ? (")
+      && readFileSync(join(root, "state/approvedCopy.ts"), "utf8").includes('export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";'), "cell");
+  add("MXD-4: an amount that is already a phrase (an LP pair, a loan) is shown as it is — not followed by the pair again",
+    formatAmount(row) === "4.2 SOL + 610 USDC" && formatAmountWhole(row) === "4.2 SOL + 610 USDC"
+      && formatAmount({ uiAmount: 4200, symbol: "USDC", type: "token" } as unknown as WalletPosition).startsWith("4,200 "), formatAmount(row));
+  add("MXD-4: a two-token pool row shows both tokens' icons, overlapping (not a lending row with a debt leg)",
+    card.includes("function lpPairIconUrls(") && card.includes('legs.some((l) => l.side !== "long")') && readFileSync(join(root, "components/AssetIdentity.tsx"), "utf8").includes("asset-identity__pair"), "pair icon");
   return checks;
 }

@@ -418,6 +418,12 @@ export const SUGGESTION_STAKING_LST_TITLE = "Stake SOL with JitoSOL";
  * "After converting" fact and shortened the Safety review tooltip).
  */
 export const LST_EXIT_CATEGORY_TITLE = "Convert to SOL";
+/**
+ * A Meteora LP row's APY cell: its unclaimed fees instead of an APY (decision 2026-12-11) — the amount and an info icon
+ * whose hover says "Unclaimed fees" (Ashot's words, 2026-12-11; no label under the amount).
+ */
+export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";
+export const LP_UNCLAIMED_FEES_ARIA = "About this amount";
 export const LST_EXIT_DEFAULT_REASON = "You hold a liquid staking token that didn’t pass our safety review.";
 export const lstExitTitle = (symbol: string): string => `Convert ${symbol} to SOL`;
 export const lstExitDescription = (symbol: string, score: number): string =>

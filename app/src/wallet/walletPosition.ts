@@ -94,6 +94,12 @@ export interface WalletPosition {
    */
   legs?: PositionLeg[];
   /**
+   * A Meteora LP position's fees earned and not yet claimed, read on chain (lpFeesEarned) — shown on its row in
+   * place of an APY (decision 2026-12-11). `valueUsd` is filled by priceFeesEarned from sourced prices; null when
+   * a fee token has no price.
+   */
+  feesEarned?: { legs: Array<{ mint: string; uiAmount: number }>; valueUsd: number | null };
+  /**
    * APY as a PERCENT (e.g. 5.24 = 5.24%), from an authoritative source only
    * (protocol SDK, on-chain rewards, approved APY API) — never invented. Null/
    * undefined when no sourced APY is available yet (shown as "—").

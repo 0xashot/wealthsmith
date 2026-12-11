@@ -176,6 +176,20 @@ const YIELD_ROWS: WalletPosition[] = [
   yieldRow("walkthrough-vault-disagree", "Another USDC Vault", 1800, null),
 ];
 
+/** Meteora LP rows (2026-12-11): fees earned in place of an APY — priced, unpriced, and DAMM v1 (none to show). */
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const meteoraRow = (id: string, name: string, sol: number, usdc: number, fees: WalletPosition["feesEarned"] | undefined): WalletPosition => ({
+  id, source: "meteora", type: "protocol", symbol: "SOL/USDC", name, protocol: "Meteora", amount: `${sol} SOL + ${usdc} USDC`,
+  legs: [{ mint: SOL_MINT, uiAmount: sol, side: "long" }, { mint: USDC_MINT, uiAmount: usdc, side: "long" }],
+  detection: "protocol_api", valueUsd: sol * SOL_PRICE_USD + usdc, apy: null, ...(fees ? { feesEarned: fees } : {}),
+}) as unknown as WalletPosition;
+const METEORA_ROWS: WalletPosition[] = [
+  meteoraRow("meteora-dlmm-walkthrough", "Meteora DLMM", 4.2, 610, { legs: [{ mint: SOL_MINT, uiAmount: 0.031 }, { mint: USDC_MINT, uiAmount: 7.94 }], valueUsd: 0.031 * SOL_PRICE_USD + 7.94 }),
+  meteoraRow("meteora-damm-v2-walkthrough", "Meteora DAMM v2", 1.5, 220, { legs: [{ mint: SOL_MINT, uiAmount: 0.002 }, { mint: USDC_MINT, uiAmount: 0.41 }], valueUsd: null }),
+  meteoraRow("meteora-damm-walkthrough", "Meteora DAMM", 0.8, 120, undefined),
+];
+
 export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "card", group: CARD, label: "Card → review → Stake", note: "A wallet with 60 idle SOL and a funded Safety Buffer. The card is the engine’s own; its review ends in Stake for exactly the amount it names, and lists Jito as another option with a link out. Press Stake, then Approve.", tx: R, walletConnected: true, rail: true, live: OK },
   { key: "card-relink", group: CARD, label: "Card: after a refresh", note: "The same, signed in but with the wallet link gone. Stake is a normal button: pressing it reopens the link and carries on.", tx: R, walletConnected: false, relink: "ok", rail: true, live: OK },
@@ -204,6 +218,7 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "p-stakes-new", group: PORTFOLIO, label: "Stake list: newly staked", note: "Right after a first stake: one stake, Activating; hover the chip for when it becomes active. The row itself says so too: its one chip reads “Activating ~14 hours”, in the Top Pick chip’s blue (close the list to see it). This is what was missing on 2026-12-01 — the row alone could not say the SOL was not active yet.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake([activating(A)]), JITOSOL_ROW], yieldRows: YIELD_ROWS, openStakeList: JUPITER_ROW_ID } },
   { key: "p-other-validator", group: PORTFOLIO, label: "Another validator", note: "Stake with a validator we have not approved: no in-app Unstake or Withdraw, even though the accounts could be unstaked. (This sample row has no page to manage it on, so it has no More button at all.)", tx: U1, walletConnected: true, portfolio: { staked: [otherValidatorStake([unstakeable(A), withdrawable(D)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
   { key: "p-no-detail", group: PORTFOLIO, label: "Before the server update", note: "What production shows until the backend sends each stake account’s detail: the staked row’s More menu offers Manage only.", tx: U1, walletConnected: true, portfolio: { staked: [jupiterStake(null), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
+  { key: "p-meteora-fees", group: PORTFOLIO, label: "Meteora: fees earned", note: "Three Meteora pool positions in Yield Strategies. An LP position has no steady APY, so its APY cell shows the fees it has earned and not yet claimed: the DLMM row priced ($12.59, with an info icon: \u201cUnclaimed fees\u201d), the DAMM v2 row with a fee token our prices do not cover (\u201c\u2014\u201d, never a partial sum), and the older DAMM row, which adds its fees into the position itself, with nothing to show.", tx: U3, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), unstakeable(C)])], yieldRows: [...YIELD_ROWS, ...METEORA_ROWS] } },
   { key: "p-apy", group: PORTFOLIO, label: "APYs on the rows", note: "Staking APYs as measured (native stake 4.82%, JitoSOL 4.92%), the Kamino USDC position at Kamino’s own rate, a Kamino vault whose published APY the SDK agrees with (3.94%), and one where they disagree — that row shows “—”, never one of the two numbers.", tx: U3, walletConnected: true, portfolio: { staked: [jupiterStake([unstakeable(A), unstakeable(B), unstakeable(C)]), JITOSOL_ROW], yieldRows: YIELD_ROWS } },
 
   { key: "review", group: REVIEW, label: "Review", note: "The stake’s review, ending in Stake. In the app this footer sits under the suggestion’s own review.", tx: S, walletConnected: true },

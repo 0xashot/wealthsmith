@@ -31,9 +31,14 @@ interface Props {
   direction?: "up" | "down";
   /** "absolute" (default): positioned in the icon's container. "fixed": positioned against the viewport (for scroll containers). */
   strategy?: "absolute" | "fixed";
+  /**
+   * components/tooltip.md — Sizes. "md" (default): one or two sentences, a 320px card. "sm": "very short labels"
+   * ("Copy address", "Estimated", "Unclaimed fees") — the same card, only as wide as its text.
+   */
+  size?: "sm" | "md";
 }
 
-export default function InfoPopover({ label, children, align = "left", direction = "down", strategy = "absolute" }: Props) {
+export default function InfoPopover({ label, children, align = "left", direction = "down", strategy = "absolute", size = "md" }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [fixedPos, setFixedPos] = useState<{ top: number; left: number } | null>(null);
@@ -42,6 +47,12 @@ export default function InfoPopover({ label, children, align = "left", direction
   const openPopover = () => {
     if (strategy === "fixed" && buttonRef.current) {
       const r = buttonRef.current.getBoundingClientRect();
+      if (size === "sm") {
+        // Centered under the icon by its OWN width (it fits its text): the icon's center, shifted back by half.
+        setFixedPos({ top: r.bottom + 4, left: r.left + r.width / 2 });
+        setOpen(true);
+        return;
+      }
       const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * VIEWPORT_MARGIN);
       const left = Math.min(
         Math.max(VIEWPORT_MARGIN, r.left + r.width / 2 - width / 2),
@@ -78,8 +89,8 @@ export default function InfoPopover({ label, children, align = "left", direction
         <div
           role="tooltip"
           id={popoverId}
-          className={`info-popover__popover${align === "right" ? " info-popover__popover--right" : ""}${direction === "up" ? " info-popover__popover--up" : ""}`}
-          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: fixedPos.top, left: fixedPos.left, right: "auto", bottom: "auto" } : undefined}
+          className={`info-popover__popover${size === "sm" ? " info-popover__popover--sm" : ""}${align === "right" ? " info-popover__popover--right" : ""}${direction === "up" ? " info-popover__popover--up" : ""}`}
+          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: fixedPos.top, left: fixedPos.left, right: "auto", bottom: "auto", ...(size === "sm" ? { transform: "translateX(-50%)" } : {}) } : undefined}
         >
           {children}
         </div>
