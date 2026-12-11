@@ -2743,8 +2743,10 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const dca = deriveExecutionOffer({ action: { ...action(), suggestionCategory: "dca", totalLegs: 1 }, assessment: onlyRoute(), nowMs: NOW });
     // A category the list does not name gets no allowance — the list, not a blanket "true", decides.
     const other = deriveExecutionOffer({ action: { ...action(), suggestionCategory: "something_else" as never, totalLegs: 1 }, assessment: onlyRoute(), nowMs: NOW });
-    return trim.offered === true && rebalance.offered === true && dca.offered === true && other.offered === false &&
-      [...SINGLE_ROUTE_EXECUTION_CATEGORIES].sort().join(",") === "dca,rebalance,trim";
+    // Amended 2026-12-10: LST Add / Convert to SOL join the list (one route is enough, as for every swap).
+    const lstAdd = deriveExecutionOffer({ action: { ...action(), suggestionCategory: "lst_add", totalLegs: 1 }, assessment: onlyRoute(), nowMs: NOW });
+    return trim.offered === true && rebalance.offered === true && dca.offered === true && lstAdd.offered === true && other.offered === false &&
+      [...SINGLE_ROUTE_EXECUTION_CATEGORIES].sort().join(",") === "dca,lst_add,lst_convert,rebalance,trim";
   })(), "one route is enough");
   add("SWTR-2: a lone route is still held to every OTHER check — a blocked one stays blocked", (() => {
     const noRoute = deriveExecutionOffer({ action: trimLeg(0, BONK, "BONK", 300, 1), assessment: impactBlocked(), nowMs: NOW });

@@ -205,7 +205,10 @@ export async function runSwapExecutionServerFixtureChecks(): Promise<FixtureChec
     classifySwapPair(BONK, USDC) === "minor" &&
     classifySwapPair(USDC, BONK) === "unresolved" && classifySwapPair(BONK, WSOL) === "unresolved" && classifySwapPair(WSOL, BONK) === "unresolved" &&
     classifySwapPair(USDC, USDC) === "unresolved" && classifySwapPair("", USDC) === "unresolved" &&
-    SELL_TO_USDC_RULE.outputMint === USDC && SELL_TO_USDC_RULE.pairClass === "minor" && SWAP_PAIR_REGISTRY_VERSION === "swap_pair_registry_1.1.0")(), "one direction only");
+    // Amended 2026-12-10 (1.2.0): SOL ↔ the four LSTs are approved minor pairs (LST Add / Convert); nothing else moved.
+    classifySwapPair(WSOL, "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn") === "minor" && classifySwapPair("jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", WSOL) === "minor" &&
+    classifySwapPair(USDC, "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So") === "unresolved" && classifySwapPair(BONK, "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1") === "unresolved" &&
+    SELL_TO_USDC_RULE.outputMint === USDC && SELL_TO_USDC_RULE.pairClass === "minor" && SWAP_PAIR_REGISTRY_VERSION === "swap_pair_registry_1.2.0")(), "one direction only");
   add("SWXS-19g: the quote route and the execute route ask the SAME classification — neither has a pair list of its own", (() => {
     const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     const quote = strip(readFileSync(`${process.cwd()}/src/server/swapQuote/httpHandler.ts`, "utf8"));

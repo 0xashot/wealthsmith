@@ -33,7 +33,8 @@ export const SWAP_PROVIDER_NAME: Record<SwapProviderId, SwapProviderName> = {
   orca: "Orca",
 };
 
-export type SuggestionSwapCategory = "rebalance" | "trim" | "dca";
+/** The swap's purpose. `lst_add` / `lst_convert`: Add and Convert to SOL on an LST's Portfolio row (2026-12-10). */
+export type SuggestionSwapCategory = "rebalance" | "trim" | "dca" | "lst_add" | "lst_convert";
 
 /** Where the funds physically are when the swap is decided. Only `wallet_transferable` is quote-ready as-is. */
 export type SwapSourceAvailability =

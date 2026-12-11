@@ -46,7 +46,7 @@ export interface ExecutionOfferInput {
  *
  * Kept as a list rather than removed, so a category can be taken back out by deleting a word.
  */
-export const SINGLE_ROUTE_EXECUTION_CATEGORIES: readonly string[] = ["trim", "rebalance", "dca"] as const;
+export const SINGLE_ROUTE_EXECUTION_CATEGORIES: readonly string[] = ["trim", "rebalance", "dca", "lst_add", "lst_convert"] as const;
 
 export type ExecutionOffer =
   | { offered: true; action: SwapActionContext }

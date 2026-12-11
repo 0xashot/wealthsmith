@@ -67,6 +67,10 @@ export const IN_APP_CONFIRM_CATEGORIES: readonly SuggestionSwapCategory[] = [
   "rebalance",
   "trim",
   "dca",
+  // Add / Convert to SOL on an LST's row (2026-12-10): token swaps, SOL ↔ the LST — reviewed as such
+  // (lstExecutionRouteDecision). A stake-pool deposit or withdrawal would NOT inherit this.
+  "lst_add",
+  "lst_convert",
 ] as const;
 
 export interface SwapHandoffTypeInput {

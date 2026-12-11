@@ -535,6 +535,8 @@ export default function SwapWalkthroughPage() {
                   // With the wallet's SOL, the Jupiter row offers Stake More (2026-12-05).
                   {...(stakeState.portfolio.walletSolLamports != null ? { walletSol: { lamports: BigInt(stakeState.portfolio.walletSolLamports), priceUsd: 150 } } : {})}
                   initialReview={stakeRowWalkthroughReview(stakeState)}
+                  // LST Add / Convert here run in Demo Mode: this page provides no pretend swap wallet for these states.
+                  demo
                 />
                 <EarningAssetsCard
                   title={PORT_YIELD_TITLE}

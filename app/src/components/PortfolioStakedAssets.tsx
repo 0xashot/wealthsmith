@@ -8,6 +8,9 @@
  * get which buttons is decided here (through `stakeRowReviews`) and nowhere else. It decides nothing
  * about wallets and never reaches a submitter — the review it opens does that, behind its own seam.
  *
+ * A liquid-staking token's row (JitoSOL, mSOL, bSOL, JupSOL — held in the wallet) gets Add and Convert to SOL (2026-12-10):
+ * a typed amount, then a swap through the app's own swap flow (LstSwapModal). Add is greyed when there is no spare SOL.
+ *
  * A native-stake row also OPENS ITS STAKE LIST when clicked (Ashot, 2026-12-01): a drawer with every
  * stake behind the row, each with its status and when it should be active / ready to withdraw.
  */
@@ -15,6 +18,9 @@ import { useRef, useState } from "react";
 import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import StakeAccountsDrawer from "./StakeAccountsDrawer";
+import LstSwapModal from "./lst/LstSwapModal";
+import { formatLstAmount, lstAddEntry, lstAddNeededLamports, lstAddUsable, lstConvertEntry, lstRowOf, type LstSwapEntry } from "../suggestions/swapExecution/lstSwapEntry";
+import { LST_ROW_ADD_LABEL, LST_ROW_CONVERT_LABEL, lstAddUnavailableTooltip } from "../state/approvedCopy";
 import { isStakeUpdate, stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
 import { buildStakeRowStakeReview, stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../suggestions/stakeExecution/nativeStakeVerification";
@@ -58,9 +64,14 @@ interface Props {
   walletSol?: { lamports: bigint; priceUsd: number | null };
   /** REVIEW SURFACES ONLY (the walkthrough): open with this review on screen. */
   initialReview?: StakeReviewModelData | null;
+  /**
+   * REVIEW SURFACES ONLY: LST Add / Convert open in Demo Mode — the swap step never reaches a wallet or a submitter, and
+   * Approve stays disabled. A review surface that does not set it would reach the real wallet adapter (SWXE-21).
+   */
+  demo?: boolean;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, walletSol, initialReview = null }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, walletSol, initialReview = null, demo = false }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
@@ -72,6 +83,13 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const within = approx(epochLengthText(epochSecondsNow));
   const coolingDetail = stakeCoolingChipDetail(readyIn, within);
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(initialReview);
+  // LST Add / Convert to SOL: the open amount screen, and whether a swap was sent from it (the host re-reads on close).
+  const [lstSwap, setLstSwap] = useState<{ entry: LstSwapEntry; rowId: string } | null>(null);
+  const lstSentRef = useRef(false);
+  const closeLstSwap = () => {
+    setLstSwap(null);
+    if (lstSentRef.current) { lstSentRef.current = false; onClosedAfterSend?.(); }
+  };
   const stakeSentRef = useRef(false);
   // THE STAKE LIST. Held by the row's id, not a copy of the row: a wallet re-read while it is open
   // shows the new facts, and a row that is gone closes it.
@@ -114,6 +132,19 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // Native stake with the approved validator: Unstake while it is staked, Withdraw once it has
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
+          // A liquid-staking token held in the wallet: Add (spare SOL → the token) and Convert to SOL.
+          const lst = lstRowOf(p);
+          if (lst) {
+            const openSwap = (entry: LstSwapEntry) => { lstSentRef.current = false; setLstSwap({ entry, rowId: p.id }); };
+            const add = walletSol ? lstAddEntry(lst, walletSol) : null;
+            const convert = lstConvertEntry(lst);
+            return [
+              ...(add ? [lstAddUsable(add)
+                ? { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, onClick: () => openSwap(add) }
+                : { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, disabled: true, onClick: () => {}, disabledReason: lstAddUnavailableTooltip(formatLstAmount(lstAddNeededLamports(add))) }] : []),
+              { label: LST_ROW_CONVERT_LABEL, accessibleName: `${LST_ROW_CONVERT_LABEL}: ${lst.symbol}`, onClick: () => openSwap(convert) },
+            ];
+          }
           const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
           const named = (label: string) => `${label} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`;
           const open = (review: StakeReviewModelData) => { stakeSentRef.current = false; setStakeReview(review); };
@@ -186,6 +217,16 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
           onConnectWallet={onConnectWallet}
           onProgress={() => { stakeSentRef.current = true; }}
           onClose={closeStakeReview}
+        />
+      )}
+      {lstSwap && (
+        <LstSwapModal
+          entry={lstSwap.entry}
+          rowId={lstSwap.rowId}
+          onClose={closeLstSwap}
+          onConnectWallet={onConnectWallet}
+          onSwapProgress={() => { lstSentRef.current = true; }}
+          demo={demo}
         />
       )}
     </>

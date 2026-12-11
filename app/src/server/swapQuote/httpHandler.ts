@@ -13,7 +13,7 @@ import { scanForForbiddenServerFields } from "./responseSanitizer";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const MAX_RAW_LEN = 40;
-const APPROVED_CATEGORIES: readonly SuggestionSwapCategory[] = ["rebalance", "trim", "dca"];
+const APPROVED_CATEGORIES: readonly SuggestionSwapCategory[] = ["rebalance", "trim", "dca", "lst_add", "lst_convert"];
 const MIN_SLIPPAGE_BPS = 1;
 const MAX_SLIPPAGE_BPS = 300;
 

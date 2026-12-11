@@ -5902,6 +5902,17 @@ td.vetting-scores-table__date {
 .lend-amount__max[aria-pressed="true"] {
   color: var(--color-action-primary-background-default);
 }
+/* LST Add / Convert (2026-12-11): a Min button just left of Max — the same chip; the unit and the field's
+   right-hand room move over to make space for it. */
+.lend-amount--with-min .lend-amount__min {
+  right: calc(var(--spacing-inline-gap-sm) + 3.25rem);
+}
+.lend-amount--with-min .lend-amount__unit {
+  right: 7.25rem;
+}
+.lend-amount--with-min .lend-amount__input {
+  padding-right: 11rem;
+}
 /* The line under the field keeps its height whether or not it has text, so the modal never resizes. */
 .lend-amount__note {
   min-height: 20px;

@@ -1959,3 +1959,38 @@ export const stakeAccountSolscanLabel = (address: string): string => `View stake
  */
 export const dismissedToastText = (durationLabel: string | null): string =>
   durationLabel ? `Suggestion dismissed for ${durationLabel}` : "Suggestion dismissed";
+
+/* ------------------------------------------------------------------ *
+ * LST ADD / CONVERT TO SOL — the Portfolio row of JitoSOL, mSOL, bSOL or JupSOL (2026-12-10). A swap through the
+ * app's own swap flow (Jupiter vs Raydium, cheaper wins); the amount screen is the lending one's. Written to mirror
+ * those lines; NOT YET REVIEWED by Ashot. No vetting line (Ashot, 2026-12-10).
+ * ------------------------------------------------------------------ */
+export type LstCopyKind = "add" | "convert";
+export const LST_ROW_ADD_LABEL = "Add";
+export const LST_ROW_CONVERT_LABEL = "Convert to SOL";
+export const lstSwapTitle = (kind: LstCopyKind, symbol: string): string => (kind === "add" ? `Add ${symbol}` : `Convert ${symbol} to SOL`);
+export const lstSwapDescription = (kind: LstCopyKind, symbol: string): string =>
+  kind === "add" ? `Swap SOL from your wallet for ${symbol}.` : `Swap ${symbol} back to SOL in your wallet.`;
+/** The primary button on the amount screen. */
+export const lstContinueLabel = (kind: LstCopyKind): string => (kind === "add" ? "Add" : "Convert");
+/** Beside the field: "Available: 2.4500 SOL" (spare SOL) / "Available: 1.2345 JitoSOL". */
+export const lstAvailableText = (kind: LstCopyKind, tokens: string, symbol: string): string => `Available: ${tokens} ${kind === "add" ? "SOL" : symbol}`;
+export const LST_INVALID_AMOUNT_TEXT = "Enter a number, like 0.5 or 1.25.";
+/** "The minimum is 0.0527 SOL (about $3)." — below it, network fees are more than the swap's cost limit allows. */
+export const lstBelowMinText = (kind: LstCopyKind, minTokens: string, symbol: string, withUsd: boolean): string =>
+  `The minimum is ${minTokens} ${kind === "add" ? "SOL" : symbol}${withUsd ? " (about $3)" : ""}.`;
+export const lstTooMuchText = (kind: LstCopyKind, tokens: string, symbol: string): string =>
+  kind === "add" ? `You can add up to ${tokens} SOL. 0.1 SOL stays in your wallet for fees.` : `You have ${tokens} ${symbol}.`;
+export const lstMaxAccessibleName = (kind: LstCopyKind, symbol: string): string => (kind === "add" ? "Use all the SOL you can add" : `Convert all your ${symbol}`);
+/** The Min chip, left of Max (Ashot, 2026-12-11): fills in the smallest amount a swap can take. */
+export const LST_MIN_LABEL = "Min";
+export const lstMinAccessibleName = (minTokens: string, unit: string): string => `Use the minimum, ${minTokens} ${unit}`;
+/** Hovering a greyed Add: why it cannot be used. */
+/**
+ * Hovering a greyed Add: the SOL the wallet needs — the 0.1 SOL reserve plus the minimum swap. SOL only, no dollar
+ * figure: the dollar value moves with the price (Ashot, 2026-12-11).
+ */
+export const lstAddUnavailableTooltip = (neededSol: string): string => `You need at least ${neededSol} SOL in your wallet to add. 0.1 SOL stays there for fees.`;
+/** When the route comparison refused this amount as too costly: it is too small for the network fee. */
+export const LST_TOO_SMALL_HEADING = "This amount is too small to swap";
+export const LST_TOO_SMALL_BODY = "Network fees would be more than 0.5% of it. Try a larger amount. No transaction was submitted.";

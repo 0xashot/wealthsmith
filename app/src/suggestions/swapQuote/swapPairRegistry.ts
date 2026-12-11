@@ -6,12 +6,17 @@
  * Major pairs currently: SOL/USDC and USDC/SOL only (the sole documented highly-liquid product pairs). Direction-
  * agnostic entries are stored once and matched in either order.
  *
+ * MINOR, BY PRODUCT DECISION (2026-12-10): SOL ↔ JitoSOL, mSOL, bSOL, JupSOL — Add and Convert to SOL on an LST's
+ * Portfolio row go through the swap flow (lstExecutionRouteDecision). Minor, not major: the measured cost is a few
+ * hundredths of a percent, but the major class stays the documented SOL/USDC pair; the minor limits are wider and
+ * every other check applies unchanged.
+ *
  * MINOR, BY RULE: any token SOLD FOR USDC (see SELL_TO_USDC_RULE). This is the one classification that is not an
  * exact pair, and it is deliberately one-directional: it approves leaving a token for USDC, never buying one.
  */
 import type { SwapPairClass } from "./swapQuoteContracts";
 
-export const SWAP_PAIR_REGISTRY_VERSION = "swap_pair_registry_1.1.0" as const;
+export const SWAP_PAIR_REGISTRY_VERSION = "swap_pair_registry_1.2.0" as const;
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -35,6 +40,38 @@ export const SWAP_PAIR_REGISTRY: readonly SwapPairEntry[] = [
     pairClass: "major",
     enabled: true,
     evidenceSource: "Protocol Decision Logic — SOL/USDC is the documented major (highly-liquid) pair.",
+  },
+  {
+    pairId: "sol_jitosol",
+    mintA: SOL_MINT,
+    mintB: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+    pairClass: "minor",
+    enabled: true,
+    evidenceSource: "Product decision 2026-12-10 — LST Add / Convert to SOL through the swap flow (lstExecutionRouteDecision).",
+  },
+  {
+    pairId: "sol_msol",
+    mintA: SOL_MINT,
+    mintB: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+    pairClass: "minor",
+    enabled: true,
+    evidenceSource: "Product decision 2026-12-10 — LST Add / Convert to SOL through the swap flow (lstExecutionRouteDecision).",
+  },
+  {
+    pairId: "sol_bsol",
+    mintA: SOL_MINT,
+    mintB: "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1",
+    pairClass: "minor",
+    enabled: true,
+    evidenceSource: "Product decision 2026-12-10 — LST Add / Convert to SOL through the swap flow (lstExecutionRouteDecision).",
+  },
+  {
+    pairId: "sol_jupsol",
+    mintA: SOL_MINT,
+    mintB: "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v",
+    pairClass: "minor",
+    enabled: true,
+    evidenceSource: "Product decision 2026-12-10 — LST Add / Convert to SOL through the swap flow (lstExecutionRouteDecision).",
   },
 ] as const;
 
