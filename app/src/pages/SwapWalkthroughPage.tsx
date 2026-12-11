@@ -59,6 +59,8 @@ import {
 } from "./swapLiveSimulation";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
+import { MeteoraWithdrawSeamContext } from "../components/meteora/meteoraWithdrawSeam";
+import { METEORA_STATES, METEORA_WALKTHROUGH_ROWS, meteoraWalkthroughSeam } from "./meteoraWalkthroughFixtures";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, WALKTHROUGH_KAMINO_ROW, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
@@ -230,6 +232,10 @@ export default function SwapWalkthroughPage() {
   // A Kamino deposit / withdraw state: its own modal over the page, on a seam of pretend edges.
   const lendKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lend");
   const lendState = LEND_STATES.find((x) => x.key === lendKey) ?? null;
+  // METEORA WITHDRAW (2026-12-11): every state, on a pretend server and wallet — never a real one.
+  const meteoraKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("meteora");
+  const meteoraState = METEORA_STATES.find((x) => x.key === meteoraKey) ?? null;
+  const meteoraSeam = useMemo(() => (meteoraState ? meteoraWalkthroughSeam(meteoraState) : null), [meteoraState]);
   // The pretend wallet link of a lend state: reopened by the review's own button, kept here so that
   // opening it hands the review a new seam (one with a wallet) without losing the attempt count.
   const [lendLinked, setLendLinked] = useState(false);
@@ -627,6 +633,17 @@ export default function SwapWalkthroughPage() {
             </nav>
           ))}
           <p className="modal__intro">
+            <strong>Meteora Withdraw states</strong> — every state, each opened directly. A pretend server and wallet:
+            nothing is sent anywhere.
+          </p>
+          <nav className="swap-walkthrough__outcomes" aria-label="Meteora Withdraw states">
+            <span className="swap-walkthrough__group">Meteora: Withdraw</span>
+            {METEORA_STATES.map((x) => (
+              <a key={x.key} href={`?meteora=${x.key}`} className={`swap-walkthrough__outcome${x.key === meteoraState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === meteoraState?.key ? "page" : undefined}>{x.label}</a>
+            ))}
+          </nav>
+          <p className="modal__intro">
             <strong>Kamino deposit and withdraw states</strong> — every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
@@ -689,6 +706,23 @@ export default function SwapWalkthroughPage() {
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
               : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}</p>}
+          {/* THE METEORA ROWS (2026-12-11): the Yield Strategies table on the pretend Meteora seam — never a real wallet. */}
+          {meteoraState && meteoraSeam && (
+            <MeteoraWithdrawSeamContext.Provider value={meteoraSeam}>
+              <p className="modal__intro"><strong>{meteoraState.label}.</strong> {meteoraState.note}</p>
+              <PortfolioYieldStrategies
+                key={meteoraState.key}
+                title={PORT_YIELD_TITLE}
+                caption={PORT_YIELD_CAPTION}
+                positions={METEORA_WALKTHROUGH_ROWS}
+                walletUsdc={{ raw: 0n, priceUsd: 1 }}
+                aboveBufferRaw={null}
+                demo={meteoraState.demo === true}
+                initialMeteoraRowId={meteoraState.rowId}
+                onClosedAfterSend={() => pushToast("The app re-reads the wallet here.")}
+              />
+            </MeteoraWithdrawSeamContext.Provider>
+          )}
           {/* THE KAMINO ROW (2026-12-04): the Yield Strategies table on the pretend lend seam — never a real wallet. */}
           {lendState?.menu && lendSeam && (
             <LendExecutionSeamContext.Provider value={lendSeam}>

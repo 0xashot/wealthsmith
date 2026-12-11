@@ -95,6 +95,7 @@ export async function fetchMeteoraDammV2Positions(connection: Connection, ownerB
       detection: "protocol_api",
       valueUsd: null,
       apy: null, // An LP position has no steady APY: its row shows fees earned instead (decision 2026-12-11)
+      lpPosition: { poolType: "damm_v2", position: o.position.toBase58(), pool: poolKey },
       feesEarned: feeLegs({ mint: mintA, raw: Number(unclaimed.feeTokenA.toString()), decimals: decA }, { mint: mintB, raw: Number(unclaimed.feeTokenB.toString()), decimals: decB }),
     });
   }

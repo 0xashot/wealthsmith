@@ -100,6 +100,11 @@ export interface WalletPosition {
    */
   feesEarned?: { legs: Array<{ mint: string; uiAmount: number }>; valueUsd: number | null };
   /**
+   * A Meteora LP row's own position, for its in-app Withdraw (meteoraExecutionDecision, 2026-12-11): the pool type,
+   * the position account and its pool (DLMM: the lb pair). One row per position.
+   */
+  lpPosition?: { poolType: "dlmm" | "damm_v2"; position: string; pool: string };
+  /**
    * APY as a PERCENT (e.g. 5.24 = 5.24%), from an authoritative source only
    * (protocol SDK, on-chain rewards, approved APY API) — never invented. Null/
    * undefined when no sourced APY is available yet (shown as "—").

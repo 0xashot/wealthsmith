@@ -64,8 +64,8 @@ async function buildDlmm(connection: Connection, req: MeteoraRemoveRequest, wall
     ok: true,
     expectation: {
       walletPublicKey: req.walletPublicKey, poolType: "dlmm", pool: pair.toBase58(), position: req.position, bps: req.bps,
-      tokenA: { mint: dlmm.tokenX.publicKey.toBase58(), program: dlmm.tokenX.owner.toBase58() },
-      tokenB: { mint: dlmm.tokenY.publicKey.toBase58(), program: dlmm.tokenY.owner.toBase58() },
+      tokenA: { mint: dlmm.tokenX.publicKey.toBase58(), program: dlmm.tokenX.owner.toBase58(), decimals: dlmm.tokenX.mint.decimals },
+      tokenB: { mint: dlmm.tokenY.publicKey.toBase58(), program: dlmm.tokenY.owner.toBase58(), decimals: dlmm.tokenY.mint.decimals },
     },
     transactions: built.map((t) => toV0(t, wallet, blockhash)),
   };
@@ -112,13 +112,17 @@ async function buildDammV2(connection: Connection, req: MeteoraRemoveRequest, wa
       tokenAProgram, tokenBProgram, vestings, currentPoint,
     } as Parameters<typeof amm.removeLiquidity>[0]);
   }
+  const [decimalsA, decimalsB] = await Promise.all([
+    sdk.getTokenDecimals(connection, pool.tokenAMint, tokenAProgram),
+    sdk.getTokenDecimals(connection, pool.tokenBMint, tokenBProgram),
+  ]);
   const { blockhash } = await connection.getLatestBlockhash("confirmed");
   return {
     ok: true,
     expectation: {
       walletPublicKey: req.walletPublicKey, poolType: "damm_v2", pool: poolKey.toBase58(), position: req.position, bps: req.bps,
-      tokenA: { mint: pool.tokenAMint.toBase58(), program: tokenAProgram.toBase58() },
-      tokenB: { mint: pool.tokenBMint.toBase58(), program: tokenBProgram.toBase58() },
+      tokenA: { mint: pool.tokenAMint.toBase58(), program: tokenAProgram.toBase58(), decimals: decimalsA },
+      tokenB: { mint: pool.tokenBMint.toBase58(), program: tokenBProgram.toBase58(), decimals: decimalsB },
       positionNftMint: state.nftMint.toBase58(),
       positionNftAccount: mine.positionNftAccount.toBase58(),
     },

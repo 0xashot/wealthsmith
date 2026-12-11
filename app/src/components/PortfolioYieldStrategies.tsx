@@ -15,12 +15,13 @@ import { useRef, useState } from "react";
 import { yieldRowSubLabel } from "./yieldPositionActions";
 import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
+import MeteoraWithdrawModal from "./meteora/MeteoraWithdrawModal";
 import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildKaminoVaultRowDepositReview, buildKaminoVaultRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, kaminoVaultRow, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_ENTRY_MIN_RAW } from "../suggestions/lendExecution/lendAmountEntry";
-import { lendContinueLabel } from "../state/approvedCopy";
+import { METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -55,13 +56,18 @@ interface Props {
   demo?: boolean;
   /** REVIEW SURFACES ONLY (the walkthrough): open with this review on screen. */
   initialReview?: LendReviewModelData | null;
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this Meteora row's Withdraw on screen. */
+  initialMeteoraRowId?: string | null;
 }
 
-export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null }: Props) {
+export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null }: Props) {
   const [review, setReview] = useState<LendReviewModelData | null>(initialReview);
+  // METEORA (2026-12-11): a DLMM or DAMM v2 row's Withdraw — a percentage of the position.
+  const [meteoraRow, setMeteoraRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraRowId && p.lpPosition) ?? null);
   const sentRef = useRef(false);
   const close = () => {
     setReview(null);
+    setMeteoraRow(null);
     if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); }
   };
   const open = (r: LendReviewModelData) => { sentRef.current = false; setReview(r); };
@@ -86,6 +92,15 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         completeness={completeness}
         subLabel={yieldRowSubLabel}
         rowActions={(p) => {
+          // METEORA (2026-12-11, meteoraExecutionDecision): Withdraw on a DLMM or DAMM v2 position the wallet holds — the
+          // row exists only then. Its own modal; Approve is disabled in Demo Mode. (DAMM v1: not yet.)
+          if (p.lpPosition && (p.legs?.length ?? 0) === 2) {
+            return [{
+              label: METEORA_WITHDRAW_LABEL,
+              accessibleName: `${METEORA_WITHDRAW_LABEL} from ${p.symbol} (Meteora)`,
+              onClick: () => { sentRef.current = false; setMeteoraRow(p); },
+            }];
+          }
           if (isJupiterLendRow(p) && !demo) {
             const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
             const priceUsd = walletUsdc.priceUsd ?? (typeof p.priceUsd === "number" ? p.priceUsd : null);
@@ -150,6 +165,9 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
           ];
         }}
       />
+      {meteoraRow && (
+        <MeteoraWithdrawModal row={meteoraRow} onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />
+      )}
       {review && (
         <LendReviewModal
           review={review}

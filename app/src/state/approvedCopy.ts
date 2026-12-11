@@ -423,6 +423,50 @@ export const LST_EXIT_CATEGORY_TITLE = "Convert to SOL";
  * whose hover says "Unclaimed fees" (Ashot's words, 2026-12-11; no label under the amount).
  */
 export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";
+/**
+ * METEORA WITHDRAW — a Meteora DLMM or DAMM v2 position's row (2026-12-11; meteoraExecutionDecision). Ashot chose the
+ * word "Withdraw" (as on the other yield rows) and a PERCENTAGE of the position (25% / 50% / 75% / Max). Max also
+ * collects the unclaimed fees and closes the position. NOT YET REVIEWED by Ashot (the wording below).
+ */
+export const METEORA_WITHDRAW_LABEL = "Withdraw";
+export const meteoraWithdrawTitle = (pair: string): string => `Withdraw from ${pair}`;
+export const meteoraWithdrawDescription = (pair: string): string => `Take liquidity out of your ${pair} position on Meteora. You get both tokens back.`;
+export const meteoraAvailableText = (amount: string): string => `Available: ${amount}`;
+export const METEORA_PERCENT_CHOICES: ReadonlyArray<{ bps: number; label: string }> = [
+  { bps: 2_500, label: "25%" }, { bps: 5_000, label: "50%" }, { bps: 7_500, label: "75%" }, { bps: 10_000, label: "Max" },
+];
+export const meteoraPercentAccessibleName = (label: string): string => (label === "Max" ? "Withdraw everything" : `Withdraw ${label}`);
+export const meteoraEstimateText = (tokens: string): string => `You receive ~${tokens}`;
+export const METEORA_INVALID_PERCENT = "Enter a percentage from 0.01 to 100.";
+export const METEORA_REVIEW_TITLE = "Review Withdrawal";
+/** One card per token on the review (Ashot, 2026-12-11): "SOL you receive", "USDC you receive". */
+export const meteoraReceiveLabel = (symbol: string): string => `${symbol} you receive`;
+export const METEORA_POSITION_LABEL = "Position";
+export const METEORA_POSITION_CLOSES = "Closes";
+export const METEORA_POSITION_STAYS = "Stays open";
+export const METEORA_DEPOSIT_BACK_LABEL = "Position deposit returned";
+export const METEORA_PREPARING = "Preparing";
+export const meteoraAwaitingWallet = (i: number, n: number): string => (n > 1 ? `Approve ${i} of ${n} in your wallet` : "Approve in your wallet");
+export const METEORA_CONFIRMING = "Confirming";
+export const METEORA_DONE_TITLE = "Withdrawal Completed";
+export const METEORA_DONE_LABEL = "You withdrew";
+export const METEORA_DONE_BODY = "The tokens are back in your wallet.";
+export const METEORA_VIEW_TRANSACTION = "View on Solscan";
+export const METEORA_DECLINED = "You declined in your wallet. Nothing was sent.";
+export const METEORA_SEND_FAILED = "Your wallet couldn't send the withdrawal. Nothing was sent.";
+export const METEORA_CHAIN_FAILED = "The withdrawal didn't go through. Your position is unchanged; the network fee was charged.";
+export const METEORA_STILL_CONFIRMING = "Still confirming. It may still go through — check it on Solscan.";
+export const meteoraPartlyDone = (done: number, total: number): string => `Only ${done} of ${total} transactions went through. The rest of the position stays open.`;
+export const METEORA_DEMO_APPROVE_DISABLED = "Approving is turned off in Demo Mode.";
+export const METEORA_NO_WALLET = { heading: "Wallet not connected", body: "Reconnect your wallet to withdraw." } as const;
+export const METEORA_PLAN_NOTICE: Readonly<Record<"disabled" | "no_position" | "locked" | "too_many_transactions" | "unavailable" | "check_failed", { heading: string; body: string }>> = {
+  disabled: { heading: "Withdraw isn't available right now", body: "In-app withdrawals from Meteora are switched off. You can withdraw on Meteora's own site." },
+  no_position: { heading: "Position not found", body: "We couldn't find this position in your wallet. Refresh the dashboard and try again." },
+  locked: { heading: "Part of this position is locked", body: "Some of its liquidity is locked or still vesting, so it can't be withdrawn in full. Try a smaller percentage." },
+  too_many_transactions: { heading: "Too large for one withdrawal", body: "This position spans too wide a range to withdraw in one go here. Try a smaller percentage." },
+  unavailable: { heading: "Withdrawal unavailable", body: "We couldn't prepare this withdrawal right now. Try again in a moment." },
+  check_failed: { heading: "Withdrawal not sent", body: "We couldn't verify this withdrawal, so we didn't send it to your wallet." },
+};
 export const LP_UNCLAIMED_FEES_ARIA = "About this amount";
 export const LST_EXIT_DEFAULT_REASON = "You hold a liquid staking token that didn’t pass our safety review.";
 export const lstExitTitle = (symbol: string): string => `Convert ${symbol} to SOL`;

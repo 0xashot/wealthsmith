@@ -32,41 +32,40 @@ export async function fetchMeteoraDlmmPositions(
     const decX = v.tokenX.mint.decimals;
     const decY = v.tokenY.mint.decimals;
 
-    // Aggregate all of the user's positions in this pair into one row.
-    let rawX = 0;
-    let rawY = 0;
-    // Fees earned and not yet claimed, across the user's positions in this pair (shown instead of an APY).
-    let feeX = 0;
-    let feeY = 0;
-    for (const pos of v.lbPairPositionsData) {
-      rawX += Number(pos.positionData.totalXAmount);
-      rawY += Number(pos.positionData.totalYAmount);
-      feeX += Number(pos.positionData.feeX?.toString() ?? 0);
-      feeY += Number(pos.positionData.feeY?.toString() ?? 0);
-    }
-    const xUi = rawX / 10 ** decX;
-    const yUi = rawY / 10 ** decY;
-    if (!(xUi > 0) && !(yUi > 0)) continue; // empty position (withdrawn)
-
     const symX = symOf(mintX);
     const symY = symOf(mintY);
-    positions.push({
-      id: `meteora-dlmm-${lbPair}`,
-      source: "meteora",
-      type: "protocol",
-      symbol: `${symX}/${symY}`,
-      name: "Meteora DLMM",
-      protocol: "Meteora",
-      amount: `${fmt(xUi)} ${symX} + ${fmt(yUi)} ${symY}`,
-      legs: [
-        { mint: mintX, uiAmount: xUi, side: "long" },
-        { mint: mintY, uiAmount: yUi, side: "long" },
-      ],
-      detection: "protocol_api",
-      valueUsd: null,
-      apy: null, // An LP position has no steady APY: its row shows fees earned instead (decision 2026-12-11)
-      feesEarned: feeLegs({ mint: mintX, raw: feeX, decimals: decX }, { mint: mintY, raw: feeY, decimals: decY }),
-    });
+    // ONE ROW PER POSITION (2026-12-11): a Withdraw acts on one position, as on Meteora's own app and DAMM v2's rows.
+    for (const pos of v.lbPairPositionsData) {
+      const rawX = Number(pos.positionData.totalXAmount);
+      const rawY = Number(pos.positionData.totalYAmount);
+      // Fees earned and not yet claimed (shown instead of an APY).
+      const feeX = Number(pos.positionData.feeX?.toString() ?? 0);
+      const feeY = Number(pos.positionData.feeY?.toString() ?? 0);
+      const xUi = rawX / 10 ** decX;
+      const yUi = rawY / 10 ** decY;
+      // A withdrawn position with fees still unclaimed keeps its row, so they can be collected; one with neither goes.
+      if (!(xUi > 0) && !(yUi > 0) && !(feeX > 0) && !(feeY > 0)) continue;
+      const position = pos.publicKey.toBase58();
+
+      positions.push({
+        id: `meteora-dlmm-${position}`,
+        source: "meteora",
+        type: "protocol",
+        symbol: `${symX}/${symY}`,
+        name: "Meteora DLMM",
+        protocol: "Meteora",
+        amount: `${fmt(xUi)} ${symX} + ${fmt(yUi)} ${symY}`,
+        legs: [
+          { mint: mintX, uiAmount: xUi, side: "long" },
+          { mint: mintY, uiAmount: yUi, side: "long" },
+        ],
+        detection: "protocol_api",
+        valueUsd: null,
+        apy: null, // An LP position has no steady APY: its row shows fees earned instead (decision 2026-12-11)
+        feesEarned: feeLegs({ mint: mintX, raw: feeX, decimals: decX }, { mint: mintY, raw: feeY, decimals: decY }),
+        lpPosition: { poolType: "dlmm", position, pool: lbPair },
+      });
+    }
   }
   return positions;
 }

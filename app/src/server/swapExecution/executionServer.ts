@@ -143,7 +143,15 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   const kaminoVaultHandler = createKaminoVaultExecuteHandler({ env, rpc: createKaminoVaultRpcFromEnv(env), now: opts.now, solUsdPrice });
   // METEORA REMOVE (DLMM / DAMM v2, a position the wallet already holds): its own handler and kill switch
   // (METEORA_EXECUTION_ENABLED, default off), on the same listener.
-  const meteoraRemoveHandler = createMeteoraRemoveHandlerFromEnv(env, { now: opts.now });
+  const meteoraRemoveHandler = createMeteoraRemoveHandlerFromEnv(env, {
+    now: opts.now,
+    // The same shared, keyed price source the other lanes use — for the dollar figures only.
+    tokenUsdPrice: async (mint) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2_000);
+      try { return (await prices.getUsdPrice(mint, controller.signal))?.usd ?? null; } catch { return null; } finally { clearTimeout(timer); }
+    },
+  });
   // The SIGNED transaction, sent through our RPC (Phantom's guidance for its simulation warning, 2026-12-04).
   const lendSubmitHandler = createLendSubmitHandler({ env, rpc: lendRpc });
   // NATIVE STAKING (stake / unstake / withdraw through the approved validator) shares the listener the same

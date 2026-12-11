@@ -70,7 +70,7 @@ const tx = (ixs: TransactionInstruction[], payer = WALLET) => {
 const b64 = (t: VersionedTransaction) => Buffer.from(t.serialize()).toString("base64");
 const expect = (o: Partial<MeteoraRemoveExpectation> = {}): MeteoraRemoveExpectation => ({
   walletPublicKey: WALLET.toBase58(), poolType: "dlmm", pool: POOL.toBase58(), position: POSITION.toBase58(), bps: 10_000,
-  tokenA: { mint: MINT_A.toBase58(), program: TOKEN.toBase58() }, tokenB: { mint: MINT_B.toBase58(), program: TOKEN.toBase58() }, ...o,
+  tokenA: { mint: MINT_A.toBase58(), program: TOKEN.toBase58(), decimals: 9 }, tokenB: { mint: MINT_B.toBase58(), program: TOKEN.toBase58(), decimals: 6 }, ...o,
 });
 const V2E = (bps: number) => expect({ poolType: "damm_v2", bps, positionNftMint: NFT_MINT.toBase58(), positionNftAccount: NFT_ACCOUNT.toBase58() });
 const DLMM_ALL = () => tx([computeLimit(200_000), ataCreate(WALLET, MINT_A), ataCreate(WALLET, MINT_B), dlmmRemove(), dlmmClaimFee(), dlmmClose()]);
@@ -151,7 +151,7 @@ export async function runMeteoraRemoveFixtureChecks(): Promise<FixtureCheck[]> {
   const plan = await r(h(), body);
   add("MRV-3: a plan — the transactions as built, closes, what the simulation paid in, the fee, 25 s to approve",
     plan.status === 200 && plan.body.closes === true && plan.body.transactions.length === 1 && plan.body.transactions[0] === b64(DLMM_ALL())
-      && JSON.stringify(plan.body.receive) === JSON.stringify([{ mint: MINT_A.toBase58(), raw: "100" }, { mint: MINT_B.toBase58(), raw: "5" }])
+      && JSON.stringify(plan.body.receive) === JSON.stringify([{ mint: MINT_A.toBase58(), raw: "100", decimals: 9, priceUsd: null }, { mint: MINT_B.toBase58(), raw: "5", decimals: 6, priceUsd: null }])
       && Date.parse(plan.body.expiresAt) - 1_000_000 === METEORA_REMOVE_PLAN_TTL_MS && plan.body.pool === POOL.toBase58(), JSON.stringify(plan.status === 200 ? { ...plan.body, transactions: plan.body.transactions.length } : plan));
   const takesToken = await r(h({ simulate: sim(-1n, 0n) }), body);
   const drains = await r(h({ simulate: sim(100n, -50_000_000n) }), body);

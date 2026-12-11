@@ -8,7 +8,7 @@ import { createMeteoraRemoveHandler } from "./meteoraRemoveHandler";
 import { buildMeteoraRemove, simulateMeteoraRemove } from "./meteoraRemoveClient";
 import type { EnvReader } from "../swapQuote/providerConfig";
 
-export function createMeteoraRemoveHandlerFromEnv(env: EnvReader, opts: { now?: () => number } = {}) {
+export function createMeteoraRemoveHandlerFromEnv(env: EnvReader, opts: { now?: () => number; tokenUsdPrice?: (mint: string) => Promise<number | null> } = {}) {
   const url = env("SOLANA_RPC_URL");
   const connection = typeof url === "string" && /^https:\/\//.test(url) ? new Connection(url, "confirmed") : null;
   return createMeteoraRemoveHandler({
@@ -16,5 +16,6 @@ export function createMeteoraRemoveHandlerFromEnv(env: EnvReader, opts: { now?: 
     build: connection ? (req) => buildMeteoraRemove(connection, req) : null,
     simulate: connection ? (tx, wallet, tokens) => simulateMeteoraRemove(connection, tx, wallet, tokens) : null,
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.tokenUsdPrice ? { tokenUsdPrice: opts.tokenUsdPrice } : {}),
   });
 }

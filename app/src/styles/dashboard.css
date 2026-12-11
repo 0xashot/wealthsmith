@@ -6879,3 +6879,34 @@ td.vetting-scores-table__date {
   color: var(--color-text-secondary);
   text-align: left;
 }
+
+/* Meteora Withdraw (2026-12-11): 25% / 50% / 75% / Max INSIDE the field, the same chips as Min / Max, side by side
+   at the right; the "%" and the field's right-hand room move over for them. */
+.lend-amount__quick {
+  position: absolute;
+  right: var(--spacing-inline-gap-sm);
+  display: flex;
+  gap: var(--spacing-inline-gap-xs);
+}
+.lend-amount__quick .lend-amount__max {
+  position: static;
+}
+/* The "%" follows the number (placed by the modal from the measured text width), in the field's own type. */
+.lend-amount--quick .lend-amount__unit--follow {
+  right: auto;
+  left: var(--spacing-card-gap-sm);
+  color: var(--color-text-placeholder, var(--color-text-secondary));
+}
+.lend-amount--quick .lend-amount__unit--filled {
+  color: var(--color-text-primary);
+}
+.lend-amount__measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+  left: 0;
+}
+.lend-amount--quick .lend-amount__input {
+  padding-right: 15rem;
+}

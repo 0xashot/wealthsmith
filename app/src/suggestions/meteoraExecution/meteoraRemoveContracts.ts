@@ -33,6 +33,8 @@ export interface MeteoraRemoveRequest {
 export interface MeteoraPoolToken {
   mint: string;
   program: string;
+  /** The mint's decimals, from the chain — display only (the rules never read it). */
+  decimals: number;
 }
 
 /** What every instruction of the plan is checked against (meteoraRemoveVerification). Built by the server from the chain. */
@@ -62,9 +64,18 @@ export interface MeteoraRemovePlan {
   /** Unsigned v0 transactions, base64, in the order they are to be approved. */
   transactions: string[];
   /** What the simulation paid into the wallet, per token (raw base units), fees included. */
-  receive: Array<{ mint: string; raw: string }>;
+  receive: Array<{ mint: string; raw: string; decimals: number; /** USD per token, when the server's price source answered. Display only. */ priceUsd: number | null }>;
+  /** SOL's USD price for the SOL figures (a SOL side, the fee). Null when unknown. Display only. */
+  solPriceUsd: number | null;
   /** Base fee plus priority fee across the plan's transactions. */
   networkFeeLamports: string;
+  /**
+   * The wallet's SOL change across the simulations (lamports, signed): the fee and any new token account out, a
+   * closed position's deposit (and SOL paid out of a SOL pool) in. Shown as "deposit returned" when positive.
+   */
+  solDeltaLamports: string;
+  /** What the server checked every transaction against — the browser runs the same rules with it before signing. */
+  expectation: MeteoraRemoveExpectation;
   expiresAt: string;
   verificationVersion: string;
 }

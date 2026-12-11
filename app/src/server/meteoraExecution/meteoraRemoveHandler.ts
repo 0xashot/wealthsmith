@@ -65,7 +65,13 @@ export interface MeteoraRemoveDeps {
   simulate?: ((tx: VersionedTransaction, wallet: string, tokens: Array<{ mint: string; account: string }>) => Promise<MeteoraRemoveSimulation>) | null;
   now?: () => number;
   planId?: () => string;
+  /** USD per token, for the dollar figures under the amounts. Best-effort and display-only: it never blocks a plan. */
+  tokenUsdPrice?: ((mint: string) => Promise<number | null>) | null;
 }
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+/** How long the dollar figures may hold up a plan. */
+const PRICE_TIMEOUT_MS = 2_000;
 
 const PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -148,6 +154,19 @@ export function createMeteoraRemoveHandler(deps: MeteoraRemoveDeps) {
     if (-lamports > maxSolOut) return down;
     // SOL paid out (a wrapped-SOL side unwrapped to the wallet, or a closed position's deposit) shows as lamports.
     const now = deps.now ?? Date.now;
+    // The dollar figures: best-effort, bounded; a missing price leaves its line out, never invents one.
+    const priceOf = async (mint: string): Promise<number | null> => {
+      if (!deps.tokenUsdPrice) return null;
+      try {
+        const price = await Promise.race([deps.tokenUsdPrice(mint), new Promise<null>((r) => setTimeout(() => r(null), PRICE_TIMEOUT_MS))]);
+        return typeof price === "number" && Number.isFinite(price) && price > 0 ? price : null;
+      } catch {
+        return null;
+      }
+    };
+    const mints = [...receive.keys()];
+    const [solPriceUsd, ...tokenPrices] = await Promise.all([priceOf(SOL_MINT), ...mints.map(priceOf)]);
+    const priceByMint = new Map(mints.map((m, i) => [m, tokenPrices[i]]));
     const plan: MeteoraRemovePlan = {
       planId: deps.planId ? deps.planId() : `meteora-remove-${now()}`,
       actionId: request.actionId,
@@ -157,8 +176,11 @@ export function createMeteoraRemoveHandler(deps: MeteoraRemoveDeps) {
       bps: request.bps,
       closes: verdict.closes,
       transactions: encoded,
-      receive: [...receive].map(([mint, raw]) => ({ mint, raw: raw.toString() })),
+      receive: [...receive].map(([mint, raw]) => ({ mint, raw: raw.toString(), decimals: mint === e.tokenA.mint ? e.tokenA.decimals : e.tokenB.decimals, priceUsd: priceByMint.get(mint) ?? null })),
+      solPriceUsd,
       networkFeeLamports: verdict.networkFeeLamports.toString(),
+      solDeltaLamports: lamports.toString(),
+      expectation: e,
       expiresAt: new Date(now() + METEORA_REMOVE_PLAN_TTL_MS).toISOString(),
       verificationVersion: METEORA_REMOVE_VERIFICATION_VERSION,
     };
