@@ -34,6 +34,7 @@
     "@hubbleprotocol/hubble-sdk": "^8.0.4",
     "@jito-foundation/vault-sdk": "1.0.0",
     "@kamino-finance/klend-sdk": "9.1.2",
+    "@meteora-ag/cp-amm-sdk": "1.5.1",
     "@meteora-ag/dlmm": "1.9.11",
     "@meteora-ag/dynamic-amm-sdk": "1.4.1",
     "@orca-so/whirlpools-core": "2.0.0",
@@ -51,6 +52,7 @@
   },
   "overrides": {
     "@kamino-finance/farms-sdk": "3.2.24",
+    "chain": "0.4.2",
     "@solana/web3.js": "$@solana/web3.js"
   },
   "devDependencies": {

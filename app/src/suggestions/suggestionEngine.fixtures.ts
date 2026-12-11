@@ -24,6 +24,7 @@ import { runLstExecutionRouteFixtureChecks } from "./fixtures/lstExecutionRoute.
 import { runLstSwapFixtureChecks } from "./fixtures/lstSwap.fixtures";
 import { runStakingOptionChoiceFixtureChecks } from "./fixtures/stakingOptionChoice.fixtures";
 import { runLstExitFixtureChecks } from "./fixtures/lstExit.fixtures";
+import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
 import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
 import { runKaminoScopeRefreshFixtureChecks } from "./fixtures/kaminoScopeRefresh.fixtures";
@@ -125,6 +126,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runLstSwapFixtureChecks(),
     ...runStakingOptionChoiceFixtureChecks(),
     ...runLstExitFixtureChecks(),
+    ...runMeteoraExecutionDecisionFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
     ...(await runKaminoScopeRefreshFixtureChecks()),

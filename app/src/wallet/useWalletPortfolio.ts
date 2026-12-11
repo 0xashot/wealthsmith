@@ -97,6 +97,7 @@ type ReadName =
   | "raydium_amm"
   | "meteora_dlmm"
   | "meteora_damm"
+  | "meteora_damm_v2"
   | "hubble"
   | "token_2022_assess"
   | "lst_pool"
@@ -205,6 +206,15 @@ async function loadMeteoraDlmm(
 ): Promise<WalletPosition[]> {
   const mod = await import("./meteoraDlmm");
   return mod.fetchMeteoraDlmmPositions(connection, ownerB58);
+}
+
+/** Meteora DAMM v2 positions (owner-based: the wallet's position NFTs; SDK computes the amounts), lazy-loaded. */
+async function loadMeteoraDammV2(
+  connection: Connection,
+  ownerB58: string
+): Promise<WalletPosition[]> {
+  const mod = await import("./meteoraDammV2");
+  return mod.fetchMeteoraDammV2Positions(connection, ownerB58);
 }
 
 /** Meteora DAMM positions from held (fungible) LP tokens — on-chain pool + SDK. */
@@ -514,7 +524,7 @@ export function useWalletPortfolio(): WalletPortfolio {
       const lpCandidates = positions
         .filter((p) => p.name === "Unknown token" && typeof p.mint === "string" && typeof p.uiAmount === "number")
         .map((p) => ({ mint: p.mint as string, uiAmount: p.uiAmount as number, rawAmount: p.amount }));
-      const [apyRes, orcaRes, raydiumRes, raydiumAmmRes, meteoraRes, meteoraDammRes, hubbleRes] =
+      const [apyRes, orcaRes, raydiumRes, raydiumAmmRes, meteoraRes, meteoraDammRes, meteoraDammV2Res, hubbleRes] =
         await Promise.allSettled([
         apyMints.length > 0
           ? withTimeout(fetchLstApys(connection, apyMints), PROTOCOL_TIMEOUT_MS, "lst_apy")
@@ -534,6 +544,8 @@ export function useWalletPortfolio(): WalletPortfolio {
         lpCandidates.length > 0
           ? withTimeout(loadMeteoraDamm(connection, lpCandidates), PROTOCOL_TIMEOUT_MS, "meteora_damm")
           : Promise.resolve([] as WalletPosition[]),
+        // DAMM v2 positions are NFTs the SDK finds from the owner, so this always runs when connected.
+        withTimeout(loadMeteoraDammV2(connection, owner.toBase58()), PROTOCOL_TIMEOUT_MS, "meteora_damm_v2"),
         // Hubble USDH loans are owned by the wallet (not held tokens), so this
         // always runs when connected.
         withTimeout(loadHubbleLoans(connection, owner.toBase58()), PROTOCOL_TIMEOUT_MS, "hubble"),
@@ -549,6 +561,7 @@ export function useWalletPortfolio(): WalletPortfolio {
         ...(raydiumAmmRes.status === "fulfilled" ? raydiumAmmRes.value : []),
         ...(meteoraRes.status === "fulfilled" ? meteoraRes.value : []),
         ...(meteoraDammRes.status === "fulfilled" ? meteoraDammRes.value : []),
+        ...(meteoraDammV2Res.status === "fulfilled" ? meteoraDammV2Res.value : []),
       ];
       const hubblePositions = hubbleRes.status === "fulfilled" ? hubbleRes.value : [];
       const extraPositions = [...lpPositions, ...hubblePositions];
