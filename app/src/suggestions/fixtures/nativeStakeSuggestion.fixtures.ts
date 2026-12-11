@@ -172,7 +172,9 @@ export function runNativeStakeSuggestionFixtureChecks(): FixtureCheck[] {
       off.cards.find((c) => c.id === STAKING_SUGGESTION_ID)?.title === "Stake SOL on Jito" && off.stakeActionById?.[STAKING_SUGGESTION_ID] === undefined &&
       off.reviewDetailsById[STAKING_SUGGESTION_ID]?.externalLink != null &&
       // The review's footer is the stake section, for the rail's amount; the link out yields to it.
-      /\{stakeAction && !swapLeg && !lendAction && \(\s*<StakeExecutionSection\s+action=\{\{ kind: "stake", amountLamports: stakeAction\.amountLamports \}\}/.test(modal) &&
+      // AMENDED 2026-12-11 (stakingOptionChoice): the native stake is the footer when the action is not JitoSOL's (`lst`).
+      /\{stakeAction && !stakeAction\.lst && !swapLeg && !lendAction && \(\s*<StakeExecutionSection\s+action=\{\{ kind: "stake", amountLamports: stakeAction\.amountLamports \}\}/.test(modal) &&
+      action.lst === undefined &&
       /\{details\.externalLink && !swapLeg && !lendAction && !stakeAction && \(/.test(modal) &&
       // The focused review has no "Other protocols" section at all.
       !/focusedAlternatives/.test(modal) && !/aria-label="Other protocols"/.test(modal) &&

@@ -22,6 +22,7 @@ import { runJupiterLendExecutionFixtureChecks } from "./fixtures/jupiterLendExec
 import { runKaminoVaultExecutionFixtureChecks } from "./fixtures/kaminoVaultExecution.fixtures";
 import { runLstExecutionRouteFixtureChecks } from "./fixtures/lstExecutionRoute.fixtures";
 import { runLstSwapFixtureChecks } from "./fixtures/lstSwap.fixtures";
+import { runStakingOptionChoiceFixtureChecks } from "./fixtures/stakingOptionChoice.fixtures";
 import { runStakeAmountEntryFixtureChecks } from "./fixtures/stakeAmountEntry.fixtures";
 import { runDemoKaminoFixtureChecks } from "./fixtures/demoKamino.fixtures";
 import { runKaminoScopeRefreshFixtureChecks } from "./fixtures/kaminoScopeRefresh.fixtures";
@@ -121,6 +122,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runKaminoVaultExecutionFixtureChecks()),
     ...runLstExecutionRouteFixtureChecks(),
     ...runLstSwapFixtureChecks(),
+    ...runStakingOptionChoiceFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
     ...(await runKaminoScopeRefreshFixtureChecks()),

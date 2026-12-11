@@ -43,9 +43,9 @@ interface Props {
   demo?: boolean;
 }
 
-type Step = { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string };
+export type Step = { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string };
 /** Why the swap's route comparison offered nothing — shown above the footer, and the field opens again. */
-type Notice = { heading: string; body: string };
+export type Notice = { heading: string; body: string };
 
 export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, onSwapProgress, fetcher, demo = false }: Props) {
   useScrollLock();
@@ -215,7 +215,12 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
 }
 
 /** One swap's route comparison, fetched fresh, handed to the ordinary swap step and started for the user (as Trim's). */
-function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, continueLabel }: {
+/**
+ * One LST swap: its route comparison, then the ordinary swap confirm. The row's modal starts it for the user (the
+ * amount screen's button was the press); the staking suggestion's review shows its own Stake button first
+ * (`autoStart={false}`), the way a Rebalance review shows Swap.
+ */
+export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, continueLabel, autoStart = true }: {
   leg: SwapActionContext;
   fetcher?: SwapQuoteFetcher;
   demo: boolean;
@@ -225,6 +230,7 @@ function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChan
   onSwapProgress?: (progress: SwapProgress) => void;
   onNotice: (notice: Notice | null) => void;
   continueLabel: string;
+  autoStart?: boolean;
 }) {
   const legs = useMemo(() => [leg], [leg]);
   const { phase, legResults, refresh, refreshing } = useSwapQuoteComparison(legs, { enabled: true, fetcher });
@@ -253,7 +259,7 @@ function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChan
       onSwapProgress={onSwapProgress}
       continueLabel={continueLabel}
       perLegApproval
-      autoStart
+      autoStart={autoStart}
     />
   );
 }

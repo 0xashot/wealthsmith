@@ -96,7 +96,17 @@ export function buildStakeRowStakeReview(opts: { id: string; walletLamports: str
  * What the rail carries for a card whose review ends in an in-app stake: the exact amount, the APY
  * shown for it, and the wallet read it came from (so an acted-on card stays hidden until a new read).
  */
-export interface RailStakeAction { id: string; amountLamports: string; apyText: string | null; generatedAt: string }
+export interface RailStakeAction {
+  id: string;
+  amountLamports: string;
+  apyText: string | null;
+  generatedAt: string;
+  /**
+   * Set when the staking choice picked a liquid staking token (stakingOptionChoice): the review's Stake swaps this
+   * SOL for the token instead of creating a native stake. `solPriceUsd` values the amount in the swap's figures.
+   */
+  lst?: { mint: string; symbol: string; solPriceUsd: number };
+}
 
 /**
  * The in-app action ONE stake offers now — for the More button beside each stake in the Portfolio's stake

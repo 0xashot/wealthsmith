@@ -724,6 +724,9 @@ export default function SwapWalkthroughPage() {
               // With no live rate there is no staking card, so there is nothing to open.
               autoOpenId={stakeCardInRail ? STAKING_SUGGESTION_ID : undefined}
               onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+              // A JitoSOL card's review ends in a swap, which the stake seam does not cover: Demo Mode keeps it away
+              // from a real wallet.
+              {...(stakeState.demo ? { demo: true } : {})}
             />
             {eventsPanel}
            </SwapFlowEventsContext.Provider>

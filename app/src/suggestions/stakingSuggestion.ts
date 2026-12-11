@@ -33,7 +33,7 @@ import {
   getJitoSolBetaMarketData,
   JITOSOL_BETA_LST_SYMBOL,
 } from "./jitoSolBetaActivation";
-import { STAKE_RATE_UNAVAILABLE_TOOLTIP, STAKE_RATE_UNAVAILABLE_VALUE, SUGGESTION_STAKING_NO_RATE_DETAIL, SUGGESTION_STAKING_SELECTED_DETAIL, stakeExternalCtaLabel, stakeValidatorFeeText } from "../state/approvedCopy";
+import { STAKE_RATE_UNAVAILABLE_TOOLTIP, STAKE_RATE_UNAVAILABLE_VALUE, SUGGESTION_STAKING_NO_RATE_DETAIL, SUGGESTION_STAKING_SELECTED_DETAIL, stakeExternalCtaLabel, stakeValidatorFeeText, SUGGESTION_STAKING_LST_TITLE, SUGGESTION_STAKING_LST_DETAIL, STAKING_LST_TOKEN_LABEL, STAKING_LST_TOKEN_SUB, STAKING_SAFETY_LABEL, stakingSafetyValue, stakingLstChoiceTooltip, STAKING_LST_EXIT_LABEL, STAKING_LST_EXIT_VALUE, STAKING_LST_EXIT_TOOLTIP, STAKING_LST_WALLET_NOTE } from "../state/approvedCopy";
 
 /** Jupiter's own staking page — the approved hand-off link (the one the native-staking baseline review records). */
 export const NATIVE_STAKING_EXTERNAL_URL = "https://jup.ag/stake";
@@ -48,7 +48,8 @@ import {
   NATIVE_STAKING_RATE_SOURCE_NAME,
   isNativeStakingExecutionSuggestionEnabled,
 } from "./solNativeStakingExecutionApproval";
-import { STAKING_APY_SANITY_RANGE_PCT, epochLengthText } from "./marketData/marketDataContracts";
+import { JITOSOL_MINT, STAKING_APY_SANITY_RANGE_PCT, epochLengthText } from "./marketData/marketDataContracts";
+import { STAKING_OPTION_SCORES, chooseStakingOption, usableStakingApy } from "./stakingOptionChoice";
 import { NATIVE_STAKE_VALIDATOR_NAME, NATIVE_STAKE_VOTE_ACCOUNT } from "./stakeExecution/nativeStakeVerification";
 import { stakeAmountLamportsFromSol } from "./stakeExecution/stakeExecutionContracts";
 
@@ -147,6 +148,8 @@ export function deriveStakingSuggestion(
   // exact lamports, so the card, the review and the transaction can never disagree.
   let stakeSolText = eligibleSolText;
   let stakeExecution: EngineSuggestion["stakeExecution"];
+  let lstStakeExecution: EngineSuggestion["lstStakeExecution"];
+  let titleOverride: string | undefined;
 
   if (nativeStakeLamports != null) {
     const stakeSol = Number(BigInt(nativeStakeLamports)) / 1_000_000_000;
@@ -168,7 +171,47 @@ export function deriveStakingSuggestion(
     const validatorMetric: ReviewMetric = { label: "Validator", value: NATIVE_STAKE_VALIDATOR_NAME, kind: "count", ...(commissionPct != null ? { subValue: stakeValidatorFeeText(commissionPct.toLocaleString("en-US", { maximumFractionDigits: 1 })) } : {}) };
     const startsEarningMetric: ReviewMetric = { label: "Starts earning", value: "Next epoch", kind: "count", tooltip: epochAbout ? `A new stake starts earning when the current epoch ends, within ${epochAbout}.` : "A new stake starts earning when the current epoch ends." };
     const unstakeMetric: ReviewMetric = { label: "Unstake", value: epochAbout ? epochAbout.replace(/^about /, "~") : "Next epoch", kind: "count", tooltip: "Unstaking takes until the current epoch ends. There is no unstaking fee." };
-    if (apyPct == null) {
+    // THE BEST OPTION, NOT AN "OR" (stakingOptionChoice, 2026-12-11): native staking and JitoSOL, the two options
+    // that passed vetting, are weighed by live APY x safety score on this read's figures. Native keeps everything
+    // below when it wins (or when neither has a live rate: the no-rate path). An option with no live rate does not
+    // compete, so JitoSOL with a live rate is suggested when native's rate is missing.
+    const jitoApyPct = usableStakingApy(live?.jitoSol?.apyPct);
+    const choice = chooseStakingOption({ native: apyPct, jitosol: jitoApyPct });
+    if (choice.chosen === "jitosol" && jitoApyPct != null) {
+      const apyText = jitoApyPct.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      const annualIncomeUsd = stakeValueUsd * (jitoApyPct / 100);
+      const nativeRanked = choice.ranked.find((o) => o.id === "native");
+      protocolSelection = selectedProtocolSelection({
+        protocolId: "jito",
+        protocolName: "Jito",
+        lstSymbol: "JitoSOL",
+        strategyType: "liquid_staking",
+        evaluatedAt: new Date(generatedAt).toISOString(),
+        dataSources: ["Jito stake pool"],
+      });
+      titleOverride = SUGGESTION_STAKING_LST_TITLE;
+      descriptionOverride = SUGGESTION_STAKING_LST_DETAIL
+        .replace("{amount}", stakeSolText)
+        .replace("{apy}", apyText)
+        .replace("{reserve}", String(SOL_FEE_RESERVE));
+      apyIncomeChip = `+$${Math.round(annualIncomeUsd).toLocaleString("en-US")}/year (${apyText}% APY)`;
+      focusedStakingMetrics = [
+        stakeMetric,
+        { label: STAKING_LST_TOKEN_LABEL, value: "JitoSOL", kind: "count", subValue: STAKING_LST_TOKEN_SUB },
+        { label: "Estimated APY", value: `${apyText}%`, kind: "count" },
+        { label: "Estimated yearly rewards", value: `~$${Math.round(annualIncomeUsd).toLocaleString("en-US")}`, kind: "count" },
+        {
+          label: STAKING_SAFETY_LABEL, value: stakingSafetyValue(STAKING_OPTION_SCORES.jitosol), kind: "count",
+          tooltip: stakingLstChoiceTooltip(nativeRanked ? nativeRanked.apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 }) : null, STAKING_OPTION_SCORES.native),
+        },
+        { label: STAKING_LST_EXIT_LABEL, value: STAKING_LST_EXIT_VALUE, kind: "count", tooltip: STAKING_LST_EXIT_TOOLTIP },
+      ];
+      safetyNotesOverride = [
+        { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
+        { kind: "informational", text: STAKING_LST_WALLET_NOTE },
+      ];
+      lstStakeExecution = { mint: JITOSOL_MINT, symbol: "JitoSOL", amountLamports: nativeStakeLamports, apyPct: jitoApyPct, solPriceUsd: solPrice };
+    } else if (apyPct == null) {
       // NO LIVE RATE (Ashot, 2026-12-01). The card is NOT hidden: it says the rate is not available — still
       // no recorded or assumed figure, no income estimate — and its review hands off to Jupiter's own
       // staking page instead of the in-app stake. No `stakeExecution`, so nothing here builds a transaction.
@@ -308,7 +351,7 @@ export function deriveStakingSuggestion(
     guardrails,
     protocolSelection,
     // Name the selected protocol in the modal title, matching the card ("Stake SOL on Jito").
-    ...(protocolSelection.status === "selected" && protocolSelection.selectedProtocolName ? { title: `Stake SOL on ${protocolSelection.selectedProtocolName}` } : {}),
+    ...(titleOverride ? { title: titleOverride } : protocolSelection.status === "selected" && protocolSelection.selectedProtocolName ? { title: `Stake SOL on ${protocolSelection.selectedProtocolName}` } : {}),
     // Modal intro mirrors the card body when a protocol + APY are known.
     ...(descriptionOverride ? { reason: descriptionOverride } : {}),
     ...(protocolSelectionDisplay ? { protocolSelectionDisplay } : {}),
@@ -362,6 +405,8 @@ export function deriveStakingSuggestion(
     // The `amount`/USD value still drive the Review modal's Key metrics.
     impactTextOverride: `Stake ${stakeSolText} SOL`,
     ...(stakeExecution ? { stakeExecution } : {}),
+    ...(lstStakeExecution ? { lstStakeExecution } : {}),
+    ...(titleOverride ? { titleOverride } : {}),
     // Token side of the review (no protocol chosen — that's a later step).
     from: { symbol: "SOL", bucket: "crypto" },
 

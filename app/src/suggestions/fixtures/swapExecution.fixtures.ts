@@ -2954,7 +2954,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const modal = stripComments(readSrc("src/components/SuggestionReviewModal.tsx"));
     const flow = stripComments(readSrc("src/components/trim/TrimFlowSection.tsx"));
     const rail = stripComments(readSrc("src/components/RealWalletSuggestionsRail.tsx"));
-    return (modal.match(/onSwapProgress=\{onSwapProgress\}/g) ?? []).length === 2 &&
+    // AMENDED 2026-12-11: three — the staking suggestion's JitoSOL swap (LstStakeFooter) reports it too.
+    return (modal.match(/onSwapProgress=\{onSwapProgress\}/g) ?? []).length === 3 &&
       /onSwapProgress=\{props\.onSwapProgress\}/.test(flow) && /onSwapProgress=\{onSwapProgress\}/.test(flow) &&
       // The DCA review's SOL purchase reports it too (2026-12-07) — through its own handler, which passes it on and
       // records "sent" and "landed" on the contribution period as they happen.

@@ -1137,6 +1137,14 @@ export function deriveRailSuggestions(args: {
     if (s.stakeExecution && /^[1-9][0-9]*$/.test(s.stakeExecution.amountLamports)) {
       stakeActionById[s.id] = { id: s.id, amountLamports: s.stakeExecution.amountLamports, apyText: stakeApyText(s.stakeExecution.apyPct), generatedAt: new Date(pricedAsOf ?? Date.now()).toISOString() };
     }
+    // …or, when JitoSOL was the better option, the same footer carries the swap of that SOL for JitoSOL.
+    const lst = s.lstStakeExecution;
+    if (!s.stakeExecution && lst && /^[1-9][0-9]*$/.test(lst.amountLamports)) {
+      stakeActionById[s.id] = {
+        id: s.id, amountLamports: lst.amountLamports, apyText: stakeApyText(lst.apyPct), generatedAt: new Date(pricedAsOf ?? Date.now()).toISOString(),
+        lst: { mint: lst.mint, symbol: lst.symbol, solPriceUsd: lst.solPriceUsd },
+      };
+    }
   }
   // Step 22F (slice 5) — the dashboard allocation summary consumes the SAME shared canonical target as Rebalance/DCA
   // (real-wallet only). Percentages appear only for a usable target (full/degraded); every non-usable state

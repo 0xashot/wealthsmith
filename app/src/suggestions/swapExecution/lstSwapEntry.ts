@@ -132,7 +132,7 @@ export const lstMaxInput = (entry: LstSwapEntry): string => lamportsToSolInput(e
  * PURE. The swap to compare and confirm: SOL → token for Add, token → SOL for Convert, exact-in, single leg, in the
  * swap flow's own categories (`lst_add` / `lst_convert`).
  */
-export function buildLstSwapLeg(args: { entry: LstSwapEntry; amountRaw: bigint; rowId: string; nowIso: string }): SwapActionContext {
+export function buildLstSwapLeg(args: { entry: LstSwapEntry; amountRaw: bigint; rowId: string; nowIso: string; suggestionId?: string }): SwapActionContext {
   const token: SwapAsset = { symbol: args.entry.token.symbol, mint: args.entry.token.mint, decimals: 9 };
   const add = args.entry.kind === "add";
   const input = add ? SWAP_WSOL : token;
@@ -140,7 +140,7 @@ export function buildLstSwapLeg(args: { entry: LstSwapEntry; amountRaw: bigint; 
   const actionId = `${add ? "lst-add" : "lst-convert"}:${args.rowId}:${args.amountRaw.toString()}`;
   return {
     actionId,
-    suggestionId: actionId,
+    suggestionId: args.suggestionId ?? actionId,
     suggestionCategory: add ? "lst_add" : "lst_convert",
     legId: `${actionId}:0`,
     legIndex: 0,

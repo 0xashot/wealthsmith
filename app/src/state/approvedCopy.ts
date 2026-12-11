@@ -406,6 +406,28 @@ export const SUGGESTION_STAKING_SELECTED_DESCRIPTION =
  * {amount}=eligible SOL, {protocol}=selected name, {apy}=sourced APY %, {reserve}=fee reserve SOL. */
 export const SUGGESTION_STAKING_SELECTED_DETAIL =
   "You have {amount} SOL available to stake. Stake it through {protocol} to earn an estimated {apy}% APY, while keeping {reserve} SOL available for wallet activity.";
+/**
+ * WHEN JitoSOL IS THE BEST OPTION (stakingOptionChoice, 2026-12-11): the staking card suggests swapping the idle SOL
+ * for JitoSOL instead of a native stake. Reviewed by Ashot 2026-12-11 ("looks good").
+ * {amount}=SOL to swap, {apy}=JitoSOL's live APY %, {reserve}=fee reserve SOL.
+ */
+export const SUGGESTION_STAKING_LST_TITLE = "Stake SOL with JitoSOL";
+export const SUGGESTION_STAKING_LST_DETAIL =
+  "You have {amount} SOL available to stake. Swap it for JitoSOL to earn an estimated {apy}% APY, while keeping {reserve} SOL available for wallet activity. You can swap back to SOL at any time.";
+export const STAKING_LST_TOKEN_LABEL = "Token";
+export const STAKING_LST_TOKEN_SUB = "Jito liquid staking";
+export const STAKING_SAFETY_LABEL = "Safety review";
+export const stakingSafetyValue = (score: number): string => `${score.toFixed(2)} / 10`;
+/** Why this option: how the choice was made, with the other option's figures when it had a live rate. */
+export const stakingLstChoiceTooltip = (nativeApyText: string | null, nativeScore: number): string =>
+  nativeApyText != null
+    ? `Chosen by weighing each option’s APY by its safety score. Native staking: ${nativeApyText}% APY, ${nativeScore.toFixed(2)} / 10.`
+    : "Chosen by weighing each option’s APY by its safety score. Native staking’s live rate isn’t available right now.";
+export const STAKING_LST_EXIT_LABEL = "Exit";
+export const STAKING_LST_EXIT_VALUE = "Any time";
+export const STAKING_LST_EXIT_TOOLTIP = "Swap JitoSOL back to SOL whenever you like. There is no unstaking wait.";
+export const STAKING_LST_WALLET_NOTE = "You approve the swap in your own wallet.";
+export const STAKING_LST_CONTINUE_LABEL = "Stake";
 /* Step 24A — dedicated JUP Staking suggestion (Staking category, separate card from SOL staking). Read-only
  * review; no fixed-return promise, no external execution CTA. `{amount}` is the formatted transferable JUP. */
 export const SUGGESTION_JUP_STAKING_TITLE = "Stake JUP on Jupiter";
@@ -1963,7 +1985,7 @@ export const dismissedToastText = (durationLabel: string | null): string =>
 /* ------------------------------------------------------------------ *
  * LST ADD / CONVERT TO SOL — the Portfolio row of JitoSOL, mSOL, bSOL or JupSOL (2026-12-10). A swap through the
  * app's own swap flow (Jupiter vs Raydium, cheaper wins); the amount screen is the lending one's. Written to mirror
- * those lines; NOT YET REVIEWED by Ashot. No vetting line (Ashot, 2026-12-10).
+ * those lines; tested and adjusted by Ashot 2026-12-10, reviewed 2026-12-11. No vetting line (Ashot, 2026-12-10).
  * ------------------------------------------------------------------ */
 export type LstCopyKind = "add" | "convert";
 export const LST_ROW_ADD_LABEL = "Add";

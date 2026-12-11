@@ -775,6 +775,13 @@ export interface EngineSuggestion {
    */
   stakeExecution?: { amountLamports: string; apyPct: number | null };
   /**
+   * Present instead of `stakeExecution` when the staking choice (stakingOptionChoice) picked a liquid staking token:
+   * the idle SOL is swapped for the token in-app (SOL → token, exact in). The exact SOL amount (lamports), the
+   * token's mint and symbol, its live APY, and the SOL price the amount was valued at. Nothing here builds a
+   * transaction; the rail turns it into the review's Stake footer, which runs the ordinary swap flow.
+   */
+  lstStakeExecution?: { mint: string; symbol: string; amountLamports: string; apyPct: number; solPriceUsd: number };
+  /**
    * True when the card asks the user to NOTICE something rather than to DO
    * something. `action_kind: "review_only"` does not capture this — every family
    * is review-only in a non-custodial product — but a Safety Buffer shortfall has

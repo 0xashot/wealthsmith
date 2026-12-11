@@ -49,6 +49,7 @@ import LendExecutionSection from "./lend/LendExecutionSection";
 import type { LendProgress } from "./lend/LendFlowSection";
 import StakeExecutionSection from "./stake/StakeExecutionSection";
 import type { StakeProgress } from "./stake/StakeFlowSection";
+import LstStakeFooter from "./lst/LstStakeFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -130,7 +131,7 @@ interface Props {
    * approved validator. Given, the review's footer is that action (Cancel beside Stake → the confirm
    * step, for exactly this amount) INSTEAD of a link out to a protocol. Nothing is typed.
    */
-  stakeAction?: { id: string; amountLamports: string; apyText?: string | null } | null;
+  stakeAction?: { id: string; amountLamports: string; apyText?: string | null; lst?: { mint: string; symbol: string; solPriceUsd: number } } | null;
   /** That stake left the wallet / landed on-chain. Reported like a swap's progress. */
   onStakeProgress?: (progress: StakeProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
@@ -1046,7 +1047,21 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
           />
         )}
         {/* The same for an in-app stake: Cancel beside Stake, and the confirm step under this review's header. */}
-        {stakeAction && !swapLeg && !lendAction && (
+        {/* …and when the staking choice picked JitoSOL: Cancel beside Stake, then the ordinary swap confirm. */}
+        {stakeAction?.lst && !swapLeg && !lendAction && (
+          <LstStakeFooter
+            actionId={stakeAction.id}
+            amountLamports={stakeAction.amountLamports}
+            token={stakeAction.lst}
+            fetcher={swapQuoteFetcher}
+            demo={demo}
+            onClose={onClose}
+            onConnectWallet={onConnectWallet}
+            onStepChange={setSwapStep}
+            onSwapProgress={onSwapProgress}
+          />
+        )}
+        {stakeAction && !stakeAction.lst && !swapLeg && !lendAction && (
           <StakeExecutionSection
             action={{ kind: "stake", amountLamports: stakeAction.amountLamports }}
             actionId={stakeAction.id}

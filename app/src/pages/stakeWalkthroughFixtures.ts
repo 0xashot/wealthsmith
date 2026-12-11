@@ -81,6 +81,11 @@ export interface StakeWalkthroughState {
   /** A rail state built under these live market figures instead of the sample ones (what our server would have read). */
   market?: LiveMarketFigures;
   /**
+   * Run the rail in Demo Mode: for a card whose review ends in a SWAP (JitoSOL picked by the staking choice), which
+   * the stake seam does not cover. Quotes are the live server's (read only); Approve stays disabled.
+   */
+  demo?: boolean;
+  /**
    * Show the Portfolio's own tables with these rows. The staked table is the SAME component the Portfolio
    * uses, so which rows get Unstake / Withdraw is the app's decision, not the gallery's; pressing one
    * runs the real flow against the pretend server and wallet.
@@ -119,6 +124,8 @@ const OTHER_DAY: LiveMarketFigures = {
   nativeStaking: { voteAccount: NATIVE_STAKE_VOTE_ACCOUNT, apyPct: 5.37, commissionPct: 7.5, rewardEpoch: 1100, observedAt: READ_AT },
   jitoSol: { mint: JITOSOL_MINT, apyPct: 6.02, observedAt: READ_AT },
 };
+/** A day JitoSOL pays enough more to be the better option: 5.9 x 7.16 = 4.22 against 4.82 x 8.19 = 3.95 (stakingOptionChoice). */
+const JITOSOL_DAY: LiveMarketFigures = { ...DEMO_LIVE_MARKET_FIGURES, jitoSol: { mint: JITOSOL_MINT, apyPct: 5.9, observedAt: READ_AT } };
 const RATE_ONLY: LiveMarketFigures = { network: null, nativeStaking: DEMO_LIVE_MARKET_FIGURES.nativeStaking, jitoSol: null };
 
 /* ---- Portfolio rows ---- */
@@ -166,6 +173,7 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "card-decline", group: CARD, label: "Card: declined in wallet", note: "The pretend wallet declines the stake.", tx: R, walletConnected: true, rail: true, live: { plan: "ok", wallet: "decline", chain: "confirmed" } },
 
   { key: "card-other-day", group: FIGURES, label: "Other figures", note: "The same wallet on a day our server read different figures: a 5.37% rate, 7.5% commission and a 2-day epoch. Nothing on the card or in its review is written in — every number follows the reading.", tx: R, walletConnected: true, rail: true, market: OTHER_DAY },
+  { key: "card-jitosol", group: FIGURES, label: "JitoSOL is the better option", note: "Our server read 4.82% for native staking and 5.9% for JitoSOL. The staking choice weighs each APY by its safety score (8.19 and 7.16): 3.95 against 4.22, so the card suggests JitoSOL, not an \u201cor\u201d. Its review ends in Stake, which runs the ordinary swap (SOL \u2192 JitoSOL) for exactly the amount the card names. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, market: JITOSOL_DAY, demo: true },
   { key: "card-no-epoch", group: FIGURES, label: "Rate only", note: "Our server has the validator’s rate but not the epoch’s length. The card is shown; “Unstake” reads “Next epoch” and the tooltip names no duration.", tx: R, walletConnected: true, rail: true, market: RATE_ONLY },
   { key: "card-no-rate", group: FIGURES, label: "No live rate", note: "Our server has no rate for the validator (unreachable, or its reading is older than a day and a half). The card is still shown, but it says the live rate isn’t available: no APY, no yearly estimate, no stale or written-in number. Its review ends in “Stake on Jupiter”, which opens Jupiter’s own staking page in a new tab — there is no in-app stake without a rate.", tx: R, walletConnected: true, rail: true, market: NO_LIVE_MARKET_FIGURES },
 
