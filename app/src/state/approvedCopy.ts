@@ -1576,10 +1576,12 @@ export const LEND_FROM_BUFFER_LABEL = "From your Safety Buffer";
 /**
  * NO TRUSTED KAMINO RATE (Ashot, 2026-12-01: "Do the same for Kamino" as for staking). The card stays and says the
  * rate is not available — no stale, published-only or written-in figure — and its review hands off to Kamino's own
- * app. There is no in-app deposit without a rate. Drafted from the staking wording; not yet reviewed by Ashot.
+ * app. There is no in-app deposit without a rate. Reviewed by Ashot 2026-12-11: the first sentence only ("remove this:
+ * Your deposit stays in USDC. The live lending rate isn’t available right now. You can still deposit it on Kamino.");
+ * the missing rate is said by the APY box's "Not available" and its tooltip.
  */
 export const LEND_NO_RATE_DESCRIPTION =
-  "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC. The live lending rate isn’t available right now. You can still deposit it on Kamino.";
+  "Deposit USDC into Kamino’s SOL/BTC lending market.";
 export const LEND_RATE_UNAVAILABLE_VALUE = "Not available";
 export const LEND_RATE_UNAVAILABLE_TOOLTIP = "The live lending rate isn’t available right now, so no estimate is shown.";
 /** "Deposit on Kamino" — the review's hand-off button, with the open-in-new icon. */

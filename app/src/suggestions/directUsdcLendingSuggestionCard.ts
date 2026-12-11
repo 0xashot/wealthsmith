@@ -24,7 +24,8 @@ export const DIRECT_USDC_LENDING_CARD_COPY = {
   // "Excess" left the title on 2026-12-01: a deposit may now include part of the Safety Buffer
   // (directUsdcLendingBufferShareAmendment), so the old title would have been untrue.
   title: "Earn Yield on USDC",
-  description: "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC.",
+  // "Your deposit stays in USDC." left on 2026-12-11 (Ashot), as it had from the row's deposit on 2026-12-04.
+  description: "Deposit USDC into Kamino’s SOL/BTC lending market.",
   keyFacts: [
     "Direct USDC lending",
     "No management or performance fee",

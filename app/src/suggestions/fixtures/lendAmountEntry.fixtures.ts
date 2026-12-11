@@ -142,8 +142,8 @@ export async function runLendAmountEntryFixtureChecks(): Promise<FixtureCheck[]>
     return card.amountEntry === undefined && rb.amountEntry === undefined &&
       row.amountEntry?.kind === "deposit" && row.title === "Deposit USDC into Kamino" && row.handoff === undefined &&
       roww.amountEntry?.kind === "withdraw" && roww.amountEntry.availableRaw === "5000000" && roww.keyFacts.length === 0 &&
-      // The Rebalance's withdrawal keeps its two facts.
-      rb.keyFacts.length === 2;
+      // AMENDED 2026-12-11 (Ashot): the Rebalance's withdrawal has no key-fact bullets either.
+      rb.keyFacts.length === 0;
   })(), "suggestion paths");
 
   add("LAE-8: every row state is in the gallery (28), opening with its amount; the pretend server answers 2.5 / 5 / 3 / everything and nothing else", await (async () => {

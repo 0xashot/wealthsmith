@@ -69,7 +69,9 @@ export function buildLendDepositReview(opts: { id: string; amountRaw: string; me
     // No trusted rate: no figure at all — never a stale or published-only one.
     apyText: handoff ? null : lendApyText(opts.measuredApyPct),
     ...(handoff ? { handoff: { url: KAMINO_APP_URL, ctaLabel: lendExternalCtaLabel("Kamino") } } : {}),
-    keyFacts: DIRECT_USDC_LENDING_CARD_COPY.keyFacts,
+    // No key-fact bullets on the card's deposit review either, with or without a live rate (Ashot, 2026-12-11 —
+    // as on the row's deposit since 2026-12-04).
+    keyFacts: [],
     // Both lines or neither: what stays in the wallet is only worth saying when buffer money is going in.
     ...(fromBuffer && typeof opts.staysInWalletRaw === "string" && /^(0|[1-9][0-9]*)$/.test(opts.staysInWalletRaw)
       ? { fromBufferRaw: opts.fromBufferRaw as string, staysInWalletRaw: opts.staysInWalletRaw }
@@ -80,7 +82,8 @@ export function buildLendDepositReview(opts: { id: string; amountRaw: string; me
 export const LEND_WITHDRAW_REVIEW_COPY = {
   title: "Withdraw USDC from Kamino",
   description: "Withdraw USDC from your Kamino lending position back to your wallet.",
-  keyFacts: ["No withdrawal fee", "Withdrawals depend on available market liquidity"],
+  // No key-fact bullets on the withdrawal either (Ashot, 2026-12-11).
+  keyFacts: [] as readonly string[],
 } as const;
 
 export function buildLendWithdrawReview(opts: { id: string; amountRaw: string; approxAllRaw?: string }): LendReviewModelData {

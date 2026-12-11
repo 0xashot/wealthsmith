@@ -511,7 +511,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
     const railData = readFileSync(join(process.cwd(), "src/suggestions/useRailSuggestions.ts"), "utf8");
     const rail = readFileSync(join(process.cwd(), "src/components/RealWalletSuggestionsRail.tsx"), "utf8");
     return dep.kind === "deposit" && dep.title === DIRECT_USDC_LENDING_CARD_COPY.title && dep.description === DIRECT_USDC_LENDING_CARD_COPY.description &&
-      dep.keyFacts === DIRECT_USDC_LENDING_CARD_COPY.keyFacts && !("riskDisclosure" in dep) && !("riskDisclosure" in wdr) &&
+      /* AMENDED 2026-12-11 (Ashot): no key-fact bullets on the deposit review */ dep.keyFacts.length === 0 && buildLendDepositReview({ id: "x", amountRaw: "500000000", measuredApyPct: null, rateUnavailable: true }).keyFacts.length === 0 && !("riskDisclosure" in dep) && !("riskDisclosure" in wdr) &&
       dep.apyText === "~6.42%" && lendApyText(null) === null && lendApyText(0) === null &&
       wdr.kind === "withdraw" && wdr.apyText === null && wdr.amountRaw === "3000000" &&
       // The button says Review Deposit only when there is a review to open; otherwise the card is untouched.
