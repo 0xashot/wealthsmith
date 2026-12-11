@@ -85,6 +85,9 @@ export interface StakeWalkthroughState {
    * the stake seam does not cover. Quotes are the live server's (read only); Approve stays disabled.
    */
   demo?: boolean;
+  /** More wallet positions for the rail (an LST exit card's mSOL), and the card whose review opens by itself. */
+  extraPositions?: WalletPosition[];
+  openId?: string;
   /**
    * Show the Portfolio's own tables with these rows. The staked table is the SAME component the Portfolio
    * uses, so which rows get Unstake / Withdraw is the app's decision, not the gallery's; pressing one
@@ -126,6 +129,12 @@ const OTHER_DAY: LiveMarketFigures = {
 };
 /** A day JitoSOL pays enough more to be the better option: 5.9 x 7.16 = 4.22 against 4.82 x 8.19 = 3.95 (stakingOptionChoice). */
 const JITOSOL_DAY: LiveMarketFigures = { ...DEMO_LIVE_MARKET_FIGURES, jitoSol: { mint: JITOSOL_MINT, apyPct: 5.9, observedAt: READ_AT } };
+/** 15.82 mSOL held in the wallet at $178: an exit card (mSOL did not pass our safety review). */
+const MSOL_HELD = {
+  id: "walkthrough-msol", source: "wallet", type: "lst", symbol: "mSOL", name: "Marinade staked SOL", mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+  protocol: "Marinade", amount: "15820000000", uiAmount: 15.82, decimals: 9, icon: "assets/icons/token/msol.svg", detection: "recognized_lst_mint",
+  priceUsd: 178, valueUsd: 2816, apy: 6.81,
+} as unknown as WalletPosition;
 const RATE_ONLY: LiveMarketFigures = { network: null, nativeStaking: DEMO_LIVE_MARKET_FIGURES.nativeStaking, jitoSol: null };
 
 /* ---- Portfolio rows ---- */
@@ -174,6 +183,7 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
 
   { key: "card-other-day", group: FIGURES, label: "Other figures", note: "The same wallet on a day our server read different figures: a 5.37% rate, 7.5% commission and a 2-day epoch. Nothing on the card or in its review is written in — every number follows the reading.", tx: R, walletConnected: true, rail: true, market: OTHER_DAY },
   { key: "card-jitosol", group: FIGURES, label: "JitoSOL is the better option", note: "Our server read 4.82% for native staking and 5.9% for JitoSOL. The staking choice weighs each APY by its safety score (8.19 and 7.16): 3.95 against 4.22, so the card suggests JitoSOL, not an \u201cor\u201d. Its review ends in Stake, which runs the ordinary swap (SOL \u2192 JitoSOL) for exactly the amount the card names. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, market: JITOSOL_DAY, demo: true },
+  { key: "exit-msol", group: CARD, label: "Exit card: mSOL held", note: "The wallet also holds 15.82 mSOL ($2,816). mSOL did not pass our safety review (6.34), so a card suggests converting the whole position to SOL. Its review: Keep (1 day, 1 week, 1 month, Forever) beside Convert to SOL, which runs the ordinary swap (mSOL \u2192 SOL). Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [MSOL_HELD], openId: "lst_exit_msol" },
   { key: "card-no-epoch", group: FIGURES, label: "Rate only", note: "Our server has the validator’s rate but not the epoch’s length. The card is shown; “Unstake” reads “Next epoch” and the tooltip names no duration.", tx: R, walletConnected: true, rail: true, market: RATE_ONLY },
   { key: "card-no-rate", group: FIGURES, label: "No live rate", note: "Our server has no rate for the validator (unreachable, or its reading is older than a day and a half). The card is still shown, but it says the live rate isn’t available: no APY, no yearly estimate, no stale or written-in number. Its review ends in “Stake on Jupiter”, which opens Jupiter’s own staking page in a new tab — there is no in-app stake without a rate.", tx: R, walletConnected: true, rail: true, market: NO_LIVE_MARKET_FIGURES },
 
@@ -258,10 +268,10 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
  * The rail of a wallet with idle SOL and a funded Safety Buffer — built by the REAL pipeline, so the
  * staking card, its amount and the stake it carries are what the engine produces, not a mock-up.
  */
-export function buildStakeWalkthroughRail(market?: LiveMarketFigures): RailSuggestions {
+export function buildStakeWalkthroughRail(market?: LiveMarketFigures, extra: WalletPosition[] = []): RailSuggestions {
   const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
   const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
-  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc], undefined, market);
+  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc, ...extra], undefined, market);
 }
 
 /** The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */

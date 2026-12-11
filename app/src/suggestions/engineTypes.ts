@@ -40,6 +40,8 @@ export type SuggestionCategory =
   | "stable_yield"
   | "dca"
   | "position_optimization"
+  /** An exit card for a held liquid staking token that did not pass our safety review (lstExitSuggestion). */
+  | "lst_exit"
   | "on_track";
 
 /**
@@ -90,6 +92,8 @@ export type SuggestionReasonCode =
   | "crypto_underweight_for_dca"
   | "planned_contribution_available"
   | "gradual_entry_candidate"
+  // lst_exit (a held liquid staking token that did not pass our safety review)
+  | "lst_not_passed_vetting"
   // trim (long-tail / non-core liquid token review)
   | "long_tail_exposure"
   | "non_core_token_exposure"
@@ -526,6 +530,11 @@ export interface SuggestionReviewDetails {
    */
   focusedLayout?: boolean;
   /**
+   * An exit card's swap (lstExitSuggestion): the review's footer is Keep (the Dismiss menu) beside Convert to SOL,
+   * which swaps this whole balance to SOL through the ordinary swap flow. Nothing here builds a transaction.
+   */
+  lstExit?: { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number };
+  /**
    * Read-only "Excluded from Safety Buffer" table (Asset / Amount / Value / Reason) — e.g. a frozen stablecoin that
    * can't be counted as a liquid reserve. Safe display identity only; never implies the asset can be moved.
    */
@@ -761,6 +770,11 @@ export interface EngineSuggestion {
    * title_key/description_key/type mapping in the card mapper; never freeform LLM text, never invented.
    */
   titleOverride?: string;
+  /**
+   * The card's icon is this protocol's logo (an approved protocol icon id, e.g. "marinade") — for a card about a
+   * position in that protocol that does not SELECT it (an LST exit card). Display only; nothing else follows from it.
+   */
+  iconProtocolId?: string;
   descriptionOverride?: string;
   /**
    * Card-face impact text override. When set it REPLACES the generic `${amount.label}: $${amount}` line in the card

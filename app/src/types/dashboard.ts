@@ -241,6 +241,8 @@ export interface SuggestionCardState {
   demoLabel?: string;
   suggestedProtocolLabel?: string;
   protocolName?: string;
+  /** Show this protocol's logo as the card's icon (EngineSuggestion.iconProtocolId). Display only. */
+  iconProtocolId?: string;
   lstSymbol?: string;
   protocolStatusLabel?: string;
   protocolSelectionDisplay?: {

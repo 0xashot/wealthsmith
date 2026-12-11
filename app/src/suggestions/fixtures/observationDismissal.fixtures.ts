@@ -88,9 +88,10 @@ export function runObservationDismissalFixtureChecks(): FixtureCheck[] {
     const picked = selectTopPick([obs, act] as any);
     return picked.find((p) => p.id === "a")?.is_top_pick === false && picked.find((p) => p.id === "b")?.is_top_pick === true;
   })(), "never top pick");
-  add("OBS-15: only an observation carries a dismissal signature onto the card", (() => {
+  // AMENDED 2026-12-11: …and an LST exit card, whose Keep is the same Dismiss menu (lstExitSuggestion).
+  add("OBS-15: only an observation (or an LST exit card's Keep) carries a dismissal signature onto the card", (() => {
     const src = (() => { try { return readFileSync(`${process.cwd()}/src/suggestions/toSuggestionCard.ts`, "utf8"); } catch { return ""; } })();
-    return /s\.observationOnly === true && s\.dismissalSignature \? \{ dismissalSignature/.test(src)
+    return /\(s\.observationOnly === true \|\| s\.category === "lst_exit"\) && s\.dismissalSignature \? \{ dismissalSignature/.test(src)
       && /observationOnly === true[\s\S]{0,40}"observation"/.test(src);
   })(), "observation only");
   add("OBS-16: the rail filters dismissed cards in the VIEW (engine stays pure)", (() => {

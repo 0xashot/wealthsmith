@@ -5941,6 +5941,14 @@ td.vetting-scores-table__date {
 .review-modal__tertiary-action:hover {
   background: var(--color-action-tertiary-background-hover);
 }
+/* A tertiary action that cannot be used right now stays in place, greyed (e.g. an LST exit card's Keep while Convert
+   to SOL is preparing, 2026-12-11 — "disable, don't hide"). */
+.review-modal__tertiary-action:disabled,
+.review-modal__tertiary-action:disabled:hover {
+  background: transparent;
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
 .review-modal__tertiary-action:focus-visible {
   outline: none;
   box-shadow: var(--shadow-control-focus);

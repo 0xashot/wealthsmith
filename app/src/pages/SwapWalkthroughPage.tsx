@@ -264,7 +264,7 @@ export default function SwapWalkthroughPage() {
   const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
   const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
   // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
-  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market) : null), [stakeState]);
+  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market, stakeState.extraPositions) : null), [stakeState]);
   const stakeCardInRail = stakeRail?.cards.some((c) => c.id === STAKING_SUGGESTION_ID) === true;
   // (A Portfolio state used to scroll its tables into view below the long list of states. It is now a
   // Portfolio page of its own — see the branch before the gallery's return — so nothing needs scrolling.)
@@ -722,7 +722,7 @@ export default function SwapWalkthroughPage() {
               rail={stakeRail}
               railLabel="Suggestions"
               // With no live rate there is no staking card, so there is nothing to open.
-              autoOpenId={stakeCardInRail ? STAKING_SUGGESTION_ID : undefined}
+              autoOpenId={stakeState.openId ?? (stakeCardInRail ? STAKING_SUGGESTION_ID : undefined)}
               onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
               // A JitoSOL card's review ends in a swap, which the stake seam does not cover: Demo Mode keeps it away
               // from a real wallet.

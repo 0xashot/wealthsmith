@@ -47,6 +47,7 @@ import ondoUrl from "../../../assets/icons/protocol/ondo.svg";
 import orcaUrl from "../../../assets/icons/protocol/orca.svg";
 import raydiumUrl from "../../../assets/icons/protocol/raydium.svg";
 import sanctumUrl from "../../../assets/icons/protocol/sanctum.svg";
+import blazestakeUrl from "../../../assets/icons/protocol/blazestake.png";
 
 /**
  * Approved MVP protocol icons (assets/icons/icon-registry.json).
@@ -65,6 +66,7 @@ const PROTOCOL_ICONS: Record<string, string> = {
   orca: orcaUrl,
   raydium: raydiumUrl,
   sanctum: sanctumUrl,
+  blazestake: blazestakeUrl,
 };
 
 /**
@@ -113,6 +115,8 @@ function resolveCardIcon(card: SuggestionCardState): string | undefined {
     }
     return icon;
   }
+  // A card about a position in a protocol, without selecting it (an LST exit card → Marinade for mSOL).
+  if (card.iconProtocolId && PROTOCOL_ICONS[card.iconProtocolId]) return PROTOCOL_ICONS[card.iconProtocolId];
   // Selected-protocol suggestions (e.g. Staking → Jito) show the chosen protocol's logo, resolved from the
   // approved protocol icon set by the selected protocol name. Falls through to the category icon when unmatched.
   if (card.protocolName) {

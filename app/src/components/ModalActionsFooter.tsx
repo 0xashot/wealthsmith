@@ -31,6 +31,12 @@ export type ModalPrimaryAction =
       label: string;
       onClick: () => void;
       ariaLabel?: string;
+      /**
+       * Pressed, and what it starts is being prepared: the same button, same place, same label — now spinning and
+       * not pressable twice (the swap footer's busy button). `busyStatus` is read to screen readers.
+       */
+      busy?: boolean;
+      busyStatus?: string;
     }
   /** The primary button opens a short menu of choices (Dismiss → for how long). */
   | {
@@ -48,7 +54,9 @@ export type ModalPrimaryAction =
  */
 export type ModalSecondaryAction =
   | { kind: "button"; label: string; onClick: () => void }
-  | { kind: "external-link"; label: string; href: string; ariaLabel: string; newTab?: boolean };
+  | { kind: "external-link"; label: string; href: string; ariaLabel: string; newTab?: boolean }
+  /** A short menu of choices in the secondary slot (an LST exit card's Keep → for how long, 2026-12-11). */
+  | { kind: "menu"; label: string; ariaLabel: string; items: RowMenuItem[]; disabled?: boolean };
 
 interface Props {
   /** Secondary (dismissive) action label. Ignored when `secondary` is given. */
@@ -67,7 +75,9 @@ export default function ModalActionsFooter({ secondaryLabel = "Cancel", onSecond
   return (
     <div className="review-modal__footer review-modal__footer--actions">
       {lead != null && <div className="review-modal__footer-lead">{lead}</div>}
-      {secondaryAction.kind === "external-link" ? (
+      {secondaryAction.kind === "menu" ? (
+        <RowActionsMenu label={secondaryAction.ariaLabel} items={secondaryAction.items} disabled={secondaryAction.disabled === true} trigger={{ text: secondaryAction.label, className: "review-modal__tertiary-action" }} />
+      ) : secondaryAction.kind === "external-link" ? (
         <a
           className="review-modal__tertiary-action review-modal__tertiary-action--link"
           href={secondaryAction.href}
@@ -94,6 +104,18 @@ export default function ModalActionsFooter({ secondaryLabel = "Cancel", onSecond
         </a>
       ) : primary.kind === "menu" ? (
         <RowActionsMenu label={primary.ariaLabel} items={primary.items} trigger={{ text: primary.label, className: "review-modal__primary-action" }} />
+      ) : primary.busy === true ? (
+        <button
+          type="button"
+          className="review-modal__primary-action review-modal__primary-action--busy cta-hold"
+          aria-disabled="true"
+          onClick={(e) => e.preventDefault()}
+        >
+          {/* The label stays, invisible, so the button keeps its size and the footer does not move. */}
+          <span className="cta-hold__label" aria-hidden="true">{primary.label}</span>
+          <span className="swap-confirm__spinner cta-hold__spinner" aria-hidden="true" />
+          {primary.busyStatus ? <span role="status" aria-live="polite" className="sr-only">{primary.busyStatus}</span> : null}
+        </button>
       ) : (
         <button
           type="button"

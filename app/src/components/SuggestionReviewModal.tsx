@@ -50,6 +50,7 @@ import type { LendProgress } from "./lend/LendFlowSection";
 import StakeExecutionSection from "./stake/StakeExecutionSection";
 import type { StakeProgress } from "./stake/StakeFlowSection";
 import LstStakeFooter from "./lst/LstStakeFooter";
+import LstExitFooter from "./lst/LstExitFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -1095,7 +1096,21 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             hides only THIS situation; the card returns by itself once the underlying
             condition materially changes. It records no consent and changes no
             suggestion, amount, or eligibility. */}
-        {onDismiss && (
+        {/* An LST exit card: Keep (this same Dismiss menu) beside Convert to SOL (lstExitSuggestion, 2026-12-11). */}
+        {details.lstExit && !swapLeg && !lendAction && !stakeAction && (
+          <LstExitFooter
+            actionId={details.lstExit.suggestionId}
+            exit={details.lstExit}
+            {...(onDismiss ? { onDismiss } : {})}
+            fetcher={swapQuoteFetcher}
+            demo={demo}
+            onClose={onClose}
+            onConnectWallet={onConnectWallet}
+            onStepChange={setSwapStep}
+            onSwapProgress={onSwapProgress}
+          />
+        )}
+        {onDismiss && !details.lstExit && (
           <ModalActionsFooter
             onSecondary={onClose}
             primary={{

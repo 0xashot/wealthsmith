@@ -57,6 +57,7 @@ export const CARD_CATEGORY: Record<SuggestionCategory, CardCategory> = {
   stable_yield: "yield_opportunity",
   dca: "contribution_plan",
   position_optimization: "portfolio_health",
+  lst_exit: "portfolio_health",
   on_track: "portfolio_health",
 };
 
@@ -70,6 +71,7 @@ export const CARD_TYPE: Record<SuggestionCategory, string> = {
   stable_yield: "deploy_idle_stablecoins",
   dca: "dca_buy",
   position_optimization: "review_yield_strategy",
+  lst_exit: "exit_unvetted_lst",
   on_track: "on_track",
 };
 
@@ -221,7 +223,9 @@ export function toSuggestionCard(s: EngineSuggestion): SuggestionCardState {
     is_top_pick: s.is_top_pick, // preserved from engine, never recalculated
     status,
     actionability,
-    ...(s.observationOnly === true && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
+    ...(s.iconProtocolId ? { iconProtocolId: s.iconProtocolId } : {}),
+    // An observation's Dismiss — and an LST exit card's Keep, which is the same menu (2026-12-11).
+    ...((s.observationOnly === true || s.category === "lst_exit") && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
     severity,
     description,
     impact_text,

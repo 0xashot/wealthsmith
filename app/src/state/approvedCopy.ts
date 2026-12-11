@@ -412,6 +412,37 @@ export const SUGGESTION_STAKING_SELECTED_DETAIL =
  * {amount}=SOL to swap, {apy}=JitoSOL's live APY %, {reserve}=fee reserve SOL.
  */
 export const SUGGESTION_STAKING_LST_TITLE = "Stake SOL with JitoSOL";
+/**
+ * EXIT CARD — a held mSOL, bSOL or JupSOL (none passed our safety review), 2026-12-11 (lstExitSuggestion). Convert the
+ * whole position to SOL; keeping it is the Dismiss menu, labelled Keep. Reviewed by Ashot 2026-12-11 (he removed the
+ * "After converting" fact and shortened the Safety review tooltip).
+ */
+export const LST_EXIT_CATEGORY_TITLE = "Convert to SOL";
+export const LST_EXIT_DEFAULT_REASON = "You hold a liquid staking token that didn’t pass our safety review.";
+export const lstExitTitle = (symbol: string): string => `Convert ${symbol} to SOL`;
+export const lstExitDescription = (symbol: string, score: number): string =>
+  `${symbol} didn’t pass our safety review (${score.toFixed(2)} / 10). Convert it to SOL so it can be staked with an option that passed. You can also keep it.`;
+export const lstExitImpact = (tokens: string, symbol: string): string => `Convert ${tokens} ${symbol}`;
+export const LST_EXIT_HOLD_LABEL = "You hold";
+export const LST_EXIT_SAFETY_LABEL = "Safety review";
+export const LST_EXIT_NOT_PASSED = "Not passed";
+export const lstExitScoreValue = (score: number): string => `${score.toFixed(2)} / 10`;
+export const LST_EXIT_APY_LABEL = "Current APY";
+/**
+ * The Safety review fact's tooltip: the main reason, SHORT (Ashot, 2026-12-11: "should be much shorter"). mSOL is Ashot's
+ * own wording; bSOL and JupSOL were drafted in the same style from the Vetting page's reasons — approved by Ashot
+ * 2026-12-11 ("yes, both are good").
+ */
+export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol" | "jupsol", string>> = {
+  msol: "A delegation bug cost ~37,000 SOL in missed rewards, with no published postmortem. Our 50,000 mSOL exit test found no viable route. We verified the 0% rewards fee on-chain.",
+  bsol: "We couldn’t verify the claimed multisig control over program upgrades. The docs state a 0% fee, but the live configuration charges 5% of rewards.",
+  jupsol: "It runs Sanctum’s modified stake pool program, with no independent audit or reproducible build we could verify. All its stake is delegated to a single validator.",
+};
+export const LST_EXIT_WALLET_NOTE = "You approve the swap in your own wallet.";
+export const LST_EXIT_CONVERT_LABEL = "Convert to SOL";
+export const LST_EXIT_KEEP_LABEL = "Keep";
+export const lstExitKeepAccessibleName = (symbol: string): string =>
+  `Keep ${symbol}: choose for how long. The suggestion returns earlier if your holding changes a lot.`;
 export const SUGGESTION_STAKING_LST_DETAIL =
   "You have {amount} SOL available to stake. Swap it for JitoSOL to earn an estimated {apy}% APY, while keeping {reserve} SOL available for wallet activity. You can swap back to SOL at any time.";
 export const STAKING_LST_TOKEN_LABEL = "Token";

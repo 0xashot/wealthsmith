@@ -37,6 +37,8 @@ export const CATEGORY_PRIORITY: Record<SuggestionCategory, number> = {
   stable_yield: 6,
   dca: 7,
   position_optimization: 8,
+  // After Trim, before Staking: leaving a position that did not pass comes before deploying more (2026-12-11).
+  lst_exit: 4.5,
   on_track: 99,
 };
 

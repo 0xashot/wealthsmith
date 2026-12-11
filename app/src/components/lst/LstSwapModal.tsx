@@ -220,7 +220,7 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
  * amount screen's button was the press); the staking suggestion's review shows its own Stake button first
  * (`autoStart={false}`), the way a Rebalance review shows Swap.
  */
-export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, continueLabel, autoStart = true }: {
+export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, onOffered, continueLabel, autoStart = true }: {
   leg: SwapActionContext;
   fetcher?: SwapQuoteFetcher;
   demo: boolean;
@@ -231,6 +231,8 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
   onNotice: (notice: Notice | null) => void;
   continueLabel: string;
   autoStart?: boolean;
+  /** The comparison answered with a swap that can be offered (the confirm step comes next, or the wallet link first). */
+  onOffered?: () => void;
 }) {
   const legs = useMemo(() => [leg], [leg]);
   const { phase, legResults, refresh, refreshing } = useSwapQuoteComparison(legs, { enabled: true, fetcher });
@@ -242,9 +244,10 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
   useEffect(() => {
     if (!answered) { onNotice(null); return; }
     const view = assessment ? presentSwapQuote(assessment, { nowMs: Date.now() }) : null;
-    if (view && !isBlockedView(view)) { onNotice(null); return; }
+    if (view && !isBlockedView(view)) { onNotice(null); onOffered?.(); return; }
     const tooCostly = assessment?.blockingReasons.includes("estimated_cost_high") === true;
     onNotice(tooCostly ? { heading: LST_TOO_SMALL_HEADING, body: LST_TOO_SMALL_BODY } : view ? { heading: view.heading, body: view.body ?? "" } : { heading: "Swap unavailable", body: "No route could be checked right now. No transaction was submitted." });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, assessment, onNotice]);
   return (
     <SwapExecutionSection

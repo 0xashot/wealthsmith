@@ -36,7 +36,7 @@ import {
   SUGGESTION_STAKING_TITLE,
   SUGGESTION_STABLE_YIELD_TITLE,
   SUGGESTION_DCA_TITLE,
-  SUGGESTION_POSITION_OPTIMIZATION_TITLE,
+  SUGGESTION_POSITION_OPTIMIZATION_TITLE, LST_EXIT_CATEGORY_TITLE, LST_EXIT_DEFAULT_REASON,
   SUGGESTION_ON_TRACK_TITLE,
 } from "../state/approvedCopy";
 
@@ -86,6 +86,7 @@ const CATEGORY_LABELS: Record<SuggestionCategory, string> = {
   stable_yield: "Stablecoin Yield",
   dca: "Contribution Plan",
   position_optimization: "Portfolio Health",
+  lst_exit: "Staked Assets",
   on_track: "On Track",
 };
 
@@ -99,6 +100,7 @@ const TITLE_BY_CATEGORY: Record<SuggestionCategory, string> = {
   stable_yield: SUGGESTION_STABLE_YIELD_TITLE,
   dca: SUGGESTION_DCA_TITLE,
   position_optimization: SUGGESTION_POSITION_OPTIMIZATION_TITLE,
+  lst_exit: LST_EXIT_CATEGORY_TITLE,
   on_track: SUGGESTION_ON_TRACK_TITLE,
 };
 
@@ -113,6 +115,7 @@ const DEFAULT_REASON: Record<SuggestionCategory, string> = {
     "You have liquid stablecoins that may be eligible for conservative yield review.",
   dca: "Your crypto allocation is below target; future contributions may build exposure gradually.",
   position_optimization: "Some existing positions may need review.",
+  lst_exit: LST_EXIT_DEFAULT_REASON,
   on_track: "Your Safety Buffer is funded and your allocation is close to your target.",
 };
 
