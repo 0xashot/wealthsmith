@@ -6891,6 +6891,14 @@ td.vetting-scores-table__date {
 .lend-amount__quick .lend-amount__max {
   position: static;
 }
+/* Meteora Add: the two fields sit on the section's own gap, not a field's bottom margin as well. */
+.meteora-add__amounts .goal-field {
+  margin-bottom: 0;
+}
+/* Meteora Add: the two amounts' dollar total reads in the default text colour, not grey (Ashot, 2026-12-12). */
+.lend-amount__total {
+  color: var(--color-text-primary);
+}
 /* The "%" follows the number (placed by the modal from the measured text width), in the field's own type. */
 .lend-amount--quick .lend-amount__unit--follow {
   right: auto;

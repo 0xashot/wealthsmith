@@ -490,6 +490,54 @@ export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol" | "jupsol"
   jupsol: "It runs Sanctum’s modified stake pool program, with no independent audit or reproducible build we could verify. All its stake is delegated to a single validator.",
 };
 /*
+ * METEORA ADD (2026-12-12) — wording NOT YET REVIEWED by Ashot. Add to a position the wallet already holds, keeping its
+ * range; spare funds only; label "Add" (Ashot).
+ */
+export const METEORA_ADD_LABEL = "Add";
+export const meteoraAddTitle = (pair: string): string => `Add to ${pair}`;
+export const meteoraAddDescription = (pair: string): string =>
+  `Add to your ${pair} position on Meteora. It keeps its price range, so the second amount follows from the first.`;
+export const meteoraAddOneSide = (symbol: string): string =>
+  `Today’s price is outside this position’s range, so only ${symbol} can go in.`;
+export const meteoraAddAvailable = (amount: string, symbol: string): string => `Available: ${amount} ${symbol}`;
+export const METEORA_ADD_SPARE_TOOLTIP = "What you can spare: USDC above your Safety Buffer, and SOL less the 0.1 SOL kept for fees.";
+export const meteoraAddOverLimit = (symbol: string): string => `That needs more ${symbol} than you can spare.`;
+export const meteoraAddNoneSpare = (symbol: string): string => `You have no ${symbol} to spare.`;
+/** Why a token isn't spare (Ashot, 2026-12-12: "That amount is too small" was the wrong reason). */
+export const meteoraAddSpareReason = (symbol: string): string =>
+  symbol === "USDC" ? "Only USDC above your Safety Buffer counts." : symbol === "SOL" ? "0.1 SOL always stays in your wallet for fees." : "";
+export const meteoraAddNothingSpare = (missing: string, sides: "both" | "one", other: string): { heading: string; body: string } => ({
+  heading: `No ${missing} to spare`,
+  body: [sides === "both" ? `This position takes both ${missing} and ${other} right now, and you have no ${missing} to spare.` : `Only ${missing} can go in right now, and you have none to spare.`, meteoraAddSpareReason(missing)].filter(Boolean).join(" "),
+});
+export const METEORA_ADD_QUOTING = "Updating amount"; // Ashot, 2026-12-12
+/** Under the fields: the two amounts together, in dollars (Ashot, 2026-12-12: "Total ≈ $856.19", default text colour). */
+export const meteoraAddTotal = (usd: string): string => `Total ≈ ${usd}`;
+/** Quick amounts, as on Withdraw (Ashot, 2026-12-12): a share of Max — the most you can spare. */
+export const METEORA_ADD_PERCENT_CHOICES: ReadonlyArray<{ label: string; pct: number }> = [{ label: "25%", pct: 25 }, { label: "50%", pct: 50 }, { label: "75%", pct: 75 }]; // 75% added (Ashot, 2026-12-12)
+export const METEORA_ADD_REVIEW_TITLE = "Review Add";
+export const meteoraAddYouAdd = (symbol: string): string => `${symbol} you add`;
+export const METEORA_ADD_RANGE_LABEL = "Price range";
+export const METEORA_ADD_RANGE_VALUE = "Unchanged";
+export const METEORA_ADD_DONE_TITLE = "Liquidity Added";
+export const METEORA_ADD_DONE_LABEL = "You added";
+export const meteoraAddDoneBody = (pair: string): string => `Your ${pair} position on Meteora now holds more.`;
+export const METEORA_ADD_DECLINED_TITLE = "Add Canceled";
+export const METEORA_ADD_NOT_SENT_TITLE = "Your Add Wasn’t Sent";
+export const METEORA_ADD_NOT_SENT_DESC = "No transaction was submitted. Your funds haven’t moved. Please try again.";
+export const METEORA_ADD_CHAIN_FAILED = "The add didn’t go through. Your tokens are still in your wallet; the network fee was charged.";
+export const METEORA_ADD_NOTICE: Readonly<Record<"disabled" | "no_position" | "over_limit" | "wrong_side" | "nothing_to_add" | "unavailable" | "check_failed" | "no_wallet", { heading: string; body: string }>> = {
+  disabled: { heading: "Add isn’t available right now", body: "In-app adding to Meteora is switched off. You can add on Meteora’s own site." },
+  no_position: { heading: "Position not found", body: "We couldn’t find this position in your wallet. Refresh the dashboard and try again." },
+  over_limit: { heading: "More than you can spare", body: "That amount needs more than your spare funds. Try a smaller amount, or Max." },
+  wrong_side: { heading: "Only one token can go in", body: "Today’s price is outside this position’s range. Enter the other token instead." },
+  nothing_to_add: { heading: "Nothing to add", body: "That amount is too small to add. Try a larger amount." },
+  unavailable: { heading: "Add unavailable", body: "We couldn’t prepare this right now. Try again in a moment." },
+  check_failed: { heading: "Add not sent", body: "We couldn’t verify this add, so we didn’t send it to your wallet." },
+  no_wallet: { heading: "Connect your wallet", body: "Connect the wallet that holds this position to add to it." },
+};
+
+/*
  * METEORA EXIT CARD (2026-12-12, meteoraExitSuggestion) — wording NOT YET REVIEWED by Ashot. Built like the LST exit card:
  * the same "You hold" / "Safety review" / "Not passed" facts and the same Keep menu.
  */

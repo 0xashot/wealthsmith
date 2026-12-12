@@ -60,7 +60,7 @@ import {
 import LendReviewModal from "../components/lend/LendReviewModal";
 import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
 import { MeteoraWithdrawSeamContext } from "../components/meteora/meteoraWithdrawSeam";
-import { METEORA_STATES, METEORA_WALKTHROUGH_ROWS, meteoraWalkthroughSeam } from "./meteoraWalkthroughFixtures";
+import { METEORA_STATES, METEORA_WALKTHROUGH_ABOVE_BUFFER_RAW, METEORA_WALKTHROUGH_ROWS, METEORA_WALKTHROUGH_WALLET, meteoraWalkthroughSeam } from "./meteoraWalkthroughFixtures";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, WALKTHROUGH_KAMINO_ROW, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
@@ -718,9 +718,11 @@ export default function SwapWalkthroughPage() {
                 caption={PORT_YIELD_CAPTION}
                 positions={METEORA_WALKTHROUGH_ROWS}
                 walletUsdc={{ raw: 0n, priceUsd: 1 }}
-                aboveBufferRaw={null}
+                aboveBufferRaw={meteoraState.aboveBufferRaw ?? METEORA_WALKTHROUGH_ABOVE_BUFFER_RAW}
+                walletPositions={METEORA_WALKTHROUGH_WALLET}
                 demo={meteoraState.demo === true}
-                initialMeteoraRowId={meteoraState.rowId}
+                initialMeteoraRowId={meteoraState.add ? null : meteoraState.rowId}
+                initialMeteoraAddRowId={meteoraState.add ? meteoraState.rowId : null}
                 onClosedAfterSend={() => pushToast("The app re-reads the wallet here.")}
               />
             </MeteoraWithdrawSeamContext.Provider>

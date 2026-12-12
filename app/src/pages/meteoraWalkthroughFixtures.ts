@@ -12,6 +12,9 @@ import type { MeteoraWithdrawSeam } from "../components/meteora/meteoraWithdrawS
 import { METEORA_IX, METEORA_PROGRAMS, METEORA_VAULT_PROGRAM, dammV1VaultShareAccount, walletTokenAccount } from "../suggestions/meteoraExecution/meteoraRemoveVerification";
 import { METEORA_REMOVE_ALL_BPS, type MeteoraRemoveExpectation, type MeteoraRemovePlan, type MeteoraRemoveRequest } from "../suggestions/meteoraExecution/meteoraRemoveContracts";
 import type { MeteoraRemoveClientError } from "../suggestions/meteoraExecution/meteoraRemoveApi";
+import type { MeteoraAddClientError } from "../suggestions/meteoraExecution/meteoraAddApi";
+import type { MeteoraAddExpectation, MeteoraAddPlan, MeteoraAddQuote, MeteoraAddRequest } from "../suggestions/meteoraExecution/meteoraAddContracts";
+import { METEORA_ADD_IX, dlmmBinArraysCovering } from "../suggestions/meteoraExecution/meteoraAddVerification";
 import { WALKTHROUGH_STAKE_WALLET } from "./stakeWalkthroughTransactions";
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -44,6 +47,13 @@ export const METEORA_WALKTHROUGH_ROWS: WalletPosition[] = [
   row(`meteora-damm-${V1_LP_MINT}`, "Meteora DAMM", "damm_v1", V1_LP_MINT, V1_POOL, 0.8, 118, 0, 0),
 ];
 
+/** The walkthrough wallet's own SOL and USDC, for Add: 3 SOL (2.9 spare after the 0.1 reserve) and 900 USDC, 500 of it above the Safety Buffer. */
+export const METEORA_WALKTHROUGH_WALLET: WalletPosition[] = [
+  { id: "w-sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: "3000000000", uiAmount: 3, decimals: 9, priceUsd: SOL_PRICE, valueUsd: 3 * SOL_PRICE, detection: "direct_wallet_balance" },
+  { id: "w-usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: USDC_MINT, amount: "900000000", uiAmount: 900, decimals: 6, priceUsd: 1, valueUsd: 900, detection: "direct_wallet_balance" },
+] as unknown as WalletPosition[];
+export const METEORA_WALKTHROUGH_ABOVE_BUFFER_RAW = "500000000";
+
 export interface MeteoraWalkthroughState {
   key: string;
   label: string;
@@ -57,6 +67,10 @@ export interface MeteoraWalkthroughState {
   wallet?: "approve" | "decline" | "fail";
   chain?: "confirmed" | "failed";
   demo?: boolean;
+  /** METEORA ADD (2026-12-12): open the row's Add instead of its Withdraw; what the pretend server answers. */
+  add?: "ok" | "one_side" | MeteoraAddClientError;
+  /** The wallet's USDC above the Safety Buffer for this state (raw) — "0" = none to spare. */
+  aboveBufferRaw?: string;
 }
 
 const DLMM_ROW = METEORA_WALKTHROUGH_ROWS[0].id, V2_ROW = METEORA_WALKTHROUGH_ROWS[1].id, V1_ROW = METEORA_WALKTHROUGH_ROWS[2].id;
@@ -71,6 +85,13 @@ export const METEORA_STATES: MeteoraWalkthroughState[] = [
   { key: "no-position", label: "Position not found", note: "The server finds no such position in the wallet (422 no_position).", rowId: DLMM_ROW, plan: "no_position" },
   { key: "locked", label: "Part of it locked", note: "A DAMM v2 position with vesting liquidity cannot be withdrawn in full (422 locked).", rowId: V2_ROW, plan: "locked" },
   { key: "disabled", label: "Switched off", note: "The server's switch is off (503 execution_disabled) — what production shows until METEORA_EXECUTION_ENABLED is turned on.", rowId: DLMM_ROW, plan: "disabled" },
+  { key: "add", label: "Add — whole flow", note: "Add to the DLMM SOL/USDC position: type SOL (or USDC) and the other amount follows from the range, or press Max (the most you can spare: here 2.9 SOL and the 500 USDC above the Safety Buffer). Add, review what goes in, Approve: the pretend wallet signs and the pretend chain confirms.", rowId: DLMM_ROW, plan: "ok", add: "ok" },
+  { key: "add-damm-v2", label: "Add — DAMM v2", note: "The same Add on a DAMM v2 position (the pool's own deposit quote sets the second amount).", rowId: V2_ROW, plan: "ok", add: "ok" },
+  { key: "add-one-side", label: "Add — price outside the range", note: "Today's price is outside this position's range, so only SOL can go in: the USDC field is greyed and the note says why.", rowId: DLMM_ROW, plan: "ok", add: "one_side" },
+  { key: "add-declined", label: "Add — declined", note: "The pretend wallet declines: Add Canceled, with Close and Review Add.", rowId: DLMM_ROW, plan: "ok", add: "ok", wallet: "decline" },
+  { key: "add-not-sent", label: "Add — wasn't sent", note: "The pretend wallet can't send it: Your Add Wasn't Sent, with Cancel and Try Again.", rowId: DLMM_ROW, plan: "ok", add: "ok", wallet: "fail" },
+  { key: "add-no-usdc", label: "Add — no USDC to spare", note: "All of the wallet's USDC is Safety Buffer money, and this position takes both tokens right now, so nothing can go in: the banner says which token is missing and why.", rowId: DLMM_ROW, plan: "ok", add: "ok", aboveBufferRaw: "0" },
+  { key: "add-disabled", label: "Add — switched off", note: "The server's switch is off (503 execution_disabled).", rowId: DLMM_ROW, plan: "ok", add: "disabled" },
   { key: "demo", label: "Demo Mode", note: "Demo Mode: the review shows; Approve is disabled.", rowId: DLMM_ROW, plan: "ok", demo: true },
 ];
 
@@ -163,6 +184,77 @@ function walkthroughPlan(state: MeteoraWalkthroughState, req: MeteoraRemoveReque
   };
 }
 
+/* ---- METEORA ADD (2026-12-12): the pretend server's quote and plan, in the shapes the SDKs produced for real positions. ---- */
+const ADD_RESERVES = { a: key(20).toBase58(), b: key(21).toBase58() };
+const ADD_RANGE = { lower: -10, upper: 10 };
+
+function walkthroughAddAmounts(state: MeteoraWalkthroughState, req: MeteoraAddRequest): { quote: MeteoraAddQuote } | { error: MeteoraAddClientError } {
+  const r = METEORA_WALKTHROUGH_ROWS.find((x) => x.lpPosition?.position === req.position) as WalletPosition;
+  const [sol, usdc] = (r.legs ?? []).map((l) => l.uiAmount);
+  const usdcPerSol = usdc / sol; // the position's own mix: the other amount follows
+  const sides = state.add === "one_side" ? "a_only" as const : "both" as const;
+  const la = BigInt(req.limits.a), lb = BigInt(req.limits.b);
+  const bFromA = (a: bigint) => (sides === "a_only" ? 0n : BigInt(Math.floor((Number(a) / 1e9) * usdcPerSol * 1e6)));
+  const aFromB = (b: bigint) => BigInt(Math.floor((Number(b) / 1e6 / usdcPerSol) * 1e9));
+  let a: bigint, b: bigint;
+  if ("max" in req.input) { a = la; b = bFromA(la); if (b > lb) { b = lb; a = aFromB(lb); } }
+  else if (req.input.side === "a") { a = BigInt(req.input.raw); b = bFromA(a); }
+  else { if (sides === "a_only") return { error: "wrong_side" }; b = BigInt(req.input.raw); a = aFromB(b); }
+  if (a > la || b > lb) return { error: "over_limit" };
+  if (a === 0n && b === 0n && !(req.mode === "quote" && "max" in req.input)) return { error: "nothing_to_add" };
+  return { quote: { poolType: req.poolType, position: req.position, sides, amountA: a.toString(), amountB: b.toString(),
+    tokenA: { mint: SOL_MINT, program: TOKEN, decimals: 9 }, tokenB: { mint: USDC_MINT, program: TOKEN, decimals: 6 } } };
+}
+
+function addIxs(e: MeteoraAddExpectation): TransactionInstruction[] {
+  const W = new PublicKey(e.walletPublicKey), P = new PublicKey(e.position), POOL = new PublicKey(e.pool);
+  const A = new PublicKey(e.tokenA.mint), B = new PublicKey(e.tokenB.mint);
+  const evt = (program: string) => PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], new PublicKey(program))[0];
+  const wsol = ata(e.walletPublicKey, SOL_MINT);
+  // The SDK wraps the SOL side first: transfer to the wallet's wrapped-SOL account, then sync it.
+  const lamports = Buffer.alloc(12); lamports.writeUInt32LE(2, 0); lamports.writeBigUInt64LE(BigInt(e.maxA), 4);
+  const wrap = [
+    new TransactionInstruction({ programId: new PublicKey("11111111111111111111111111111111"), data: lamports, keys: [m(W, true), m(wsol)] }),
+    new TransactionInstruction({ programId: tokenProgram, data: Buffer.from([17]), keys: [m(wsol)] }),
+  ];
+  const unwrap = new TransactionInstruction({ programId: tokenProgram, data: Buffer.from([9]), keys: [m(wsol), m(W), m(W, true, false)] });
+  if (e.poolType === "dlmm") {
+    const DL = new PublicKey(METEORA_PROGRAMS.dlmm);
+    const args = Buffer.alloc(8 + 8 + 4 + 4 + 4 + 4 + 1 + 64 + 4 + 4);
+    args.writeBigUInt64LE(BigInt(e.maxA), 0); args.writeBigUInt64LE(BigInt(e.maxB), 8); args.writeInt32LE(0, 16); args.writeInt32LE(3, 20);
+    args.writeInt32LE(ADD_RANGE.lower, 24); args.writeInt32LE(ADD_RANGE.upper, 28); args[32] = 6; args.writeUInt32LE(2, 97); args[101] = 0; args[102] = 0; args[103] = 1; args[104] = 0;
+    const arrays = (dlmmBinArraysCovering(e.pool, ADD_RANGE.lower, ADD_RANGE.upper) ?? []).map((k) => m(new PublicKey(k)));
+    const add = new TransactionInstruction({ programId: DL, data: Buffer.concat([Buffer.from(METEORA_ADD_IX.dlmm.addLiquidityByStrategy2, "hex"), args]), keys: [
+      m(P), m(POOL), m(DL, false, false), m(ata(e.walletPublicKey, e.tokenA.mint)), m(ata(e.walletPublicKey, e.tokenB.mint)), m(new PublicKey(e.reserveA)), m(new PublicKey(e.reserveB)),
+      m(A, false, false), m(B, false, false), m(W, true), m(tokenProgram, false, false), m(tokenProgram, false, false), m(evt(METEORA_PROGRAMS.dlmm), false, false), m(DL, false, false), ...arrays,
+    ] });
+    return [...wrap, add, unwrap];
+  }
+  const V2 = new PublicKey(METEORA_PROGRAMS.damm_v2);
+  const args = Buffer.alloc(32); args.writeBigUInt64LE(1_000_000n, 0); args.writeBigUInt64LE(BigInt(e.maxA), 16); args.writeBigUInt64LE(BigInt(e.maxB), 24);
+  const add = new TransactionInstruction({ programId: V2, data: Buffer.concat([Buffer.from(METEORA_ADD_IX.damm_v2.addLiquidity, "hex"), args]), keys: [
+    m(POOL), m(P), m(ata(e.walletPublicKey, e.tokenA.mint)), m(ata(e.walletPublicKey, e.tokenB.mint)), m(new PublicKey(e.reserveA)), m(new PublicKey(e.reserveB)),
+    m(A, false, false), m(B, false, false), m(new PublicKey(V2_NFT_ACCOUNT), false, false), m(W, true), m(tokenProgram, false, false), m(tokenProgram, false, false), m(evt(METEORA_PROGRAMS.damm_v2), false, false), m(V2, false, false),
+  ] });
+  return [...wrap, add, unwrap];
+}
+
+function walkthroughAddPlan(req: MeteoraAddRequest, quote: MeteoraAddQuote): MeteoraAddPlan {
+  const r = METEORA_WALKTHROUGH_ROWS.find((x) => x.lpPosition?.position === req.position) as WalletPosition;
+  const lp = r.lpPosition!;
+  const e: MeteoraAddExpectation = {
+    walletPublicKey: req.walletPublicKey, poolType: req.poolType, pool: lp.pool, position: lp.position, tokenA: quote.tokenA, tokenB: quote.tokenB,
+    maxA: quote.amountA, maxB: quote.amountB, reserveA: ADD_RESERVES.a, reserveB: ADD_RESERVES.b,
+    ...(req.poolType === "dlmm" ? { lowerBinId: ADD_RANGE.lower, upperBinId: ADD_RANGE.upper } : { positionNftAccount: V2_NFT_ACCOUNT }),
+  };
+  return {
+    ...quote, planId: `walkthrough-add-${Date.now()}`, actionId: req.actionId, pool: lp.pool, transactions: [encode(addIxs(e), req.walletPublicKey)],
+    spend: [{ mint: SOL_MINT, raw: quote.amountA, decimals: 9, priceUsd: SOL_PRICE }, { mint: USDC_MINT, raw: quote.amountB, decimals: 6, priceUsd: 1 }],
+    solPriceUsd: SOL_PRICE, networkFeeLamports: "5000", solDeltaLamports: String(-(BigInt(quote.amountA) + 5000n)),
+    expectation: e, expiresAt: new Date(Date.now() + 25_000).toISOString(), verificationVersion: "walkthrough",
+  };
+}
+
 /** The pretend server, wallet and chain for one state. Nothing here reaches anything real. */
 export function meteoraWalkthroughSeam(state: MeteoraWalkthroughState): MeteoraWithdrawSeam {
   let sent = 0;
@@ -171,6 +263,13 @@ export function meteoraWalkthroughSeam(state: MeteoraWalkthroughState): MeteoraW
     fetchPlan: async (req) => {
       await wait(900);
       return state.plan === "ok" ? { ok: true, plan: walkthroughPlan(state, req) } : { ok: false, error: state.plan };
+    },
+    fetchAdd: async (req) => {
+      await wait(req.mode === "plan" ? 900 : 350);
+      if (state.add != null && state.add !== "ok" && state.add !== "one_side") return { ok: false, error: state.add };
+      const amounts = walkthroughAddAmounts(state, req);
+      if ("error" in amounts) return { ok: false, error: amounts.error };
+      return req.mode === "plan" ? { ok: true, plan: walkthroughAddPlan(req, amounts.quote) } : { ok: true, quote: amounts.quote };
     },
     send: async () => {
       await wait(1_400);

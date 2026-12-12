@@ -12,11 +12,15 @@ import { VersionedTransaction } from "@solana/web3.js";
 import { classifyWalletError, isUsableSignature, type SubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
 import { fetchConfirmationState, type ConfirmationFetchResult } from "../../suggestions/swapExecution/confirmationPolling";
 import { fetchMeteoraRemovePlan, type MeteoraRemoveClientResult } from "../../suggestions/meteoraExecution/meteoraRemoveApi";
+import { fetchMeteoraAdd, type MeteoraAddPlanResult, type MeteoraAddQuoteResult } from "../../suggestions/meteoraExecution/meteoraAddApi";
+import type { MeteoraAddRequest } from "../../suggestions/meteoraExecution/meteoraAddContracts";
 import type { MeteoraRemoveRequest } from "../../suggestions/meteoraExecution/meteoraRemoveContracts";
 
 export interface MeteoraWithdrawSeam {
   walletPublicKey: string | null;
   fetchPlan: (request: MeteoraRemoveRequest) => Promise<MeteoraRemoveClientResult>;
+  /** Meteora Add (2026-12-12): a quote or a plan from our server. */
+  fetchAdd: (request: MeteoraAddRequest) => Promise<MeteoraAddQuoteResult | MeteoraAddPlanResult>;
   /** Hand one verified, unsigned transaction to the wallet, which signs and sends it. */
   send: (transactionBase64: string) => Promise<SubmitOutcome>;
   confirm: (signature: string) => Promise<ConfirmationFetchResult>;
@@ -47,6 +51,7 @@ function useRealMeteoraWithdrawSeam(): MeteoraWithdrawSeam {
   return useMemo(() => ({
     walletPublicKey: connected && publicKey ? publicKey.toBase58() : null,
     fetchPlan: (request) => fetchMeteoraRemovePlan(request),
+    fetchAdd: (request) => fetchMeteoraAdd(request),
     send,
     confirm: (signature) => fetchConfirmationState(signature),
   }), [connected, publicKey, send]);

@@ -16,12 +16,13 @@ import { yieldRowGroup, yieldRowSubLabel } from "./yieldPositionActions";
 import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
 import MeteoraWithdrawModal from "./meteora/MeteoraWithdrawModal";
+import MeteoraAddModal from "./meteora/MeteoraAddModal";
 import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildKaminoVaultRowDepositReview, buildKaminoVaultRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, kaminoVaultRow, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_ENTRY_MIN_RAW } from "../suggestions/lendExecution/lendAmountEntry";
-import { METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
+import { METEORA_ADD_LABEL, METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
@@ -46,6 +47,10 @@ interface Props {
   walletUsdc: { raw: bigint; priceUsd: number | null };
   /** The wallet's USDC above the Safety Buffer, raw (rail.walletUsdcAboveBufferRaw) — null when not known. */
   aboveBufferRaw: string | null;
+  /** The wallet's liquid rows — Meteora Add reads what the wallet can spare from them (2026-12-12). */
+  walletPositions?: readonly WalletPosition[];
+  /** Meteora Add's spare USDC: the wallet's USDC above the Safety Buffer the Dashboard shows (raw); falls back to aboveBufferRaw. */
+  spareUsdcRaw?: string | null;
   loading?: boolean;
   onManageOpen?: () => void;
   completeness?: PortfolioCompletenessResult | null;
@@ -58,12 +63,16 @@ interface Props {
   initialReview?: LendReviewModelData | null;
   /** REVIEW SURFACES ONLY (the walkthrough): open with this Meteora row's Withdraw on screen. */
   initialMeteoraRowId?: string | null;
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this Meteora row's Add on screen. */
+  initialMeteoraAddRowId?: string | null;
 }
 
-export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null }: Props) {
+export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, walletPositions = [], spareUsdcRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null, initialMeteoraAddRowId = null }: Props) {
   const [review, setReview] = useState<LendReviewModelData | null>(initialReview);
   // METEORA (2026-12-11): a DLMM or DAMM v2 row's Withdraw — a percentage of the position.
   const [meteoraRow, setMeteoraRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraRowId && p.lpPosition) ?? null);
+  // Meteora Add (2026-12-12): its own dialog, on a DLMM or DAMM v2 row.
+  const [meteoraAddRow, setMeteoraAddRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraAddRowId && p.lpPosition) ?? null);
   const sentRef = useRef(false);
   const close = () => {
     setReview(null);
@@ -98,11 +107,18 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
           // METEORA (2026-12-11, meteoraExecutionDecision): Withdraw on a DLMM or DAMM v2 position the wallet holds — the
           // row exists only then. Its own modal; Approve is disabled in Demo Mode. (DLMM, DAMM v2 and DAMM v1.)
           if (p.lpPosition && (p.legs?.length ?? 0) === 2) {
-            return [{
+            const withdraw = {
               label: METEORA_WITHDRAW_LABEL,
               accessibleName: `${METEORA_WITHDRAW_LABEL} from ${p.symbol} (Meteora)`,
               onClick: () => { sentRef.current = false; setMeteoraRow(p); },
-            }];
+            };
+            // ADD (2026-12-12): DLMM and DAMM v2 only — a DAMM v1 position is withdraw-only (meteoraExecutionDecision).
+            if (p.lpPosition.poolType === "damm_v1") return [withdraw];
+            return [{
+              label: METEORA_ADD_LABEL,
+              accessibleName: `${METEORA_ADD_LABEL} to ${p.symbol} (Meteora)`,
+              onClick: () => { sentRef.current = false; setMeteoraAddRow(p); },
+            }, withdraw];
           }
           if (isJupiterLendRow(p) && !demo) {
             const name = `USDC${p.protocol ? ` (${p.protocol})` : ""}`;
@@ -168,6 +184,11 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
           ];
         }}
       />
+      {meteoraAddRow && (
+        <MeteoraAddModal row={meteoraAddRow} walletPositions={walletPositions} aboveBufferRaw={spareUsdcRaw !== undefined ? spareUsdcRaw : aboveBufferRaw}
+          onClose={() => { setMeteoraAddRow(null); if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); } }}
+          onProgress={() => { sentRef.current = true; }} demo={demo} />
+      )}
       {meteoraRow && (
         <MeteoraWithdrawModal row={meteoraRow} onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />
       )}

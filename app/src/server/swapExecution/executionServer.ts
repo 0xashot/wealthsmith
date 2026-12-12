@@ -26,6 +26,7 @@ import { createJupiterLendExecuteHandler } from "../lendExecution/jupiterLendExe
 import { createJupiterLendRpcFromEnv } from "../lendExecution/connectionJupiterLendRpc";
 import { createKaminoVaultExecuteHandler } from "../lendExecution/kaminoVaultExecutionHandler";
 import { createMeteoraRemoveHandlerFromEnv } from "../meteoraExecution/meteoraRemoveFromEnv";
+import { createMeteoraAddHandlerFromEnv } from "../meteoraExecution/meteoraAddFromEnv";
 import { createKaminoVaultRpcFromEnv } from "../lendExecution/connectionKaminoVaultRpc";
 import { createLendRpcFromEnv } from "../lendExecution/connectionLendRpc";
 import { createLendSubmitHandler } from "../lendExecution/lendSubmitHandler";
@@ -152,6 +153,15 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       try { return (await prices.getUsdPrice(mint, controller.signal))?.usd ?? null; } catch { return null; } finally { clearTimeout(timer); }
     },
   });
+  // METEORA ADD (2026-12-12): same switch as Remove (one per venue), same price source.
+  const meteoraAddHandler = createMeteoraAddHandlerFromEnv(env, {
+    now: opts.now,
+    tokenUsdPrice: async (mint) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2_000);
+      try { return (await prices.getUsdPrice(mint, controller.signal))?.usd ?? null; } catch { return null; } finally { clearTimeout(timer); }
+    },
+  });
   // The SIGNED transaction, sent through our RPC (Phantom's guidance for its simulation warning, 2026-12-04).
   const lendSubmitHandler = createLendSubmitHandler({ env, rpc: lendRpc });
   // NATIVE STAKING (stake / unstake / withdraw through the approved validator) shares the listener the same
@@ -235,9 +245,10 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     const isJupiterLend = req.method === "POST" && req.url?.startsWith("/api/jupiter-lend-execute") === true;
     const isKaminoVault = req.method === "POST" && req.url?.startsWith("/api/kamino-vault-execute") === true;
     const isMeteoraRemove = req.method === "POST" && req.url?.startsWith("/api/meteora-remove") === true;
+    const isMeteoraAdd = req.method === "POST" && req.url?.startsWith("/api/meteora-add") === true;
     const isStake = req.method === "POST" && req.url?.startsWith("/api/stake-execute") === true;
     const isCleanup = req.method === "POST" && req.url?.startsWith("/api/burn-execute") === true;
-    if (!isLend && !isLendSubmit && !isJupiterLend && !isKaminoVault && !isMeteoraRemove && !isStake && !isCleanup && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
+    if (!isLend && !isLendSubmit && !isJupiterLend && !isKaminoVault && !isMeteoraRemove && !isMeteoraAdd && !isStake && !isCleanup && (req.method !== "POST" || !req.url?.startsWith("/api/swap-execute"))) {
       send(404, { error: "not_found" });
       return;
     }
@@ -261,7 +272,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
       let body: unknown;
       try { body = JSON.parse(raw); } catch { limiter.release(); send(400, { error: "invalid_json" }); return; }
       try {
-        const result = isMeteoraRemove ? await meteoraRemoveHandler({ method: "POST", body }) : isKaminoVault ? await kaminoVaultHandler({ method: "POST", body }) : isJupiterLend ? await jupiterLendHandler({ method: "POST", body }) : isCleanup ? await cleanupHandler({ method: "POST", body }) : isStake ? await stakeHandler({ method: "POST", body }) : isLendSubmit ? await lendSubmitHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
+        const result = isMeteoraAdd ? await meteoraAddHandler({ method: "POST", body }) : isMeteoraRemove ? await meteoraRemoveHandler({ method: "POST", body }) : isKaminoVault ? await kaminoVaultHandler({ method: "POST", body }) : isJupiterLend ? await jupiterLendHandler({ method: "POST", body }) : isCleanup ? await cleanupHandler({ method: "POST", body }) : isStake ? await stakeHandler({ method: "POST", body }) : isLendSubmit ? await lendSubmitHandler({ method: "POST", body }) : isLend ? await lendHandler({ method: "POST", body }) : await handler({ method: "POST", body });
         send(result.status, result.body);
       } catch {
         // Never a stack trace, never a provider error. The client has one correct response to all

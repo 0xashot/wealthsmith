@@ -17,6 +17,7 @@ import {
   getLiquidPositions,
   getStakedPositions,
   getProtocolPositions,
+  deriveSafetyBuffer,
 } from "../wallet/walletSummary";
 import { useRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
 import { useKlendDirectUsdcMarketSnapshot, freshSnapshotOrNull } from "../suggestions/useKlendDirectUsdcMarketSnapshot";
@@ -27,7 +28,8 @@ import { useManualAssets } from "../wallet/manualAssetPositions";
 import LiquidAssetsCard from "./LiquidAssetsCard";
 import PortfolioYieldStrategies from "./PortfolioYieldStrategies";
 import { walletSolLamportsOf } from "../suggestions/stakeExecution/stakeAmountEntry";
-import { walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
+import { aboveBufferRawFromUsd, walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
+import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
 import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import EmptyStateCard from "./EmptyStateCard";
@@ -90,6 +92,18 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
   const staked = getStakedPositions(positions);
   const protocol = getProtocolPositions(positions);
 
+  // METEORA ADD's spare USDC (Ashot, 2026-12-12: "i have 2 usdc above safety buffer"): the SAME Safety Buffer the
+  // Dashboard shows — its counted stablecoins (withdrawable Kamino USDC included) above the target — and never more
+  // than the wallet's own USDC. The Kamino deposit row keeps its own capital policy (aboveBufferRaw).
+  const spareUsdcRaw = (() => {
+    if (pricedAsOf == null) return null;
+    const buffer = deriveSafetyBuffer(positions, goal?.expenses_monthly, getSafetyBufferTargetMonths(goal?.risk_tolerance));
+    if (buffer == null) return null;
+    const usdc = walletUsdcOf(liquid);
+    const walletUsdcUsd = usdc.priceUsd != null ? (Number(usdc.raw) / 1e6) * usdc.priceUsd : 0;
+    return aboveBufferRawFromUsd({ aboveBufferUsd: Math.max(0, buffer.stableUsd - buffer.targetUsd), walletUsdcRaw: usdc.raw, walletUsdcUsd });
+  })();
+
   const onManageOpen = () => pushToast?.(PROTOCOL_OPENED_TOAST);
 
   return (
@@ -133,6 +147,9 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
               positions={protocol}
               walletUsdc={walletUsdcOf(liquid)}
               aboveBufferRaw={rail.walletUsdcAboveBufferRaw ?? null}
+              // Meteora Add reads what the wallet can spare from its liquid rows, and the USDC above the Safety Buffer (2026-12-12).
+              walletPositions={liquid}
+              spareUsdcRaw={spareUsdcRaw}
               loading={!settled}
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}

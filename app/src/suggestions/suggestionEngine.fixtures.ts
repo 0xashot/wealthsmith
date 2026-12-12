@@ -25,6 +25,7 @@ import { runLstSwapFixtureChecks } from "./fixtures/lstSwap.fixtures";
 import { runStakingOptionChoiceFixtureChecks } from "./fixtures/stakingOptionChoice.fixtures";
 import { runLstExitFixtureChecks } from "./fixtures/lstExit.fixtures";
 import { runMeteoraExitFixtureChecks } from "./fixtures/meteoraExit.fixtures";
+import { runMeteoraAddFixtureChecks } from "./fixtures/meteoraAdd.fixtures";
 import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
 import { runMeteoraWithdrawFixtureChecks } from "./fixtures/meteoraWithdraw.fixtures";
 import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
@@ -51,7 +52,7 @@ import { runKlendAvailabilityFixtureChecks, runKlendConstraintsFixtureChecks, ru
 import { runStableYieldIdentityResolutionFixtureChecks, runStableYieldPolicyFixtureChecks, runStableYieldProductionAdapterFixtureChecks, runStableYieldSourcePathFixtureChecks, runYieldStrategyComparisonFixtureChecks, runYieldStrategyEligibilityFixtureChecks, runYieldStrategyMarketDataFixtureChecks, runYieldStrategyPlanFixtureChecks, runYieldStrategyPlanPresentationFixtureChecks, runYieldStrategyPositionFixtureChecks, runYieldStrategyProductLaneFixtureChecks, runYieldStrategyRegistryFixtureChecks } from "./fixtures/stableYieldStrategy.fixtures";
 import { runKvaultCapacitySemanticsFixtureChecks, runBsolRubricV1AssessmentFixtureChecks, runJitosolRubricV1AssessmentFixtureChecks, runJupsolRubricV1AssessmentFixtureChecks, runMeteoraRubricV1AssessmentFixtureChecks, runOrcaRubricV1AssessmentFixtureChecks, runRaydiumRubricV1AssessmentFixtureChecks, runInfRubricV1AssessmentFixtureChecks, runJupiterLendIncidentAmendmentFixtureChecks, runNativeStakingRubricV1AssessmentFixtureChecks, runMsolRubricV1AssessmentFixtureChecks, runRiskEvidencePackageFixtureChecks, runRiskGovernanceDecisionFixtureChecks, runRiskGovernanceFixtureChecks, runSteakhouseBlockCtokenFixtureChecks, runSteakhouseCapacityReconciliationFixtureChecks, runSteakhouseEvidenceClosureFixtureChecks, runSteakhouseExistingPositionFixtureChecks, runSteakhouseGateFixtureChecks, runSteakhouseRiskEvidenceFixtureChecks } from "./fixtures/steakhouseRiskGovernance.fixtures";
 import { runAllocationMethodologyCopyFixtureChecks, runCanonicalTargetAdapterFixtureChecks, runCoinMarketCapMarketConditionFixtureChecks, runDashboardTargetMountFixtureChecks, runDemoMarketMigrationFixtureChecks, runMarketConditionFixtureChecks, runRailTargetContextFixtureChecks, runTargetAllocationAssessmentFixtureChecks, runTargetAllocationPolicyFixtureChecks } from "./fixtures/targetAllocationMarket.fixtures";
-import { runCompletenessGalleryFixtureChecks, runCompletenessUiFixtureChecks, runLstNormalizationFixtureChecks, runMeasuredSlotDurationApyFixtureChecks, runNativeStakeFixtureChecks, runPortfolioCompletenessFixtureChecks, runSafetyBufferCoverageFixtureChecks, runToken2022FixtureChecks } from "./fixtures/walletPositionAssessment.fixtures";
+import { runCompletenessGalleryFixtureChecks, runCompletenessUiFixtureChecks, runLstNormalizationFixtureChecks, runMeasuredSlotDurationApyFixtureChecks, runNativeStakeFixtureChecks, runNftExclusionFixtureChecks, runPortfolioCompletenessFixtureChecks, runSafetyBufferCoverageFixtureChecks, runToken2022FixtureChecks } from "./fixtures/walletPositionAssessment.fixtures";
 import { runRailSwapActionFixtureChecks, runSwapQuoteFixtureChecks, runSwapQuoteUiFixtureChecks } from "./swapQuote/swapQuoteFixtures";
 export { runRecordedObligationFixtureChecks, runObservationDismissalFixtureChecks };
 // Step 17C.2 — source-backed binding: the INSTALLED KLend codegen decoder + config-update enum, so the
@@ -132,6 +133,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runStakingOptionChoiceFixtureChecks(),
     ...runLstExitFixtureChecks(),
     ...runMeteoraExitFixtureChecks(),
+    ...(await runMeteoraAddFixtureChecks()),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
@@ -175,6 +177,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runJupiterLendExistingPositionFixtureChecks(),
     ...runJupiterLendShareAccountingFixtureChecks(),
     ...runToken2022FixtureChecks(),
+    ...runNftExclusionFixtureChecks(),
     ...runNativeStakeFixtureChecks(),
     ...runLstNormalizationFixtureChecks(),
     ...runPortfolioCompletenessFixtureChecks(),

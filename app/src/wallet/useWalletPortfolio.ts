@@ -23,6 +23,7 @@
  * re-reads happen on manual refresh and on window focus (throttled), so returning
  * from an external handoff (e.g. a Kamino withdrawal) picks up the new balances.
  */
+import { excludeLikelyNfts } from "./walletSummary";
 import { priceFeesEarned } from "./lpFeesEarned";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { PublicKey, type Connection } from "@solana/web3.js";
@@ -504,7 +505,9 @@ export function useWalletPortfolio(): WalletPortfolio {
         warning = LIVE_WALLET_WARNING_TOKEN2022;
       }
 
-      setState({ status: "ready", positions, warning, loading: true });
+      // NFTs never enter the portfolio (2026-11-17, brought over 2026-12-12 — that branch was never merged): an unpriced
+      // position is a GATE (anyUnpriced), not merely a row. See excludeLikelyNfts.
+      setState({ status: "ready", positions: excludeLikelyNfts(positions), warning, loading: true });
 
       // PHASE 3 — two best-effort enrichments in parallel, then one merged update:
       //   (a) APY for yield-bearing rows (LSTs + Ondo USDY).
@@ -826,7 +829,7 @@ export function useWalletPortfolio(): WalletPortfolio {
 
       // Final update of the read: apply any APY/LP/price changes and clear the
       // loading flag (always runs, even if nothing changed, so skeletons resolve).
-      setState({ status: "ready", positions: merged, warning, pricedAsOf, loading: false });
+      setState({ status: "ready", positions: excludeLikelyNfts(merged), warning, pricedAsOf, loading: false });
     })().catch(() => {
       // Defensive: never leave a stuck loading state.
       if (cancelled || myReq !== reqId.current) return;
