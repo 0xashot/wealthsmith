@@ -12,7 +12,7 @@
  * wallets and never reaches a submitter — the review it opens does that, behind its own seam.
  */
 import { useRef, useState } from "react";
-import { yieldRowSubLabel } from "./yieldPositionActions";
+import { yieldRowGroup, yieldRowSubLabel } from "./yieldPositionActions";
 import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
 import MeteoraWithdrawModal from "./meteora/MeteoraWithdrawModal";
@@ -91,6 +91,9 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         onManageOpen={onManageOpen}
         completeness={completeness}
         subLabel={yieldRowSubLabel}
+        // Lending and vault positions first, then liquidity-pool positions (Meteora and other two-token pools), each
+        // by value (Ashot, 2026-12-12).
+        rowGroup={yieldRowGroup}
         rowActions={(p) => {
           // METEORA (2026-12-11, meteoraExecutionDecision): Withdraw on a DLMM or DAMM v2 position the wallet holds — the
           // row exists only then. Its own modal; Approve is disabled in Demo Mode. (DLMM, DAMM v2 and DAMM v1.)

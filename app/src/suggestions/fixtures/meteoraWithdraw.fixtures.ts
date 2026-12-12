@@ -3,6 +3,7 @@
  *   MWD-1 the amount: a percentage (Ashot), 25 / 50 / 75 / Max, any typed 0.01–100; the estimate from the row's figures
  *   MWD-2 the browser's check before the wallet: the plan asked for, the row's own tokens, the rule set again
  *   MWD-3 the server's answers mapped to what the screen says
+ *   MWD-5 the Yield Strategies order: lending and vaults first, then pool positions, each by value
  *   MWD-4 wiring: one row per position with its identity; Withdraw on DLMM / DAMM v2 / DAMM v1 rows; the walkthrough on a
  *         pretend seam (never a real wallet); the wording marked not yet reviewed
  */
@@ -15,6 +16,7 @@ import { METEORA_STATES, METEORA_WALKTHROUGH_ROWS, meteoraWalkthroughSeam } from
 import { WALKTHROUGH_STAKE_WALLET } from "../../pages/stakeWalkthroughTransactions";
 import { METEORA_PERCENT_CHOICES } from "../../state/approvedCopy";
 import { manageUrlFor } from "../../components/deployTable";
+import { yieldRowGroup } from "../../components/yieldPositionActions";
 
 export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]> {
   const checks: FixtureCheck[] = [];
@@ -102,5 +104,18 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
     manageUrlFor(dlmm) === "https://app.meteora.ag" && manageUrlFor(noAction) === "https://app.meteora.ag", String(manageUrlFor(noAction)));
   add("MWD-4: Demo Mode never reaches the wallet (Approve disabled)", modal.includes("if (plan == null || request == null || demo) return;") && modal.includes("METEORA_DEMO_APPROVE_DISABLED"), "demo");
   add("MWD-4: the Withdraw wording is marked not yet reviewed", /METEORA WITHDRAW[\s\S]{0,400}NOT YET REVIEWED/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
+  /* MWD-5 */
+  {
+    const row = (id: string, valueUsd: number): { id: string; valueUsd: number; legs?: unknown[] } => ({ id, valueUsd });
+    const lending = row("kamino-usdc-lending", 15_526), vault = row("kamino-vault-x", 2), jup = row("jupiter-lend-usdc", 30);
+    const pools = METEORA_WALKTHROUGH_ROWS.map((r, i) => ({ ...r, valueUsd: [4, 900, 50][i] }));
+    const order = [pools[0], vault, pools[1], lending, jup, pools[2]]
+      .sort((a, b) => yieldRowGroup(a) - yieldRowGroup(b) || (b.valueUsd ?? -1) - (a.valueUsd ?? -1)).map((r) => r.valueUsd);
+    const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
+    const table = readFileSync(join(root, "components/PortfolioYieldStrategies.tsx"), "utf8");
+    add("MWD-5: Kamino, Jupiter Lend and vault rows come first, then Meteora (and any two-token pool) rows — each group by value (Ashot, 2026-12-12)",
+      order.join(",") === "15526,30,2,900,50,4" && yieldRowGroup({ legs: [1, 2] }) === 1 && yieldRowGroup({}) === 0
+        && /group\(a\) - group\(b\) \|\| \(b\.valueUsd/.test(card) && /rowGroup=\{yieldRowGroup\}/.test(table), order.join(","));
+  }
   return checks;
 }

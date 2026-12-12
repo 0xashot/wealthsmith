@@ -44,6 +44,15 @@ const KAMINO_LENDING_MARKET_NAME = "SOL/BTC Market";
  * well?"). A vault row is one the wallet read made for a Kamino vault (its id carries the vault's address); its name
  * is the vault's own on-chain name. No name → "Kamino vault".
  */
+/**
+ * The Yield Strategies order (Ashot, 2026-12-12: "kamino positions goes first, and only then meteora"): lending and
+ * vault positions (Kamino, Jupiter Lend, Kamino vaults) are group 0; liquidity-pool positions, the two-token rows
+ * (Meteora and any other pool), are group 1. Within a group the table keeps its value order.
+ */
+export function yieldRowGroup(p: { legs?: readonly unknown[] | null; lpPosition?: unknown }): number {
+  return p.lpPosition != null || (p.legs?.length ?? 0) >= 2 ? 1 : 0;
+}
+
 export function yieldRowSubLabel(p: { id: string; source?: string; protocol?: string; candidateId?: string | null; name?: string | null; curatedLending?: { productName?: string | null } | null }): string | undefined {
   if (p.candidateId === "kamino_usdc_lending") return `${p.protocol ?? "Kamino"} · ${KAMINO_LENDING_MARKET_NAME}`;
   if (!p.id.startsWith("kamino-vault-") || p.source !== "kamino") return p.protocol;

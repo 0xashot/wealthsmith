@@ -113,6 +113,11 @@ interface Props {
    * On every screen size; on a phone it takes the place of the row's tap-to-manage.
    */
   rowDetail?: (p: WalletPosition) => { accessibleName: string; onOpen: (trigger: HTMLElement) => void } | null;
+  /**
+   * Groups the rows before the value order: a lower number comes first, and within a group the largest value is
+   * on top. Without it, the rows are in value order only.
+   */
+  rowGroup?: (p: WalletPosition) => number;
 }
 
 export default function EarningAssetsCard({
@@ -128,6 +133,7 @@ export default function EarningAssetsCard({
   rowActions,
   rowStatus,
   rowDetail,
+  rowGroup,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -148,8 +154,9 @@ export default function EarningAssetsCard({
     );
   }
 
-  // Priced rows first (largest value on top), unpriced after in detected order.
-  const rows = [...positions].sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
+  // By group first (when the host gives one), then priced rows (largest value on top), unpriced after in detected order.
+  const group = (p: WalletPosition) => rowGroup?.(p) ?? 0;
+  const rows = [...positions].sort((a, b) => group(a) - group(b) || (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
   const priced = rows.filter((p) => typeof p.valueUsd === "number");
   const totalUsd =
     priced.length > 0 ? priced.reduce((s, p) => s + (p.valueUsd as number), 0) : null;
