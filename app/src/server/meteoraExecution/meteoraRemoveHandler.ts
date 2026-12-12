@@ -1,7 +1,7 @@
 /**
  * meteoraRemoveHandler — SERVER-ONLY. `POST /api/meteora-remove` (2026-12-11).
  *
- * Returns the UNSIGNED transactions of a Meteora Remove — DLMM or DAMM v2 — for a position the wallet already holds,
+ * Returns the UNSIGNED transactions of a Meteora Remove — DLMM, DAMM v2 or DAMM v1 — for a position the wallet already holds,
  * and what they pay. It never signs, never submits, never sees a private key, and never takes a URL from the caller.
  *
  * THE CALLER NAMES THE POSITION, AND ONLY THE POSITION: a pool type, a position, an amount (bps) and a wallet. The
@@ -85,7 +85,7 @@ function validate(req: MeteoraRemoveHttpRequest): MeteoraRemoveError | null {
     if (k in b) return "destination_not_selectable";
   }
   if (typeof b.actionId !== "string" || b.actionId.length === 0 || b.actionId.length > 200) return "invalid_action";
-  if (b.poolType !== "dlmm" && b.poolType !== "damm_v2") return "invalid_pool_type";
+  if (b.poolType !== "dlmm" && b.poolType !== "damm_v2" && b.poolType !== "damm_v1") return "invalid_pool_type";
   if (typeof b.position !== "string" || !PUBKEY_RE.test(b.position)) return "invalid_position";
   if (typeof b.bps !== "number" || !Number.isInteger(b.bps) || b.bps < 1 || b.bps > METEORA_REMOVE_ALL_BPS) return "invalid_amount";
   if (typeof b.walletPublicKey !== "string" || !PUBKEY_RE.test(b.walletPublicKey)) return "invalid_wallet";

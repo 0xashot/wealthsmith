@@ -2,7 +2,7 @@
  * meteoraRemoveContracts — the Meteora Remove lane's request and plan (2026-12-11).
  *
  * Remove liquidity from a Meteora position the wallet ALREADY HOLDS (meteoraExecutionDecision: Meteora did not pass
- * vetting, so actions exist only for held positions). DLMM and DAMM v2 here; DAMM v1 (remove only) is a later step.
+ * vetting, so actions exist only for held positions). DLMM, DAMM v2 and DAMM v1 (remove only — added 2026-12-11).
  *
  * The caller names the pool type, the position and how much (basis points of the position, 1–10,000). Everything
  * else — the pool, its tokens, the destination accounts — is read from the chain on the server. 10,000 = remove all:
@@ -17,15 +17,17 @@ export const METEORA_REMOVE_MAX_NETWORK_FEE_LAMPORTS = 5_000_000n; // 0.005 SOL
 /** A wide DLMM position is removed in chunks; more than this many approvals is refused rather than offered. */
 export const METEORA_REMOVE_MAX_TRANSACTIONS = 4;
 
-export type MeteoraRemovePoolType = "dlmm" | "damm_v2";
+export type MeteoraRemovePoolType = "dlmm" | "damm_v2" | "damm_v1";
 
 export interface MeteoraRemoveRequest {
   actionId: string;
   walletPublicKey: string;
   poolType: MeteoraRemovePoolType;
-  /** DLMM: the position account. DAMM v2: the position account (not its NFT). */
+  /** DLMM: the position account. DAMM v2: the position account (not its NFT). DAMM v1: the pool's LP mint (a v1
+   *  position is the wallet's LP tokens). */
   position: string;
-  /** Of the position, 1–10,000. 10,000 = everything, fees collected, position closed. */
+  /** Of the position, 1–10,000. 10,000 = everything, fees collected, position closed (DAMM v1: the wallet's emptied
+   *  LP token account closed, its deposit back). */
   bps: number;
 }
 
@@ -50,6 +52,25 @@ export interface MeteoraRemoveExpectation {
   /** DAMM v2 only: the position's NFT and the account holding it. */
   positionNftMint?: string;
   positionNftAccount?: string;
+  /** DAMM v1 only: the pool's two Meteora vaults (as the pool account names them) and how much LP is burned. */
+  dammV1?: MeteoraDammV1Accounts;
+}
+
+/**
+ * A DAMM v1 pool keeps its tokens in two Meteora vaults (which lend idle liquidity out); a withdrawal burns the
+ * wallet's LP and the pool program pulls the tokens back out of the vaults (the vault program, called by the pool).
+ * Read from the chain by the server. The pool program and the vault program check these against the pool account
+ * on-chain; the rules check the pool's own share accounts (derived), the vault program, and where the tokens go.
+ */
+export interface MeteoraDammV1Accounts {
+  aVault: string;
+  bVault: string;
+  aTokenVault: string;
+  bTokenVault: string;
+  aVaultLpMint: string;
+  bVaultLpMint: string;
+  /** LP tokens burned (raw): the wallet's LP balance × bps (all of it at 10,000). */
+  lpAmount: string;
 }
 
 export interface MeteoraRemovePlan {

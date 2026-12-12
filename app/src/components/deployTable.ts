@@ -67,6 +67,9 @@ export const PROTOCOL_MANAGE_URLS: Record<string, string> = {
   Jupiter: "https://jup.ag",
   Sanctum: "https://app.sanctum.so",
   Kamino: "https://app.kamino.finance",
+  // Meteora's own app (Ashot, 2026-12-11): a Meteora row with no in-app action (one without its own position, e.g. a
+  // table that offers no Withdraw) still offers Manage. DLMM, DAMM v2 and DAMM v1 rows offer Withdraw instead.
+  Meteora: "https://app.meteora.ag",
 };
 
 /**

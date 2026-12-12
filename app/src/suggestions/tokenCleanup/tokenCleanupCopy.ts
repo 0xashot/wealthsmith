@@ -79,7 +79,7 @@ export function cleanupFailureCopy(kind: TokenCleanupKind, failure: TokenCleanup
     case "not_found": return { title: "Couldn\u2019t Find This Token", desc: `We couldn\u2019t find this token in your wallet. It may have changed since this page loaded. ${Unmoved}.` };
     case "verification_failed": return { title: burn ? "We Couldn\u2019t Verify This Burn" : "We Couldn\u2019t Verify This Close", desc: `The transaction details didn\u2019t match the ${burn ? "tokens you chose" : "accounts to close"}, so we stopped before requesting your approval. No transaction was submitted.` };
     case "expired": return { title: burn ? "Your Burn Details Expired" : "Your Close Details Expired", desc: "No transaction was submitted. Refresh to review the latest details and fee." };
-    case "declined": return { title: burn ? "Burn Canceled" : "Close Canceled", desc: `The approval request was declined in your wallet. No transaction was submitted, and ${unmoved}.` };
+    case "declined": return { title: burn ? "Burn Canceled" : "Close Canceled", desc: `${Unmoved}. The request was declined in your wallet, so no transaction was submitted.` };
     case "submit_failed": return { title: burn ? "Your Burn Wasn\u2019t Sent" : "Your Close Wasn\u2019t Sent", desc: `No transaction was submitted. ${Unmoved}. Please try again.` };
     case "reverted": return {
       title: burn ? "Your Burn Failed" : "Your Close Failed",

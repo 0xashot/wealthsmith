@@ -14,6 +14,12 @@
  *                close_position_if_empty / close_position2 (rent back to the wallet).
  *       DAMM v2  remove_liquidity (partial) or remove_all_liquidity (all), claim_position_fee, claim_reward,
  *                refresh_vesting, close_position (rent back to the wallet).
+ *       DAMM v1  remove_balance_liquidity only (both tokens; the one-sided withdraw is refused): THIS pool, ITS LP mint
+ *                (the position), the wallet's own LP account burning exactly the planned amount, the pool's own share
+ *                accounts in its vaults (derived here), Meteora's vault program, the classic token program, the
+ *                wallet as signer and its own token accounts as where the tokens go; at most two extra read-only
+ *                accounts after (an LST pool's price source, e.g. the Jito stake pool), none a signer.
+ *                "All" also closes the wallet's emptied LP token account, back to the wallet (its deposit).
  * One signature, the wallet's, which also pays. No address lookup tables (every account is checkable here).
  * Across the plan: a remove; "all" closes the position, a partial remove never does.
  *
@@ -30,7 +36,13 @@ export const METEORA_REMOVE_VERIFICATION_VERSION = "meteora_remove_verification_
 export const METEORA_PROGRAMS = {
   dlmm: "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",
   damm_v2: "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG",
+  damm_v1: "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB",
 } as const;
+/** Meteora's dynamic vault program — a DAMM v1 pool's tokens sit in its vaults; named (not called) by a v1 withdraw. */
+export const METEORA_VAULT_PROGRAM = "24Uqj9JCLxUeoC3hGfh5W3s9FM9uCHDS2SG3LYwBpyTi";
+/** A DAMM v1 withdraw's own accounts (the IDL's 16); an LST pool adds its price source after them. */
+const DAMM_V1_ACCOUNTS = 16;
+const DAMM_V1_MAX_EXTRA_ACCOUNTS = 2;
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
 const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -54,6 +66,9 @@ export const METEORA_IX = {
     refreshVesting: "095ed80e74ccf700",
     closePosition: "7b86510031446262",
   },
+  damm_v1: {
+    removeBalanceLiquidity: "856d2cb338ee7221",
+  },
 } as const;
 
 export type MeteoraRemoveFailure =
@@ -69,6 +84,15 @@ const hex8 = (data: Uint8Array) => Buffer.from(data.subarray(0, 8)).toString("he
 const at = (ix: LendInstruction, i: number): string | null => ix.accounts[i]?.address ?? null;
 
 /** PURE. The wallet's associated token account for this mint under this token program. */
+/** PURE. The pool's own share account in one of its vaults (the v1 program's PDA [vault, pool]). */
+export function dammV1VaultShareAccount(vault: string, pool: string): string | null {
+  try {
+    return PublicKey.findProgramAddressSync([new PublicKey(vault).toBuffer(), new PublicKey(pool).toBuffer()], new PublicKey(METEORA_PROGRAMS.damm_v1))[0].toBase58();
+  } catch {
+    return null;
+  }
+}
+
 export function walletTokenAccount(wallet: string, mint: string, tokenProgram: string): string | null {
   try {
     return PublicKey.findProgramAddressSync(
@@ -110,8 +134,11 @@ function checkInstruction(ix: LendInstruction, e: MeteoraRemoveExpectation): { o
   }
   if (ix.programId === TOKEN_PROGRAM || ix.programId === TOKEN_2022_PROGRAM) {
     // Only close_account (9) of the wallet's wrapped-SOL account, to the wallet: unwrapping SOL the remove paid out.
+    // DAMM v1 also: closing the wallet's emptied LP token account (classic token program), to the wallet — "all" only.
     if (!(ix.data.length === 1 && ix.data[0] === 9)) return { ok: false, reason: "instruction_not_allowed", detail: "token" };
-    if (at(ix, 0) !== walletTokenAccount(w, WSOL_MINT, ix.programId) || at(ix, 1) !== w || at(ix, 2) !== w) return { ok: false, reason: "account_mismatch", detail: "unwrap" };
+    if (at(ix, 1) !== w || at(ix, 2) !== w) return { ok: false, reason: "account_mismatch", detail: "unwrap" };
+    if (e.poolType === "damm_v1" && ix.programId === TOKEN_PROGRAM && at(ix, 0) === walletTokenAccount(w, e.position, TOKEN_PROGRAM)) return { ok: true, kind: "close" };
+    if (at(ix, 0) !== walletTokenAccount(w, WSOL_MINT, ix.programId)) return { ok: false, reason: "account_mismatch", detail: "unwrap" };
     return { ok: true, kind: "other" };
   }
   if (ix.programId !== METEORA_PROGRAMS[e.poolType]) return { ok: false, reason: "program_not_allowed", detail: ix.programId };
@@ -145,6 +172,25 @@ function checkInstruction(ix: LendInstruction, e: MeteoraRemoveExpectation): { o
       return { ok: true, kind: "close" };
     }
     return { ok: false, reason: "instruction_not_allowed", detail: `dlmm:${code}` };
+  }
+
+  if (e.poolType === "damm_v1") {
+    if (code !== METEORA_IX.damm_v1.removeBalanceLiquidity) return { ok: false, reason: "instruction_not_allowed", detail: `damm_v1:${code}` };
+    const v = e.dammV1;
+    if (v == null) return mismatch("damm_v1_expectation");
+    // 0 pool, 1 lp mint, 2 user LP, 3 a vault lp, 4 b vault lp, 5 a vault, 6 b vault, 7 a vault lp mint,
+    // 8 b vault lp mint, 9 a token vault, 10 b token vault, 11 user a, 12 user b, 13 user, 14 vault program, 15 token program
+    if (at(ix, 0) !== e.pool || at(ix, 1) !== e.position || at(ix, 13) !== w || at(ix, 14) !== METEORA_VAULT_PROGRAM || at(ix, 15) !== TOKEN_PROGRAM) return mismatch("damm_v1_pool");
+    if (at(ix, 2) !== walletTokenAccount(w, e.position, TOKEN_PROGRAM)) return mismatch("damm_v1_lp");
+    if (at(ix, 5) !== v.aVault || at(ix, 6) !== v.bVault || at(ix, 3) !== dammV1VaultShareAccount(v.aVault, e.pool) || at(ix, 4) !== dammV1VaultShareAccount(v.bVault, e.pool)) return mismatch("damm_v1_vaults");
+    if (at(ix, 7) !== v.aVaultLpMint || at(ix, 8) !== v.bVaultLpMint || at(ix, 9) !== v.aTokenVault || at(ix, 10) !== v.bTokenVault) return mismatch("damm_v1_vaults");
+    if (e.tokenA.program !== TOKEN_PROGRAM || e.tokenB.program !== TOKEN_PROGRAM) return mismatch("damm_v1_tokens");
+    if (at(ix, 11) !== walletTokenAccount(w, e.tokenA.mint, TOKEN_PROGRAM) || at(ix, 12) !== walletTokenAccount(w, e.tokenB.mint, TOKEN_PROGRAM)) return mismatch("damm_v1_tokens");
+    const extra = ix.accounts.slice(DAMM_V1_ACCOUNTS);
+    if (ix.accounts.length < DAMM_V1_ACCOUNTS || extra.length > DAMM_V1_MAX_EXTRA_ACCOUNTS || extra.some((a) => a.signer)) return mismatch("damm_v1_extra");
+    // args: pool_token_amount u64 @8, minimum_a_token_out u64 @16, minimum_b_token_out u64 @24
+    if (ix.data.length < 32 || Buffer.from(ix.data).readBigUInt64LE(8).toString() !== v.lpAmount) return { ok: false, reason: "amount_mismatch", detail: "lp_amount" };
+    return { ok: true, kind: "remove" };
   }
 
   const V = METEORA_IX.damm_v2;

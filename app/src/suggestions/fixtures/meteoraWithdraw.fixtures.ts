@@ -3,7 +3,7 @@
  *   MWD-1 the amount: a percentage (Ashot), 25 / 50 / 75 / Max, any typed 0.01–100; the estimate from the row's figures
  *   MWD-2 the browser's check before the wallet: the plan asked for, the row's own tokens, the rule set again
  *   MWD-3 the server's answers mapped to what the screen says
- *   MWD-4 wiring: one row per position with its identity; Withdraw on DLMM / DAMM v2 rows; the walkthrough on a
+ *   MWD-4 wiring: one row per position with its identity; Withdraw on DLMM / DAMM v2 / DAMM v1 rows; the walkthrough on a
  *         pretend seam (never a real wallet); the wording marked not yet reviewed
  */
 import { readFileSync } from "node:fs";
@@ -14,6 +14,7 @@ import type { MeteoraRemoveRequest } from "../meteoraExecution/meteoraRemoveCont
 import { METEORA_STATES, METEORA_WALKTHROUGH_ROWS, meteoraWalkthroughSeam } from "../../pages/meteoraWalkthroughFixtures";
 import { WALKTHROUGH_STAKE_WALLET } from "../../pages/stakeWalkthroughTransactions";
 import { METEORA_PERCENT_CHOICES } from "../../state/approvedCopy";
+import { manageUrlFor } from "../../components/deployTable";
 
 export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]> {
   const checks: FixtureCheck[] = [];
@@ -70,20 +71,35 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
   const okFetch = await fetchMeteoraRemovePlan(req, { fetchImpl: answer(200, plan), apiBase: "" });
   add("MWD-3: a well-formed plan comes through as it was sent", okFetch.ok && okFetch.plan.planId === plan?.planId, okFetch.ok ? "plan" : okFetch.error);
 
+  // DAMM v1 (2026-12-11): the position is the LP mint; Max closes the emptied LP account; a partial one keeps it.
+  const v1 = METEORA_WALKTHROUGH_ROWS.find((r) => r.lpPosition?.poolType === "damm_v1")!;
+  const v1Mints = (v1.legs ?? []).map((l) => l.mint);
+  const v1Checks = await Promise.all([10_000, 2_500].map(async (bps) => {
+    const r: MeteoraRemoveRequest = { actionId: "v1", walletPublicKey: WALKTHROUGH_STAKE_WALLET, poolType: "damm_v1", position: v1.lpPosition!.position, bps };
+    const got = await meteoraWalkthroughSeam(METEORA_STATES.find((s) => s.key === "damm-v1")!).fetchPlan(r);
+    return got.ok && checkMeteoraRemovePlan(got.plan, r, v1Mints) && got.plan.closes === (bps === 10_000) && !checkMeteoraRemovePlan(got.plan, { ...r, bps: bps === 10_000 ? 5_000 : 10_000 }, v1Mints);
+  }));
+  add("MWD-2: DAMM v1 — a plan for Max (closes the LP account) and for 25% (keeps it) passes the browser's check; another amount is refused",
+    v1Checks.every(Boolean), JSON.stringify(v1Checks));
+
   /* MWD-4 */
   const dlmmReader = readFileSync(join(root, "wallet/meteoraDlmm.ts"), "utf8");
   const v2Reader = readFileSync(join(root, "wallet/meteoraDammV2.ts"), "utf8");
   add("MWD-4: one row per position, each with its identity (pool type, position, pool); a withdrawn DLMM position with unclaimed fees keeps its row",
     dlmmReader.includes("id: `meteora-dlmm-${position}`") && dlmmReader.includes('lpPosition: { poolType: "dlmm", position, pool: lbPair }')
-      && dlmmReader.includes("!(feeX > 0) && !(feeY > 0)) continue;") && v2Reader.includes('lpPosition: { poolType: "damm_v2", position: o.position.toBase58(), pool: poolKey }'), "readers");
+      && dlmmReader.includes("!(feeX > 0) && !(feeY > 0)) continue;") && v2Reader.includes('lpPosition: { poolType: "damm_v2", position: o.position.toBase58(), pool: poolKey }')
+      && readFileSync(join(root, "wallet/meteoraDamm.ts"), "utf8").includes('lpPosition: { poolType: "damm_v1", position: mint, pool: pool.toBase58() }'), "readers");
   const yieldTable = readFileSync(join(root, "components/PortfolioYieldStrategies.tsx"), "utf8");
-  add("MWD-4: the row's More menu offers Withdraw on a DLMM / DAMM v2 row (one with its own position and two tokens), opening the Meteora modal",
+  add("MWD-4: the row's More menu offers Withdraw on a DLMM / DAMM v2 / DAMM v1 row (one with its own position and two tokens), opening the Meteora modal",
     yieldTable.includes("if (p.lpPosition && (p.legs?.length ?? 0) === 2) {") && yieldTable.includes("label: METEORA_WITHDRAW_LABEL") && yieldTable.includes("<MeteoraWithdrawModal row={meteoraRow}"), "menu");
   const page = readFileSync(join(root, "pages/SwapWalkthroughPage.tsx"), "utf8");
   const modal = readFileSync(join(root, "components/meteora/MeteoraWithdrawModal.tsx"), "utf8");
   add("MWD-4: the walkthrough's Meteora table sits inside its pretend seam (never the real wallet); the modal asks the seam, and checks every plan before the wallet",
     /<MeteoraWithdrawSeamContext\.Provider value=\{meteoraSeam\}>\s*<p className="modal__intro">[\s\S]{0,200}<PortfolioYieldStrategies/.test(page)
       && modal.includes("const seam = useMeteoraWithdrawSeam();") && modal.includes("checkMeteoraRemovePlan(res.plan, req, rowMints)"), "seam");
+  const noAction = { ...dlmm, id: "meteora-x", lpPosition: undefined } as typeof dlmm;
+  add("MWD-4: every Meteora row can at least open Meteora's own app (Manage) — shown when the row has no in-app action",
+    manageUrlFor(dlmm) === "https://app.meteora.ag" && manageUrlFor(noAction) === "https://app.meteora.ag", String(manageUrlFor(noAction)));
   add("MWD-4: Demo Mode never reaches the wallet (Approve disabled)", modal.includes("if (plan == null || request == null || demo) return;") && modal.includes("METEORA_DEMO_APPROVE_DISABLED"), "demo");
   add("MWD-4: the Withdraw wording is marked not yet reviewed", /METEORA WITHDRAW[\s\S]{0,400}NOT YET REVIEWED/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
   return checks;

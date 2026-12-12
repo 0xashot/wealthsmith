@@ -452,8 +452,9 @@ export const METEORA_DONE_TITLE = "Withdrawal Completed";
 export const METEORA_DONE_LABEL = "You withdrew";
 export const METEORA_DONE_BODY = "The tokens are back in your wallet.";
 export const METEORA_VIEW_TRANSACTION = "View on Solscan";
-export const METEORA_DECLINED = "You declined in your wallet. Nothing was sent.";
-export const METEORA_SEND_FAILED = "Your wallet couldn't send the withdrawal. Nothing was sent.";
+/** Declined in the wallet: the end screen every flow uses — its title, the shared sentence, and back to the review. */
+export const METEORA_DECLINED_TITLE = "Withdrawal Canceled";
+export const METEORA_REVIEW_AGAIN_LABEL = "Review Withdrawal";
 export const METEORA_CHAIN_FAILED = "The withdrawal didn't go through. Your position is unchanged; the network fee was charged.";
 export const METEORA_STILL_CONFIRMING = "Still confirming. It may still go through — check it on Solscan.";
 export const meteoraPartlyDone = (done: number, total: number): string => `Only ${done} of ${total} transactions went through. The rest of the position stays open.`;
@@ -1353,8 +1354,13 @@ export const SWAP_CONFIRM_VIEW_TRANSACTION = "View on Solscan";
  * and on the one ending the user chose, both are worth stating plainly.
  */
 export const SWAP_CONFIRM_DECLINED_TITLE = "Swap Canceled";
-export const SWAP_CONFIRM_DECLINED_DESC =
-  "The approval request was declined in your wallet. No transaction was submitted, and your funds haven\u2019t moved.";
+/**
+ * THE one sentence for a request declined in the wallet, on every flow (Ashot, 2026-12-12): swap, stake, the
+ * lending venues, Meteora — and Burn, which says it of the tokens rather than the funds. Funds first: it is what
+ * the reader wants to know.
+ */
+export const WALLET_DECLINED_DESC = "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted.";
+export const SWAP_CONFIRM_DECLINED_DESC = WALLET_DECLINED_DESC;
 
 export const SWAP_CONFIRM_UNAVAILABLE_TITLE = "Couldn’t Prepare Your Swap";
 export const SWAP_CONFIRM_UNAVAILABLE_DESC =
@@ -1777,7 +1783,7 @@ export function lendFailureCopy(kind: LendCopyKind, failure: LendFailureCopyKey,
     case "expired":
       return { title: `Your ${noun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${lower(kind)} details to try again.` };
     case "declined":
-      return { title: `${noun(kind)} Canceled`, desc: "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted." };
+      return { title: `${noun(kind)} Canceled`, desc: WALLET_DECLINED_DESC };
     case "submit_failed":
       return { title: `Your ${noun(kind)} Wasn’t Sent`, desc: "No transaction was submitted. Your funds haven’t moved. Please try again." };
     case "reverted":
@@ -1908,7 +1914,7 @@ export function stakeFailureCopy(kind: StakeCopyKind, failure: StakeFailureCopyK
     case "expired":
       return { title: `Your ${stakeNoun(kind)} Timed Out`, desc: `Your funds haven’t moved. The transaction expired before it was submitted. Refresh your ${stakeLower(kind)} details to try again.` };
     case "declined":
-      return { title: `${stakeNoun(kind)} Canceled`, desc: "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted." };
+      return { title: `${stakeNoun(kind)} Canceled`, desc: WALLET_DECLINED_DESC };
     case "submit_failed":
       return { title: `Your ${stakeNoun(kind)} Wasn’t Sent`, desc: "No transaction was submitted. Your funds haven’t moved. Please try again." };
     case "reverted":

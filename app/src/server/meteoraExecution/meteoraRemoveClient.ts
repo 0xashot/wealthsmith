@@ -1,6 +1,7 @@
 /**
  * meteoraRemoveClient — SERVER-ONLY. Builds the UNSIGNED transactions of a Meteora Remove with Meteora's own SDKs
- * (`@meteora-ag/dlmm`, `@meteora-ag/cp-amm-sdk`), from the chain — and simulates them (2026-12-11).
+ * (`@meteora-ag/dlmm`, `@meteora-ag/cp-amm-sdk`, `@meteora-ag/dynamic-amm-sdk`), from the chain — and simulates them
+ * (2026-12-11).
  *
  * The caller named a pool type, a position, an amount (bps) and a wallet. Here, from the chain:
  *   - OWNERSHIP first. DLMM: the position account is the DLMM program's and its owner is the wallet. DAMM v2: the
@@ -8,22 +9,29 @@
  *   - The pool, its two tokens and their token programs (the expectation every instruction is checked against).
  *   - DLMM: remove `bps` of every bin of the position (claiming fees and closing it at 10,000). DAMM v2: at 10,000,
  *     remove all and close (refused as `locked` while any of it is vesting or permanently locked); otherwise remove
- *     `bps` of the unlocked liquidity. Minimum outputs: the SDK's own quote less 1%.
+ *     `bps` of the unlocked liquidity. DAMM v1: burn `bps` of the LP tokens in the wallet's LP account for both
+ *     tokens (at 10,000 all of it, and that emptied account is closed back to the wallet). Minimum outputs: the SDK's
+ *     own quote less 1%.
  * Every transaction is compiled as v0, wallet-paid, with a fresh blockhash and no lookup table.
  *
  * The SDKs are imported at the top, as the DLMM reader does: a dynamic import picks the SDK's ES-module build, which
  * does not load under Node (its `BN` import). The handler takes the builder as a dependency, so nothing that only
  * checks rules ever loads them.
  */
-import { Connection, PublicKey, TransactionMessage, VersionedTransaction, type Transaction } from "@solana/web3.js";
+import { Connection, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction, type Transaction } from "@solana/web3.js";
 import { METEORA_REMOVE_ALL_BPS, type MeteoraRemoveExpectation, type MeteoraRemoveRequest } from "../../suggestions/meteoraExecution/meteoraRemoveContracts";
 import { METEORA_PROGRAMS } from "../../suggestions/meteoraExecution/meteoraRemoveVerification";
 import DLMM from "@meteora-ag/dlmm";
 import * as sdk from "@meteora-ag/cp-amm-sdk";
+import { AmmImpl } from "@meteora-ag/dynamic-amm-sdk";
 import BN from "bn.js";
 
 /** Minimum outputs of a DAMM v2 remove: the quote less this (basis points). */
 export const METEORA_REMOVE_SLIPPAGE_BPS = 100;
+const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+/** DAMM v1 pool account: lp_mint @8. */
+const DAMM_V1_POOL_LP_MINT_OFFSET = 8;
 /** DLMM position account: lb_pair @8, owner @40. */
 const DLMM_POSITION_PAIR_OFFSET = 8;
 const DLMM_POSITION_OWNER_OFFSET = 40;
@@ -130,12 +138,72 @@ async function buildDammV2(connection: Connection, req: MeteoraRemoveRequest, wa
   };
 }
 
+/** The classic token program's close_account (9): the wallet's emptied LP account, its deposit back to the wallet. */
+function closeTokenAccount(account: PublicKey, wallet: PublicKey): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: new PublicKey(TOKEN_PROGRAM),
+    keys: [{ pubkey: account, isSigner: false, isWritable: true }, { pubkey: wallet, isSigner: false, isWritable: true }, { pubkey: wallet, isSigner: true, isWritable: false }],
+    data: Buffer.from([9]),
+  });
+}
+
+async function buildDammV1(connection: Connection, req: MeteoraRemoveRequest, wallet: PublicKey, lpMint: PublicKey): Promise<MeteoraBuildResult> {
+  // The pool whose LP this is (Pool.lp_mint @8, the v1 program's own account) — the reader finds it the same way.
+  const found = await connection.getProgramAccounts(new PublicKey(METEORA_PROGRAMS.damm_v1), {
+    dataSlice: { offset: 0, length: 0 },
+    filters: [{ memcmp: { offset: DAMM_V1_POOL_LP_MINT_OFFSET, bytes: lpMint.toBase58() } }],
+  });
+  if (found.length !== 1) return { ok: false, error: found.length === 0 ? "invalid_position" : "unavailable" };
+  const poolKey = found[0].pubkey;
+  // OWNERSHIP: the LP tokens in the wallet's own LP account (the one the withdraw burns from).
+  const lpAccount = PublicKey.findProgramAddressSync([wallet.toBuffer(), new PublicKey(TOKEN_PROGRAM).toBuffer(), lpMint.toBuffer()], new PublicKey(ATA_PROGRAM))[0];
+  const lpInfo = await connection.getAccountInfo(lpAccount, "confirmed");
+  if (lpInfo == null || lpInfo.owner.toBase58() !== TOKEN_PROGRAM || lpInfo.data.length < 72) return { ok: false, error: "no_position" };
+  const balance = Buffer.from(lpInfo.data).readBigUInt64LE(64);
+  const all = req.bps === METEORA_REMOVE_ALL_BPS;
+  const burn = all ? balance : (balance * BigInt(req.bps)) / BigInt(METEORA_REMOVE_ALL_BPS);
+  if (burn === 0n) return { ok: false, error: "no_position" };
+
+  const amm = await AmmImpl.create(connection, poolKey);
+  if (!amm.poolState.lpMint.equals(lpMint)) return { ok: false, error: "unavailable" };
+  const mintA = amm.tokenAMint.address;
+  const mintB = amm.tokenBMint.address;
+  // A v1 pool's tokens are classic SPL tokens; anything else is not offered.
+  const mints = await connection.getMultipleAccountsInfo([mintA, mintB], "confirmed");
+  if (mints.some((m) => m == null || m.owner.toBase58() !== TOKEN_PROGRAM)) return { ok: false, error: "unavailable" };
+  const quote = amm.getWithdrawQuote(new BN(burn.toString()), METEORA_REMOVE_SLIPPAGE_BPS / 100);
+  // Both tokens back (the balanced withdraw). A side quoted at zero would make the SDK pick the one-sided withdraw.
+  if (quote.minTokenAOutAmount.isZero() || quote.minTokenBOutAmount.isZero()) return { ok: false, error: "unavailable" };
+  const built = await amm.withdraw(wallet, quote.poolTokenAmountIn, quote.minTokenAOutAmount, quote.minTokenBOutAmount);
+  const instructions = [...built.instructions];
+  if (all) instructions.push(closeTokenAccount(lpAccount, wallet));
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  const message = new TransactionMessage({ payerKey: wallet, recentBlockhash: blockhash, instructions }).compileToV0Message();
+  return {
+    ok: true,
+    expectation: {
+      walletPublicKey: req.walletPublicKey, poolType: "damm_v1", pool: poolKey.toBase58(), position: req.position, bps: req.bps,
+      tokenA: { mint: mintA.toBase58(), program: TOKEN_PROGRAM, decimals: amm.tokenAMint.decimals },
+      tokenB: { mint: mintB.toBase58(), program: TOKEN_PROGRAM, decimals: amm.tokenBMint.decimals },
+      dammV1: {
+        aVault: amm.poolState.aVault.toBase58(), bVault: amm.poolState.bVault.toBase58(),
+        aTokenVault: amm.vaultA.vaultState.tokenVault.toBase58(), bTokenVault: amm.vaultB.vaultState.tokenVault.toBase58(),
+        aVaultLpMint: amm.vaultA.vaultState.lpMint.toBase58(), bVaultLpMint: amm.vaultB.vaultState.lpMint.toBase58(),
+        lpAmount: quote.poolTokenAmountIn.toString(),
+      },
+    },
+    transactions: [new VersionedTransaction(message)],
+  };
+}
+
 /** Build the plan's transactions for a validated request. Never signs. */
 export async function buildMeteoraRemove(connection: Connection, req: MeteoraRemoveRequest): Promise<MeteoraBuildResult> {
   const wallet = new PublicKey(req.walletPublicKey);
   const position = new PublicKey(req.position);
   try {
-    return req.poolType === "dlmm" ? await buildDlmm(connection, req, wallet, position) : await buildDammV2(connection, req, wallet, position);
+    if (req.poolType === "dlmm") return await buildDlmm(connection, req, wallet, position);
+    if (req.poolType === "damm_v1") return await buildDammV1(connection, req, wallet, position);
+    return await buildDammV2(connection, req, wallet, position);
   } catch {
     return { ok: false, error: "unavailable" };
   }

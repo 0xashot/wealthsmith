@@ -79,6 +79,8 @@ export async function fetchMeteoraDammPositions(
         detection: "protocol_api",
         valueUsd: null,
         apy: null,
+        // What a Withdraw acts on (meteoraRemove): the LP mint names the position; the pool is the one found above.
+        lpPosition: { poolType: "damm_v1", position: mint, pool: pool.toBase58() },
       });
     } catch {
       // pool load best-effort

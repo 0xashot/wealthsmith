@@ -1617,10 +1617,15 @@ first, and the only outward link is the explorer, which is how they check.
 
 ```text
 Swap Canceled
-The approval request was declined in your wallet. No transaction was
-submitted, and your funds haven’t moved.
+Your funds haven’t moved. The request was declined in your wallet, so no
+transaction was submitted.
 [ Close ]
 ```
+
+The same sentence closes every flow's decline: stake, the lending venues,
+Meteora, and Burn (said of the tokens: "Your tokens haven’t moved."). Flows
+whose review can be shown again offer it beside Close; Swap and Burn don't,
+because their quote ages too fast to return to.
 
 "Not approved" was a verdict in the passive voice: it named the state of the
 request rather than what the person did. The description says where the
@@ -1747,7 +1752,8 @@ suggest a cost, a penalty, or a lost opportunity for declining.
 
 ```text
 Approved:        Swap Complete
-Declined:        Swap Canceled. The approval request was declined in your wallet.
+Declined:        Swap Canceled. Your funds haven’t moved. The request was
+                 declined in your wallet, so no transaction was submitted.
 Not sent:        Your Swap Wasn’t Sent. No transaction was submitted. Your
                  funds haven’t moved. Please try again.
 Reverted:        Your Swap Failed. Your tokens weren’t swapped. A network fee

@@ -8,7 +8,8 @@
  *   2. REVIEW WITHDRAWAL — the plan our server built, checked here AGAIN before the wallet is asked
  *      (checkMeteoraRemovePlan): what it pays exactly, whether the position closes, the network fee, how many
  *      approvals. Approve sends each transaction to the wallet in turn and waits for the chain to confirm it.
- *   3. THE ENDING — completed (with the transaction(s) on Solscan), declined (back to the review), didn't go through,
+ *   3. THE ENDING — completed (with the transaction(s) on Solscan), declined (Close, or back to the review), not sent
+ *      (Cancel, or Try Again with a fresh plan), didn't go through,
  *      partly done, or still confirming.
  *
  * The plan lives 25 seconds; Approve on an aged plan asks for a fresh one first and shows it. The wallet signs and
@@ -37,10 +38,10 @@ import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS } from "../../s
 import type { MeteoraRemovePlan, MeteoraRemoveRequest } from "../../suggestions/meteoraExecution/meteoraRemoveContracts";
 import { checkMeteoraRemovePlan, meteoraWithdrawEstimate, sanitizeWithdrawPercent, withdrawPercentToBps, type MeteoraRemoveClientError } from "../../suggestions/meteoraExecution/meteoraRemoveApi";
 import {
-  LEND_AMOUNT_FIELD_LABEL, METEORA_CHAIN_FAILED, METEORA_CONFIRMING, METEORA_DECLINED, METEORA_DEMO_APPROVE_DISABLED,
+  LEND_AMOUNT_FIELD_LABEL, METEORA_CHAIN_FAILED, METEORA_CONFIRMING, METEORA_DECLINED_TITLE, METEORA_DEMO_APPROVE_DISABLED, METEORA_REVIEW_AGAIN_LABEL, WALLET_DECLINED_DESC,
   METEORA_DEPOSIT_BACK_LABEL, METEORA_DONE_BODY, METEORA_DONE_LABEL, METEORA_DONE_TITLE, METEORA_INVALID_PERCENT, METEORA_NO_WALLET, METEORA_PERCENT_CHOICES,
   METEORA_PLAN_NOTICE, METEORA_POSITION_CLOSES, METEORA_POSITION_LABEL, METEORA_POSITION_STAYS, METEORA_PREPARING, 
-  METEORA_REVIEW_TITLE, METEORA_SEND_FAILED, METEORA_STILL_CONFIRMING, METEORA_VIEW_TRANSACTION, METEORA_WITHDRAW_LABEL,
+  METEORA_REVIEW_TITLE, METEORA_STILL_CONFIRMING, LEND_CANCEL_LABEL, LEND_RETRY_LABEL, lendFailureCopy, METEORA_VIEW_TRANSACTION, METEORA_WITHDRAW_LABEL,
   LEND_NETWORK_FEE_LABEL, SWAP_CONFIRM_BACK_LABEL, meteoraReceiveLabel, meteoraAvailableText, meteoraAwaitingWallet, meteoraEstimateText,
   meteoraPartlyDone, meteoraPercentAccessibleName, meteoraWithdrawDescription, meteoraWithdrawTitle,
 } from "../../state/approvedCopy";
@@ -153,6 +154,18 @@ export default function MeteoraWithdrawModal({ row, onClose, onProgress, demo = 
     setPhase({ kind: "review" });
   };
 
+  // Not sent (the wallet couldn't send it): Try Again asks the server for a fresh plan and shows it, as the lending
+  // flow's Try Again does. Nothing is sent until Approve is pressed again.
+  const retry = async () => {
+    if (request == null) { setPhase({ kind: "amount" }); return; }
+    setPhase({ kind: "refreshing" }); // the review, with Approve spinning, until the fresh plan replaces it
+    const fresh = await preparePlan(request);
+    if (cancelled.current) return;
+    if ("error" in fresh) { setPlan(null); setNotice(noticeFor(fresh.error)); setPhase({ kind: "amount" }); return; }
+    setPlan(fresh);
+    setPhase({ kind: "review" });
+  };
+
   const waitForChain = async (signature: string): Promise<"confirmed" | "failed" | "pending"> => {
     const startedAt = Date.now();
     while (!cancelled.current && Date.now() - startedAt < CONFIRMATION_DEADLINE_MS) {
@@ -239,7 +252,8 @@ export default function MeteoraWithdrawModal({ row, onClose, onProgress, demo = 
   const feeUsd = (p: MeteoraRemovePlan) => (p.solPriceUsd != null ? formatFeeUsd((Number(p.networkFeeLamports) / 1e9) * p.solPriceUsd) : null);
 
   const pair = row.symbol;
-  const title = phase.kind === "done" ? METEORA_DONE_TITLE : inStep ? METEORA_REVIEW_TITLE : meteoraWithdrawTitle(pair);
+  const title = phase.kind === "done" ? METEORA_DONE_TITLE : phase.kind === "declined" ? METEORA_DECLINED_TITLE
+    : phase.kind === "send_failed" ? lendFailureCopy("withdraw", "submit_failed").title : inStep ? METEORA_REVIEW_TITLE : meteoraWithdrawTitle(pair);
   const stepLabel = phase.kind === "awaiting" ? meteoraAwaitingWallet(phase.index + 1, plan?.transactions.length ?? 1)
     : phase.kind === "confirming" ? METEORA_CONFIRMING : phase.kind === "refreshing" ? METEORA_PREPARING : null;
 
@@ -327,7 +341,7 @@ export default function MeteoraWithdrawModal({ row, onClose, onProgress, demo = 
               )}
             </div>
           </>
-        ) : plan && (phase.kind === "review" || phase.kind === "declined" || phase.kind === "send_failed" || busy) ? (
+        ) : plan && (phase.kind === "review" || busy) ? (
           <>
             <section className="review-modal__section swap-confirm" aria-label={METEORA_REVIEW_TITLE}>
               <dl className="review-modal__metrics swap-confirm__terms">
@@ -358,8 +372,6 @@ export default function MeteoraWithdrawModal({ row, onClose, onProgress, demo = 
                   </dd>
                 </div>
               </dl>
-              {phase.kind === "declined" && <InfoBanner title={METEORA_DECLINED} description="" />}
-              {phase.kind === "send_failed" && <InfoBanner title={METEORA_SEND_FAILED} description="" />}
             </section>
             <div className="review-modal__footer review-modal__footer--actions">
               <button type="button" className="review-modal__tertiary-action" onClick={onClose} disabled={busy}>Cancel</button>
@@ -378,6 +390,29 @@ export default function MeteoraWithdrawModal({ row, onClose, onProgress, demo = 
                 <button type="button" className="review-modal__primary-action" onClick={() => { void approve(); }}><span>Approve</span></button>
               )}
             </div>
+          </>
+        ) : phase.kind === "declined" ? (
+          // DECLINED IN THE WALLET — as on every other flow (Ashot, 2026-12-12): the cross, the shared sentence, and
+          // Close beside the way back to the review (not Cancel: the request was already canceled). The review shows the
+          // same plan; Approve asks for a fresh one first if it has aged.
+          <>
+            <section className="review-modal__section swap-confirm" aria-label={METEORA_DECLINED_TITLE}>
+              <span className="swap-confirm__alert swap-confirm__alert--cross" aria-hidden="true"><ButtonIcon src={xCircleUrl} size={40} /></span>
+              <p className="modal__intro">{WALLET_DECLINED_DESC}</p>
+            </section>
+            <ModalActionsFooter secondaryLabel="Close" onSecondary={onClose}
+              primary={{ kind: "button", label: METEORA_REVIEW_AGAIN_LABEL, onClick: () => setPhase(plan ? { kind: "review" } : { kind: "amount" }) }} />
+          </>
+        ) : phase.kind === "send_failed" ? (
+          // NOT SENT — the wallet couldn't send it — as on the lending flow: the warning, its words, and Try Again beside
+          // Cancel. The first transaction failed to go out, so nothing reached the chain.
+          <>
+            <section className="review-modal__section swap-confirm" aria-label={lendFailureCopy("withdraw", "submit_failed").title}>
+              <span className="swap-confirm__alert swap-confirm__alert--warning" aria-hidden="true"><ButtonIcon src={alertCircleUrl} size={40} /></span>
+              <p className="modal__intro">{lendFailureCopy("withdraw", "submit_failed").desc}</p>
+            </section>
+            <ModalActionsFooter secondaryLabel={LEND_CANCEL_LABEL} onSecondary={onClose}
+              primary={{ kind: "button", label: LEND_RETRY_LABEL, onClick: () => { void retry(); } }} />
           </>
         ) : phase.kind === "done" && plan ? (
           // THE SUCCESS SCREEN, as on the other flows (Ashot, 2026-12-11): the mark, "You withdrew", each token on its

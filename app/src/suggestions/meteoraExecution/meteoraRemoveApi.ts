@@ -28,7 +28,7 @@ export function validateMeteoraRemovePlanShape(body: unknown): boolean {
   const p = body as Partial<MeteoraRemovePlan> | null;
   if (p == null || typeof p !== "object") return false;
   if (!isStr(p.planId) || !isStr(p.actionId) || !isStr(p.position) || !isStr(p.pool) || !isStr(p.expiresAt) || !isStr(p.verificationVersion)) return false;
-  if (p.poolType !== "dlmm" && p.poolType !== "damm_v2") return false;
+  if (p.poolType !== "dlmm" && p.poolType !== "damm_v2" && p.poolType !== "damm_v1") return false;
   if (typeof p.bps !== "number" || typeof p.closes !== "boolean") return false;
   if (!Array.isArray(p.transactions) || p.transactions.length === 0 || !p.transactions.every(isStr)) return false;
   if (!Array.isArray(p.receive) || !p.receive.every((r) => isStr(r?.mint) && isRaw(r?.raw) && typeof r?.decimals === "number" && (r?.priceUsd === null || typeof r?.priceUsd === "number"))) return false;
