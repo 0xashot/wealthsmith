@@ -23,6 +23,7 @@
  * re-reads happen on manual refresh and on window focus (throttled), so returning
  * from an external handoff (e.g. a Kamino withdrawal) picks up the new balances.
  */
+import { readWithOneRetry } from "./readRetry";
 import { excludeLikelyNfts } from "./walletSummary";
 import { priceFeesEarned } from "./lpFeesEarned";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
@@ -119,12 +120,13 @@ async function fetchKaminoVaults(rpcUrl: string, ownerB58: string): Promise<Wall
  * the existing-position redemption + withdrawal-accessibility math require. Dynamically imported and
  * FULLY GUARDED: any decode/identity/read failure returns null so the mount is a strict no-op (the
  * portfolio is unchanged). Never used as a fallback for anything else; never values by API or price.
+ * A read ERROR is thrown (2026-12-13), so the caller can retry once and log what failed; a reserve that is not the
+ * approved one still answers null.
  */
 async function fetchKlendDirectReserveSnapshot(rpcUrl: string, currentSlot: number): Promise<KlendDirectReserveSnapshot | null> {
   // Each accessor is wrapped: an unsupported/throwing/absent value returns null (UNRESOLVED), never 0.
   const s = (fn: () => unknown): string | null => { try { const v = fn(); return v == null ? null : String(v); } catch { return null; } };
   const n = (fn: () => unknown): number | null => { try { const v = fn(); return v == null ? null : Number(v); } catch { return null; } };
-  try {
     const [klend, kit] = await Promise.all([import("@kamino-finance/klend-sdk"), import("@solana/kit")]);
     const rpc = (kit as any).createSolanaRpc(rpcUrl);
     // Installed SDK 9.1.2: KaminoReserve.initializeFromAddress (NOT Reserve.load). Guarded.
@@ -149,9 +151,6 @@ async function fetchKlendDirectReserveSnapshot(rpcUrl: string, currentSlot: numb
       marketSourceSlot: currentSlot,
       cTokenMintSourceSlot: currentSlot,
     };
-  } catch {
-    return null;
-  }
 }
 
 /** LST APY (stake-pool math) via a dynamically-imported module (off main bundle). */
@@ -598,6 +597,8 @@ export function useWalletPortfolio(): WalletPortfolio {
       // permanently unpriced ("Current value could not be verified"). The klend
       // position contributes the USDC mint through its legs, so the feed has it.
       let sourcedUsdcPriceUsd: number | null = null;
+      /** USDC's price came from the Kamino step's own retry (the price pass had none) — fresh, just fetched. */
+      let usdcPricedNow = false;
       if (priceMints.length > 0) {
         const prices = await withTimeout(
           loadTokenPrices(priceMints),
@@ -657,19 +658,27 @@ export function useWalletPortfolio(): WalletPortfolio {
         }
         if (cTokenAccounts.length > 0) {
           const nowIso = new Date().toISOString();
-          const currentSlot = await withTimeout(connection.getSlot(), TOKEN_TIMEOUT_MS, "klend_reserve_slot").catch(() => 0);
+          // ONE RETRY each, then a console line saying which step failed (2026-12-13: the row sometimes read "Current
+          // value could not be verified" for one refresh, silently). Still fail-closed: empty twice stays unverified.
+          const stale = () => cancelled || myReq !== reqId.current;
+          const currentSlot = (await readWithOneRetry("Kamino slot", () => connection.getSlot(), { firstMs: 4_000, pauseMs: 1_000, secondMs: 3_000, cancelled: stale })) ?? 0;
           if (!cancelled && myReq === reqId.current) {
-            const reserveSnap = await withTimeout(
-              fetchKlendDirectReserveSnapshot(connection.rpcEndpoint, currentSlot),
-              PROTOCOL_TIMEOUT_MS,
-              "klend_direct_reserve"
-            ).catch(() => null);
+            // Within the old 12 s limit: 6 s, a 1 s pause, 5 s.
+            const reserveSnap = await readWithOneRetry("Kamino reserve", () => fetchKlendDirectReserveSnapshot(connection.rpcEndpoint, currentSlot), { firstMs: 6_000, pauseMs: 1_000, secondMs: 5_000, cancelled: stale });
+            // USDC's price missed by the price pass: ask the feed for it alone, once more.
+            if (sourcedUsdcPriceUsd == null && !stale()) {
+              sourcedUsdcPriceUsd = await readWithOneRetry("USDC price", async () => {
+                const one = await loadTokenPrices([KLEND_DIRECT_IDENTITY.liquidityMint]);
+                return one.get(KLEND_DIRECT_IDENTITY.liquidityMint)?.priceUsd ?? null;
+              }, { firstMs: 5_000, pauseMs: 1_000, secondMs: 5_000, cancelled: stale, firstMiss: "empty" });
+              if (sourcedUsdcPriceUsd != null && pricedAsOf == null) usdcPricedNow = true;
+            }
             if (!cancelled && myReq === reqId.current) {
               // Build ALWAYS when a confirmed cToken holding exists — reserveSnap may be null (enrichment
               // failed), which yields ONE canonical UNRESOLVED row (cToken balance visible, USD null).
               // Feed price first (see `sourcedUsdcPriceUsd`); a loose USDC row in the
               // wallet is only a fallback, since a fully lent user has none.
-              const usdcPrice = pricedAsOf != null
+              const usdcPrice = pricedAsOf != null || usdcPricedNow
                 ? sourcedUsdcPriceUsd ?? merged.find((p) => p.mint === KLEND_DIRECT_IDENTITY.liquidityMint)?.priceUsd ?? null
                 : null;
               // Real supply APY for this reserve, from Kamino's own metrics — the
@@ -681,7 +690,7 @@ export function useWalletPortfolio(): WalletPortfolio {
                 walletAddress: owner.toBase58(),
                 walletSourceSlot: currentSlot,
                 reserve: reserveSnap, // KlendDirectReserveSnapshot | null
-                price: { usdcPriceUsd: usdcPrice, fresh: pricedAsOf != null && typeof usdcPrice === "number" },
+                price: { usdcPriceUsd: usdcPrice, fresh: (pricedAsOf != null || usdcPricedNow) && typeof usdcPrice === "number" },
                 apy: { valuePct: klendApyPct, fresh: klendApyPct != null, rateKind: "estimated_variable_apy" },
                 observedAt: nowIso,
                 nowMs: Date.now(),

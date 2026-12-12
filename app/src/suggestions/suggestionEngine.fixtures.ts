@@ -26,6 +26,7 @@ import { runStakingOptionChoiceFixtureChecks } from "./fixtures/stakingOptionCho
 import { runLstExitFixtureChecks } from "./fixtures/lstExit.fixtures";
 import { runMeteoraExitFixtureChecks } from "./fixtures/meteoraExit.fixtures";
 import { runMeteoraAddFixtureChecks } from "./fixtures/meteoraAdd.fixtures";
+import { runReadRetryFixtureChecks } from "./fixtures/readRetry.fixtures";
 import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
 import { runMeteoraWithdrawFixtureChecks } from "./fixtures/meteoraWithdraw.fixtures";
 import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
@@ -134,6 +135,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runLstExitFixtureChecks(),
     ...runMeteoraExitFixtureChecks(),
     ...(await runMeteoraAddFixtureChecks()),
+    ...(await runReadRetryFixtureChecks()),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
