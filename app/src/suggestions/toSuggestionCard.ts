@@ -58,6 +58,7 @@ export const CARD_CATEGORY: Record<SuggestionCategory, CardCategory> = {
   dca: "contribution_plan",
   position_optimization: "portfolio_health",
   lst_exit: "portfolio_health",
+  meteora_exit: "portfolio_health",
   on_track: "portfolio_health",
 };
 
@@ -72,6 +73,7 @@ export const CARD_TYPE: Record<SuggestionCategory, string> = {
   dca: "dca_buy",
   position_optimization: "review_yield_strategy",
   lst_exit: "exit_unvetted_lst",
+  meteora_exit: "exit_unvetted_lp",
   on_track: "on_track",
 };
 
@@ -225,7 +227,7 @@ export function toSuggestionCard(s: EngineSuggestion): SuggestionCardState {
     actionability,
     ...(s.iconProtocolId ? { iconProtocolId: s.iconProtocolId } : {}),
     // An observation's Dismiss — and an LST exit card's Keep, which is the same menu (2026-12-11).
-    ...((s.observationOnly === true || s.category === "lst_exit") && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
+    ...((s.observationOnly === true || s.category === "lst_exit" || s.category === "meteora_exit") && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
     severity,
     description,
     impact_text,

@@ -36,7 +36,7 @@ import {
   SUGGESTION_STAKING_TITLE,
   SUGGESTION_STABLE_YIELD_TITLE,
   SUGGESTION_DCA_TITLE,
-  SUGGESTION_POSITION_OPTIMIZATION_TITLE, LST_EXIT_CATEGORY_TITLE, LST_EXIT_DEFAULT_REASON,
+  SUGGESTION_POSITION_OPTIMIZATION_TITLE, LST_EXIT_CATEGORY_TITLE, LST_EXIT_DEFAULT_REASON, METEORA_EXIT_CATEGORY_TITLE, METEORA_EXIT_DEFAULT_REASON,
   SUGGESTION_ON_TRACK_TITLE,
 } from "../state/approvedCopy";
 
@@ -87,6 +87,7 @@ const CATEGORY_LABELS: Record<SuggestionCategory, string> = {
   dca: "Contribution Plan",
   position_optimization: "Portfolio Health",
   lst_exit: "Staked Assets",
+  meteora_exit: "Yield Strategies",
   on_track: "On Track",
 };
 
@@ -101,6 +102,7 @@ const TITLE_BY_CATEGORY: Record<SuggestionCategory, string> = {
   dca: SUGGESTION_DCA_TITLE,
   position_optimization: SUGGESTION_POSITION_OPTIMIZATION_TITLE,
   lst_exit: LST_EXIT_CATEGORY_TITLE,
+  meteora_exit: METEORA_EXIT_CATEGORY_TITLE,
   on_track: SUGGESTION_ON_TRACK_TITLE,
 };
 
@@ -116,6 +118,7 @@ const DEFAULT_REASON: Record<SuggestionCategory, string> = {
   dca: "Your crypto allocation is below target; future contributions may build exposure gradually.",
   position_optimization: "Some existing positions may need review.",
   lst_exit: LST_EXIT_DEFAULT_REASON,
+  meteora_exit: METEORA_EXIT_DEFAULT_REASON,
   on_track: "Your Safety Buffer is funded and your allocation is close to your target.",
 };
 

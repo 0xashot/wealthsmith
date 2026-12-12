@@ -51,6 +51,7 @@ import StakeExecutionSection from "./stake/StakeExecutionSection";
 import type { StakeProgress } from "./stake/StakeFlowSection";
 import LstStakeFooter from "./lst/LstStakeFooter";
 import LstExitFooter from "./lst/LstExitFooter";
+import MeteoraExitFooter from "./meteora/MeteoraExitFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -1110,7 +1111,18 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             onSwapProgress={onSwapProgress}
           />
         )}
-        {onDismiss && !details.lstExit && (
+        {/* A Meteora exit card: Keep (this same Dismiss menu) beside Withdraw All (meteoraExitSuggestion, 2026-12-12). */}
+        {details.meteoraExit && !details.lstExit && !swapLeg && !lendAction && !stakeAction && (
+          <MeteoraExitFooter
+            exit={details.meteoraExit}
+            {...(onDismiss ? { onDismiss } : {})}
+            demo={demo}
+            onClose={onClose}
+            onStepChange={setSwapStep}
+            onProgress={onSwapProgress}
+          />
+        )}
+        {onDismiss && !details.lstExit && !details.meteoraExit && (
           <ModalActionsFooter
             onSecondary={onClose}
             primary={{

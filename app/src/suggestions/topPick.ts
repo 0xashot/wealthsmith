@@ -39,6 +39,8 @@ export const CATEGORY_PRIORITY: Record<SuggestionCategory, number> = {
   position_optimization: 8,
   // After Trim, before Staking: leaving a position that did not pass comes before deploying more (2026-12-11).
   lst_exit: 4.5,
+  // With the LST exit cards (2026-12-12).
+  meteora_exit: 4.5,
   on_track: 99,
 };
 

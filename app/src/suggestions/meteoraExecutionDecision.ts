@@ -13,6 +13,10 @@
  *      Meteora LP positions only.
  *   4. An exit card, like the LST one: "Withdraw from Meteora" for a held position worth at least $50, ending in
  *      Remove 100%.
+ *      AMENDED 2026-12-12 (Ashot, "agree with recommendations" on three questions): ONE CARD PER POSITION; ALL THREE pool
+ *      types get it (the review scored DLMM and DAMM v1; the same operator and concerns apply to DAMM v2, so the card
+ *      shows 5.83 as Meteora's liquidity-pool rating); its button goes STRAIGHT TO THE REVIEW of withdrawing everything
+ *      (the server's 100% plan), with Keep (the Dismiss menu) beside it. Built in meteoraExitSuggestion.
  *
  * The rule of 2026-12-01 stands: Meteora did not pass vetting (5.83 — DLMM + DAMM v1, 2026-08-11), so actions exist
  * only for positions the user already holds, and Smith AI never suggests adding. DAMM v2 was not part of that review.
@@ -34,7 +38,7 @@ export const METEORA_EXECUTION_DECISION = {
   addToExistingPositionOnly: true,
   rowFigure: "fees_earned_unclaimed" as const,
   amendsLivePositionApyRule: true,
-  exitCard: { enabled: true, minUsd: 50, endsIn: "remove_all" as const },
+  exitCard: { enabled: true, minUsd: 50, endsIn: "remove_all" as const, perPosition: true, poolTypes: ["dlmm", "damm_v2", "damm_v1"] as const, opensReviewDirectly: true, amendedAt: "2026-12-12" },
   /** The programs, confirmed executable on mainnet 2026-12-11. */
   programs: {
     dlmm: "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",

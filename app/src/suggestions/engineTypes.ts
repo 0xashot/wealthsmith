@@ -42,6 +42,8 @@ export type SuggestionCategory =
   | "position_optimization"
   /** An exit card for a held liquid staking token that did not pass our safety review (lstExitSuggestion). */
   | "lst_exit"
+  /** An exit card for a held Meteora liquidity position — Meteora did not pass our safety review (meteoraExitSuggestion). */
+  | "meteora_exit"
   | "on_track";
 
 /**
@@ -92,6 +94,8 @@ export type SuggestionReasonCode =
   | "crypto_underweight_for_dca"
   | "planned_contribution_available"
   | "gradual_entry_candidate"
+  // meteora_exit (a held Meteora liquidity position; Meteora did not pass our safety review)
+  | "meteora_not_passed_vetting"
   // lst_exit (a held liquid staking token that did not pass our safety review)
   | "lst_not_passed_vetting"
   // trim (long-tail / non-core liquid token review)
@@ -534,6 +538,15 @@ export interface SuggestionReviewDetails {
    * which swaps this whole balance to SOL through the ordinary swap flow. Nothing here builds a transaction.
    */
   lstExit?: { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number };
+  /**
+   * A Meteora exit card's withdrawal (meteoraExitSuggestion): the review's footer is Keep (the Dismiss menu) beside
+   * Withdraw All, which asks our server for the plan to withdraw ALL of this position and shows its review. A snapshot
+   * of the row: its pair, its two tokens, its identity. Nothing here builds a transaction.
+   */
+  meteoraExit?: {
+    suggestionId: string;
+    row: { id: string; symbol: string; legs: Array<{ mint: string; uiAmount: number }>; lpPosition: { poolType: "dlmm" | "damm_v2" | "damm_v1"; position: string; pool: string } };
+  };
   /**
    * Read-only "Excluded from Safety Buffer" table (Asset / Amount / Value / Reason) — e.g. a frozen stablecoin that
    * can't be counted as a liquid reserve. Safe display identity only; never implies the asset can be moved.

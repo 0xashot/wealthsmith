@@ -236,6 +236,8 @@ export default function SwapWalkthroughPage() {
   const meteoraKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("meteora");
   const meteoraState = METEORA_STATES.find((x) => x.key === meteoraKey) ?? null;
   const meteoraSeam = useMemo(() => (meteoraState ? meteoraWalkthroughSeam(meteoraState) : null), [meteoraState]);
+  // The staking rail's Meteora exit card (2026-12-12) withdraws on the pretend Meteora seam too — never a real wallet.
+  const railMeteoraSeam = useMemo(() => meteoraWalkthroughSeam(METEORA_STATES[0]), []);
   // The pretend wallet link of a lend state: reopened by the review's own button, kept here so that
   // opening it hands the review a new seam (one with a wallet) without losing the attempt count.
   const [lendLinked, setLendLinked] = useState(false);
@@ -751,6 +753,7 @@ export default function SwapWalkthroughPage() {
           // The staking card's own review, opened by itself, with the stake as its footer. The LIVE
           // branch (no `demo`): the stake seam is what keeps it away from a real wallet and a real route.
           <StakeExecutionSeamContext.Provider value={stakeSeam}>
+           <MeteoraWithdrawSeamContext.Provider value={railMeteoraSeam}>
            <SwapFlowEventsContext.Provider value={recordFlowEvent}>
             <RealWalletSuggestionsRail
               rail={stakeRail}
@@ -764,6 +767,7 @@ export default function SwapWalkthroughPage() {
             />
             {eventsPanel}
            </SwapFlowEventsContext.Provider>
+           </MeteoraWithdrawSeamContext.Provider>
           </StakeExecutionSeamContext.Provider>
         ) : lendState?.rail && kaminoRail && lendSeam ? (
           // The Rebalance review, opened by itself, with the withdrawal as its footer. The LIVE branch

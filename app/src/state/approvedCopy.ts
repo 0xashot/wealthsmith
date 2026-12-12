@@ -472,7 +472,7 @@ export const LP_UNCLAIMED_FEES_ARIA = "About this amount";
 export const LST_EXIT_DEFAULT_REASON = "You hold a liquid staking token that didn’t pass our safety review.";
 export const lstExitTitle = (symbol: string): string => `Convert ${symbol} to SOL`;
 export const lstExitDescription = (symbol: string, score: number): string =>
-  `${symbol} didn’t pass our safety review (${score.toFixed(2)} / 10). Convert it to SOL so it can be staked with an option that passed. You can also keep it.`;
+  `${symbol} didn’t pass our safety review (${score.toFixed(2)} / 10). Convert it to SOL so it can be staked with an option that passed.`; // "You can also keep it." removed (Ashot, 2026-12-12)
 export const lstExitImpact = (tokens: string, symbol: string): string => `Convert ${tokens} ${symbol}`;
 export const LST_EXIT_HOLD_LABEL = "You hold";
 export const LST_EXIT_SAFETY_LABEL = "Safety review";
@@ -489,6 +489,25 @@ export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol" | "jupsol"
   bsol: "We couldn’t verify the claimed multisig control over program upgrades. The docs state a 0% fee, but the live configuration charges 5% of rewards.",
   jupsol: "It runs Sanctum’s modified stake pool program, with no independent audit or reproducible build we could verify. All its stake is delegated to a single validator.",
 };
+/*
+ * METEORA EXIT CARD (2026-12-12, meteoraExitSuggestion) — wording NOT YET REVIEWED by Ashot. Built like the LST exit card:
+ * the same "You hold" / "Safety review" / "Not passed" facts and the same Keep menu.
+ */
+export const METEORA_EXIT_CATEGORY_TITLE = "Withdraw from Meteora";
+export const METEORA_EXIT_DEFAULT_REASON = "You hold a Meteora liquidity position, and Meteora didn’t pass our safety review.";
+export const meteoraExitTitle = (pair: string): string => `Withdraw ${pair} from Meteora`;
+export const meteoraExitDescription = (pair: string, score: number): string =>
+  `Meteora didn’t pass our safety review (${score.toFixed(2)} / 10). Withdraw your ${pair} position to get both tokens back in your wallet.`; // "You can also keep it." removed (Ashot, 2026-12-12)
+export const meteoraExitImpact = (tokens: string): string => `Withdraw ${tokens}`;
+/** The Safety review fact's tooltip, short, from the Vetting page's reason (as the LST ones are). */
+export const METEORA_EXIT_SAFETY_TOOLTIP =
+  "Liquidity pools carry impermanent-loss risk. We couldn’t verify who controls program upgrades, and the operator faces a class-action lawsuit.";
+export const METEORA_EXIT_FEES_LABEL = "Unclaimed fees";
+export const METEORA_EXIT_FEES_SUB = "Collected when you withdraw";
+export const METEORA_EXIT_WALLET_NOTE = "You approve the withdrawal in your own wallet.";
+export const METEORA_EXIT_WITHDRAW_LABEL = "Withdraw All";
+export const meteoraExitKeepAccessibleName = (pair: string): string =>
+  `Keep your ${pair} position on Meteora: choose for how long. The suggestion returns earlier if the position changes a lot.`;
 export const LST_EXIT_WALLET_NOTE = "You approve the swap in your own wallet.";
 export const LST_EXIT_CONVERT_LABEL = "Convert to SOL";
 export const LST_EXIT_KEEP_LABEL = "Keep";

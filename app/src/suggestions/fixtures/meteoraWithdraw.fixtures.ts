@@ -95,7 +95,8 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
   add("MWD-4: the row's More menu offers Withdraw on a DLMM / DAMM v2 / DAMM v1 row (one with its own position and two tokens), opening the Meteora modal",
     yieldTable.includes("if (p.lpPosition && (p.legs?.length ?? 0) === 2) {") && yieldTable.includes("label: METEORA_WITHDRAW_LABEL") && yieldTable.includes("<MeteoraWithdrawModal row={meteoraRow}"), "menu");
   const page = readFileSync(join(root, "pages/SwapWalkthroughPage.tsx"), "utf8");
-  const modal = readFileSync(join(root, "components/meteora/MeteoraWithdrawModal.tsx"), "utf8");
+  // The withdrawal's steps live in MeteoraWithdrawFlow (shared by the row's dialog and the exit card, 2026-12-12).
+  const modal = readFileSync(join(root, "components/meteora/MeteoraWithdrawModal.tsx"), "utf8") + readFileSync(join(root, "components/meteora/MeteoraWithdrawFlow.tsx"), "utf8");
   add("MWD-4: the walkthrough's Meteora table sits inside its pretend seam (never the real wallet); the modal asks the seam, and checks every plan before the wallet",
     /<MeteoraWithdrawSeamContext\.Provider value=\{meteoraSeam\}>\s*<p className="modal__intro">[\s\S]{0,200}<PortfolioYieldStrategies/.test(page)
       && modal.includes("const seam = useMeteoraWithdrawSeam();") && modal.includes("checkMeteoraRemovePlan(res.plan, req, rowMints)"), "seam");
