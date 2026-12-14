@@ -89,7 +89,7 @@ export function runSanctumListFixtureChecks(): FixtureCheck[] {
 
   add("SLS-1: the list is parsed for symbol, name, program and pool; token_program is not the program; a bad pool is dropped; no symbol → skipped",
     map.size === 5
-      && JSON.stringify(map.get(HSOL)) === JSON.stringify({ symbol: "hSOL", name: "Helius Staked SOL", program: "SanctumSpl", pool: "3wK2g8ZdzAH8FJ7PKr2RcvGh7V9VYson5hrVsJM5Lmws" })
+      && JSON.stringify(map.get(HSOL)) === JSON.stringify({ symbol: "hSOL", name: "Helius Staked SOL", program: "SanctumSpl", pool: "3wK2g8ZdzAH8FJ7PKr2RcvGh7V9VYson5hrVsJM5Lmws", logoUri: "https://example.invalid/hSOL.png" }) // + logoUri (2026-12-14)
       && map.get(BNSOL)?.program === "Spl" && map.get(BNSOL)?.pool === "Hr9pzexrBge3vgmBNRR8u42CNQgBXdHm4UkUN2DH4a7r"
       && map.get(INF)?.program === "SPool" && map.get(INF)?.pool === undefined
       && map.get(STSOL)?.program === "Lido" && map.get(STSOL)?.pool === undefined
@@ -125,8 +125,8 @@ export function runSanctumListFixtureChecks(): FixtureCheck[] {
       && apy.split("if (stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch))").length - 1 === 1
       && apy.includes("if (!stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch)) break;")
       && apy.indexOf("if (listPools?.has(mint)) return;") > -1 && apy.indexOf("if (listPools?.has(mint)) return;") < apy.indexOf("connection.getProgramAccounts(")
-      && hook.includes("mod.fetchLstApys(connection, mints, list.sanctumListPools(sanctumMap))")
-      && hook.includes("fetchLstApys(connection, apyMints, sanctumMap)"),
+      && hook.includes("mod.fetchLstApys(connection, mints, list.sanctumListPools(sanctumMap), healthyPools)")
+      && hook.includes("fetchLstApys(connection, apyMints, sanctumMap, healthyPools)"),
     `pools=${pools.size}`);
   const SPL = "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy";
   const usable = (over: Partial<{ owner: string; poolMint: string; lastUpdateEpoch: unknown }>) => stakePoolUsable({ owner: SPL, poolMint: HSOL, lastUpdateEpoch: 1114, ...over }, HSOL, 1114);

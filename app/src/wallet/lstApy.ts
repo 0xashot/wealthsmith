@@ -146,7 +146,8 @@ export function stakePoolUsable(pool: { owner: string; poolMint: string; lastUpd
 async function fetchStakePoolApys(
   connection: Connection,
   mints: string[],
-  listPools?: ReadonlyMap<string, string | undefined>
+  listPools?: ReadonlyMap<string, string | undefined>,
+  healthyPools?: Set<string>
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (mints.length === 0) return out;
@@ -165,6 +166,7 @@ async function fetchStakePoolApys(
         try {
           const pool = await getStakePoolAccount(connection, new PublicKey(known));
           if (stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch)) {
+            healthyPools?.add(mint);
             const apy = apyFromStakePool(pool.account.data, epochsPerYear);
             if (apy !== undefined) {
               out.set(mint, apy);
@@ -191,6 +193,7 @@ async function fetchStakePoolApys(
           if (accts.length === 0) continue;
           const pool = await getStakePoolAccount(connection, accts[0].pubkey);
           if (!stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch)) break;
+          healthyPools?.add(mint);
           const apy = apyFromStakePool(pool.account.data, epochsPerYear);
           if (apy !== undefined) out.set(mint, apy);
           break;
@@ -208,11 +211,14 @@ async function fetchStakePoolApys(
  * all other recognized LSTs from their SPL stake pool. Unresolved mints omitted.
  * `listPools` (optional): every token in Sanctum's list → its pool, or undefined when the list gives none
  * (sanctumLsts.sanctumListPools).
+ * `healthyPools` (optional, filled in): every mint whose own stake pool was read and passed stakePoolUsable on this
+ * call — Sanctum Part 2's "healthy pool" for Add (2026-12-14). A pool that checks out but did not grow still counts.
  */
 export async function fetchLstApys(
   connection: Connection,
   mints: string[],
-  listPools?: ReadonlyMap<string, string | undefined>
+  listPools?: ReadonlyMap<string, string | undefined>,
+  healthyPools?: Set<string>
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (mints.length === 0) return out;
@@ -223,7 +229,7 @@ export async function fetchLstApys(
   const poolMints = mints.filter((m) => m !== MSOL_MINT && !(m in DEFILLAMA_POOL));
 
   const [poolApys, msolApy, ...defiLlamaApys] = await Promise.all([
-    fetchStakePoolApys(connection, poolMints, listPools),
+    fetchStakePoolApys(connection, poolMints, listPools, healthyPools),
     mints.includes(MSOL_MINT) ? fetchMarinadeMsolApy() : Promise.resolve(undefined),
     ...defiLlamaMints.map((m) => fetchDefiLlamaApy(DEFILLAMA_POOL[m])),
   ]);

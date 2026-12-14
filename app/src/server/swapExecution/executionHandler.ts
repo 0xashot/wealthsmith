@@ -19,6 +19,8 @@ import { buildRaydiumSwapTransaction, type RaydiumSwapContext } from "./raydiumS
 import { VERIFIABLE_EXECUTION_PROVIDER_IDS, type ExecutionProviderId } from "../../suggestions/swapExecution/executionVerification";
 import { sanitizeExecutionPlan } from "./executionSanitizer";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
+import { isSanctumLstExecutionEnabled, sanctumListCandidate } from "../../suggestions/swapQuote/sanctumListSwapRule";
+import type { SanctumListResolver } from "../swapQuote/sanctumListAllowance";
 import { SWAP_COST_THRESHOLDS } from "../../suggestions/swapQuote/swapQuotePolicy";
 import { verifyPlanBeforeOffering, type VerifyPlanDeps } from "./planVerification";
 import { priceTerms } from "./termsPricing";
@@ -97,7 +99,8 @@ function validate(req: SwapExecuteHttpRequest): string | null {
   // mints at all — the review never asked for one, because it only offers Swap on a compared
   // route, but nothing here enforced that. The same classification the quote route uses now
   // gates both: SOL ↔ USDC, and any token sold FOR USDC. Buying an arbitrary token is refused.
-  if (classifySwapPair(b.inputMint, b.outputMint) === "unresolved") return "pair_not_approved";
+  // A SOL ↔ Sanctum-list token is decided after validation, by the list rule (sanctumListSwapRule) — it needs reads.
+  if (classifySwapPair(b.inputMint, b.outputMint) === "unresolved" && sanctumListCandidate(b.inputMint, b.outputMint) == null) return "pair_not_approved";
   if (typeof b.inputSymbol !== "string" || typeof b.outputSymbol !== "string") return "invalid_assets";
   if (typeof b.inputDecimals !== "number" || !Number.isInteger(b.inputDecimals)) return "invalid_decimals";
   if (typeof b.outputDecimals !== "number" || !Number.isInteger(b.outputDecimals)) return "invalid_decimals";
@@ -136,6 +139,11 @@ export function createSwapExecuteHandler(deps: {
    * else about the plan is identical, so a deployment that cannot price mints still executes.
    */
   priceSource?: PriceSource;
+  /**
+   * Reads a Sanctum-list token's facts (on the list, pool healthy, held by the taker) — sanctumListAllowance. Absent →
+   * every list-token request is refused (400 pair_not_approved), as with no RPC.
+   */
+  sanctumList?: SanctumListResolver;
 }) {
   return async function handleSwapExecuteRequest(
     req: SwapExecuteHttpRequest,
@@ -152,6 +160,18 @@ export function createSwapExecuteHandler(deps: {
 
     const b = req.body as Required<ExecuteBody> & Record<string, unknown>;
     const now = deps.now ?? Date.now;
+
+    // SANCTUM-LIST TOKEN (sanctumListSwapRule): its own switch, then the server's reading of the token — on the list,
+    // a healthy pool and already held, for Add. The switch comes first so an off lane does no read at all.
+    if (classifySwapPair(b.inputMint as string, b.outputMint as string) === "unresolved") {
+      if (!isSanctumLstExecutionEnabled(deps.env)) return { status: 503, body: { error: "execution_disabled" } };
+      const candidate = sanctumListCandidate(b.inputMint as string, b.outputMint as string);
+      if (candidate == null || deps.sanctumList == null) return { status: 400, body: { error: "pair_not_approved" } };
+      const allowance = await deps.sanctumList(candidate.mint, candidate.direction, b.takerPublicKey as string);
+      if (classifySwapPair(b.inputMint as string, b.outputMint as string, allowance) === "unresolved") {
+        return { status: 400, body: { error: "pair_not_approved" } };
+      }
+    }
 
     const context: JupiterSwapContext = {
       quoteEndpoint: deps.quoteEndpoint,

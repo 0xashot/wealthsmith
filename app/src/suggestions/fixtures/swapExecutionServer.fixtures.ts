@@ -193,7 +193,10 @@ export async function runSwapExecutionServerFixtureChecks(): Promise<FixtureChec
     buyToken.status === 400 && (buyToken.body as { error: string }).error === "pair_not_approved" && buyCalls === 0, "no arbitrary buys");
   const tokenToToken = await handler({ fetchImpl: counting })({ method: "POST", body: body({ inputMint: BONK, outputMint: WSOL, inputSymbol: "BONK", inputDecimals: 5 }) });
   add("SWXS-19c: a token sold for anything but USDC is refused too — the rule is 'sold FOR USDC', not 'any pair with a known side'",
-    tokenToToken.status === 400 && (tokenToToken.body as { error: string }).error === "pair_not_approved" && providerCalls === 0, "USDC is the only exit");
+    // Amended 2026-12-14 (Sanctum Part 2): a token sold for SOL may be a Sanctum-list token, decided by that lane's own
+    // switch and the server's reading of the list (sanctumListPart2 fixtures) — off here, so 503 execution_disabled; either way
+    // it is refused before any provider call.
+    ((tokenToToken.status === 400 && (tokenToToken.body as { error: string }).error === "pair_not_approved") || (tokenToToken.status === 503 && (tokenToToken.body as { error: string }).error === "execution_disabled")) && providerCalls === 0, "USDC is the only exit"); 
   const sellToken = await handler({ fetchImpl: counting })({ method: "POST", body: body({ inputMint: BONK, outputMint: USDC, inputSymbol: "BONK", outputSymbol: "USDC", inputDecimals: 5, outputDecimals: 6 }) });
   add("SWXS-19d: a token sold FOR USDC is accepted and goes on to the provider — validation no longer stops it",
     (sellToken.body as { error?: string }).error !== "pair_not_approved" && (sellToken.body as { error?: string }).error !== "invalid_mints" && providerCalls > 0, "sell to USDC proceeds");
@@ -208,13 +211,14 @@ export async function runSwapExecutionServerFixtureChecks(): Promise<FixtureChec
     // Amended 2026-12-10 (1.2.0): SOL ↔ the four LSTs are approved minor pairs (LST Add / Convert); nothing else moved.
     classifySwapPair(WSOL, "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn") === "minor" && classifySwapPair("jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", WSOL) === "minor" &&
     classifySwapPair(USDC, "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So") === "unresolved" && classifySwapPair(BONK, "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1") === "unresolved" &&
-    SELL_TO_USDC_RULE.outputMint === USDC && SELL_TO_USDC_RULE.pairClass === "minor" && SWAP_PAIR_REGISTRY_VERSION === "swap_pair_registry_1.2.0")(), "one direction only");
+    SELL_TO_USDC_RULE.outputMint === USDC && SELL_TO_USDC_RULE.pairClass === "minor" && SWAP_PAIR_REGISTRY_VERSION === "swap_pair_registry_1.3.0")(), "one direction only"); // 1.3.0 (2026-12-14): the Sanctum-list rule — off without a server allowance, so nothing above moves
   add("SWXS-19g: the quote route and the execute route ask the SAME classification — neither has a pair list of its own", (() => {
     const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     const quote = strip(readFileSync(`${process.cwd()}/src/server/swapQuote/httpHandler.ts`, "utf8"));
     const execute = strip(readFileSync(`${process.cwd()}/src/server/swapExecution/executionHandler.ts`, "utf8"));
-    const same = /classifySwapPair\(req\.inputMint, req\.outputMint\) === "unresolved"\) return "pair_not_approved"/.test(quote) &&
-      /classifySwapPair\(b\.inputMint, b\.outputMint\) === "unresolved"\) return "pair_not_approved"/.test(execute);
+    // Amended 2026-12-14: both also let a SOL ↔ Sanctum-list token through to the list rule (sanctumListSwapRule) — the same in each.
+    const same = /classifySwapPair\(req\.inputMint, req\.outputMint\) === "unresolved" && sanctumListCandidate\(req\.inputMint, req\.outputMint\) == null\) return "pair_not_approved"/.test(quote) &&
+      /classifySwapPair\(b\.inputMint, b\.outputMint\) === "unresolved" && sanctumListCandidate\(b\.inputMint, b\.outputMint\) == null\) return "pair_not_approved"/.test(execute);
     // No mint is named in either handler: approval lives in the registry module and nowhere else.
     const noLocalList = !/EPjFWdd5|So1111111/.test(quote) && !/EPjFWdd5|So1111111/.test(execute);
     return same && noLocalList;

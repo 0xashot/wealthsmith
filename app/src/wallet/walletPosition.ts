@@ -53,6 +53,20 @@ export interface WalletPosition {
    */
   listing?: { symbol: string; name: string; iconUrl: string | null; meme?: boolean; stable?: boolean; source: "jupiter_verified" };
   protocol?: string;
+  /**
+   * SANCTUM-LIST ROWS ONLY (Sanctum Part 2, 2026-12-14): the list's program for the token — "SanctumSpl",
+   * "SanctumSplMulti", "Spl", "SPool" (INF), "Lido" (stSOL). It says which Vetting group the token is reviewed in
+   * (lstExitSuggestion) and whether it can be added to (lstSwapEntry).
+   */
+  lstProgram?: string;
+  /**
+   * SANCTUM-LIST ROWS ONLY: the token's own stake pool was read this epoch or the last and checked
+   * (lstApy.stakePoolUsable: owned by a stake-pool program, its mint is this token, updated recently). Add needs it
+   * (Ashot, 2026-12-14: "Healthy pools only"). Absent or false → Add is greyed.
+   */
+  lstPoolHealthy?: boolean;
+  /** SANCTUM-LIST ROWS ONLY: the token's logo from Sanctum's list (https). The row shows it; on error, the generic icon. */
+  logoUrl?: string;
   detection:
     | "direct_wallet_balance"
     | "recognized_lst_mint"
@@ -412,4 +426,12 @@ export function positionDisplayName(p: Pick<WalletPosition, "symbol" | "name" | 
 /** Short mint for unknown tokens, e.g. "9WzD…AWWM". */
 export function shortMint(mint: string): string {
   return mint.length <= 8 ? mint : `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
+
+/**
+ * PURE. Marks every Sanctum-list row with whether its stake pool checked out on this read (lstApy's `healthyPools`).
+ * Other rows are returned untouched.
+ */
+export function withLstPoolHealth<P extends Pick<WalletPosition, "source" | "mint">>(positions: readonly P[], healthyPools: ReadonlySet<string>): P[] {
+  return positions.map((p) => (p.source === "sanctum" && typeof p.mint === "string" ? { ...p, lstPoolHealthy: healthyPools.has(p.mint) } : p));
 }

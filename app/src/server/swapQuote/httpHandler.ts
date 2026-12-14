@@ -7,6 +7,8 @@
  */
 import type { SwapActionContext, SwapQuoteComparisonAssessment, SuggestionSwapCategory } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
+import { sanctumListCandidate, type SanctumListAllowance } from "../../suggestions/swapQuote/sanctumListSwapRule";
+import type { SanctumListResolver } from "./sanctumListAllowance";
 import { isRawIntegerString } from "../../suggestions/swapQuote/swapAmountMath";
 import { collectSwapQuoteSnapshot, type SwapQuoteOrchestratorOptions } from "./swapQuoteOrchestrator";
 import { scanForForbiddenServerFields } from "./responseSanitizer";
@@ -49,16 +51,29 @@ function validate(req: SwapQuoteHttpRequest): string | null {
   if (!Number.isInteger(req.inputDecimals) || req.inputDecimals < 0 || req.inputDecimals > 18) return "invalid_input_decimals";
   if (!Number.isInteger(req.outputDecimals) || req.outputDecimals < 0 || req.outputDecimals > 18) return "invalid_output_decimals";
   if (!Number.isInteger(req.slippageBps) || req.slippageBps < MIN_SLIPPAGE_BPS || req.slippageBps > MAX_SLIPPAGE_BPS) return "invalid_slippage";
-  if (classifySwapPair(req.inputMint, req.outputMint) === "unresolved") return "pair_not_approved";
+  // A SOL ↔ Sanctum-list token pair is decided after this, by the list rule (needs a read) — anything else unresolved stops here.
+  if (classifySwapPair(req.inputMint, req.outputMint) === "unresolved" && sanctumListCandidate(req.inputMint, req.outputMint) == null) return "pair_not_approved";
   return null;
 }
 
 /** Create the request-time handler bound to server-side orchestrator deps (price/liquidity sources, cache, etc.). */
-export function createSwapQuoteHandler(deps: Omit<SwapQuoteOrchestratorOptions, "slippageBps"> & { now?: () => number }) {
+export function createSwapQuoteHandler(deps: Omit<SwapQuoteOrchestratorOptions, "slippageBps" | "sanctumList"> & { now?: () => number; sanctumListResolver?: SanctumListResolver }) {
   return async function handleSwapQuoteRequest(req: SwapQuoteHttpRequest): Promise<SwapQuoteHttpResponse> {
     const err = validate(req);
     if (err === "method_not_allowed") return { status: 405, body: { error: err } };
     if (err) return { status: err === "pair_not_approved" ? 422 : 400, body: { error: err } };
+
+    // SANCTUM-LIST TOKEN (sanctumListSwapRule): the server's own reading of the token decides. NO SWITCH HERE, like every
+    // swap: a quote is read-only, so the route comparison shows whether or not execution is on; the switch
+    // (SANCTUM_LST_EXECUTION_ENABLED) is checked where a transaction is built, and an off switch ends the same way as the
+    // main swap switch — the swap screen's "couldn't prepare" ending (Ashot, 2026-12-14: consistent with other cases).
+    let sanctumList: SanctumListAllowance | null = null;
+    if (classifySwapPair(req.inputMint, req.outputMint) === "unresolved") {
+      const candidate = sanctumListCandidate(req.inputMint, req.outputMint);
+      if (candidate == null || deps.sanctumListResolver == null) return { status: 422, body: { error: "pair_not_approved" } };
+      sanctumList = await deps.sanctumListResolver(candidate.mint, candidate.direction, null);
+      if (classifySwapPair(req.inputMint, req.outputMint, sanctumList) === "unresolved") return { status: 422, body: { error: "pair_not_approved" } };
+    }
 
     const now = deps.now ?? (() => Date.now());
     const action: SwapActionContext = {
@@ -77,7 +92,7 @@ export function createSwapQuoteHandler(deps: Omit<SwapQuoteOrchestratorOptions, 
       generatedAt: new Date(now()).toISOString(),
     };
     try {
-      const assessment = await collectSwapQuoteSnapshot(action, { ...deps, slippageBps: req.slippageBps });
+      const assessment = await collectSwapQuoteSnapshot(action, { ...deps, slippageBps: req.slippageBps, sanctumList });
       return { status: 200, body: assessment };
     } catch {
       // Never expose an internal stack trace / raw error.

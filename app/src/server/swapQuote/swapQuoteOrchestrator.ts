@@ -10,6 +10,7 @@ import type { SwapActionContext, SwapQuoteCandidate, SwapQuoteComparisonAssessme
 import { APPROVED_SWAP_PROVIDER_IDS } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { compareSwapQuotes, notReadyComparison, summarizeSwapPlan } from "../../suggestions/swapQuote/swapQuoteComparison";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
+import type { SanctumListAllowance } from "../../suggestions/swapQuote/sanctumListSwapRule";
 import { DEFAULT_SWAP_QUOTE_POLICY, type SwapQuotePolicy } from "../../suggestions/swapQuote/swapQuotePolicy";
 import { normalizationFailedCandidate, type SwapQuoteSnapshotContext } from "../../suggestions/swapQuote/swapQuoteNormalization";
 import { rawToUsd, isRawIntegerString } from "../../suggestions/swapQuote/swapAmountMath";
@@ -37,6 +38,8 @@ export interface SwapQuoteOrchestratorOptions {
   telemetry?: TelemetrySink;
   fetchImpl?: typeof fetch;
   rpcRead?: RpcReadClient;
+  /** The Sanctum-list allowance the handler resolved for this request's token (sanctumListSwapRule), if any. */
+  sanctumList?: SanctumListAllowance | null;
 }
 
 const DEFAULT_PROVIDERS: Record<SwapProviderId, LiveSwapQuoteProvider> = { jupiter: jupiterQuoteClient, raydium: raydiumQuoteClient, orca: orcaQuoteClient };
@@ -101,7 +104,7 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
   if (!action.inputAsset?.mint || !action.outputAsset?.mint || !isRawIntegerString(action.inputAmountRaw) || BigInt(action.inputAmountRaw) <= 0n) {
     return notReadyComparison(action.actionId, action.legId, "not_ready_for_quote", ["invalid_action_context"], comparedAtMs);
   }
-  const pairClass = classifySwapPair(action.inputAsset.mint, action.outputAsset.mint);
+  const pairClass = classifySwapPair(action.inputAsset.mint, action.outputAsset.mint, options.sanctumList);
 
   // 2. Cache lookup (keyed by immutable action + policy versions — no profile data).
   const cacheKey = buildCacheKey({ inputMint: action.inputAsset.mint, outputMint: action.outputAsset.mint, inputAmountRaw: action.inputAmountRaw, slippageBps: options.slippageBps });

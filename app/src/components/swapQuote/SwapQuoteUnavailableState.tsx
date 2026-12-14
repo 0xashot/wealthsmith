@@ -19,7 +19,8 @@ export default function SwapQuoteUnavailableState({ view, onRefresh }: { view: Q
     <section className="review-modal__section swap-quote__section" aria-label="Suggested route">
       <h3 className="review-modal__section-title">{view.heading}</h3>
       {view.body && <p className="modal__intro">{view.body}</p>}
-      {view.unavailableProviderNames.length > 0 && (
+      {/* No route: the body already names the unavailable platforms (2026-12-14). */}
+      {view.unavailableProviderNames.length > 0 && view.kind !== "no_valid_route" && (
         <p className="review-modal__guardrail-hint">Unavailable: {view.unavailableProviderNames.join(", ")}</p>
       )}
       {view.showRefresh && onRefresh && (

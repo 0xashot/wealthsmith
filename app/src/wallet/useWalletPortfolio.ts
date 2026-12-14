@@ -34,6 +34,7 @@ import {
   TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   type WalletPosition,
+  withLstPoolHealth,
 } from "./walletPosition";
 import { fetchNativeStakePositions, fetchKaminoPositions } from "./protocolPositions";
 import {
@@ -157,11 +158,12 @@ async function fetchKlendDirectReserveSnapshot(rpcUrl: string, currentSlot: numb
 async function fetchLstApys(
   connection: Connection,
   mints: string[],
-  sanctumMap?: Map<string, SanctumLstInfo>
+  sanctumMap?: Map<string, SanctumLstInfo>,
+  healthyPools?: Set<string>
 ): Promise<Map<string, number>> {
   const [mod, list] = await Promise.all([import("./lstApy"), import("./sanctumLsts")]);
   // Each list token's own pool, so its APY is one direct read and never a program scan (2026-12-14).
-  return mod.fetchLstApys(connection, mints, list.sanctumListPools(sanctumMap));
+  return mod.fetchLstApys(connection, mints, list.sanctumListPools(sanctumMap), healthyPools);
 }
 
 /** Jito Restaking VRT → underlying map (for identifying held VRTs), lazy-loaded. */
@@ -557,10 +559,12 @@ export function useWalletPortfolio(): WalletPortfolio {
       const lpCandidates = positions
         .filter((p) => p.name === "Unknown token" && typeof p.mint === "string" && typeof p.uiAmount === "number")
         .map((p) => ({ mint: p.mint as string, uiAmount: p.uiAmount as number, rawAmount: p.amount }));
+      // Filled in by the APY read: Sanctum-list tokens whose own pool checked out (Add needs it — Sanctum Part 2).
+      const healthyPools = new Set<string>();
       const [apyRes, orcaRes, raydiumRes, raydiumAmmRes, meteoraRes, meteoraDammRes, meteoraDammV2Res, hubbleRes] =
         await Promise.allSettled([
         apyMints.length > 0
-          ? withTimeout(fetchLstApys(connection, apyMints, sanctumMap), PROTOCOL_TIMEOUT_MS, "lst_apy")
+          ? withTimeout(fetchLstApys(connection, apyMints, sanctumMap, healthyPools), PROTOCOL_TIMEOUT_MS, "lst_apy")
           : Promise.resolve(new Map<string, number>()),
         nftMints.length > 0
           ? withTimeout(loadOrcaPositions(connection, nftMints), PROTOCOL_TIMEOUT_MS, "orca_positions")
@@ -600,9 +604,9 @@ export function useWalletPortfolio(): WalletPortfolio {
       const extraPositions = [...lpPositions, ...hubblePositions];
       // Build the merged set: APY on yield rows, resolve LP rows (replacing the
       // matching "unknown token" row), append Hubble loans.
-      let merged = positions.map((p) =>
+      let merged = withLstPoolHealth(positions.map((p) =>
         needsApy(p) && p.mint && apys.has(p.mint) ? { ...p, apy: apys.get(p.mint) ?? null } : p
-      );
+      ), healthyPools);
       if (extraPositions.length > 0) {
         const consumed = new Set(lpPositions.map((p) => p.mint));
         merged = merged.filter(

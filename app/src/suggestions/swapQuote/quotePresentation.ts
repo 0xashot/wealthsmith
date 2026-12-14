@@ -87,7 +87,7 @@ function selectedMetrics(a: SwapQuoteComparisonAssessment, nowMs: number): Quote
   const m: QuoteMetric[] = [];
   const cu = usd(a.estimatedTotalCostUsd);
   const cp = pct(a.estimatedTotalCostPct);
-  if (cu || cp) m.push({ label: "Estimated total cost", value: [cu, cp ? `· ${cp}` : null].filter(Boolean).join(" ") });
+  if (cu || cp) m.push({ label: "Est. total cost", value: [cu, cp ? `· ${cp}` : null].filter(Boolean).join(" ") });
   if (a.expectedOutputTokens) m.push({ label: "Estimated output", value: a.expectedOutputTokens });
   if (a.minimumOutputTokens) m.push({ label: "Minimum output", value: a.minimumOutputTokens });
   if (sel && sel.priceImpactPct != null) m.push({ label: "Price impact", value: pct(sel.priceImpactPct) as string });
@@ -140,7 +140,7 @@ export function presentSwapQuote(a: SwapQuoteComparisonAssessment, opts: Present
     case "only_route_available":
       return { kind: "only_route", heading: "Suggested route", providerLabel: `${selName} — Only eligible route found`, body: "WealthSmith found one route that met the current cost, liquidity, price-impact, and freshness requirements.", disclosure: "Because no second eligible route was available, WealthSmith could not verify that this was the lowest-cost option.", metrics: selectedMetrics(a, nowMs), showRefresh: true, ...base };
     case "no_valid_route":
-      return { kind: "no_valid_route", heading: "No swap currently meets our limits", providerLabel: null, body: "None of the available quotes met WealthSmith’s execution limits. No transaction was submitted. Check again for updated quotes.", disclosure: null, metrics: [], showRefresh: true, ...base, liquidityProxyNote: null };
+      return { kind: "no_valid_route", heading: "No swap currently meets our limits", providerLabel: null, body: unavailableProviderNames.length > 0 ? `Unavailable: ${unavailableProviderNames.join(", ")}` : null /* Ashot, 2026-12-14: the banner is the heading and which platforms were unavailable — nothing else */, disclosure: null, metrics: [], showRefresh: true, ...base, liquidityProxyNote: null };
     case "not_ready_for_quote":
       return { kind: "not_ready_for_quote", heading: "Route comparison not available yet", providerLabel: null, body: "WealthSmith needs an exact transferable source asset and amount before comparing routes.", disclosure: null, metrics: [], showRefresh: false, ...base, alternatives: [], comparedProviderNames: [], unavailableProviderNames: [], liquidityProxyNote: null };
     case "not_required":

@@ -79,8 +79,10 @@ export const PROTOCOL_MANAGE_URLS: Record<string, string> = {
  */
 export function manageUrlFor(p: WalletPosition): string | undefined {
   if (p.manageUrl) return p.manageUrl;
+  // A Sanctum-list row is Sanctum's only when it is labelled so: stSOL (Lido) and tokens on the standard stake-pool
+  // program (BNSOL, PSOL, …) are not Sanctum's, and app.sanctum.so is not where they are managed (2026-12-14).
   const key = Object.keys(PROTOCOL_MANAGE_URLS).find(
-    (name) => p.protocol === name || p.source === name.toLowerCase()
+    (name) => p.protocol === name || (p.source === name.toLowerCase() && (p.source !== "sanctum" || p.protocol === "Sanctum"))
   );
   return key ? PROTOCOL_MANAGE_URLS[key] : undefined;
 }

@@ -14,6 +14,8 @@ import { SwapQuoteCache } from "./swapQuoteCache";
 import { nodeEnvReader, detectLeakedSwapEnv, type EnvReader } from "./providerConfig";
 import { SWAP_QUOTE_OPERATIONAL_POLICY } from "../../suggestions/swapQuote/swapQuotePolicy";
 import type { RpcReadClient } from "./providerContracts";
+import { createSanctumListResolverFromRpc } from "./sanctumListAllowance";
+import { EXECUTION_RPC_ENV_KEY } from "../swapExecution/planVerification";
 
 export const APPROVED_DEFAULT_SLIPPAGE_BPS = 50;
 
@@ -48,6 +50,8 @@ export function createSwapQuoteRequestHandler(deps: NodeServerDeps = {}) {
     rpcRead: deps.rpcRead,
     cache,
     now: deps.now,
+    // Sanctum-list tokens (sanctumListSwapRule) are read on the server's own RPC; without one, none are quoted.
+    sanctumListResolver: env(EXECUTION_RPC_ENV_KEY) ? createSanctumListResolverFromRpc(env(EXECUTION_RPC_ENV_KEY) as string) : undefined,
   });
 }
 

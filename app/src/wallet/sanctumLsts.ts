@@ -24,6 +24,11 @@ export interface SanctumLstInfo {
   program?: string;
   /** The token's stake-pool account, when the list gives one (not for INF, stSOL, mSOL, SOL). */
   pool?: string;
+  /**
+   * The token's logo, from the list's `logo_uri` — HTTPS only (2026-12-14, Ashot: "add logos"). Shown on the token's
+   * Portfolio row the way a Jupiter-verified token's listed logo is; a logo that fails to load falls back to the generic icon.
+   */
+  logoUri?: string;
 }
 
 /** Programs that ARE Sanctum's: its two stake-pool forks, and the Infinity pool (INF). */
@@ -55,6 +60,9 @@ function field(block: string, key: string): string | undefined {
   return m ? m[1] : undefined;
 }
 
+/** An https URL with no spaces or quotes: the only shape a logo address is accepted in. */
+const HTTPS_URL = /^https:\/\/[^\s"'<>]+$/;
+
 /** A base58 account address (32 bytes): the only shape a pool address is accepted in. */
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -68,11 +76,13 @@ export function parseSanctumLstList(toml: string): Map<string, SanctumLstInfo> {
     // `\bprogram` is the pool table's program: "token_program" has no word boundary before "program".
     const program = field(block, "program");
     const pool = field(block, "pool");
+    const logoUri = field(block, "logo_uri");
     map.set(mint, {
       symbol,
       name: field(block, "name") ?? symbol,
       ...(program ? { program } : {}),
       ...(pool && ADDRESS.test(pool) ? { pool } : {}),
+      ...(logoUri && HTTPS_URL.test(logoUri) ? { logoUri } : {}),
     });
   }
   return map;

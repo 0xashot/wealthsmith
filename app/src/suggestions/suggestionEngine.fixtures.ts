@@ -30,6 +30,7 @@ import { runReadRetryFixtureChecks } from "./fixtures/readRetry.fixtures";
 import { runWalletReadFailureFixtureChecks } from "./fixtures/walletReadFailure.fixtures";
 import { runHubbleFixtureChecks } from "./fixtures/hubble.fixtures";
 import { runSanctumListFixtureChecks } from "./fixtures/sanctumList.fixtures";
+import { runSanctumPart2FixtureChecks } from "./fixtures/sanctumPart2.fixtures";
 import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
 import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
@@ -144,6 +145,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runWalletReadFailureFixtureChecks(),
     ...runHubbleFixtureChecks(),
     ...runSanctumListFixtureChecks(),
+    ...(await runSanctumPart2FixtureChecks()),
     ...runVettingTableFixtureChecks(),
     ...runStakingVettingReviewFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),

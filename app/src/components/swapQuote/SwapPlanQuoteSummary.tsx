@@ -6,7 +6,7 @@
 import type { SwapActionContext, SwapQuoteComparisonAssessment } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { presentSwapQuote, unavailableView, isEligibleResultKind } from "../../suggestions/swapQuote/quotePresentation";
 import SwapQuoteSelectedState from "./SwapQuoteSelectedState";
-import SwapQuoteUnavailableState from "./SwapQuoteUnavailableState";
+import InfoBanner from "../InfoBanner";
 
 export default function SwapPlanQuoteSummary({ legs, assessments, onRefresh, nowMs }: { legs: SwapActionContext[]; assessments: Record<string, SwapQuoteComparisonAssessment>; onRefresh?: () => void; nowMs?: number }) {
   return (
@@ -21,7 +21,18 @@ export default function SwapPlanQuoteSummary({ legs, assessments, onRefresh, now
           <div key={leg.legId} className="swap-quote__plan-leg">
             {isEligibleResultKind(view.kind)
               ? <SwapQuoteSelectedState view={view} headingOverride={heading} />
-              : <SwapQuoteUnavailableState view={{ ...view, heading }} onRefresh={view.showRefresh ? onRefresh : undefined} />}
+              : (
+                // A swap that found no route: its heading, then the same info banner every single swap shows (Ashot,
+                // 2026-12-14: "let's make it banner as well").
+                <section className="review-modal__section swap-quote__section" aria-label={heading}>
+                  <h3 className="review-modal__section-title">{heading}</h3>
+                  <InfoBanner
+                    title={view.heading}
+                    description={view.body}
+                    action={view.showRefresh && onRefresh ? <button type="button" className="review-modal__tertiary-action swap-quote__refresh" onClick={onRefresh}>Refresh Comparison</button> : undefined}
+                  />
+                </section>
+              )}
           </div>
         );
       })}

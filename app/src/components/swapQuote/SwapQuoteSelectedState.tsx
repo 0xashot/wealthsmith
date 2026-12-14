@@ -11,7 +11,7 @@ import { SWAP_PROVIDER_NAME } from "../../suggestions/swapQuote/swapQuoteContrac
 import { resolveProtocolIcon } from "../../state/iconRegistry";
 
 /** The compact Swap Route section shows only these figures, in this order. */
-const COMPACT_METRIC_LABELS = ["Estimated total cost", "Price impact"] as const;
+const COMPACT_METRIC_LABELS = ["Est. total cost", "Price impact"] as const; // "Est." (Ashot, 2026-12-14)
 
 /** The selected execution surface's approved logo (Jupiter / Raydium / Orca), or null → text-only fallback. */
 function providerLogo(providerId: QuoteView["selectedProviderId"]): string | null {

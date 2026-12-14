@@ -22,7 +22,7 @@ import { useMemo, useRef, useState } from "react";
 import SuggestionCard from "../components/SuggestionCard";
 import SuggestionReviewModal from "../components/SuggestionReviewModal";
 import { runAllContributionSplitTestingCases } from "./contributionSplitTestingFixtures";
-import { GALLERY_MODAL_PRESETS, GALLERY_NOW } from "./swapQuoteTestingFixtures";
+import SwapQuoteGalleryStates, { GALLERY_MODAL_PRESETS, GALLERY_NOW } from "./swapQuoteTestingFixtures";
 import { END_TO_END_SCENARIOS } from "./endToEndTestingFixtures";
 import { SWAP_CONFIRM_GALLERY_CASES } from "./swapConfirmTestingFixtures";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
@@ -70,6 +70,9 @@ const TABS = [
   { id: "wallet_read", label: "Wallet Read" },
   // What a Hubble holder sees in Yield Strategies (2026-12-14). Open directly: /testing?tab=hubble
   { id: "hubble", label: "Hubble" },
+  // Every route-comparison state, as the Review modal's route section draws it — including a Rebalance with several
+  // swaps where one finds no route (2026-12-14). Open directly: /testing?tab=routes
+  { id: "routes", label: "Routes" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -285,6 +288,7 @@ export default function TestingPage() {
     // Wallet Read renders whole page bodies, likewise no gallery cards.
     wallet_read: [],
     hubble: [],
+    routes: [],
     safety_buffer: safetyBufferEntries,
     rebalance: rebalanceEntries,
     trim: trimEntries,
@@ -380,6 +384,8 @@ export default function TestingPage() {
               {c.node}
             </div>
           ))
+        ) : active === "routes" ? (
+          <SwapQuoteGalleryStates />
         ) : active === "swap_confirm" ? (
           // Rendered from props rather than driven by the machine: states like `confirm_timeout`
           // only occur after a real submission, and waiting for one is how they go unreviewed.

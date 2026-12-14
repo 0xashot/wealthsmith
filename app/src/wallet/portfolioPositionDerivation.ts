@@ -143,6 +143,8 @@ export function toTokenPosition(
       name: sanctum.name,
       mint,
       ...(protocol ? { protocol } : {}),
+      ...(sanctum.program ? { lstProgram: sanctum.program } : {}),
+      ...(sanctum.logoUri ? { logoUrl: sanctum.logoUri } : {}),
       amount: amt.amount,
       uiAmount,
       decimals,

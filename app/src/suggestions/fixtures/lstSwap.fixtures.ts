@@ -104,7 +104,7 @@ export function runLstSwapFixtureChecks(): FixtureCheck[] {
   const walkthrough = readFileSync(join(root, "pages/SwapWalkthroughPage.tsx"), "utf8");
   const portfolio = readFileSync(join(root, "components/RealWalletPortfolio.tsx"), "utf8");
   add("LSW-5: the rows' menu — Add (greyed, with why, without spare SOL) and Convert to SOL — opens the swap modal",
-    /const lst = lstRowOf\(p\);/.test(staked) && /disabledReason: lstAddUnavailableTooltip\(formatLstAmount\(lstAddNeededLamports\(add\)\)\)/.test(staked) && /label: LST_ROW_CONVERT_LABEL/.test(staked) &&
+    /const lst = lstRowOf\(p\);/.test(staked) && /disabledReason: addBlockedReason \?\? lstAddUnavailableTooltip\(formatLstAmount\(lstAddNeededLamports\(add\)\)\)/.test(staked) && /label: LST_ROW_CONVERT_LABEL/.test(staked) &&
     /<LstSwapModal/.test(staked) && /walletSol=\{walletSolLamportsOf\(liquid\)\}/.test(portfolio), "rows");
   add("LSW-5: the modal — the amount first; then the swap's own comparison and the ordinary swap step, judged alone and started for the user",
     /useSwapQuoteComparison\(legs, \{ enabled: true, fetcher \}\)/.test(modal) && /<SwapExecutionSection/.test(modal) && /perLegApproval/.test(modal) && /autoStart/.test(modal) &&

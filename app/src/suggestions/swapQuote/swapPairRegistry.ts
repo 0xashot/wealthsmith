@@ -15,8 +15,10 @@
  * exact pair, and it is deliberately one-directional: it approves leaving a token for USDC, never buying one.
  */
 import type { SwapPairClass } from "./swapQuoteContracts";
+import { sanctumListApproves, type SanctumListAllowance } from "./sanctumListSwapRule";
 
-export const SWAP_PAIR_REGISTRY_VERSION = "swap_pair_registry_1.2.0" as const;
+/** 1.3.0 (2026-12-14): the Sanctum-list rule (sanctumListSwapRule) — SOL ↔ a held list token, read by the server. */
+export const SWAP_PAIR_REGISTRY_VERSION = "swap_pair_registry_1.3.0" as const;
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -101,10 +103,11 @@ export const SELL_TO_USDC_RULE = {
 
 /**
  * Classify a swap. The registry's exact pairs first (direction-agnostic), then the sell-to-USDC rule
- * (direction-AWARE). Returns `unresolved` for anything else — the caller must treat `unresolved` as
- * no-valid-route (`pair_classification_unresolved`), never guess.
+ * (direction-AWARE), then — only when the server passes one — the Sanctum-list allowance it read for this request's
+ * token (sanctumListSwapRule; MINOR). Returns `unresolved` for anything else — the caller must treat `unresolved` as
+ * no-valid-route (`pair_classification_unresolved`), never guess. Without an allowance, nothing changes.
  */
-export function classifySwapPair(inputMint: string, outputMint: string): SwapPairClass {
+export function classifySwapPair(inputMint: string, outputMint: string, sanctumList?: SanctumListAllowance | null): SwapPairClass {
   if (!inputMint || !outputMint || inputMint === outputMint) return "unresolved";
   for (const e of SWAP_PAIR_REGISTRY) {
     if (!e.enabled) continue;
@@ -112,5 +115,6 @@ export function classifySwapPair(inputMint: string, outputMint: string): SwapPai
     if (match) return e.pairClass;
   }
   if (SELL_TO_USDC_RULE.enabled && outputMint === SELL_TO_USDC_RULE.outputMint) return SELL_TO_USDC_RULE.pairClass;
+  if (sanctumListApproves(inputMint, outputMint, sanctumList)) return "minor";
   return "unresolved";
 }

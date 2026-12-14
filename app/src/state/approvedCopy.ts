@@ -505,6 +505,29 @@ export const LST_EXIT_APY_LABEL = "Current APY";
  * AMENDED 2026-12-14 (stakingVettingReview20261214): bSOL's reason is redrawn from its re-review (the upgrade multisig is
  * now proven; a single key runs the pool) — taken from Ashot's own Vetting reason, 2026-12-14. JupSOL passed and has no exit card.
  */
+/*
+ * SANCTUM PART 2 — exit cards for held Sanctum-list tokens (Ashot, 2026-12-14: "One card per token"). A list token has
+ * no review of its own: it is reviewed in its program's group (Vetting page group rows). INF has its own row; stSOL has
+ * none and earns almost nothing (Lido unstaked nearly all of it). NEW WORDING, for Ashot's review — the tooltips are
+ * shortened from his own Vetting texts.
+ */
+export const lstExitGroupDescription = (symbol: string, groupName: string, score: number): string =>
+  `${symbol} hasn’t had its own safety review. Its group, ${groupName}, scored ${score.toFixed(2)} / 10 and didn’t pass. Convert it to SOL so it can be staked with an option that passed.`;
+export const LST_EXIT_GROUP_NAME: Readonly<Record<"sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup", string>> = {
+  sanctumValidatorGroup: "Sanctum Validator LSTs",
+  sanctumMultiGroup: "Sanctum Multi-validator LSTs",
+  stakePoolGroup: "Independent stake-pool LSTs",
+};
+export const LST_EXIT_GROUP_SAFETY_TOOLTIP: Readonly<Record<"sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup" | "inf", string>> = {
+  sanctumValidatorGroup: "dfdvSOL, the group’s largest token, has a short track record and relies on one validator. A single key can move stake for 160 pools.",
+  sanctumMultiGroup: "41 of the 42 pools each stake with a single validator, and Jupiter could fill a single definSOL sale of only about $2.5 million.",
+  stakePoolGroup: "A single Binance key manages the BNSOL pool, about 75% of its stake is with one validator, and Binance’s documentation omits the 10% commission.",
+  inf: "We couldn’t reproduce INF’s deployed program from its published source, and INF carries the risks of every token it holds.",
+};
+export const LST_EXIT_STSOL_DESCRIPTION =
+  "stSOL earns almost nothing now. Lido stopped staking on Solana in 2023, and nearly all the SOL behind stSOL sits unstaked. Convert it to SOL so it can earn again. For the full value, you can also withdraw on Lido’s site, stsol.nansen.ai.";
+export const LST_EXIT_NOT_REVIEWED = "Not reviewed";
+export const LST_EXIT_STSOL_SAFETY_TOOLTIP = "Lido stopped staking on Solana in 2023. Nearly all the SOL behind stSOL now sits unstaked, so it earns almost nothing.";
 export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol", string>> = {
   msol: "A delegation bug cost ~37,000 SOL in missed rewards, with no published postmortem. Our 50,000 mSOL exit test found no viable route. We verified the 0% rewards fee on-chain.",
   bsol: "A single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%.",
@@ -2203,6 +2226,19 @@ export const lstMinAccessibleName = (minTokens: string, unit: string): string =>
  * Hovering a greyed Add: the SOL the wallet needs — the 0.1 SOL reserve plus the minimum swap. SOL only, no dollar
  * figure: the dollar value moves with the price (Ashot, 2026-12-11).
  */
+/**
+ * Add greyed on a Sanctum-list token (Sanctum Part 2, Ashot 2026-12-14: "Healthy pools only") — the hover says why.
+ * NEW WORDING, for Ashot's review.
+ */
+export const LST_ADD_BLOCKED_TOOLTIP: Readonly<Record<"deposits_closed" | "pool_unchecked", string>> = {
+  deposits_closed: "Lido stopped taking deposits on Solana in 2023, so stSOL can’t be added to.",
+  pool_unchecked: "We couldn’t confirm this token’s staking pool is being kept up to date, so adding to it isn’t available.",
+};
+/** The drawer a liquid staking token row opens (LstHoldingDrawer, 2026-12-14) — the stake list's words, for one holding. */
+export const lstHoldingOpenLabel = (symbol: string, sub: string | undefined): string => `Show your ${symbol}${sub ? ` (${sub})` : ""}`;
+export const lstHoldingDialogLabel = (symbol: string): string => `Your ${symbol}`;
+export const lstHoldingMoreLabel = (amount: string, symbol: string): string => `More actions for ${amount} ${symbol}`;
+export const lstHoldingSolscanLabel = (symbol: string): string => `View ${symbol} on Solscan (opens in a new tab)`;
 export const lstAddUnavailableTooltip = (neededSol: string): string => `You need at least ${neededSol} SOL in your wallet to add. 0.1 SOL stays there for fees.`;
 /** When the route comparison refused this amount as too costly: it is too small for the network fee. */
 export const LST_TOO_SMALL_HEADING = "This amount is too small to swap";

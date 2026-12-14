@@ -21,6 +21,7 @@
  */
 import http from "node:http";
 import { createSwapExecuteHandler, isExecutionEnabled } from "./executionHandler";
+import { createSanctumListResolverFromRpc } from "../swapQuote/sanctumListAllowance";
 import { createLendExecuteHandler } from "../lendExecution/lendExecutionHandler";
 import { createJupiterLendExecuteHandler } from "../lendExecution/jupiterLendExecutionHandler";
 import { createJupiterLendRpcFromEnv } from "../lendExecution/connectionJupiterLendRpc";
@@ -116,6 +117,8 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
     fetchImpl: jupiterFetch,
     now: opts.now,
     priceSource: prices,
+    // Sanctum-list tokens are read on the same server-only RPC; no RPC → none are allowed.
+    sanctumList: rpcUrl ? createSanctumListResolverFromRpc(rpcUrl) : undefined,
   });
   // LENDING (Kamino deposit / withdraw) shares this listener — same origin rule, same rate limiter —
   // but nothing else: its own handler, its own kill switch (LEND_EXECUTION_ENABLED, default off), and

@@ -19,8 +19,10 @@ import EarningAssetsCard from "./EarningAssetsCard";
 import StakeReviewModal from "./stake/StakeReviewModal";
 import StakeAccountsDrawer from "./StakeAccountsDrawer";
 import LstSwapModal from "./lst/LstSwapModal";
+import LstHoldingDrawer from "./lst/LstHoldingDrawer";
+import type { RowMenuItem } from "./RowActionsMenu";
 import { formatLstAmount, lstAddEntry, lstAddNeededLamports, lstAddUsable, lstConvertEntry, lstRowOf, type LstSwapEntry } from "../suggestions/swapExecution/lstSwapEntry";
-import { LST_ROW_ADD_LABEL, LST_ROW_CONVERT_LABEL, lstAddUnavailableTooltip } from "../state/approvedCopy";
+import { LST_ROW_ADD_LABEL, LST_ROW_CONVERT_LABEL, lstAddUnavailableTooltip, LST_ADD_BLOCKED_TOOLTIP, lstHoldingOpenLabel } from "../state/approvedCopy";
 import { isStakeUpdate, stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
 import { buildStakeRowStakeReview, stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../suggestions/stakeExecution/nativeStakeVerification";
@@ -86,10 +88,44 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   // LST Add / Convert to SOL: the open amount screen, and whether a swap was sent from it (the host re-reads on close).
   const [lstSwap, setLstSwap] = useState<{ entry: LstSwapEntry; rowId: string } | null>(null);
   const lstSentRef = useRef(false);
+  // THE TOKEN DRAWER (LstHoldingDrawer): a liquid staking token row opens it, like the stake list. Held by the row's id.
+  const [lstDrawerId, setLstDrawerId] = useState<string | null>(null);
+  const lstDrawerTriggerRef = useRef<HTMLElement | null>(null);
+  /** Add / Convert opened from the drawer: the drawer steps aside and comes back when the amount screen closes. */
+  const lstDrawerToReopenRef = useRef<string | null>(null);
+  const closeLstDrawer = () => {
+    setLstDrawerId(null);
+    lstDrawerTriggerRef.current?.focus();
+    lstDrawerTriggerRef.current = null;
+  };
   const closeLstSwap = () => {
     setLstSwap(null);
+    if (lstDrawerToReopenRef.current != null) { setLstDrawerId(lstDrawerToReopenRef.current); lstDrawerToReopenRef.current = null; }
     if (lstSentRef.current) { lstSentRef.current = false; onClosedAfterSend?.(); }
   };
+  /** A liquid staking token's Add and Convert to SOL — the row's More menu and the drawer's, the same items. */
+  const lstActionsFor = (p: WalletPosition, onBeforeOpen?: () => void) => {
+    const lst = lstRowOf(p);
+    if (!lst) return null;
+    const openSwap = (entry: LstSwapEntry) => { onBeforeOpen?.(); lstSentRef.current = false; setLstSwap({ entry, rowId: p.id }); };
+    const add = walletSol ? lstAddEntry(lst, walletSol) : null;
+    const convert = lstConvertEntry(lst);
+    // A Sanctum-list token whose pool we could not confirm (or stSOL): Add stays visible, greyed, saying why.
+    const addBlockedReason = lst.addBlocked ? LST_ADD_BLOCKED_TOOLTIP[lst.addBlocked] : null;
+    return {
+      lst,
+      items: [
+        ...(add ? [addBlockedReason == null && lstAddUsable(add)
+          ? { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, onClick: () => openSwap(add) }
+          : { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, disabled: true, onClick: () => {}, disabledReason: addBlockedReason ?? lstAddUnavailableTooltip(formatLstAmount(lstAddNeededLamports(add))) }] : []),
+        { label: LST_ROW_CONVERT_LABEL, accessibleName: `${LST_ROW_CONVERT_LABEL}: ${lst.symbol}`, onClick: () => openSwap(convert) },
+      ],
+    };
+  };
+  const lstDrawerPosition = lstDrawerId != null ? positions.find((p) => p.id === lstDrawerId) ?? null : null;
+  const lstDrawer = lstDrawerPosition
+    ? lstActionsFor(lstDrawerPosition, () => { lstDrawerToReopenRef.current = lstDrawerPosition.id; setLstDrawerId(null); })
+    : null;
   const stakeSentRef = useRef(false);
   // THE STAKE LIST. Held by the row's id, not a copy of the row: a wallet re-read while it is open
   // shows the new facts, and a row that is gone closes it.
@@ -136,18 +172,8 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
           // A liquid-staking token held in the wallet: Add (spare SOL → the token) and Convert to SOL.
-          const lst = lstRowOf(p);
-          if (lst) {
-            const openSwap = (entry: LstSwapEntry) => { lstSentRef.current = false; setLstSwap({ entry, rowId: p.id }); };
-            const add = walletSol ? lstAddEntry(lst, walletSol) : null;
-            const convert = lstConvertEntry(lst);
-            return [
-              ...(add ? [lstAddUsable(add)
-                ? { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, onClick: () => openSwap(add) }
-                : { label: LST_ROW_ADD_LABEL, accessibleName: `${LST_ROW_ADD_LABEL} ${lst.symbol}`, disabled: true, onClick: () => {}, disabledReason: lstAddUnavailableTooltip(formatLstAmount(lstAddNeededLamports(add))) }] : []),
-              { label: LST_ROW_CONVERT_LABEL, accessibleName: `${LST_ROW_CONVERT_LABEL}: ${lst.symbol}`, onClick: () => openSwap(convert) },
-            ];
-          }
+          const lstActions = lstActionsFor(p);
+          if (lstActions) return lstActions.items;
           const reviews = stakeRowReviews(p, { epochSeconds: epochSecondsNow });
           const named = (label: string) => `${label} ${p.symbol}${p.protocol ? ` staked with ${p.protocol}` : ""}`;
           const open = (review: StakeReviewModelData) => { stakeSentRef.current = false; setStakeReview(review); };
@@ -200,6 +226,10 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         rowDetail={(p) => (stakeAccountsDetail(p) ? {
           accessibleName: stakeListOpenLabel(p.symbol, p.protocol),
           onOpen: (trigger) => { stakeListTriggerRef.current = trigger; setStakeListId(p.id); },
+        } : lstRowOf(p) ? {
+          // A liquid staking token: the same drawer, with one row — the holding (Ashot, 2026-12-14).
+          accessibleName: lstHoldingOpenLabel(lstRowOf(p)?.symbol ?? p.symbol, p.protocol ?? (p.source === "sanctum" ? p.name : undefined)),
+          onOpen: (trigger) => { lstDrawerTriggerRef.current = trigger; setLstDrawerId(p.id); },
         } : null)}
       />
       {stakeListPosition && stakeList && (
@@ -213,6 +243,9 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
             return [{ label, accessibleName: stakeListActionLabel(label, formatSolAmount(s.lamports) ?? "", stakeListPosition.symbol, s.address), onClick: () => { stakeSentRef.current = false; stakeListToReopenRef.current = stakeListPosition.id; setStakeListId(null); setStakeReview(review); } }];
           } } : {})}
         />
+      )}
+      {lstDrawerPosition && lstDrawer && (
+        <LstHoldingDrawer position={lstDrawerPosition} token={lstDrawer.lst} actions={lstDrawer.items.map((i): RowMenuItem => ({ kind: "button", ...i }))} onClose={closeLstDrawer} />
       )}
       {stakeReview && (
         <StakeReviewModal

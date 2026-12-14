@@ -208,7 +208,8 @@ export default function EarningAssetsCard({
               {rows.map((p) => {
                 // Approved icon when the token has one; safe fallback otherwise
                 // (the visible label still identifies the asset).
-                const iconUrl = p.icon ? resolveTokenIcon(p.icon).url : fallbackTokenUrl;
+                // A Sanctum-list token: the logo its list gives (falls back to the generic icon if it does not load).
+                const iconUrl = p.icon ? resolveTokenIcon(p.icon).url : p.logoUrl ?? fallbackTokenUrl;
                 const pairIconUrls = lpPairIconUrls(p);
                 const url = explorerUrl(p);
                 const manageUrl = manageUrlFor(p);
@@ -282,6 +283,7 @@ export default function EarningAssetsCard({
                     <td className="portfolio-table__cell">
                       <AssetIdentity
                         iconUrl={iconUrl}
+                        {...(!p.icon && p.logoUrl ? { iconFallbackUrl: fallbackTokenUrl } : {})}
                         {...(pairIconUrls ? { pairIconUrls } : {})}
                         label={primary}
                         {...(url ? { href: url } : {})}

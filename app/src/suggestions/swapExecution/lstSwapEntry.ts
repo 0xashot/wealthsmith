@@ -11,9 +11,15 @@
  *   - NO vetting line on these screens, though only JitoSOL passed vetting (consistent with Jupiter Lend / vaults).
  *   - A token the wallet does not hold gets no row, so no Add: existing positions only (roadmap rule, 2026-12-01).
  *
+ * SANCTUM PART 2 (Ashot, 2026-12-14): every Sanctum-list token the wallet holds gets the same row — Convert to SOL
+ * always, Add only into a healthy pool ("Healthy pools only"): a stake-pool program we can read and a pool that checked
+ * out on this read (WalletPosition.lstPoolHealthy). Otherwise Add stays visible, greyed, with the reason
+ * (`addBlocked`). The server checks the same again before any quote or plan (sanctumListSwapRule).
+ *
  * Every figure is raw integer math (lamports / token base units). Nothing here quotes, builds or sends.
  */
 import { SUPPORTED_LSTS } from "../../wallet/lstUnderlyingNormalization";
+import { SANCTUM_ADD_PROGRAMS } from "../swapQuote/sanctumListSwapRule";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { SWAP_WSOL } from "../swapQuote/swapActionContext";
 import type { SwapActionContext, SwapAsset } from "../swapQuote/swapQuoteContracts";
@@ -38,7 +44,14 @@ export function lstMinRaw(entry: Pick<LstSwapEntry, "priceUsd">): bigint {
   return ((raw + 99_999n) / 100_000n) * 100_000n;
 }
 
-/** A Portfolio row that is one of the four LSTs, held directly in the wallet. */
+/**
+ * Why Add is greyed on a Sanctum-list row. "deposits_closed": Lido's stSOL (Lido stopped taking deposits on Solana in
+ * 2023). "pool_unchecked": any other token whose pool we could not confirm on this read (no stake pool of its own, an
+ * abandoned pool, or the read did not answer).
+ */
+export type LstAddBlock = "deposits_closed" | "pool_unchecked";
+
+/** A Portfolio row that is one of the four LSTs, or a Sanctum-list token, held directly in the wallet. */
 export interface LstRow {
   symbol: string;
   mint: string;
@@ -47,21 +60,37 @@ export interface LstRow {
   balanceRaw: bigint;
   /** The token's market price, when the wallet read priced it. Display only. */
   priceUsd: number | null;
+  /** Sanctum-list rows only: why Add is greyed, or null when it may be used. Absent for the app's four LSTs. */
+  addBlocked?: LstAddBlock | null;
 }
 
 /**
  * PURE. The row as an LST the app can swap, or null. By MINT (the app's LST identities), read from a token account in
  * the wallet (type "lst", detection "recognized_lst_mint" — portfolioPositionDerivation) with a raw amount — never a
- * symbol match, never a token inside a protocol.
+ * symbol match, never a token inside a protocol. A Sanctum-list row (source "sanctum") qualifies the same way, with
+ * 9 decimals; its symbol is the list's.
  */
-export function lstRowOf(p: Pick<WalletPosition, "mint" | "type" | "amount" | "detection" | "priceUsd" | "decimals">): LstRow | null {
-  const id = Object.values(SUPPORTED_LSTS).find((l) => l.mint === p.mint);
-  if (!id || p.type !== "lst" || p.detection !== "recognized_lst_mint" || id.decimals !== 9) return null;
+export function lstRowOf(
+  p: Pick<WalletPosition, "mint" | "type" | "amount" | "detection" | "priceUsd" | "decimals"> & Partial<Pick<WalletPosition, "source" | "symbol" | "lstProgram" | "lstPoolHealthy">>,
+): LstRow | null {
+  if (p.type !== "lst" || p.detection !== "recognized_lst_mint") return null;
   if (p.decimals != null && p.decimals !== 9) return null;
   if (!/^[0-9]+$/.test(p.amount ?? "")) return null;
   const balanceRaw = BigInt(p.amount);
   if (balanceRaw <= 0n) return null;
-  return { symbol: id.symbol, mint: id.mint, decimals: 9, balanceRaw, priceUsd: typeof p.priceUsd === "number" && p.priceUsd > 0 ? p.priceUsd : null };
+  const priceUsd = typeof p.priceUsd === "number" && p.priceUsd > 0 ? p.priceUsd : null;
+  const id = Object.values(SUPPORTED_LSTS).find((l) => l.mint === p.mint);
+  if (id) return id.decimals === 9 ? { symbol: id.symbol, mint: id.mint, decimals: 9, balanceRaw, priceUsd } : null;
+  // A Sanctum-list token (sanctumListSwapRule): needs the 9 decimals stated, a mint and a symbol from the list.
+  if (p.source !== "sanctum" || p.decimals !== 9 || typeof p.mint !== "string" || !p.symbol) return null;
+  return { symbol: p.symbol, mint: p.mint, decimals: 9, balanceRaw, priceUsd, addBlocked: lstListAddBlock(p) };
+}
+
+/** PURE. Why Add is greyed on a Sanctum-list row, or null when it may be used (the server checks again). */
+export function lstListAddBlock(p: Partial<Pick<WalletPosition, "lstProgram" | "lstPoolHealthy">>): LstAddBlock | null {
+  if (p.lstProgram === "Lido") return "deposits_closed";
+  if (p.lstProgram == null || !SANCTUM_ADD_PROGRAMS.includes(p.lstProgram) || p.lstPoolHealthy !== true) return "pool_unchecked";
+  return null;
 }
 
 /** What the amount screen is given. */

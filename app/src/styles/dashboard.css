@@ -6103,6 +6103,16 @@ td.vetting-scores-table__date {
 .lend-amount {
   margin-bottom: var(--spacing-stack-gap-md);
 }
+
+/* An amount field followed by a notice banner (LST Add / Convert, Meteora, …): 16px between the field's last line and
+   the banner — not the field's own 24px plus the modal body's 32px gap (Ashot, 2026-12-14: "decrease gap between input
+   and banner"). */
+.review-modal__section:has(.lend-amount):has(+ .alert) .lend-amount {
+  margin-bottom: 0;
+}
+.review-modal__section:has(.lend-amount) + .alert {
+  margin-top: calc(var(--spacing-stack-gap-sm) - var(--spacing-stack-gap-lg));
+}
 .lend-amount__top {
   display: flex;
   justify-content: space-between;

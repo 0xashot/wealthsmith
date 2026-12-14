@@ -17,6 +17,14 @@
  * directly in the wallet (a token account: type "lst", detection "recognized_lst_mint", a raw amount), priced, worth at
  * least MIN_LST_EXIT_USD. JitoSOL (7.08) and JupSOL (7.07) passed and never get this card. One card per token.
  *
+ * SANCTUM PART 2 (Ashot, 2026-12-14): every held Sanctum-list token gets the same card ("One card per token", largest
+ * first). A list token has no review of its own; it is shown under its program's group review (the Vetting page's group
+ * rows, stakingVettingReview20261214): SanctumSpl → Validator LSTs, SanctumSplMulti → Multi-validator LSTs, Spl →
+ * Independent stake-pool LSTs. INF (SPool) uses its own row (6.02). stSOL (Lido) has no review and earns almost nothing:
+ * its card says so and points to Lido's own full-value withdrawal site ("Convert + Nansen link"). Ids are by MINT
+ * (`lst_exit_<mint>`) — list symbols are not unique. The four app LSTs never come through here (they are not "sanctum"
+ * rows), so mSOL and bSOL keep their cards and ids.
+ *
  * PURE over SuggestionEngineInputs: no fetching. Nothing here builds a transaction; the review's Convert to SOL runs the
  * ordinary swap flow (the lst_convert lane), and the user approves in their own wallet.
  */
@@ -32,7 +40,8 @@ import { STAKING_REVIEW_ROWS, STAKING_VETTING_DECISION } from "./stakingVettingR
 import {
   LST_EXIT_CATEGORY_TITLE, lstExitTitle, lstExitDescription, lstExitImpact, LST_EXIT_HOLD_LABEL, LST_EXIT_SAFETY_LABEL,
   LST_EXIT_NOT_PASSED, lstExitScoreValue, LST_EXIT_APY_LABEL, LST_EXIT_SAFETY_TOOLTIP,
-  LST_EXIT_WALLET_NOTE,
+  LST_EXIT_WALLET_NOTE, lstExitGroupDescription, LST_EXIT_GROUP_NAME, LST_EXIT_GROUP_SAFETY_TOOLTIP,
+  LST_EXIT_STSOL_DESCRIPTION, LST_EXIT_NOT_REVIEWED, LST_EXIT_STSOL_SAFETY_TOOLTIP,
 } from "../state/approvedCopy";
 
 /** Shown from this value held (the staking card's floor — "$50 (Recommended)", 2026-12-11). */
@@ -57,14 +66,48 @@ export const lstExitSuggestionId = (productId: string): string => `lst_exit_${pr
 /** The card's icon: the logo of the protocol behind the token (Ashot, 2026-12-11: "show marinade logo"). */
 export const LST_EXIT_ICON_PROTOCOL: Readonly<Record<"msol" | "bsol", string>> = { msol: "marinade", bsol: "blazestake" };
 
+/**
+ * A Sanctum-list token's review, by its list program. A group row's score and date come from the December record;
+ * INF's own row is the August review (Vetting page: "INF multi-LST pool", 6.02). "Lido" (stSOL): no review.
+ */
+export type LstExitListReview =
+  | { kind: "group"; group: "sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup"; score: number; vettedOn: string }
+  | { kind: "own"; product: "inf"; score: number; vettedOn: string }
+  | { kind: "none"; product: "stsol" };
+
+const GROUP_BY_PROGRAM: Readonly<Record<string, "sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup">> = {
+  SanctumSpl: "sanctumValidatorGroup",
+  SanctumSplMulti: "sanctumMultiGroup",
+  Spl: "stakePoolGroup",
+};
+
+/** PURE. The review a list token is shown under, or null for a program with none (SOL itself, mSOL — never here). */
+export function lstExitListReview(program: string | undefined): LstExitListReview | null {
+  const group = program ? GROUP_BY_PROGRAM[program] : undefined;
+  if (group) return { kind: "group", group, score: STAKING_REVIEW_ROWS[group].aggregate, vettedOn: STAKING_VETTING_DECISION.vettedOn };
+  if (program === "SPool") return { kind: "own", product: "inf", score: 6.02, vettedOn: "Aug 11, 2026" };
+  if (program === "Lido") return { kind: "none", product: "stsol" };
+  return null;
+}
+
 /** What the review's Convert to SOL swaps: the whole token balance (raw, 9 decimals) and its price. */
 export interface LstExitExecution { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number }
 
 const isHeldInWallet = (p: WalletPosition): boolean =>
   p.type === "lst" && p.detection === "recognized_lst_mint" && typeof p.amount === "string" && /^[1-9][0-9]*$/.test(p.amount) && p.decimals === 9;
 
-/** PURE. One exit card per held not-passed LST worth at least MIN_LST_EXIT_USD. */
+/** PURE. One exit card per held not-passed LST worth at least MIN_LST_EXIT_USD, largest first. */
 export function deriveLstExitSuggestions(inputs: SuggestionEngineInputs, generatedAt: number): EngineSuggestion[] {
+  const cards = [...deriveAppLstExits(inputs, generatedAt), ...deriveListLstExits(inputs, generatedAt)];
+  // Largest first (Ashot, 2026-12-14). Ties keep the order above: mSOL, bSOL, then list tokens.
+  return cards
+    .map((card, i) => ({ card, i }))
+    .sort((a, b) => (b.card.amount?.valueUsd ?? 0) - (a.card.amount?.valueUsd ?? 0) || a.i - b.i)
+    .map((x) => x.card);
+}
+
+/** mSOL and bSOL — the app's two not-passed LSTs. */
+function deriveAppLstExits(inputs: SuggestionEngineInputs, generatedAt: number): EngineSuggestion[] {
   const out: EngineSuggestion[] = [];
   const totalUsd = inputs.value.totalUsd;
   for (const productId of ["msol", "bsol"] as const) {
@@ -135,6 +178,100 @@ export function deriveLstExitSuggestions(inputs: SuggestionEngineInputs, generat
         portfolioSharePct: typeof totalUsd === "number" && totalUsd > 0 ? (valueUsd / totalUsd) * 100 : null,
         apyPct: null,
         reasons: [`score_${vetting.score}`],
+      }]),
+      scores: { impact: typeof totalUsd === "number" && totalUsd > 0 ? Math.min(valueUsd / totalUsd, 1) : 0, urgency: 0.4, efficiency: 0.6 },
+      guardrails,
+      engine_version: SUGGESTION_ENGINE_VERSION,
+      timestamp: generatedAt,
+    });
+  }
+  return out;
+}
+
+/** Held Sanctum-list tokens (source "sanctum"), one card per mint, under their group review (Sanctum Part 2). */
+function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number): EngineSuggestion[] {
+  const out: EngineSuggestion[] = [];
+  const totalUsd = inputs.value.totalUsd;
+  const byMint = new Map<string, WalletPosition[]>();
+  for (const p of inputs.positions) {
+    if (p.source !== "sanctum" || !isHeldInWallet(p) || typeof p.mint !== "string") continue;
+    byMint.set(p.mint, [...(byMint.get(p.mint) ?? []), p]);
+  }
+  for (const [mint, held] of byMint) {
+    const review = lstExitListReview(held[0].lstProgram);
+    if (review == null) continue;
+    const symbol = held[0].symbol;
+    const amountRaw = held.reduce((sum, p) => sum + BigInt(p.amount as string), 0n);
+    const priceUsd = held[0].priceUsd;
+    if (typeof priceUsd !== "number" || !Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+    const tokens = Number(amountRaw) / 1e9;
+    const valueUsd = tokens * priceUsd;
+    if (valueUsd < MIN_LST_EXIT_USD) continue;
+    const apyPct = typeof held[0].apy === "number" && Number.isFinite(held[0].apy) ? held[0].apy : null;
+    const tokensText = (Math.floor(tokens * 10_000) / 10_000).toLocaleString("en-US", { maximumFractionDigits: 4 });
+    const usdText = `$${Math.round(valueUsd).toLocaleString("en-US")}`;
+    const id = lstExitSuggestionId(mint);
+    const description = review.kind === "group"
+      ? lstExitGroupDescription(symbol, LST_EXIT_GROUP_NAME[review.group], review.score)
+      : review.kind === "own" ? lstExitDescription(symbol, review.score) : LST_EXIT_STSOL_DESCRIPTION;
+    const safetyFact = review.kind === "none"
+      ? { label: LST_EXIT_SAFETY_LABEL, value: LST_EXIT_NOT_REVIEWED, kind: "count" as const, tooltip: LST_EXIT_STSOL_SAFETY_TOOLTIP }
+      : {
+          label: LST_EXIT_SAFETY_LABEL, value: lstExitScoreValue(review.score), kind: "count" as const, subValue: LST_EXIT_NOT_PASSED,
+          tooltip: LST_EXIT_GROUP_SAFETY_TOOLTIP[review.kind === "group" ? review.group : review.product],
+        };
+    const guardrails: SuggestionGuardrail[] = [
+      { code: "pricing_available", status: "passed" },
+      { code: "min_trade_size", status: "passed" },
+    ];
+    const lstExit: LstExitExecution = { suggestionId: id, mint, symbol, amountRaw: amountRaw.toString(), priceUsd };
+    const reviewDetails = {
+      ...buildReviewDetails({
+        category: "lst_exit",
+        actionKind: "review_only",
+        guardrails,
+        protocolSelection: notApplicableProtocolSelection(),
+        title: lstExitTitle(symbol),
+        reason: description,
+        focusedLayout: true,
+        safetyNotesOverride: [
+          { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
+          { kind: "informational", text: LST_EXIT_WALLET_NOTE },
+        ],
+        metrics: [
+          { label: LST_EXIT_HOLD_LABEL, value: `${tokensText} ${symbol}`, kind: "count", subValue: usdText },
+          safetyFact,
+          ...(apyPct != null ? [{ label: LST_EXIT_APY_LABEL, value: `${apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`, kind: "count" as const }] : []),
+        ],
+        involvedAssets: [{ symbol, valueUsd, amount: tokens, role: "source_asset", mint }],
+        calculations: [],
+      }),
+      lstExit,
+    };
+    const scoreReason = review.kind === "none" ? "not_reviewed" : `score_${review.score}`;
+    out.push({
+      id,
+      category: "lst_exit",
+      reason_codes: ["lst_not_passed_vetting"],
+      title_key: "suggestion.lst_exit.title",
+      description_key: "suggestion.lst_exit.description",
+      titleOverride: lstExitTitle(symbol),
+      // Sanctum's logo only for a token on Sanctum's own programs; stSOL and standard stake-pool tokens get the generic icon.
+      ...(held[0].protocol === "Sanctum" ? { iconProtocolId: "sanctum" } : {}),
+      descriptionOverride: description,
+      impactTextOverride: lstExitImpact(tokensText, symbol),
+      is_actionable: true,
+      action_kind: "review_only",
+      is_top_pick: false,
+      amount: { valueUsd, label: LST_EXIT_CATEGORY_TITLE },
+      from: { symbol, bucket: "crypto" },
+      protocolSelection: notApplicableProtocolSelection(),
+      reviewDetails,
+      dismissalSignature: buildDismissalSignature("lst_exit", [{
+        positionId: mint,
+        portfolioSharePct: typeof totalUsd === "number" && totalUsd > 0 ? (valueUsd / totalUsd) * 100 : null,
+        apyPct: null,
+        reasons: [scoreReason],
       }]),
       scores: { impact: typeof totalUsd === "number" && totalUsd > 0 ? Math.min(valueUsd / totalUsd, 1) : 0, urgency: 0.4, efficiency: 0.6 },
       guardrails,
