@@ -90,11 +90,16 @@ export interface PortfolioCompletenessResult {
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const hasBalance = (p: WalletPosition): boolean => (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount));
+const hasBalance = (p: WalletPosition): boolean => (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount))
+  // A Hubble row's amount is a phrase ("0.5 BTC", "1 unrecognised token"): it holds something when a collateral leg does (2026-12-14).
+  || (p.source === "hubble" && !!p.legs?.some((l) => l.side !== "debt" && l.uiAmount > 0));
 
 /** Classify a position into its completeness class from canonical WalletPosition signals (never symbol-only). */
 export function classifyPositionClass(p: WalletPosition): PositionClass {
   if (p.side === "borrowed") return "hubble_debt";
+  // A Hubble loan with no debt left: deposited collateral, an ordinary protocol asset — never an LP (it can hold
+  // several tokens) and never a stablecoin position (hubble.ts, 2026-12-14).
+  if (p.source === "hubble") return "protocol_other";
   if (p.type === "native") return "native_sol";
   if (p.type === "stake") return "native_stake";
   if (p.type === "lst") return p.mint === MSOL_MINT ? "lst_msol" : isSupportedLstMint(p.mint ?? "") ? "lst_supported" : "layered_receipt";

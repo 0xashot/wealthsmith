@@ -36,7 +36,9 @@ export interface PortfolioAssetAccounting {
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const round2 = (n: number): number => Math.round(n * 100) / 100;
-const hasBalance = (p: WalletPosition): boolean => (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount));
+const hasBalance = (p: WalletPosition): boolean => (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount))
+  // A Hubble row's amount is a phrase ("0.5 BTC", "1 unrecognised token"): it holds something when a collateral leg does (2026-12-14).
+  || (p.source === "hubble" && !!p.legs?.some((l) => l.side !== "debt" && l.uiAmount > 0));
 const mapState = (s: CompletenessState | undefined): "complete" | "invalid" | "unresolved" => (s === "complete" ? "complete" : s === "invalid" ? "invalid" : "unresolved");
 
 /**

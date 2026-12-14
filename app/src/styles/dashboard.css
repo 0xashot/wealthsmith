@@ -3550,6 +3550,14 @@ td.vetting-scores-table__date {
   color: var(--color-text-secondary);
 }
 
+/* A second line under a row's amount — a Hubble loan's debt, or "No debt" (2026-12-14). Same style as the line
+   under the asset's name. */
+.portfolio-table__amount-note {
+  display: block;
+  font: var(--typography-caption-default-font);
+  color: var(--color-text-secondary);
+}
+
 /* Step 17H.3 — a small per-row completeness note ("Withdrawal availability could not be verified", …).
    Supplements existing row content; warning-toned, not color-only (it is explanatory text). */
 .asset-identity__note {

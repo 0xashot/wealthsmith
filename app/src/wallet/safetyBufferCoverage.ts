@@ -89,6 +89,8 @@ export function classifyPositionCoverage(p: WalletPosition): SafetyBufferCoverag
 
   // Debt never adds coverage.
   if (p.side === "borrowed") return zero("excluded_unsupported", "debt does not add buffer coverage", null);
+  // Collateral still deposited in Hubble (a repaid loan, 2026-12-14) is locked SOL/ETH/…, never stable buffer capital.
+  if (p.source === "hubble") return zero("excluded_unsupported", "Hubble collateral is not stable buffer capital", null);
 
   // 1. Direct wallet stablecoin (registry-recognized; never symbol-only via isStablecoin's name gate).
   if (isStablecoin(p)) {

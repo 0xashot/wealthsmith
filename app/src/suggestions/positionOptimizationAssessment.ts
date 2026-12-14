@@ -455,6 +455,8 @@ export function derivePositionOptimizationAssessment(input: PositionOptimization
     // Only DEPLOYED position classes are in the Position Optimization universe.
     const isDeployed = ["native_stake", "lst_supported", "lst_msol", "kamino_direct", "steakhouse", "jupiter_lend", "lp", "protocol_stable", "protocol_other", "layered_receipt", "hubble_debt"].includes(cls);
     if (!isDeployed) continue; // native SOL, wrapped SOL, direct SPL, stablecoins, unknown_token → excluded scope
+    // Hubble collateral with no debt is never reviewed (hubbleDecision, 2026-12-14: no card, no Smith AI suggestion).
+    if (p.source === "hubble" && p.side !== "borrowed") continue;
 
     const side: "asset" | "liability" | "unresolved" = p.side === "borrowed" || cls === "hubble_debt" ? "liability" : "asset";
     const positionType: PoPositionType =

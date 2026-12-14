@@ -435,6 +435,12 @@ export const LST_EXIT_CATEGORY_TITLE = "Convert to SOL";
  */
 export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";
 /**
+ * A Hubble loan's row (hubble.ts, 2026-12-14): what the loan costs a year, on the grey line with the debt it applies
+ * to ("190.5 USDH debt · 15% a year"), with no info icon (Ashot, 2026-12-14). NOT in the APY column — a loan earns
+ * nothing, so its APY stays "—" (Ashot, 2026-12-14). New wording — for Ashot's review.
+ */
+export const borrowCostText = (pct: number) => `${Number(pct.toFixed(2))}% a year`;
+/**
  * METEORA WITHDRAW — a Meteora DLMM or DAMM v2 position's row (2026-12-11; meteoraExecutionDecision). Ashot chose the
  * word "Withdraw" (as on the other yield rows) and a PERCENTAGE of the position (25% / 50% / 75% / Max). Max also
  * collects the unclaimed fees and closes the position. Reviewed and approved by Ashot 2026-12-14 (the wording below).

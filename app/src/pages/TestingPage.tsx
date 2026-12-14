@@ -40,6 +40,7 @@ import { getOnTrackTestingFixtures } from "./onTrackTestingFixtures";
 import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixtures";
 import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
 import { WALLET_READ_GALLERY_CASES } from "./walletReadTestingFixtures";
+import { HUBBLE_GALLERY_CASES } from "./hubbleTestingFixtures";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { yieldPositionMenuItems } from "../components/yieldPositionActions";
 import type { LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
@@ -67,6 +68,8 @@ const TABS = [
   { id: "left_out", label: "Uncounted Tokens" },
   // What the Dashboard and Portfolio show when a wallet read fails (2026-12-14). Open directly: /testing?tab=wallet_read
   { id: "wallet_read", label: "Wallet Read" },
+  // What a Hubble holder sees in Yield Strategies (2026-12-14). Open directly: /testing?tab=hubble
+  { id: "hubble", label: "Hubble" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -281,6 +284,7 @@ export default function TestingPage() {
     left_out: [],
     // Wallet Read renders whole page bodies, likewise no gallery cards.
     wallet_read: [],
+    hubble: [],
     safety_buffer: safetyBufferEntries,
     rebalance: rebalanceEntries,
     trim: trimEntries,
@@ -361,8 +365,8 @@ export default function TestingPage() {
         tabIndex={0}
         className="testing-page__grid testing-page__tabpanel"
       >
-        {active === "wallet_read" ? (
-          WALLET_READ_GALLERY_CASES.map((c) => (
+        {active === "wallet_read" || active === "hubble" ? (
+          (active === "hubble" ? HUBBLE_GALLERY_CASES : WALLET_READ_GALLERY_CASES).map((c) => (
             <div key={c.key} className="testing-page__cell" style={{ gridColumn: "1 / -1" }}>
               <p className="testing-page__cell-label"><strong>{c.label}</strong></p>
               <p className="testing-page__cell-label">{c.when}</p>

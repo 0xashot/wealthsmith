@@ -954,6 +954,22 @@
         "Painted with currentColor (mask), so it takes the warning text colour.",
         "Do not use as token, wallet, protocol, or chart legend identity."
       ]
+    },
+    "usdh": {
+      "category": "token",
+      "path": "assets/icons/token/usdh.png",
+      "defaultSize": "md",
+      "labelRequired": true,
+      "decorativeAllowed": false,
+      "colorSource": "asset-original-color",
+      "fallback": "assets/icons/fallback/fallback-token.svg",
+      "usage": "Token icon for USDH (Hubble's stablecoin), and for a Hubble loan row. Jupiter's verified logo, saved as PNG (Ashot, 2026-12-14).",
+      "rules": [
+        "Always pair with visible token symbol or token name.",
+        "Do not use icon alone as token identity.",
+        "Use fallback-token.svg if this icon is missing or fails to load.",
+        "Do not imply token recommendation from icon presence."
+      ]
     }
   },
   "globalRules": [

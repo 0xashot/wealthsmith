@@ -49,7 +49,9 @@ const KAMINO_LENDING_MARKET_NAME = "SOL/BTC Market";
  * vault positions (Kamino, Jupiter Lend, Kamino vaults) are group 0; liquidity-pool positions, the two-token rows
  * (Meteora and any other pool), are group 1. Within a group the table keeps its value order.
  */
-export function yieldRowGroup(p: { legs?: readonly unknown[] | null; lpPosition?: unknown }): number {
+export function yieldRowGroup(p: { legs?: readonly unknown[] | null; lpPosition?: unknown; source?: string }): number {
+  // A Hubble loan or its collateral is not a liquidity pool, whatever its number of tokens (2026-12-14).
+  if (p.source === "hubble") return 0;
   return p.lpPosition != null || (p.legs?.length ?? 0) >= 2 ? 1 : 0;
 }
 

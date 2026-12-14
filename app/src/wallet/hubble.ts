@@ -1,96 +1,236 @@
 /**
  * hubble — READ-ONLY detection of Hubble Protocol USDH borrowing positions (CDPs).
  *
- * Hubble lets a user deposit collateral (SOL, mSOL, ETH, BTC, …) and mint USDH, an
- * interest-free crypto-collateralized stablecoin (a one-time borrow fee, no ongoing
- * borrow APR — so APY is null). A loan lives in a UserMetadata account owned by the
- * Hubble borrowing program; the raw on-chain debt field UNDERSTATES the true debt
- * because liquidation losses are redistributed pro-rata across borrowers via the
- * borrowing-market state. So we use Hubble's official SDK (`getUserLoans`), which
- * reads that state and returns the redistribution-adjusted debt plus per-token
- * collateral amounts.
+ * Hubble lets a user deposit collateral (SOL, mSOL, ETH, …) and mint USDH, a crypto-collateralized stablecoin. A
+ * loan lives in a UserMetadata account owned by the Hubble borrowing program; the raw on-chain debt field
+ * UNDERSTATES the true debt because liquidation losses and the stability fee are redistributed pro-rata across
+ * borrowers via the borrowing-market state. So the amounts come from Hubble's official SDK math
+ * (`calculateTotalDebt` / `calculateTotalCollateral`), which reads that state.
  *
- * Lazy-imported so the SDK stays off the main bundle. READ-ONLY: account reads only;
- * no signing.
+ * WHAT A HOLDER SEES (decided 2026-12-14, hubbleDecision.ts — reading fixes only, no in-app actions):
+ *   1. A loan whose debt is repaid but whose collateral is still deposited is KEPT (it was dropped: real money went
+ *      missing from the portfolio). It is a plain collateral row, not a debt.
+ *   2. More collateral is valued: SOL, mSOL, ETH (Wormhole), RAY, stSOL and daoSOL have a usable sourced price. A
+ *      collateral token with no usable price (Sollet BTC, FTT, SRM, LDO, kTokens, …) — and any collateral the SDK
+ *      does not know — keeps the row's value at "—" rather than understating it.
+ *   3. The loan's BORROW RATE is shown as a cost. USDH borrowing is NOT interest-free: each market charges a
+ *      "stability fee" in annual basis points, added to every borrower's debt by an hourly keeper (measured on
+ *      chain 2026-12-14: the main market's 1500 = 15.0% a year). It is read live from the loan's own market, never
+ *      written in. It is a COST, so it is carried in `borrowRatePct`, never in `apy` (the engine reads `apy` as yield).
+ *   4. The row links to Hubble's own app, where Repay and Withdraw still work.
+ *
+ * Lazy-imported so the SDK stays off the main bundle. READ-ONLY: account reads only; no signing.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
-import { Hubble } from "@hubbleprotocol/hubble-sdk";
-import type { PositionLeg, WalletPosition } from "./walletPosition";
+import { ExtraCollateralMap, Hubble, calculateTotalCollateral, calculateTotalDebt } from "@hubbleprotocol/hubble-sdk";
+import { lookupMint, type PositionLeg, type WalletPosition } from "./walletPosition";
 
-const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+// One fixed format, wherever the read runs (a server or a browser in any locale).
+const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+/** An amount too small to show at 4 decimals reads "<0.0001", never "0". */
+const fmtAmount = (n: number) => (fmt(n) === "0" ? "<0.0001" : fmt(n));
 const num = (v: unknown): number => Number((v as { toString(): string })?.toString?.() ?? v ?? 0);
 
-// Named base-collateral fields on a Hubble loan → display symbol.
-const BASE_COLLATERAL: Array<[string, string]> = [
-  ["sol", "SOL"],
-  ["msol", "mSOL"],
-  ["eth", "ETH"],
-  ["btc", "BTC"],
-  ["ray", "RAY"],
-  ["srm", "SRM"],
-  ["ftt", "FTT"],
-];
+/** Hubble's own app: Repay and Withdraw collateral are still offered there (checked 2026-12-14). */
+export const HUBBLE_MANAGE_URL = "https://app.hubbleprotocol.io/borrow";
 
 const USDH_MINT = "USDH1SM1ojwWUga67PGrgFWUHibbjqMvuMaDkRJTgkX";
-/** Collateral keys we can map to a mint for pricing. Others → position stays "—". */
-const COLLATERAL_MINT: Record<string, string> = {
-  sol: "So11111111111111111111111111111111111111112",
-  msol: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
-};
-/** Sentinel mint that never resolves a price → forces the loan's value to "—". */
+/** Sentinel mint that never resolves a price → forces the row's value to "—". */
 const UNPRICEABLE = "UNPRICEABLE";
+
+/**
+ * Collateral mints with a usable sourced price (checked 2026-12-14). Anything else is UNPRICEABLE on purpose: Sollet
+ * BTC is quoted at a garbage price on a few hundred dollars of liquidity, Sollet FTT and SRM likewise, LDO and the
+ * kUSDH-USDC kToken have no price at all. Never widen this from a price API's say-so alone.
+ */
+const PRICEABLE_MINTS: ReadonlySet<string> = new Set([
+  "So11111111111111111111111111111111111111112", // SOL
+  "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", // mSOL
+  "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", // ETH (Wormhole) — what Hubble's ETH vault actually holds
+  "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", // RAY
+  "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", // stSOL
+  "GEJpt3Wjmr628FqXxTgxMce1pLntcPV4uFi8ksxMyPQh", // daoSOL
+]);
+
+/**
+ * DUST THAT DOES NOT BLOCK A VALUE (Ashot, 2026-12-14: "ignore the dust"). Old liquidations spread tiny amounts of
+ * FTT, SRM and Sollet BTC into many loans; with no trustworthy price, a few thousandths of FTT left a fully valued
+ * loan at "—" (six real loans, 3,699 USDH of debt). Below these amounts — a few cents at most at any price these
+ * tokens ever had — the token stays in the row's text but is left out of its value. Above them it stays unpriceable.
+ */
+export const HUBBLE_IGNORABLE_DUST: Readonly<Record<string, number>> = {
+  AGFEad2et2ZJif9jaGpdMixQqvW5i81aBdvKe7PHNfz3: 0.05, // FTT
+  SRMuApVNdxXokk5GT7XD5cUUgXMBCoAz2LHeuAoKWRt: 0.05, // SRM
+  "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E": 0.00001, // Sollet BTC
+};
+
+/** The seven named collateral fields on a Hubble loan → display symbol and the mint the vault holds. */
+const BASE_COLLATERAL: ReadonlyArray<{ key: HubbleBaseCollateralKey; symbol: string; mint: string }> = [
+  { key: "sol", symbol: "SOL", mint: "So11111111111111111111111111111111111111112" },
+  { key: "msol", symbol: "mSOL", mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So" },
+  { key: "eth", symbol: "ETH", mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs" },
+  { key: "btc", symbol: "BTC", mint: "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E" },
+  { key: "ray", symbol: "RAY", mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R" },
+  { key: "srm", symbol: "SRM", mint: "SRMuApVNdxXokk5GT7XD5cUUgXMBCoAz2LHeuAoKWRt" },
+  { key: "ftt", symbol: "FTT", mint: "AGFEad2et2ZJif9jaGpdMixQqvW5i81aBdvKe7PHNfz3" },
+];
+export type HubbleBaseCollateralKey = "sol" | "msol" | "eth" | "btc" | "ray" | "srm" | "ftt";
+
+/** How the SDK's extra-collateral names are shown. */
+const EXTRA_SYMBOL: Record<string, string> = { MSOL: "mSOL", STSOL: "stSOL", KUSDHUSDCORCA: "kUSDH-USDC", JSOL: "JSOL" };
+
+/** One Hubble loan, already converted to whole tokens. */
+export interface HubbleLoanFacts {
+  /** A stable id for the row (the loan account's address). */
+  id: string;
+  /** USDH owed, redistribution-adjusted. */
+  debtUsdh: number;
+  /** Whole-token amounts of the seven named collateral types. */
+  base: Partial<Record<HubbleBaseCollateralKey, number>>;
+  /** Extra collateral the SDK knows, by its Hubble token id, in whole tokens. */
+  extras: Array<{ tokenId: number; amount: number }>;
+  /** How many collateral tokens the loan holds that the SDK does NOT know (so their amount cannot be read). */
+  unknownCollateralCount: number;
+  /** The loan's market's stability fee, in annual basis points; null when it could not be read. */
+  stabilityFeeBps: number | null;
+}
+
+/**
+ * PURE. One loan → its portfolio row, or null when the loan holds nothing (no debt and no collateral).
+ *  - Debt > 0: a "borrowed" row — collateral legs add, the USDH debt leg subtracts; `borrowRatePct` is its cost.
+ *  - No debt, collateral left: a plain collateral row (not a liability, no borrow rate).
+ * A collateral token without a usable price, or one the SDK does not know, adds an UNPRICEABLE leg, so the row's
+ * value stays "—" — never a value that leaves collateral out.
+ */
+export function hubbleLoanToPosition(loan: HubbleLoanFacts): WalletPosition | null {
+  const parts: string[] = [];
+  const symbols: string[] = [];
+  const legs: PositionLeg[] = [];
+  // Every amount is below what 4 decimals can show (lamport-level leftovers of a closed loan).
+  let allDust = true;
+  const add = (symbol: string, mint: string, amount: number) => {
+    if (!(amount > 0)) return;
+    parts.push(`${fmtAmount(amount)} ${symbol}`);
+    // Ignorable dust: named in the text, but not part of the value, the row's name or its icon.
+    const dust = HUBBLE_IGNORABLE_DUST[mint];
+    if (dust != null && amount < dust) return;
+    if (fmt(amount) !== "0") allDust = false;
+    symbols.push(symbol);
+    legs.push({ mint: PRICEABLE_MINTS.has(mint) ? mint : UNPRICEABLE, uiAmount: amount, side: "long" });
+  };
+  for (const c of BASE_COLLATERAL) add(c.symbol, c.mint, loan.base[c.key] ?? 0);
+  for (const e of loan.extras) {
+    const token = ExtraCollateralMap.find((t) => t.id === e.tokenId);
+    // (The SDK's list also names the seven tokens above; whatever a loan holds here is in addition to those fields.)
+    if (token) add(EXTRA_SYMBOL[token.name] ?? token.name, token.mint, e.amount);
+  }
+  if (loan.unknownCollateralCount > 0) {
+    allDust = false;
+    const n = loan.unknownCollateralCount;
+    // Beside known tokens: "+1 more". On its own: say what it is, never a "+1 more" with nothing before it.
+    parts.push(parts.length > 0 ? `+${n} more` : `${n} unrecognised ${n === 1 ? "token" : "tokens"}`);
+    legs.push({ mint: UNPRICEABLE, uiAmount: n, side: "long" });
+  }
+
+  const hasDebt = loan.debtUsdh > 0;
+  if (!hasDebt && legs.length === 0) return null;
+  // A closed loan with only lamport-level leftovers is no row: it would read "<0.0001 mSOL", worth nothing (2026-12-14).
+  if (!hasDebt && allDust) return null;
+  const collateral = parts.length > 0 ? parts.join(" + ") : "collateral";
+
+  if (!hasDebt) {
+    return {
+      id: loan.id,
+      source: "hubble",
+      type: "protocol",
+      // One collateral token: the row is named after it. Several: "Collateral".
+      // One known collateral token: named after it ("SOL"). Two: both, like a pool ("SOL/mSOL"), so the table shows
+      // both logos (Ashot, 2026-12-14). Three or more, or any the SDK does not know: "Collateral".
+      symbol: loan.unknownCollateralCount === 0 && (symbols.length === 1 || symbols.length === 2) ? symbols.join("/") : "Collateral",
+      // One collateral token: its own icon (SOL, mSOL, …) when the registry has one.
+      ...(() => {
+        const only = legs.length === 1 ? lookupMint(legs[0].mint)?.icon : undefined;
+        return only ? { icon: only } : {};
+      })(),
+      name: "Hubble Collateral",
+      protocol: "Hubble",
+      amount: collateral,
+      amountNote: "No debt",
+      legs,
+      detection: "protocol_api",
+      valueUsd: null,
+      apy: null, // deposited collateral earns nothing on Hubble
+      manageUrl: HUBBLE_MANAGE_URL,
+    };
+  }
+
+  legs.push({ mint: USDH_MINT, uiAmount: loan.debtUsdh, side: "debt" });
+  const bps = loan.stabilityFeeBps;
+  return {
+    id: loan.id,
+    source: "hubble",
+    type: "protocol",
+    symbol: "USDH",
+    name: "Hubble Loan",
+    icon: "assets/icons/token/usdh.png",
+    protocol: "Hubble",
+    side: "borrowed",
+    // The collateral on the amount line; the debt on the quieter line under it (Ashot, 2026-12-14).
+    amount: collateral,
+    amountNote: `${fmtAmount(loan.debtUsdh)} USDH debt`,
+    legs,
+    detection: "protocol_api",
+    valueUsd: null,
+    apy: null, // a loan earns nothing; its cost is borrowRatePct
+    borrowRatePct: typeof bps === "number" && Number.isFinite(bps) && bps >= 0 ? bps / 100 : null,
+    manageUrl: HUBBLE_MANAGE_URL,
+  };
+}
+
+/** Raw (smallest-unit) extra collateral the SDK does not know, with an amount: counted, since it cannot be converted. */
+function unknownExtraIds(...lists: Array<Array<{ tokenId: unknown; amount: unknown }> | undefined>): number {
+  const ids = new Set<number>();
+  for (const list of lists) {
+    for (const e of list ?? []) {
+      const id = num(e.tokenId);
+      if (num(e.amount) > 0 && !ExtraCollateralMap.some((t) => t.id === id)) ids.add(id);
+    }
+  }
+  return ids.size;
+}
 
 export async function fetchHubbleLoans(
   connection: Connection,
   owner: string
 ): Promise<WalletPosition[]> {
   const hubble = new Hubble("mainnet-beta", connection);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const loans: any[] = await hubble.getUserLoans(new PublicKey(owner));
+  const metas = await hubble.getUserMetadatas(new PublicKey(owner));
+  if (metas.length === 0) return [];
+  const markets = await hubble.getBorrowingMarketStates();
   const positions: WalletPosition[] = [];
 
-  loans.forEach((loan, i) => {
-    const debt = num(loan?.usdhDebt);
-    if (!(debt > 0)) return; // only loans with outstanding USDH debt
-
-    // Summarize deposited collateral + build priceable legs (collateral = long,
-    // USDH debt = debt). A collateral type we can't map to a mint, or any
-    // extra-collateral, adds an UNPRICEABLE leg so the loan's value stays "—"
-    // rather than being understated.
-    const c = loan?.collateral ?? {};
-    const parts: string[] = [];
-    const legs: PositionLeg[] = [];
-    for (const [key, sym] of BASE_COLLATERAL) {
-      const amt = num(c[key]);
-      if (amt > 0) {
-        parts.push(`${fmt(amt)} ${sym}`);
-        legs.push({ mint: COLLATERAL_MINT[key] ?? UNPRICEABLE, uiAmount: amt, side: "long" });
-      }
+  for (let i = 0; i < metas.length; i++) {
+    const meta = metas[i];
+    let market = markets.find((m) => m.pubkey.toBase58() === meta.borrowingMarketState.toBase58());
+    if (!market) {
+      market = await hubble.getBorrowingMarketStateByPubkey(meta.borrowingMarketState);
+      markets.push(market);
     }
-    const extras = Array.isArray(c.extraCollaterals) ? c.extraCollaterals : [];
-    const extraCount = extras.filter((e: unknown) => num((e as { amount?: unknown })?.amount) > 0).length;
-    if (extraCount > 0) {
-      parts.push(`+${extraCount} more`);
-      legs.push({ mint: UNPRICEABLE, uiAmount: extraCount, side: "long" });
-    }
-    const collateral = parts.length > 0 ? parts.join(" + ") : "collateral";
-    legs.push({ mint: USDH_MINT, uiAmount: debt, side: "debt" });
-
-    positions.push({
-      id: `hubble-loan-${owner}-${i}`,
-      source: "hubble",
-      type: "protocol",
-      symbol: "USDH",
-      name: "Hubble Loan",
-      protocol: "Hubble",
-      side: "borrowed",
-      amount: `${fmt(debt)} USDH debt · ${collateral}`,
-      legs,
-      detection: "protocol_api",
-      valueUsd: null,
-      apy: null, // interest-free borrow (one-time fee) — no ongoing APR to source
+    const collateral = calculateTotalCollateral(meta, market);
+    const base: HubbleLoanFacts["base"] = {};
+    for (const c of BASE_COLLATERAL) base[c.key] = num(collateral[c.key]);
+    // The market account carries the fee although the SDK's type does not name it.
+    const feeBps = (market as unknown as { stabilityFeeBps?: unknown }).stabilityFeeBps;
+    const position = hubbleLoanToPosition({
+      id: `hubble-loan-${meta.metadataPk?.toBase58?.() ?? `${owner}-${i}`}`,
+      debtUsdh: num(calculateTotalDebt(meta, market)),
+      base,
+      extras: (collateral.extraCollaterals ?? []).map((e) => ({ tokenId: num(e.tokenId), amount: num(e.amount) })),
+      unknownCollateralCount: unknownExtraIds(meta.depositedCollateral?.extraCollaterals, meta.inactiveCollateral?.extraCollaterals),
+      stabilityFeeBps: feeBps == null ? null : num(feeBps),
     });
-  });
+    if (position) positions.push(position);
+  }
 
   return positions;
 }

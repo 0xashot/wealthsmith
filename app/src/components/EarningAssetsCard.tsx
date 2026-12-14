@@ -33,7 +33,7 @@ import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
 import AssetIdentity from "./AssetIdentity";
-import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
+import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, borrowCostText, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
 import InfoPopover from "./InfoPopover";
 
 /**
@@ -296,6 +296,12 @@ export default function EarningAssetsCard({
                       <span className="portfolio-table__value">
                         {isMobile ? formatAmountWhole(p) : formatAmount(p)}
                       </span>
+                      {/* A second, quieter line — a Hubble loan's debt and what it costs a year, or "No debt" (2026-12-14). */}
+                      {p.amountNote && (
+                        <span className="portfolio-table__amount-note">
+                          {typeof p.borrowRatePct === "number" ? `${p.amountNote} · ${borrowCostText(p.borrowRatePct)}` : p.amountNote}
+                        </span>
+                      )}
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       <span className="portfolio-table__value">

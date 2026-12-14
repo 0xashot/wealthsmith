@@ -118,6 +118,17 @@ export interface WalletPosition {
    * (fail-closed for low-yield review). A future freshness-bearing integration may populate it. Never invented.
    */
   apyObservedAt?: string | null;
+  /**
+   * What a BORROWED position costs, as a PERCENT a year (e.g. 15 = 15%), read live from its protocol — a Hubble
+   * loan's market stability fee (hubble.ts, 2026-12-14). A COST, never a yield: it is not `apy`, and nothing that
+   * reads `apy` (earnings, low-yield review, deposits) may read it. Null/undefined when it could not be read.
+   */
+  borrowRatePct?: number | null;
+  /**
+   * A second, quieter line under the row's amount — a Hubble loan's debt ("190.5 USDH debt") under its collateral, or
+   * "No debt" (Ashot, 2026-12-14: grey, the same style as the protocol name under the asset). Display only.
+   */
+  amountNote?: string;
   /** For protocol positions: whether it's supplied (collateral) or borrowed. */
   side?: "supplied" | "borrowed";
   /**
@@ -335,6 +346,8 @@ export const TOKEN_REGISTRY: Record<string, TokenInfo> = {
   USDH1SM1ojwWUga67PGrgFWUHibbjqMvuMaDkRJTgkX: {
     symbol: "USDH",
     name: "USDH Stablecoin",
+    // Jupiter's verified USDH logo, saved as PNG (Ashot, 2026-12-14).
+    icon: "assets/icons/token/usdh.png",
     type: "token",
     protocol: "Hubble",
     source: "hubble",

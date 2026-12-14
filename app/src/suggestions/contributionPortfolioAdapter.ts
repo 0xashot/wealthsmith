@@ -21,6 +21,8 @@ const SOL_LIQUID_SYMBOLS = new Set(["SOL", "WSOL"]);
 
 /** True when a position IS SOL economic exposure (native, native stake, an LST, or SOL-grouped protocol). */
 function isSolEconomicExposure(p: WalletPosition): boolean {
+  // Hubble collateral is locked behind the loan: not SOL the plan can count, whichever token it is (2026-12-14).
+  if (p.source === "hubble") return false;
   if (p.type === "native" || p.type === "stake" || p.type === "lst") return true;
   if (p.type === "token" && SOL_LIQUID_SYMBOLS.has(p.symbol)) return true;
   return getUnderlyingExposureGroup(p) === "SOL_EXPOSURE";
