@@ -53,6 +53,7 @@ import {
   PG_CAPTION,
   SAFETY_BUFFER_COVERED_LEGEND,
   SAFETY_BUFFER_NEEDS,
+  WALLET_READ_WAITING,
   PROJECTED_GROWTH_EMPTY_PROMPT,
   PG_LABEL_PROJECTED,
   PG_INFO_ARIA,
@@ -225,7 +226,8 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   const targetState = targetSummary?.state ?? "unresolved";
   const canonicalCryptoPct = targetSummary?.targetCryptoPct ?? null;
   const canonicalStablePct = targetSummary?.targetStablePct ?? null;
-  const targetUsable = (targetState === "full" || targetState === "degraded_market_excluded") && canonicalCryptoPct != null && canonicalStablePct != null;
+  // Not while the wallet could not be read: there is no portfolio to split, so no recommended amounts (2026-12-14).
+  const targetUsable = !readError && (targetState === "full" || targetState === "degraded_market_excluded") && canonicalCryptoPct != null && canonicalStablePct != null;
   // NEVER BELOW THE SAFETY BUFFER (Ashot, 2026-12-02): the recommended stablecoins are the larger of the canonical
   // percentage of the portfolio and the Safety Buffer's target — the same rule Rebalance already follows (it never
   // moves the buffer). Bars, amounts, percentages and the hover figures all show the floored split.
@@ -419,7 +421,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
             ) : (
               <>
                 <span className="hero-card__value hero-card__value--muted">—</span>
-                <span className="card__caption">{REAL_WALLET_VALUE_DESC}</span>
+                <span className="card__caption">{readError ? WALLET_READ_WAITING : REAL_WALLET_VALUE_DESC}</span>
               </>
             )}
           </div>
@@ -528,7 +530,8 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
                 {SAFETY_BUFFER_COVERED_LEGEND}
               </span>
             </div>
-            <p className="empty-card__description safety-buffer-empty__desc">{SAFETY_BUFFER_NEEDS}</p>
+            {/* The wallet could not be read: the plan may be complete, so wait for the wallet rather than ask for it. */}
+            <p className="empty-card__description safety-buffer-empty__desc">{readError ? WALLET_READ_WAITING : SAFETY_BUFFER_NEEDS}</p>
           </div>
         )}
       </DashSection>
@@ -546,7 +549,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
               estimatedGrowth={projectionInfo.estimatedGrowth}
               projectedValue={projectionInfo.projectedValue}
             />
-          ) : loading ? undefined : (
+          ) : loading || readError ? undefined : (
             <InfoPopover label={PG_INFO_ARIA}>
               <p className="info-popover__text">{PG_INFO_UNAVAILABLE_INTRO}</p>
               <p className="info-popover__text">{PG_INFO_UNAVAILABLE_CONNECT}</p>
@@ -568,7 +571,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
         ) : projectionGrowth ? (
           <ProjectedGrowthChart growth={projectionGrowth} />
         ) : (
-          <ProjectedGrowthEmptyChart description={PROJECTED_GROWTH_EMPTY_PROMPT} />
+          <ProjectedGrowthEmptyChart description={readError ? null : PROJECTED_GROWTH_EMPTY_PROMPT} />
         )}
       </DashSection>
 
@@ -635,7 +638,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
               </span>
             </div>
             {/* Prompt shown while there is no recommended target (disconnected, or connected with no plan yet). */}
-            {!targetUsable && <p className="empty-card__description allocation__empty-desc">{ALLOCATION_EMPTY_PROMPT}</p>}
+            {!targetUsable && !readError && <p className="empty-card__description allocation__empty-desc">{ALLOCATION_EMPTY_PROMPT}</p>}
           </div>
         )}
       </DashSection>

@@ -18,7 +18,8 @@ const X_LABELS = ["Now", "2Y", "4Y", "6Y", "8Y", "10Y"];
 const SERIES = [15, 30, 72, 105, 122, 145];
 const MAX_Y = 160;
 
-export default function ProjectedGrowthEmptyChart({ description }: { description: string }) {
+/** `description` null: the chart alone, with no text under it (the wallet could not be read, 2026-12-14). */
+export default function ProjectedGrowthEmptyChart({ description }: { description: string | null }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FALLBACK_W);
   const areaPatternId = useId();
@@ -78,7 +79,7 @@ export default function ProjectedGrowthEmptyChart({ description }: { description
         </span>
       </div>
 
-      <p className="empty-card__description pg-empty__desc">{description}</p>
+      {description && <p className="empty-card__description pg-empty__desc">{description}</p>}
     </section>
   );
 }

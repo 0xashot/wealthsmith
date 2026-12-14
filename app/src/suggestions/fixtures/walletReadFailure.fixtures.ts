@@ -12,6 +12,8 @@
  *   WRF-7 a kept read that was itself incomplete keeps its own warning, unchanged
  *   WRF-9 the Portfolio becomes its own error page — heading, text, Try again — with no header or suggestions panel,
  *         and its read stays mounted so Try again and the automatic retry carry on
+ *   WRF-10 while the wallet cannot be read, the total and Safety Buffer say they wait for it; Projected Growth and
+ *         Allocation show no text (Ashot); no setup prompts and no recommended amounts
  *   WRF-8 screens: the Portfolio shows the note too; the suggestions panel stops waiting for "the next read" when
  *         the refresh failed; a wallet that could not be read is not shown as $0 or as the hand-added assets alone
  */
@@ -19,7 +21,7 @@ import { readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { WALLET_READ_RETRY_DELAY_MS, forgetGoodRead, goodReadFor, rememberGoodRead, shouldAutoRetryRead, stateAfterFailedRead } from "../../wallet/walletReadFailure";
 import { LIVE_WALLET_WARNING_TOKEN2022 } from "../../state/approvedCopy";
-import { LIVE_WALLET_ERROR_ALL } from "../../state/approvedCopy";
+import { LIVE_WALLET_ERROR_ALL, WALLET_READ_WAITING } from "../../state/approvedCopy";
 
 export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
   const checks: FixtureCheck[] = [];
@@ -120,5 +122,14 @@ export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
       // RealWalletPortfolio is never inside a branch: it keeps its place, so its read is not restarted.
       && !/readFailed \? [^:]*<RealWalletPortfolio/.test(portfolioPage),
     "wiring");
+  add("WRF-10: with no read, the total and the Dashboard cards wait for the wallet (no setup prompts, no recommended amounts)",
+    WALLET_READ_WAITING === "Shown once your wallet can be read."
+      && dashboard.includes("{readError ? WALLET_READ_WAITING : SAFETY_BUFFER_NEEDS}")
+      && dashboard.includes("<ProjectedGrowthEmptyChart description={readError ? null : PROJECTED_GROWTH_EMPTY_PROMPT} />")
+      && dashboard.includes("{!targetUsable && !readError && <p className=\"empty-card__description allocation__empty-desc\">{ALLOCATION_EMPTY_PROMPT}</p>}")
+      && dashboard.includes("const targetUsable = !readError && ")
+      && dashboard.includes("{readError ? WALLET_READ_WAITING : REAL_WALLET_VALUE_DESC}")
+      && dashboard.includes(") : loading || readError ? undefined : ("),
+    WALLET_READ_WAITING);
   return checks;
 }

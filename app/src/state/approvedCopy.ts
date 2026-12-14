@@ -237,6 +237,9 @@ export const LIVE_WALLET_NOTE =
 export const LIVE_WALLET_WARNING_TOKEN2022 =
   "Some Token-2022 assets couldn’t be read from the current RPC.";
 export const LIVE_WALLET_ERROR_ALL = "Couldn’t read wallet assets. Try again.";
+/** Under the wallet-read error banner: the Dashboard cards that need the wallet say they are waiting for it, instead
+ *  of asking for plan details the user has already given (2026-12-14). New wording — for Ashot's review. */
+export const WALLET_READ_WAITING = "Shown once your wallet can be read.";
 /**
  * The Portfolio page when the wallet could not be read and there is no earlier read to show (WalletReadErrorPage,
  * 2026-12-14): a page of its own instead of an empty portfolio. New wording — for Ashot's review.
