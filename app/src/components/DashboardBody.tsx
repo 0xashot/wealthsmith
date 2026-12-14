@@ -530,8 +530,8 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
                 {SAFETY_BUFFER_COVERED_LEGEND}
               </span>
             </div>
-            {/* The wallet could not be read: the plan may be complete, so wait for the wallet rather than ask for it. */}
-            <p className="empty-card__description safety-buffer-empty__desc">{readError ? WALLET_READ_WAITING : SAFETY_BUFFER_NEEDS}</p>
+            {/* The wallet could not be read: no text (the plan may be complete — never ask for it again; Ashot 2026-12-14). */}
+            {!readError && <p className="empty-card__description safety-buffer-empty__desc">{SAFETY_BUFFER_NEEDS}</p>}
           </div>
         )}
       </DashSection>

@@ -12,7 +12,7 @@
  *   WRF-7 a kept read that was itself incomplete keeps its own warning, unchanged
  *   WRF-9 the Portfolio becomes its own error page — heading, text, Try again — with no header or suggestions panel,
  *         and its read stays mounted so Try again and the automatic retry carry on
- *   WRF-10 while the wallet cannot be read, the total and Safety Buffer say they wait for it; Projected Growth and
+ *   WRF-10 while the wallet cannot be read, the total says it waits for it; Safety Buffer, Projected Growth and
  *         Allocation show no text (Ashot); no setup prompts and no recommended amounts
  *   WRF-8 screens: the Portfolio shows the note too; the suggestions panel stops waiting for "the next read" when
  *         the refresh failed; a wallet that could not be read is not shown as $0 or as the hand-added assets alone
@@ -124,7 +124,7 @@ export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
     "wiring");
   add("WRF-10: with no read, the total and the Dashboard cards wait for the wallet (no setup prompts, no recommended amounts)",
     WALLET_READ_WAITING === "Shown once your wallet can be read."
-      && dashboard.includes("{readError ? WALLET_READ_WAITING : SAFETY_BUFFER_NEEDS}")
+      && dashboard.includes("{!readError && <p className=\"empty-card__description safety-buffer-empty__desc\">{SAFETY_BUFFER_NEEDS}</p>}")
       && dashboard.includes("<ProjectedGrowthEmptyChart description={readError ? null : PROJECTED_GROWTH_EMPTY_PROMPT} />")
       && dashboard.includes("{!targetUsable && !readError && <p className=\"empty-card__description allocation__empty-desc\">{ALLOCATION_EMPTY_PROMPT}</p>}")
       && dashboard.includes("const targetUsable = !readError && ")
