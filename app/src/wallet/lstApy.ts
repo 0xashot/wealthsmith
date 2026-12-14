@@ -15,10 +15,12 @@
  * API), and Sanctum Infinity INF (a multi-LST pool with no single stake pool, and
  * Sanctum's APY endpoint returns 0 → DefiLlama's maintained yields feed).
  * Pool discovery: each supported LST already carries its canonical pool address
- * (SUPPORTED_LSTS.expectedPool), so the pool is read directly and accepted only
- * if its on-chain poolMint matches the mint. The getProgramAccounts scan remains
- * as a fallback — it is an expensive indexed method that public RPCs commonly
- * reject, which previously left every stake-pool LST with no APY at all.
+ * (SUPPORTED_LSTS.expectedPool), and every other token in Sanctum's list carries
+ * its pool there (`listPools`, 2026-12-14) — so the pool is read directly and
+ * accepted only if its on-chain poolMint matches the mint. The getProgramAccounts
+ * scan remains only for a token that is in NEITHER: it is an expensive indexed
+ * method that public RPCs commonly reject, and one slow scan could time out the
+ * APY of every staking token in the wallet.
  * READ-ONLY: getAccountInfo + getStakePoolAccount + read-only HTTP GETs; no
  * signing.
  */
@@ -82,13 +84,46 @@ async function fetchDefiLlamaApy(poolId: string): Promise<number | undefined> {
   }
 }
 
-/** Compute APY from a decoded StakePool account's last-epoch exchange-rate growth. */
-function apyFromStakePool(d: { totalLamports: unknown; poolTokenSupply: unknown; lastEpochTotalLamports: unknown; lastEpochPoolTokenSupply: unknown }, epochsPerYear: number): number | undefined {
+/** The parts of a decoded StakePool account the APY needs. */
+interface StakePoolFigures {
+  totalLamports: unknown;
+  poolTokenSupply: unknown;
+  lastEpochTotalLamports: unknown;
+  lastEpochPoolTokenSupply: unknown;
+  /** The share of each epoch's rewards the pool keeps. 100% → holders really earn nothing. */
+  epochFee?: { numerator: unknown; denominator: unknown };
+}
+
+/**
+ * PURE. APY from a decoded StakePool account's last-epoch exchange-rate growth.
+ *
+ * A pool that did not grow last epoch is NOT shown as "0.00%" (2026-12-14): one epoch with the stake in transit
+ * reads as zero for a token that normally pays about 5% (BulkSOL, 31,808 SOL, on the day this was written). No
+ * growth → no figure (the row shows "—"), unless the pool keeps 100% of the rewards, where zero is the truth.
+ */
+export function apyFromStakePool(d: StakePoolFigures, epochsPerYear: number): number | undefined {
   const rate = Number(d.totalLamports) / Number(d.poolTokenSupply);
   const lastRate = Number(d.lastEpochTotalLamports) / Number(d.lastEpochPoolTokenSupply);
   if (!(rate > 0) || !(lastRate > 0)) return undefined;
-  const apy = (Math.pow(1 + (rate / lastRate - 1), epochsPerYear) - 1) * 100;
+  const growth = rate / lastRate - 1;
+  if (!(growth > 1e-9)) {
+    const num = Number(d.epochFee?.numerator);
+    const den = Number(d.epochFee?.denominator);
+    const keepsEverything = den > 0 && num >= den;
+    return growth > -1e-9 && keepsEverything ? 0 : undefined;
+  }
+  const apy = (Math.pow(1 + growth, epochsPerYear) - 1) * 100;
   return Number.isFinite(apy) && apy >= 0 ? apy : undefined;
+}
+
+/**
+ * PURE. Whether a pool account may be used for a token's APY: it is this token's pool (its on-chain mint), it is
+ * owned by one of the stake-pool programs (a direct read, unlike the scan, would otherwise accept any account with
+ * the right bytes), and it was updated this epoch or the last — a pool nobody has updated for a hundred epochs still
+ * holds that old epoch's figures, which read as today's yield (10 abandoned pools in Sanctum's list, 2026-12-14).
+ */
+export function stakePoolUsable(pool: { owner: string; poolMint: string; lastUpdateEpoch: unknown }, mint: string, currentEpoch: number): boolean {
+  return pool.poolMint === mint && STAKE_POOL_PROGRAMS.includes(pool.owner) && Number(pool.lastUpdateEpoch) >= currentEpoch - 1;
 }
 
 /** APY (percent) per stake-pool LST mint, via last-epoch exchange-rate growth.
@@ -98,7 +133,10 @@ function apyFromStakePool(d: { totalLamports: unknown; poolTokenSupply: unknown;
  *      cheap getAccountInfo, and the pool is ACCEPTED ONLY IF its on-chain
  *      `poolMint` equals the mint we asked for, so a stale constant can never
  *      mis-attribute an APY;
- *   2. otherwise a getProgramAccounts scan to discover the pool.
+ *   1b. the pool Sanctum's list gives for the token (`listPools`), read and checked the same way. A token that
+ *      is IN the list is never scanned for: with no pool there (stSOL), or a pool that does not answer or does not
+ *      match, it simply has no APY — the scan cannot find what the list does not know, and it is the slow part;
+ *   2. otherwise (a token in neither) a getProgramAccounts scan to discover the pool.
  *
  * Why the known pool comes first: `getProgramAccounts` is an expensive indexed
  * method that the default public RPC (and most free tiers) reject or time out on —
@@ -107,7 +145,8 @@ function apyFromStakePool(d: { totalLamports: unknown; poolTokenSupply: unknown;
  */
 async function fetchStakePoolApys(
   connection: Connection,
-  mints: string[]
+  mints: string[],
+  listPools?: ReadonlyMap<string, string | undefined>
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (mints.length === 0) return out;
@@ -121,11 +160,11 @@ async function fetchStakePoolApys(
   await Promise.all(
     mints.map(async (mint) => {
       // (1) Known pool account — cheap, and identity-checked against poolMint.
-      const known = lstIdentityByMint(mint)?.expectedPool;
+      const known = lstIdentityByMint(mint)?.expectedPool ?? listPools?.get(mint);
       if (known) {
         try {
           const pool = await getStakePoolAccount(connection, new PublicKey(known));
-          if (pool.account.data.poolMint.toBase58() === mint) {
+          if (stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch)) {
             const apy = apyFromStakePool(pool.account.data, epochsPerYear);
             if (apy !== undefined) {
               out.set(mint, apy);
@@ -136,6 +175,9 @@ async function fetchStakePoolApys(
           // fall through to discovery
         }
       }
+
+      // A token in Sanctum's list is never scanned for (see above).
+      if (listPools?.has(mint)) return;
 
       // (2) Discovery fallback. Each program is tried INDEPENDENTLY: a failure on
       // one (rate limit / unsupported method) must not abort the remaining
@@ -148,6 +190,7 @@ async function fetchStakePoolApys(
           });
           if (accts.length === 0) continue;
           const pool = await getStakePoolAccount(connection, accts[0].pubkey);
+          if (!stakePoolUsable({ owner: pool.account.owner.toBase58(), poolMint: pool.account.data.poolMint.toBase58(), lastUpdateEpoch: pool.account.data.lastUpdateEpoch }, mint, timing.epoch)) break;
           const apy = apyFromStakePool(pool.account.data, epochsPerYear);
           if (apy !== undefined) out.set(mint, apy);
           break;
@@ -163,10 +206,13 @@ async function fetchStakePoolApys(
 /**
  * APY (percent) per LST mint, best-effort. mSOL is sourced from Marinade's API;
  * all other recognized LSTs from their SPL stake pool. Unresolved mints omitted.
+ * `listPools` (optional): every token in Sanctum's list → its pool, or undefined when the list gives none
+ * (sanctumLsts.sanctumListPools).
  */
 export async function fetchLstApys(
   connection: Connection,
-  mints: string[]
+  mints: string[],
+  listPools?: ReadonlyMap<string, string | undefined>
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (mints.length === 0) return out;
@@ -177,7 +223,7 @@ export async function fetchLstApys(
   const poolMints = mints.filter((m) => m !== MSOL_MINT && !(m in DEFILLAMA_POOL));
 
   const [poolApys, msolApy, ...defiLlamaApys] = await Promise.all([
-    fetchStakePoolApys(connection, poolMints),
+    fetchStakePoolApys(connection, poolMints, listPools),
     mints.includes(MSOL_MINT) ? fetchMarinadeMsolApy() : Promise.resolve(undefined),
     ...defiLlamaMints.map((m) => fetchDefiLlamaApy(DEFILLAMA_POOL[m])),
   ]);

@@ -5,7 +5,7 @@
  * No network, no React — the hook fetches; this module derives.
  */
 import type { VrtInfo } from "./jitoRestaking";
-import type { SanctumLstInfo } from "./sanctumLsts";
+import { sanctumProtocolLabel, type SanctumLstInfo } from "./sanctumLsts";
 import { lookupMint, shortMint } from "./walletPosition";
 import type { WalletPosition } from "./walletPosition";
 
@@ -132,6 +132,9 @@ export function toTokenPosition(
   // LST so it shows its real symbol/name and picks up stake-pool APY in phase 3.
   const sanctum = sanctumMap?.get(mint);
   if (sanctum) {
+    // "Sanctum" only for a token on Sanctum's own programs; Lido for stSOL; none for an SPL stake-pool token
+    // (BNSOL, PSOL, …) — the list is every LST Sanctum can route, not every Sanctum LST (2026-12-14).
+    const protocol = sanctumProtocolLabel(sanctum.program);
     return {
       id: `mint-${mint}`,
       source: "sanctum",
@@ -139,7 +142,7 @@ export function toTokenPosition(
       symbol: sanctum.symbol,
       name: sanctum.name,
       mint,
-      protocol: "Sanctum",
+      ...(protocol ? { protocol } : {}),
       amount: amt.amount,
       uiAmount,
       decimals,

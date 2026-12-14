@@ -156,10 +156,12 @@ async function fetchKlendDirectReserveSnapshot(rpcUrl: string, currentSlot: numb
 /** LST APY (stake-pool math) via a dynamically-imported module (off main bundle). */
 async function fetchLstApys(
   connection: Connection,
-  mints: string[]
+  mints: string[],
+  sanctumMap?: Map<string, SanctumLstInfo>
 ): Promise<Map<string, number>> {
-  const mod = await import("./lstApy");
-  return mod.fetchLstApys(connection, mints);
+  const [mod, list] = await Promise.all([import("./lstApy"), import("./sanctumLsts")]);
+  // Each list token's own pool, so its APY is one direct read and never a program scan (2026-12-14).
+  return mod.fetchLstApys(connection, mints, list.sanctumListPools(sanctumMap));
 }
 
 /** Jito Restaking VRT → underlying map (for identifying held VRTs), lazy-loaded. */
@@ -558,7 +560,7 @@ export function useWalletPortfolio(): WalletPortfolio {
       const [apyRes, orcaRes, raydiumRes, raydiumAmmRes, meteoraRes, meteoraDammRes, meteoraDammV2Res, hubbleRes] =
         await Promise.allSettled([
         apyMints.length > 0
-          ? withTimeout(fetchLstApys(connection, apyMints), PROTOCOL_TIMEOUT_MS, "lst_apy")
+          ? withTimeout(fetchLstApys(connection, apyMints, sanctumMap), PROTOCOL_TIMEOUT_MS, "lst_apy")
           : Promise.resolve(new Map<string, number>()),
         nftMints.length > 0
           ? withTimeout(loadOrcaPositions(connection, nftMints), PROTOCOL_TIMEOUT_MS, "orca_positions")

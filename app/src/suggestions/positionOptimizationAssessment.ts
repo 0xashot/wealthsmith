@@ -513,7 +513,9 @@ export function derivePositionOptimizationAssessment(input: PositionOptimization
 
     const canonical: PositionOptimizationPosition = {
       positionId: p.id, economicPositionKey, sourcePositionIds: [p.id],
-      protocolId: p.protocol ?? (p.source !== "wallet" ? p.source : null), productId: p.candidateId ?? p.lstProductId ?? null,
+      // A token read from Sanctum's list carries source "sanctum" whoever issued it; only its own `protocol` names it
+      // (BNSOL, PSOL, … have none — they must never become "your Sanctum position", 2026-12-14).
+      protocolId: p.protocol ?? (p.source !== "wallet" && p.source !== "sanctum" ? p.source : null), productId: p.candidateId ?? p.lstProductId ?? null,
       marketId: null, poolId: positionType === "lp" ? (p.dedupeKey ?? p.id) : null, vaultId: null,
       obligationId: p.dedupeKey ?? null, stakeAccountId,
       accountIdentityState: economicPositionKey.length > 0 ? "resolved" : "unresolved",

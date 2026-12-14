@@ -129,6 +129,9 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         loading={loading}
         onManageOpen={onManageOpen}
         completeness={completeness}
+        // Under the symbol: the protocol; for a staking token with none (BNSOL, PSOL, … — on the standard staking
+        // program, not Sanctum's), its own name ("Binance Staked SOL"), so the row is never a bare ticker (2026-12-14).
+        subLabel={(p) => p.protocol ?? (p.source === "sanctum" ? p.name : undefined)}
         // Native stake with the approved validator: Unstake while it is staked, Withdraw once it has
         // cooled down. Each opens a review; the user approves in their own wallet.
         rowActions={(p) => {
