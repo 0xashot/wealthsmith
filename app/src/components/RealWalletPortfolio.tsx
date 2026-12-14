@@ -12,6 +12,7 @@
  * the page performs a single read cycle. READ-ONLY: no invented USD value or APY;
  * Manage links are review-only new-tab handoffs — nothing signed or moved.
  */
+import { useEffect, useState } from "react";
 import { useWalletPortfolio } from "../wallet/useWalletPortfolio";
 import {
   getLiquidPositions,
@@ -32,14 +33,12 @@ import { aboveBufferRawFromUsd, walletUsdcOf } from "../suggestions/lendExecutio
 import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
 import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
-import EmptyStateCard from "./EmptyStateCard";
+import WalletReadErrorPage from "./WalletReadErrorPage";
 import {
   PORT_DEPLOYMENT_TITLE,
   PORT_YIELD_TITLE,
   PORT_YIELD_CAPTION,
   PROTOCOL_OPENED_TOAST,
-  LIVE_WALLET_ERROR_TITLE,
-  LIVE_WALLET_ERROR_DESC,
 } from "../state/approvedCopy";
 
 interface Props {
@@ -49,10 +48,22 @@ interface Props {
   goal?: SavedGoal;
   /** Receive engine suggestions for the Portfolio right rail (same as Dashboard). */
   onSuggestions?: (data: RailSuggestions) => void;
+  /** The page has become the wallet-read error page: the host hides its header and the suggestions panel. */
+  onReadFailedChange?: (failed: boolean) => void;
 }
 
-export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: Props) {
-  const { status, positions, leftOutTokens, error, pricedAsOf, loading: reading } = useWalletPortfolio();
+export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, onReadFailedChange }: Props) {
+  const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, refresh } = useWalletPortfolio();
+  // The wallet could not be read and there is nothing earlier to show: the page becomes its own error page
+  // (WalletReadErrorPage, 2026-12-14). It stays up while "Try again" reads again, and goes once a read works.
+  const [readFailed, setReadFailed] = useState(false);
+  useEffect(() => {
+    if (status === "error") setReadFailed(true);
+    else if (status === "ready" || status === "idle") setReadFailed(false);
+  }, [status]);
+  useEffect(() => {
+    onReadFailedChange?.(readFailed);
+  }, [readFailed, onReadFailedChange]);
   // Manually added External Holdings (BTC/ETH) — display + allocation measurement.
   const manual = useManualAssets();
   // "Settled" = the wallet read, its pricing pass, AND the external BTC/ETH price
@@ -108,10 +119,17 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions }: 
 
   return (
     <>
-      {status === "error" ? (
-        <EmptyStateCard title={LIVE_WALLET_ERROR_TITLE} description={error ?? LIVE_WALLET_ERROR_DESC} />
+      {readFailed ? (
+        <WalletReadErrorPage onTryAgain={refresh} retrying={status === "loading"} />
       ) : (
         <>
+          {/* The read's own note — a refresh that failed (the last read is kept), or balances that could not all be
+              read. Said here as on the Dashboard: a kept read must never pass for a fresh one. */}
+          {warning && status !== "idle" && (
+            <p className="live-wallet__warning" role="status">
+              {warning}
+            </p>
+          )}
           {/* Balance Overview + Crypto Assets Allocation composition donuts. */}
           <PortfolioAllocationDonuts positions={displayPositions} loading={!settled} completeness={rail.portfolioCompleteness} />
 

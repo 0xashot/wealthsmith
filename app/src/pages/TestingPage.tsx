@@ -39,6 +39,7 @@ import { getSafetyBufferTestingFixtures } from "./safetyBufferTestingFixtures";
 import { getOnTrackTestingFixtures } from "./onTrackTestingFixtures";
 import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixtures";
 import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
+import { WALLET_READ_GALLERY_CASES } from "./walletReadTestingFixtures";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { yieldPositionMenuItems } from "../components/yieldPositionActions";
 import type { LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
@@ -64,6 +65,8 @@ const TABS = [
   { id: "swap_confirm", label: "Swap Confirm" },
   // Trim and Burn of tokens WealthSmith does not count (2026-12-02): rails, steps and the token drawers.
   { id: "left_out", label: "Uncounted Tokens" },
+  // What the Dashboard and Portfolio show when a wallet read fails (2026-12-14). Open directly: /testing?tab=wallet_read
+  { id: "wallet_read", label: "Wallet Read" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -120,7 +123,11 @@ export default function TestingPage() {
   // stable leg) — the cards a real wallet actually renders.
   const splitCases = useMemo(() => runAllContributionSplitTestingCases(), []);
 
-  const [active, setActive] = useState<TabId>("safety_buffer");
+  // A tab can be opened directly: /testing?tab=<id>.
+  const [active, setActive] = useState<TabId>(() => {
+    const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return TABS.find((t) => t.id === asked)?.id ?? "safety_buffer";
+  });
 
   // Per-category Review selection. Switching tabs closes any open modal (see selectTab).
   const [selectedSafetyBufferId, setSelectedSafetyBufferId] = useState<string | null>(null);
@@ -272,6 +279,8 @@ export default function TestingPage() {
     swap_confirm: [],
     // Uncounted Tokens renders its own cases (rails, steps, the table), likewise no gallery cards.
     left_out: [],
+    // Wallet Read renders whole page bodies, likewise no gallery cards.
+    wallet_read: [],
     safety_buffer: safetyBufferEntries,
     rebalance: rebalanceEntries,
     trim: trimEntries,
@@ -352,7 +361,15 @@ export default function TestingPage() {
         tabIndex={0}
         className="testing-page__grid testing-page__tabpanel"
       >
-        {active === "left_out" ? (
+        {active === "wallet_read" ? (
+          WALLET_READ_GALLERY_CASES.map((c) => (
+            <div key={c.key} className="testing-page__cell" style={{ gridColumn: "1 / -1" }}>
+              <p className="testing-page__cell-label"><strong>{c.label}</strong></p>
+              <p className="testing-page__cell-label">{c.when}</p>
+              {c.node}
+            </div>
+          ))
+        ) : active === "left_out" ? (
           LEFT_OUT_GALLERY_CASES.map((c) => (
             <div key={c.key} className="testing-page__cell" style={c.wide ? { gridColumn: "1 / -1" } : undefined}>
               <p className="testing-page__cell-label">{c.label}</p>

@@ -24,6 +24,7 @@
  * from an external handoff (e.g. a Kamino withdrawal) picks up the new balances.
  */
 import { readWithOneRetry } from "./readRetry";
+import { WALLET_READ_RETRY_DELAY_MS, forgetGoodRead, goodReadFor, rememberGoodRead, setKeptReadShown, shouldAutoRetryRead, stateAfterFailedRead } from "./walletReadFailure";
 import { excludeLikelyNfts } from "./walletSummary";
 import { priceFeesEarned } from "./lpFeesEarned";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
@@ -61,7 +62,6 @@ import { withTokenListings } from "./tokenListings";
 import { splitCountedPositions } from "./verifiedTokenIdentity";
 import type { ParsedTokenAccount } from "./portfolioPositionDerivation";
 import {
-  LIVE_WALLET_WARNING_TOKENS,
   LIVE_WALLET_WARNING_TOKEN2022,
   LIVE_WALLET_ERROR_ALL,
 } from "../state/approvedCopy";
@@ -323,6 +323,14 @@ export function useWalletPortfolio(): WalletPortfolio {
   const [refreshKey, setRefreshKey] = useState(0);
   const reqId = useRef(0);
   const lastReadStartedAt = useRef(0);
+  // A FAILED READ NEVER THROWS AWAY A GOOD ONE (walletReadFailure, 2026-12-14). The last completed read is kept
+  // once for the whole app (walletReadFailure — this hook is mounted again on every page change); here: the
+  // failures since it, and the one automatic re-read's timer.
+  const failuresInARow = useRef(0);
+  // The wallet the failure count belongs to. The count follows the WALLET, not the kept read: with no good read
+  // yet, resetting it per read would turn the one automatic re-read into a re-read every few seconds, forever.
+  const streakOwner = useRef<string | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
@@ -356,6 +364,9 @@ export function useWalletPortfolio(): WalletPortfolio {
     // Do not fetch on disconnected state — clear any previous live assets.
     if (!connected || !publicKey) {
       reqId.current++; // invalidate any in-flight read
+      forgetGoodRead();
+      failuresInARow.current = 0;
+      streakOwner.current = null;
       setState({ status: "idle", positions: [] });
       return;
     }
@@ -364,8 +375,26 @@ export function useWalletPortfolio(): WalletPortfolio {
     lastReadStartedAt.current = Date.now();
     let cancelled = false;
     const owner = new PublicKey(publicKey.toBase58());
+    const ownerKey = owner.toBase58();
+    // Another wallet's read is never kept, and never shown while this one loads.
+    if (streakOwner.current !== ownerKey) { streakOwner.current = ownerKey; failuresInARow.current = 0; }
+    // (goodReadFor drops a kept read that belongs to another wallet.)
+    const sameWallet = goodReadFor<PortfolioState>(ownerKey) != null;
+    if (!sameWallet) setKeptReadShown(false);
     // Retry clears the previous hard error, keeps prior positions visible.
-    setState((s) => ({ status: "loading", positions: s.positions, loading: true }));
+    setState((s) => ({ status: "loading", positions: sameWallet ? s.positions : [], loading: true }));
+    // The whole read failed: keep the last good read of this wallet (with a note), or show the hard error — then
+    // ONE automatic re-read after a pause.
+    const readFailed = () => {
+      failuresInARow.current += 1;
+      const next = stateAfterFailedRead(goodReadFor<PortfolioState>(ownerKey), ownerKey, { error: LIVE_WALLET_ERROR_ALL });
+      setKeptReadShown(next.status === "ready");
+      setState(next);
+      if (shouldAutoRetryRead(failuresInARow.current)) {
+        if (retryTimer.current) clearTimeout(retryTimer.current);
+        retryTimer.current = setTimeout(() => { retryTimer.current = null; refresh(); }, WALLET_READ_RETRY_DELAY_MS);
+      }
+    };
 
     (async () => {
       // PHASE 1 — native SOL first. It resolves quickly, so render it immediately
@@ -491,15 +520,14 @@ export function useWalletPortfolio(): WalletPortfolio {
       // Every read failed → hard error. Otherwise show what we have + a warning
       // that matches which reads failed.
       if (!nativeOk && !splOk && !tok22Ok) {
-        setState({ status: "error", positions: [], error: LIVE_WALLET_ERROR_ALL, loading: false });
+        readFailed();
         return;
       }
 
       let warning: string | undefined;
-      if (!nativeOk || !splOk) {
-        // A core read (SOL or the main SPL program) failed — generic token warning.
-        warning = LIVE_WALLET_WARNING_TOKENS;
-      } else if (!tok22Ok) {
+      // A core read (SOL or the main SPL program) failing no longer shows a warning (Ashot, 2026-12-14: remove
+      // "Token balances couldn't be read…"); the read is still marked partial in the logs above.
+      if (nativeOk && splOk && !tok22Ok) {
         // SOL + SPL fine, only the Token-2022 program read failed.
         warning = LIVE_WALLET_WARNING_TOKEN2022;
       }
@@ -838,15 +866,21 @@ export function useWalletPortfolio(): WalletPortfolio {
 
       // Final update of the read: apply any APY/LP/price changes and clear the
       // loading flag (always runs, even if nothing changed, so skeletons resolve).
-      setState({ status: "ready", positions: excludeLikelyNfts(merged), warning, pricedAsOf, loading: false });
+      const done: PortfolioState = { status: "ready", positions: excludeLikelyNfts(merged), warning, pricedAsOf, loading: false };
+      rememberGoodRead(ownerKey, done);
+      setKeptReadShown(false);
+      failuresInARow.current = 0;
+      setState(done);
     })().catch(() => {
       // Defensive: never leave a stuck loading state.
       if (cancelled || myReq !== reqId.current) return;
-      setState({ status: "error", positions: [], error: LIVE_WALLET_ERROR_ALL, loading: false });
+      readFailed();
     });
 
     return () => {
       cancelled = true;
+      // A new read (Refresh, focus, another wallet) or unmount replaces a pending automatic re-read.
+      if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null; }
     };
   }, [connection, publicKey, connected, refreshKey]);
 

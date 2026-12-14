@@ -2980,7 +2980,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // The stamp is the time of the portfolio read, not of a price tick.
     const fromRead = /generatedAt: new Date\(pricedAsOf \?\? Date\.now\(\)\)\.toISOString\(\)/.test(readSrc("src/suggestions/useRailSuggestions.ts"));
     const shown = /cards: visibleCards,/.test(rail) && /suggestions_count: visibleCards\.length/.test(rail) &&
-      /const awaitingFreshRead = rail != null && rail\.available && rail\.cards\.length > 0 && visibleCards\.length === 0;/.test(rail) &&
+      // AMENDED 2026-12-14: not while the last read is being kept after a failed refresh (WRF-8) — no newer read is coming.
+      /const awaitingFreshRead = !keptReadShown && rail != null && rail\.available && rail\.cards\.length > 0 && visibleCards\.length === 0;/.test(rail) &&
       /if \(rail\?\.loading \|\| awaitingFreshRead\)/.test(rail);
     return filter && stamp && fromRead && shown;
   })(), "same read → hidden; newer read → the engine decides");

@@ -1070,6 +1070,121 @@ td.vetting-scores-table__date {
   box-shadow: var(--shadow-control-focus);
 }
 
+/* Warning tone of the info banner, in one row with its action at the end (WalletReadErrorBanner, 2026-12-14):
+   the wallet could not be read and there is nothing earlier to show. */
+.alert--warning {
+  background: var(--color-feedback-warning-background-tint);
+}
+.alert--warning .alert__icon {
+  color: var(--color-feedback-warning-text-tint);
+}
+.alert--inline {
+  align-items: center;
+}
+.alert--inline .alert__icon {
+  padding-top: 0;
+}
+.alert--inline .alert__content {
+  flex: 1;
+}
+.alert--inline .alert__description {
+  font: var(--typography-body-sm-font);
+}
+
+/* ---------- Wallet read error page (WalletReadErrorPage, 2026-12-14) ----------
+   The Portfolio when the wallet could not be read and nothing earlier can be shown: centred, on a solid surface,
+   with the globe-x icon in the warning colour above the heading. */
+.dashboard--full {
+  grid-template-columns: minmax(0, 1fr);
+}
+.read-error-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-stack-gap-sm);
+  min-height: 60vh;
+  padding: var(--spacing-card-padding-md);
+  text-align: center;
+  border-radius: var(--radius-modal-default);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+}
+.read-error-page__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--spacing-stack-gap-sm);
+  border-radius: 50%;
+  background: var(--color-feedback-warning-background-tint);
+  color: var(--color-feedback-warning-text-tint);
+}
+/* The halo: a ring in the same tint that grows and fades behind the icon. */
+.read-error-page__icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--color-feedback-warning-background-tint);
+  opacity: 0;
+  z-index: -1;
+}
+.read-error-page__icon {
+  isolation: isolate;
+}
+.read-error-page__title {
+  margin: 0;
+  max-width: 32rem;
+  font: var(--typography-heading-xl-font);
+  color: var(--color-text-primary);
+  text-wrap: balance;
+}
+.read-error-page__body {
+  margin: 0;
+  max-width: 30rem;
+  font: var(--typography-body-md-font);
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+.read-error-page__action {
+  margin-top: var(--spacing-stack-gap-sm);
+}
+.read-error-page__action:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Settles in once (a small rise and scale, with a gentle overshoot), then the halo breathes slowly. */
+  .read-error-page__icon {
+    animation: read-error-icon-in 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+  .read-error-page__icon .btn-icon {
+    animation: read-error-icon-tilt 680ms cubic-bezier(0.36, 0.07, 0.19, 0.97) 420ms both;
+  }
+  .read-error-page__icon::after {
+    animation: read-error-halo 2.8s cubic-bezier(0.22, 1, 0.36, 1) 900ms infinite;
+  }
+  .read-error-page__action {
+    transition: opacity var(--motion-interaction-hover-duration) var(--motion-interaction-hover-easing);
+  }
+}
+@keyframes read-error-icon-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes read-error-icon-tilt {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-8deg); }
+  45% { transform: rotate(6deg); }
+  70% { transform: rotate(-3deg); }
+}
+@keyframes read-error-halo {
+  0% { opacity: 0.9; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(1.7); }
+}
+
 /* ---------- Metrics ---------- */
 
 .snapshot__grid {

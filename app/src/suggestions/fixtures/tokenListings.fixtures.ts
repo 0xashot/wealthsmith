@@ -280,7 +280,7 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const hook = readFileSync(join(process.cwd(), "src/wallet/useWalletPortfolio.ts"), "utf8");
     const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8");
     const identity = readFileSync(join(process.cwd(), "src/components/AssetIdentity.tsx"), "utf8");
-    const last = /merged = await withTokenListings\(merged\);\s*if \(cancelled \|\| myReq !== reqId\.current\) return;[\s\S]{0,260}setState\(\{ status: "ready", positions: excludeLikelyNfts\(merged\), warning, pricedAsOf, loading: false \}\)/.test(hook); // AMENDED 2026-12-12: NFTs dropped there (NF-7)
+    const last = /merged = await withTokenListings\(merged\);\s*if \(cancelled \|\| myReq !== reqId\.current\) return;[\s\S]{0,260}const done: PortfolioState = \{ status: "ready", positions: excludeLikelyNfts\(merged\), warning, pricedAsOf, loading: false \};[\s\S]{0,160}setState\(done\)/.test(hook); // AMENDED 2026-12-12: NFTs dropped there (NF-7); AMENDED 2026-12-14: the completed read is also remembered (WRF-4)
     const shown = /p\.icon \? resolveTokenIcon\(p\.icon\)\.url : p\.listing\?\.iconUrl \?\? fallbackTokenUrl/.test(card) &&
       /iconFallbackUrl=\{fallbackTokenUrl\}/.test(card) && /label=\{positionDisplaySymbol\(p\)\}/.test(card);
     const safeImage = /referrerPolicy="no-referrer"/.test(identity) && /onError=\{\(\) => \{ if \(!failed && iconUrl\) setFailedUrl\(iconUrl\); \}\}/.test(identity);

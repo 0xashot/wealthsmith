@@ -151,8 +151,8 @@ export async function runMeteoraAddFixtureChecks(): Promise<FixtureCheck[]> {
   add("MAD-5: the walkthrough's Add runs on its pretend seam, with its own wallet (2.9 SOL / 500 USDC spare) — never a real wallet",
     /<MeteoraWithdrawSeamContext\.Provider value=\{meteoraSeam\}>[\s\S]{0,600}walletPositions=\{METEORA_WALKTHROUGH_WALLET\}/.test(page) && METEORA_STATES.filter((s) => s.add != null).length >= 6, "walkthrough");
   const server = readFileSync(join(root, "server/swapExecution/executionServer.ts"), "utf8");
-  add("MAD-5: the local server mounts /api/meteora-add; the dev proxy forwards it; the wording is marked not yet reviewed",
+  add("MAD-5: the local server mounts /api/meteora-add; the dev proxy forwards it; the wording is recorded as approved by Ashot (2026-12-14)",
     server.includes('req.url?.startsWith("/api/meteora-add")') && readFileSync(join(process.cwd(), "vite.config.ts"), "utf8").includes('"/api/meteora-add"')
-      && /METEORA ADD \(2026-12-12\) — wording NOT YET REVIEWED/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")) && walletTokenAccount(W, USDC, TOKEN) != null, "mounted");
+      && /METEORA ADD \(2026-12-12\) — wording Reviewed and approved by Ashot 2026-12-14/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")) && walletTokenAccount(W, USDC, TOKEN) != null, "mounted");
   return checks;
 }

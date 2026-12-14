@@ -1,6 +1,6 @@
 /**
  * tokenCleanupCopy — every word of Burn and of closing emptied accounts. Kept with the feature (not in approvedCopy.ts),
- * like the token check's, so it can be removed in one go. Drafted 2026-12-02; not yet reviewed by Ashot.
+ * like the token check's, so it can be removed in one go. Drafted 2026-12-02; Reviewed and approved by Ashot 2026-12-14.
  */
 import type { TokenCleanupFailureKey } from "./tokenCleanupClient";
 import type { TokenCleanupKind } from "./tokenCleanupContracts";

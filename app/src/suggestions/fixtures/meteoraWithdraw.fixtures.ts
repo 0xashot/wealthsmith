@@ -5,7 +5,7 @@
  *   MWD-3 the server's answers mapped to what the screen says
  *   MWD-5 the Yield Strategies order: lending and vaults first, then pool positions, each by value
  *   MWD-4 wiring: one row per position with its identity; Withdraw on DLMM / DAMM v2 / DAMM v1 rows; the walkthrough on a
- *         pretend seam (never a real wallet); the wording marked not yet reviewed
+ *         pretend seam (never a real wallet); the wording reviewed and approved by Ashot (2026-12-14)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -104,7 +104,7 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
   add("MWD-4: every Meteora row can at least open Meteora's own app (Manage) — shown when the row has no in-app action",
     manageUrlFor(dlmm) === "https://app.meteora.ag" && manageUrlFor(noAction) === "https://app.meteora.ag", String(manageUrlFor(noAction)));
   add("MWD-4: Demo Mode never reaches the wallet (Approve disabled)", modal.includes("if (plan == null || request == null || demo) return;") && modal.includes("METEORA_DEMO_APPROVE_DISABLED"), "demo");
-  add("MWD-4: the Withdraw wording is marked not yet reviewed", /METEORA WITHDRAW[\s\S]{0,400}NOT YET REVIEWED/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
+  add("MWD-4: the Withdraw wording is recorded as reviewed and approved by Ashot (2026-12-14)", /METEORA WITHDRAW[\s\S]{0,400}Reviewed and approved by Ashot 2026-12-14/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
   /* MWD-5 */
   {
     const row = (id: string, valueUsd: number): { id: string; valueUsd: number; legs?: unknown[] } => ({ id, valueUsd });

@@ -14,6 +14,7 @@
  */
 import { useId, type ReactNode } from "react";
 import { useWalletPortfolio } from "../wallet/useWalletPortfolio";
+import WalletReadErrorBanner from "./WalletReadErrorBanner";
 import { useNetContributions } from "../wallet/useNetContributions";
 import {
   deriveValueBreakdown,
@@ -130,6 +131,9 @@ interface Props {
     pricedAsOf: number;
     netContributionsUsd: number;
     targetSummary?: RailTargetSummary;
+    /** Internal /testing gallery only: show this body as a wallet read in that state would (walletReadFailure) —
+     *  a kept read's note (`warning`), or a read that failed with nothing to keep (`error`: no prices either). */
+    read?: { warning?: string; error?: string };
   };
 }
 
@@ -158,8 +162,11 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   // Effective data source: Demo sample data, else the live read-only wallet read.
   const status = demo ? "ready" : wallet.status;
   const positions = demo ? demo.positions : wallet.positions;
-  const warning = demo ? undefined : wallet.warning;
-  const pricedAsOf = demo ? demo.pricedAsOf : wallet.pricedAsOf;
+  const warning = demo ? demo.read?.warning : wallet.warning;
+  // A read that failed with nothing to fall back on (2026-12-14): said here too, as on the Portfolio — before, the
+  // Dashboard stayed silent and showed an empty portfolio. (A failed REFRESH keeps the last read, as it was.)
+  const readError = demo ? demo.read?.error ?? null : wallet.status === "error" ? wallet.error ?? null : null;
+  const pricedAsOf = demo ? (demo.read?.error ? undefined : demo.pricedAsOf) : wallet.pricedAsOf;
   // The external BTC/ETH price feed counts toward "still loading": it resolves
   // faster than the wallet read, so without it Total Portfolio Value would
   // briefly show the manually added assets alone before the wallet arrives.
@@ -178,8 +185,9 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   // Withheld until nothing is loading, so the card never shows a total made up of
   // the manual assets alone while the wallet read is still in flight, and never
   // adds them mid-render once their price lands.
+  // Nor when the wallet could not be read at all: the manual assets alone are not the portfolio.
   const totalValuePositions =
-    !loading && !manual.pricesLoading && manual.positions.length > 0
+    !loading && !manual.pricesLoading && !readError && manual.positions.length > 0
       ? [...positions, ...manual.positions]
       : positions;
 
@@ -294,7 +302,8 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   const totalCaption = FS_TOTAL_VALUE_CAPTION + (value.anyUnpriced ? " · excludes unpriced positions" : "");
   // Truly empty (no positions to price) → show a clean $0 starting state. If positions exist but can't be priced
   // (anyUnpriced), a $0 would be misleading, so that case keeps the muted "—" + needs-pricing caption.
-  const emptyZero = !priced && !value.anyUnpriced;
+  // A wallet that could not be read is not an empty one either: that keeps the muted "—", under the error line.
+  const emptyZero = !priced && !value.anyUnpriced && !readError;
 
   // One allocation row: a real coloured bar + value when `pct` is present, otherwise an empty track + $0
   // (used for the disabled/placeholder groups — disconnected wallet, or connected with no plan yet).
@@ -380,6 +389,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
           {warning}
         </p>
       )}
+      {readError && <WalletReadErrorBanner message={readError} onRefresh={wallet.refresh} />}
 
       {/* Financial Snapshot — two hero cards. */}
       <DashSection title={s.financial_snapshot.title}>

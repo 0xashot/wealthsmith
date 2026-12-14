@@ -7,7 +7,7 @@
  *   LXT-3 the card and its review: title, wording, facts, the swap it carries; where it sits (after Trim, before Staking)
  *   LXT-4 Keep: the card carries its dismissal signature; the situation is the token, its share and its score
  *   LXT-5 the review's footer: Keep beside Convert to SOL, which runs the ordinary LST convert swap; the walkthrough
- *         shows it in Demo Mode; the wording is marked not yet reviewed
+ *         shows it in Demo Mode; the wording is recorded as reviewed by Ashot
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

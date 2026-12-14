@@ -32,6 +32,7 @@ import { useDismissedSuggestions } from "../state/dismissedSuggestions";
 import type { SwapProgress } from "./swapExecution/SwapExecutionSection";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
+import { useKeptReadShown } from "../wallet/walletReadFailure";
 import LendReviewModal from "./lend/LendReviewModal";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
@@ -160,6 +161,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // The open review, as a snapshot (see OpenedReview). Read-only — opening the modal never
   // transacts, signs, or hands off to a protocol.
   const [opened, setOpened] = useState<OpenedReview | null>(null);
+  // True while the wallet data on screen is the last successful read because the latest refresh failed.
+  const keptReadShown = useKeptReadShown();
   // The card whose Review button is busy fetching its route. One at a time.
   const [pendingId, setPendingId] = useState<string | null>(null);
   const pendingRef = useRef<string | null>(null);
@@ -549,8 +552,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     ? rail.cards.filter((c) => acted[c.id] == null || actionStampOf(rail.swapActionById?.[c.id], rail.lendReviewById?.[c.id], rail.stakeActionById?.[c.id]) !== acted[c.id])
     : [];
   // Every card hidden that way means a refresh is on its way and there is nothing to show yet:
-  // the same "preparing" state as a reload, not "suggestions unavailable".
-  const awaitingFreshRead = rail != null && rail.available && rail.cards.length > 0 && visibleCards.length === 0;
+  // the same "preparing" state as a reload, not "suggestions unavailable". Unless that refresh FAILED
+  // and the last read is being kept (walletReadFailure): then no newer read is coming by itself, so
+  // the panel stops waiting — the acted card stays hidden, and the page says the refresh failed.
+  const awaitingFreshRead = !keptReadShown && rail != null && rail.available && rail.cards.length > 0 && visibleCards.length === 0;
 
   if (rail?.loading || awaitingFreshRead) {
     // Same header as the ready/default state (icon + title + description); the

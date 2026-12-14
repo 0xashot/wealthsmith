@@ -5,7 +5,7 @@
  *   SOC-3 the engine: native stays on today's figures; JitoSOL is suggested when it is the better option — its card,
  *         review and the exact amount it carries; native's in-app stake is not offered beside it
  *   SOC-4 the rail turns it into the review's footer (the swap of that SOL for JitoSOL), and the review runs the swap
- *   SOC-5 the walkthrough shows it in Demo Mode; the copy is marked not yet reviewed
+ *   SOC-5 the walkthrough shows it in Demo Mode (copy reviewed and approved by Ashot)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

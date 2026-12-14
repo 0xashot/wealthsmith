@@ -60,6 +60,7 @@ export default function PortfolioPage({
   // questions once there is.
   const smithAiContent = useMemo(() => buildRealWalletSmithAiContent(rail?.cards), [rail]);
   const askButtonRef = useRef<HTMLButtonElement>(null);
+  const [readFailed, setReadFailed] = useState(false);
 
   const openAskSmithAi = () => setSmithOpen(true);
   const closeAskSmithAi = () => {
@@ -89,9 +90,12 @@ export default function PortfolioPage({
       {/* Two-column: portfolio main + right rail. The rail shows the Ask Smith AI
           panel when open, otherwise the Smith AI Suggestions card — the same
           placement as the Dashboard. */}
-      <div className="dashboard">
+      {/* When the wallet could not be read and nothing earlier can be shown, the body is the error page
+          (WalletReadErrorPage): no header, no suggestions panel, full width. RealWalletPortfolio stays mounted in
+          the same place, so its read — and Try again — carry on. */}
+      <div className={readFailed ? "dashboard dashboard--full" : "dashboard"}>
         <main className="dashboard__main">
-          <PageHeader header={p.page_header} />
+          {!readFailed && <PageHeader header={p.page_header} />}
           {/* Real-wallet Portfolio: the product Portfolio layout (Balance
               Overview, Crypto Assets Allocation, Deployment, Liquid, Staked, Yield)
               populated from live read-only positions, plus the detailed detected-
@@ -100,10 +104,11 @@ export default function PortfolioPage({
             pushToast={pushToast}
             goal={savedGoal}
             onSuggestions={setRail}
+            onReadFailedChange={setReadFailed}
           />
         </main>
 
-        {smithOpen ? (
+        {readFailed ? null : smithOpen ? (
           <AskSmithAiPanel
             content={smithAiContent}
             onClose={closeAskSmithAi}

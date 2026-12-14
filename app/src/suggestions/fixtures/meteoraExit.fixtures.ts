@@ -7,7 +7,7 @@
  *   MXT-3 the card and its review: title, wording, facts, the row snapshot it carries; where it sits (with the LST exit)
  *   MXT-4 Keep: the card carries its dismissal signature (the position, its share, the score)
  *   MXT-5 the review's footer: Keep beside Withdraw All, which asks for the 100% plan and shows the shared review; the
- *         row's Withdraw dialog uses the same steps; the walkthrough runs on the pretend seam; wording not yet reviewed
+ *         row's Withdraw dialog uses the same steps; the walkthrough runs on the pretend seam; wording reviewed and approved by Ashot (2026-12-14)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -99,7 +99,7 @@ export function runMeteoraExitFixtureChecks(): FixtureCheck[] {
   add("MXT-5: the walkthrough's “Exit card: Meteora position” is built by the production rail, on the pretend Meteora seam (never a real wallet)",
     rail.cards.some((c) => c.id === meteoraExitSuggestionId(DLMM.lpPosition!.position))
       && /<StakeExecutionSeamContext\.Provider value=\{stakeSeam\}>\s*<MeteoraWithdrawSeamContext\.Provider value=\{railMeteoraSeam\}>/.test(page), rail.cards.map((c) => c.id).join(","));
-  add("MXT-5: the wording is marked not yet reviewed",
-    /METEORA EXIT CARD[\s\S]{0,120}NOT YET REVIEWED/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
+  add("MXT-5: the wording is recorded as reviewed and approved by Ashot (2026-12-14)",
+    /METEORA EXIT CARD[\s\S]{0,120}Reviewed and approved by Ashot 2026-12-14/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
   return checks;
 }

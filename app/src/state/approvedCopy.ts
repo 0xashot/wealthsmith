@@ -234,11 +234,19 @@ export const LIVE_WALLET_NOTE =
 /* Partial-read warnings + total-failure error (patterns/portfolio-overview.md —
  * Partial Data State / Error States; rules/wallet-and-custody-rules.md — Wallet
  * Error States). Independent reads mean one failure never hides the others. */
-export const LIVE_WALLET_WARNING_TOKENS =
-  "Token balances couldn’t be read from the current RPC. Native SOL is shown — try refreshing, or set a dedicated Solana RPC to read tokens.";
 export const LIVE_WALLET_WARNING_TOKEN2022 =
   "Some Token-2022 assets couldn’t be read from the current RPC.";
 export const LIVE_WALLET_ERROR_ALL = "Couldn’t read wallet assets. Try again.";
+/**
+ * The Portfolio page when the wallet could not be read and there is no earlier read to show (WalletReadErrorPage,
+ * 2026-12-14): a page of its own instead of an empty portfolio. New wording — for Ashot's review.
+ */
+export const PORTFOLIO_READ_ERROR_TITLE = "We can’t show your portfolio right now";
+export const PORTFOLIO_READ_ERROR_BODY =
+  "We couldn’t read your wallet’s balances. Your funds aren’t affected — this only changes what we can show here.";
+export const PORTFOLIO_READ_ERROR_HINT = "This usually clears up within a minute. Try again, or come back shortly.";
+export const PORTFOLIO_READ_ERROR_RETRY = "Refresh";
+export const PORTFOLIO_READ_ERROR_RETRYING = "Refreshing…";
 
 /* Real Connected Wallet Mode — safe live-data states shown instead of fixture
  * portfolio values when a real wallet is connected (patterns/wallet-connection.md
@@ -426,7 +434,7 @@ export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";
 /**
  * METEORA WITHDRAW — a Meteora DLMM or DAMM v2 position's row (2026-12-11; meteoraExecutionDecision). Ashot chose the
  * word "Withdraw" (as on the other yield rows) and a PERCENTAGE of the position (25% / 50% / 75% / Max). Max also
- * collects the unclaimed fees and closes the position. NOT YET REVIEWED by Ashot (the wording below).
+ * collects the unclaimed fees and closes the position. Reviewed and approved by Ashot 2026-12-14 (the wording below).
  */
 export const METEORA_WITHDRAW_LABEL = "Withdraw";
 export const meteoraWithdrawTitle = (pair: string): string => `Withdraw from ${pair}`;
@@ -490,7 +498,7 @@ export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol" | "jupsol"
   jupsol: "It runs Sanctum’s modified stake pool program, with no independent audit or reproducible build we could verify. All its stake is delegated to a single validator.",
 };
 /*
- * METEORA ADD (2026-12-12) — wording NOT YET REVIEWED by Ashot. Add to a position the wallet already holds, keeping its
+ * METEORA ADD (2026-12-12) — wording Reviewed and approved by Ashot 2026-12-14. Add to a position the wallet already holds, keeping its
  * range; spare funds only; label "Add" (Ashot).
  */
 export const METEORA_ADD_LABEL = "Add";
@@ -538,7 +546,7 @@ export const METEORA_ADD_NOTICE: Readonly<Record<"disabled" | "no_position" | "o
 };
 
 /*
- * METEORA EXIT CARD (2026-12-12, meteoraExitSuggestion) — wording NOT YET REVIEWED by Ashot. Built like the LST exit card:
+ * METEORA EXIT CARD (2026-12-12, meteoraExitSuggestion) — wording Reviewed and approved by Ashot 2026-12-14. Built like the LST exit card:
  * the same "You hold" / "Safety review" / "Not passed" facts and the same Keep menu.
  */
 export const METEORA_EXIT_CATEGORY_TITLE = "Withdraw from Meteora";

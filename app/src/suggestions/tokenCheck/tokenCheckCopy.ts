@@ -1,6 +1,6 @@
 /**
  * tokenCheckCopy — every word the token check shows. Kept with the feature (not in approvedCopy.ts) so the whole
- * feature can be removed in one go if it is cancelled (Ashot, 2026-12-02). Drafted; not yet reviewed by Ashot.
+ * feature can be removed in one go if it is cancelled (Ashot, 2026-12-02). Drafted; Reviewed and approved by Ashot 2026-12-14.
  */
 import type { TokenCheckVerdict } from "./tokenCheckContracts";
 

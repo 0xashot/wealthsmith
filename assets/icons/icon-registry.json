@@ -940,6 +940,20 @@
         "Recommendation state must come from Protocol Decision Logic.",
         "Missing protocol icon is an implementation issue; do not use a fallback."
       ]
+    },
+    "globe-x": {
+      "category": "ui",
+      "path": "assets/icons/ui/globe-x.svg",
+      "defaultSize": "lg",
+      "labelRequired": false,
+      "decorativeAllowed": true,
+      "colorSource": "semantic-icon-token",
+      "usage": "The wallet could not be read: the icon above the Portfolio's read-error page heading (Ashot, 2026-12-14). Lucide globe-x.",
+      "rules": [
+        "Decorative: the heading says what happened.",
+        "Painted with currentColor (mask), so it takes the warning text colour.",
+        "Do not use as token, wallet, protocol, or chart legend identity."
+      ]
     }
   },
   "globalRules": [
