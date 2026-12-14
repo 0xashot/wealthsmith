@@ -34,6 +34,7 @@ import GlobalNav from "../components/GlobalNav";
 import DemoHeader from "../components/DemoHeader";
 import PageHeader from "../components/PageHeader";
 import Accordion from "../components/Accordion";
+import SearchField from "../components/SearchField";
 import ContactUsModal from "../components/ContactUsModal";
 import AskSmithAiPanel from "../components/AskSmithAiPanel";
 
@@ -139,13 +140,11 @@ export default function SupportPage({
           <main className="dashboard__main support-main">
             <PageHeader header={{ title: SUPPORT_PAGE_TITLE }} />
 
-            <input
-              type="search"
-              className="goal-input support-search"
-              aria-label={SUPPORT_SEARCH_LABEL}
+            <SearchField
+              label={SUPPORT_SEARCH_LABEL}
               placeholder={SUPPORT_SEARCH_PLACEHOLDER}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
             />
 
             {noResults ? (

@@ -422,7 +422,9 @@ export const SUGGESTION_STAKING_SELECTED_DETAIL =
  * for JitoSOL instead of a native stake. Reviewed by Ashot 2026-12-11 ("looks good").
  * {amount}=SOL to swap, {apy}=JitoSOL's live APY %, {reserve}=fee reserve SOL.
  */
-export const SUGGESTION_STAKING_LST_TITLE = "Stake SOL with JitoSOL";
+/** The staking card for a liquid staking token, by its name (2026-12-14: JitoSOL or JupSOL, whichever is chosen). */
+export const stakingLstTitle = (symbol: string): string => `Stake SOL with ${symbol}`;
+export const SUGGESTION_STAKING_LST_TITLE = stakingLstTitle("JitoSOL");
 /**
  * EXIT CARD — a held mSOL, bSOL or JupSOL (none passed our safety review), 2026-12-11 (lstExitSuggestion). Convert the
  * whole position to SOL; keeping it is the Dismiss menu, labelled Keep. Reviewed by Ashot 2026-12-11 (he removed the
@@ -500,11 +502,12 @@ export const LST_EXIT_APY_LABEL = "Current APY";
  * The Safety review fact's tooltip: the main reason, SHORT (Ashot, 2026-12-11: "should be much shorter"). mSOL is Ashot's
  * own wording; bSOL and JupSOL were drafted in the same style from the Vetting page's reasons — approved by Ashot
  * 2026-12-11 ("yes, both are good").
+ * AMENDED 2026-12-14 (stakingVettingReview20261214): bSOL's reason is redrawn from its re-review (the upgrade multisig is
+ * now proven; a single key runs the pool) — taken from Ashot's own Vetting reason, 2026-12-14. JupSOL passed and has no exit card.
  */
-export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol" | "jupsol", string>> = {
+export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol", string>> = {
   msol: "A delegation bug cost ~37,000 SOL in missed rewards, with no published postmortem. Our 50,000 mSOL exit test found no viable route. We verified the 0% rewards fee on-chain.",
-  bsol: "We couldn’t verify the claimed multisig control over program upgrades. The docs state a 0% fee, but the live configuration charges 5% of rewards.",
-  jupsol: "It runs Sanctum’s modified stake pool program, with no independent audit or reproducible build we could verify. All its stake is delegated to a single validator.",
+  bsol: "A single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%.",
 };
 /*
  * METEORA ADD (2026-12-12) — wording Reviewed and approved by Ashot 2026-12-14. Add to a position the wallet already holds, keeping its
@@ -578,20 +581,33 @@ export const LST_EXIT_CONVERT_LABEL = "Convert to SOL";
 export const LST_EXIT_KEEP_LABEL = "Keep";
 export const lstExitKeepAccessibleName = (symbol: string): string =>
   `Keep ${symbol}: choose for how long. The suggestion returns earlier if your holding changes a lot.`;
-export const SUGGESTION_STAKING_LST_DETAIL =
-  "You have {amount} SOL available to stake. Swap it for JitoSOL to earn an estimated {apy}% APY, while keeping {reserve} SOL available for wallet activity. You can swap back to SOL at any time.";
+export const stakingLstDetail = (symbol: string): string =>
+  `You have {amount} SOL available to stake. Swap it for ${symbol} to earn an estimated {apy}% APY, while keeping {reserve} SOL available for wallet activity. You can swap back to SOL at any time.`;
+export const SUGGESTION_STAKING_LST_DETAIL = stakingLstDetail("JitoSOL");
 export const STAKING_LST_TOKEN_LABEL = "Token";
-export const STAKING_LST_TOKEN_SUB = "Jito liquid staking";
+/** Under the token's name: whose liquid staking it is. */
+export const stakingLstTokenSub = (protocol: string): string => `${protocol} liquid staking`;
+export const STAKING_LST_TOKEN_SUB = stakingLstTokenSub("Jito");
 export const STAKING_SAFETY_LABEL = "Safety review";
 export const stakingSafetyValue = (score: number): string => `${score.toFixed(2)} / 10`;
 /** Why this option: how the choice was made, with the other option's figures when it had a live rate. */
-export const stakingLstChoiceTooltip = (nativeApyText: string | null, nativeScore: number): string =>
-  nativeApyText != null
+/**
+ * Why this option: how the choice was made, with native staking's figures, and (since JupSOL also passed, 2026-12-14) each
+ * other liquid staking token that was weighed with a live rate — "JitoSOL: 5.9% APY, 7.08 / 10." New sentence for review.
+ */
+export const stakingLstChoiceTooltip = (
+  nativeApyText: string | null,
+  nativeScore: number,
+  others: ReadonlyArray<{ symbol: string; apyText: string; score: number }> = [],
+): string =>
+  (nativeApyText != null
     ? `Chosen by weighing each option’s APY by its safety score. Native staking: ${nativeApyText}% APY, ${nativeScore.toFixed(2)} / 10.`
-    : "Chosen by weighing each option’s APY by its safety score. Native staking’s live rate isn’t available right now.";
+    : "Chosen by weighing each option’s APY by its safety score. Native staking’s live rate isn’t available right now.")
+  + others.map((o) => ` ${o.symbol}: ${o.apyText}% APY, ${o.score.toFixed(2)} / 10.`).join("");
 export const STAKING_LST_EXIT_LABEL = "Exit";
 export const STAKING_LST_EXIT_VALUE = "Any time";
-export const STAKING_LST_EXIT_TOOLTIP = "Swap JitoSOL back to SOL whenever you like. There is no unstaking wait.";
+export const stakingLstExitTooltip = (symbol: string): string => `Swap ${symbol} back to SOL whenever you like. There is no unstaking wait.`;
+export const STAKING_LST_EXIT_TOOLTIP = stakingLstExitTooltip("JitoSOL");
 export const STAKING_LST_WALLET_NOTE = "You approve the swap in your own wallet.";
 export const STAKING_LST_CONTINUE_LABEL = "Stake";
 /* Step 24A — dedicated JUP Staking suggestion (Staking category, separate card from SOL staking). Read-only
@@ -1005,6 +1021,8 @@ export const GOAL_ERR_POSITIVE_AMOUNT = "Enter a positive amount.";
 export const SUPPORT_PAGE_TITLE = "Support";
 
 /** patterns/support-center.md — Search Behavior (placeholder) + Accessibility (label). */
+/** The search field's clear button (components/SearchField) — Vetting and Support. */
+export const SEARCH_CLEAR_LABEL = "Clear search";
 export const SUPPORT_SEARCH_PLACEHOLDER = "Search help articles or keywords";
 export const SUPPORT_SEARCH_LABEL = "Search support articles";
 

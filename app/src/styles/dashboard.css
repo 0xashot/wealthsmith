@@ -505,6 +505,106 @@ td.vetting-scores-table__date {
   font: var(--typography-label-md-font);
   color: var(--color-text-primary);
 }
+/* Search field (components/SearchField) — Vetting and Support: a Lucide search icon inside the field, on the left. */
+.search-field {
+  position: relative;
+}
+
+.search-field__icon {
+  position: absolute;
+  top: 50%;
+  left: var(--spacing-inline-gap-md);
+  display: inline-flex;
+  color: var(--color-text-secondary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.goal-input.search-field__input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-left: calc(var(--spacing-inline-gap-md) + 16px + var(--spacing-inline-gap-sm));
+}
+
+.goal-input.search-field__input--filled {
+  padding-right: calc(var(--spacing-inline-gap-sm) + 24px + var(--spacing-inline-gap-sm));
+}
+
+/* The browser's own clear (x) is not ours: hidden; .search-field__clear replaces it. */
+.search-field__input::-webkit-search-cancel-button,
+.search-field__input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.search-field__clear {
+  position: absolute;
+  top: 50%;
+  right: var(--spacing-inline-gap-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-surface-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.search-field__clear:hover {
+  background: var(--color-subdued-neutral-background-default);
+  color: var(--color-text-primary);
+}
+
+.search-field__clear:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+
+/* Vetting sortable headers: the column name with a Lucide arrow; the arrow is muted until the column is sorted. */
+.vetting-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-xs);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vetting-sort .btn-icon {
+  color: var(--color-text-disabled);
+}
+
+.vetting-sort--active,
+.vetting-sort:hover {
+  color: var(--color-text-primary);
+}
+
+.vetting-sort--active .btn-icon,
+.vetting-sort:hover .btn-icon {
+  color: inherit;
+}
+
+.vetting-sort:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-control-focus);
+}
+
+.vetting-drawer__reason {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-stack-gap-sm);
+}
+
 .vetting-drawer__text {
   margin: 0;
   font: var(--typography-body-md-font);
@@ -4760,11 +4860,6 @@ td.vetting-scores-table__date {
 
 /* ---------- Support page (patterns/support-center.md) ---------- */
 
-.support-search {
-  appearance: none;
-  -webkit-appearance: none;
-}
-
 /* "Still need help?" contact CTA — left-aligned, no card, below the FAQ. */
 .support-help-cta {
   display: flex;
@@ -5744,6 +5839,22 @@ td.vetting-scores-table__date {
 .table-pagination__button:focus-visible {
   outline: none;
   box-shadow: var(--shadow-control-focus);
+}
+
+/* Vetting: no product matches the search (2026-12-14). */
+.vetting-scores-table__empty {
+  text-align: center;
+  color: var(--color-text-secondary);
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+
+/* "…" where pages are skipped in a long run (TablePagination, 2026-12-14). */
+.table-pagination__gap {
+  min-width: 20px;
+  text-align: center;
+  font: var(--typography-label-md-font);
+  color: var(--color-text-secondary);
 }
 
 /* Est. Earnings — sourced value × sourced APY, per year (e.g. "+$219/yr"). */

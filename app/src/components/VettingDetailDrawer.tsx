@@ -103,8 +103,14 @@ export default function VettingDetailDrawer({ row, iconUrl, onClose }: Props) {
           </span>
         </div>
 
-        {/* The recorded outcome reason, when one exists — plain text, no heading. */}
-        {row.resultReason && <p className="vetting-drawer__text">{row.resultReason}</p>}
+        {/* The recorded outcome reason, when one exists — plain text, no heading; a blank line starts a new paragraph. */}
+        {row.resultReason && (
+          <div className="vetting-drawer__reason">
+            {row.resultReason.split("\n\n").map((para, i) => (
+              <p key={i} className="vetting-drawer__text">{para}</p>
+            ))}
+          </div>
+        )}
 
         {/* Per-dimension breakdown, or the honest absence of one. */}
         <section className="vetting-drawer__section" aria-label={VETTING_DRAWER_BREAKDOWN_TITLE}>

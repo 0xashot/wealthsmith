@@ -13,7 +13,8 @@
  * WHAT IS IN IT TODAY:
  *   network           how long a slot and an epoch last now (measured; wallet/epochTiming)
  *   nativeStaking     the approved validator's realized staking rate and its commission
- *   liquidStaking     JitoSOL's realized rate (shown as another way to stake)
+ *   liquidStaking     JitoSOL's and JupSOL's realized rates (the two liquid staking tokens that passed vetting —
+ *                     the top two, 2026-12-14 — weighed against native staking)
  *   kaminoUsdcLending the Kamino USDC reserve: its state, the rate it actually paid (measured on chain)
  *                     and Kamino's published figure it is checked against — as the raw read the app's
  *                     own capacity / availability / rate modules consume. It is dated by those modules
@@ -34,6 +35,7 @@ import type { KlendDirectUsdcRawRead, KlendRealizedRate } from "../klendDirectUs
 export const MARKET_DATA_SCHEMA_VERSION = 1 as const;
 export const MARKET_DATA_PATH = "/api/market-data";
 export const JITOSOL_MINT = "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn";
+export const JUPSOL_MINT = "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v";
 
 /** How long one epoch and one slot last, measured from the chain. */
 export interface NetworkTimingFigure {
@@ -69,7 +71,8 @@ export interface MarketData {
   generatedAt: string;
   network: NetworkTimingFigure | null;
   nativeStaking: NativeStakingFigure | null;
-  liquidStaking: { jitosol: LiquidStakingFigure | null };
+  /** `jupsol` is absent from a server that predates it (2026-12-14): then JupSOL has no live rate. */
+  liquidStaking: { jitosol: LiquidStakingFigure | null; jupsol?: LiquidStakingFigure | null };
   /** One raw read of the Kamino USDC reserve, or null. Judged by klendDirectUsdcMarketData, not here. */
   kaminoUsdcLending: KlendDirectUsdcRawRead | null;
 }
@@ -208,7 +211,7 @@ export function parseMarketData(raw: unknown): MarketData | null {
     generatedAt: raw.generatedAt,
     network: readNetwork(raw.network),
     nativeStaking: readNativeStaking(raw.nativeStaking),
-    liquidStaking: { jitosol: readLiquidStaking(liquid.jitosol, JITOSOL_MINT) },
+    liquidStaking: { jitosol: readLiquidStaking(liquid.jitosol, JITOSOL_MINT), jupsol: readLiquidStaking(liquid.jupsol, JUPSOL_MINT) },
     kaminoUsdcLending: readKaminoUsdcRawRead(raw.kaminoUsdcLending),
   };
 }
@@ -234,6 +237,10 @@ export function liveJitoSolStaking(data: MarketData | null | undefined, nowMs: n
   const f = data?.liquidStaking.jitosol ?? null;
   return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.liquidStaking, nowMs) ? f : null;
 }
+export function liveJupSolStaking(data: MarketData | null | undefined, nowMs: number): LiquidStakingFigure | null {
+  const f = data?.liquidStaking.jupsol ?? null;
+  return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.liquidStaking, nowMs) ? f : null;
+}
 
 /**
  * The figures that may be shown RIGHT NOW — each already checked against its age window at `checkedAt`.
@@ -244,11 +251,13 @@ export interface LiveMarketFigures {
   network: NetworkTimingFigure | null;
   nativeStaking: NativeStakingFigure | null;
   jitoSol: LiquidStakingFigure | null;
+  /** JupSOL's live rate (2026-12-14). Absent or null → JupSOL is not weighed. */
+  jupSol?: LiquidStakingFigure | null;
   /** Seconds until the current epoch ends, at `checkedAt` — null/absent when unknown or already past. */
   epochEndsInSeconds?: number | null;
 }
 
-export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null };
+export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null, jupSol: null };
 
 export function liveMarketFigures(data: MarketData | null | undefined, checkedAtMs: number): LiveMarketFigures {
   const network = liveNetworkTiming(data, checkedAtMs);
@@ -257,6 +266,7 @@ export function liveMarketFigures(data: MarketData | null | undefined, checkedAt
     network,
     nativeStaking: liveNativeStaking(data, checkedAtMs),
     jitoSol: liveJitoSolStaking(data, checkedAtMs),
+    jupSol: liveJupSolStaking(data, checkedAtMs),
     // Past its end (an older reading): the epoch has turned, and how long the new one has left is not known.
     ...(Number.isFinite(endsInMs) && endsInMs > 0 ? { epochEndsInSeconds: Math.round(endsInMs / 1000) } : {}),
   };

@@ -19,8 +19,7 @@ import { usd0, formatAmount, explorerUrl } from "./deployTable";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
-import ButtonIcon from "./ButtonIcon";
-import chevronDownUrl from "../../../assets/icons/ui/chevron-down.svg";
+import TablePagination from "./TablePagination";
 import AssetIdentity from "./AssetIdentity";
 import {
   PORT_LIQUID_TITLE,
@@ -244,64 +243,18 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
           </div>
 
           {paginated && (
-            <nav className="table-pagination" aria-label={`${PORT_LIQUID_TITLE} pagination`}>
-              <label className="table-pagination__size">
-                Rows per page
-                {/* Our own chevron, inset from the right edge — the browser's sat against the border (Ashot, 2026-12-02). */}
-                <span className="table-pagination__select-wrap">
-                <select
-                  className="table-pagination__select"
-                  value={rowsPerPage}
-                  onChange={(e) => {
-                    setRowsPerPage(Number(e.target.value));
-                    setPage(0);
-                  }}
-                >
-                  {ROWS_PER_PAGE_OPTIONS.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                <span className="table-pagination__chevron">
-                  <ButtonIcon src={chevronDownUrl} size={14} />
-                </span>
-                </span>
-              </label>
-              <div className="table-pagination__pages">
-                <button
-                  type="button"
-                  className="table-pagination__button"
-                  onClick={() => setPage(currentPage - 1)}
-                  disabled={currentPage === 0}
-                  aria-label="Previous page"
-                >
-                  ‹
-                </button>
-                {Array.from({ length: pageCount }, (_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className={`table-pagination__button${
-                      i === currentPage ? " table-pagination__button--current" : ""
-                    }`}
-                    aria-current={i === currentPage ? "page" : undefined}
-                    onClick={() => setPage(i)}
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="table-pagination__button"
-                  onClick={() => setPage(currentPage + 1)}
-                  disabled={currentPage >= pageCount - 1}
-                  aria-label="Next page"
-                >
-                  ›
-                </button>
-              </div>
-            </nav>
+            <TablePagination
+              label={PORT_LIQUID_TITLE}
+              page={currentPage}
+              pageCount={pageCount}
+              rowsPerPage={rowsPerPage}
+              rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+              onPage={setPage}
+              onRowsPerPage={(n) => {
+                setRowsPerPage(n);
+                setPage(0);
+              }}
+            />
           )}
         </>
       )}

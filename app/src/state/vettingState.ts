@@ -15,10 +15,13 @@
  *                   amendment that completes it (4.22, not passed)
  *   INF           — infRubricV1AutomatedAssessment (6.02, not passed on review)
  *   mSOL          — msolRubricV1AutomatedAssessment (6.34, not passed on review)
- *   JupSOL        — jupsolRubricV1AutomatedAssessment (6.77, not passed on review)
- *   bSOL          — bsolRubricV1AutomatedAssessment (6.95, not passed on review)
- *   JitoSOL       — jitosolRubricV1AutomatedAssessment (7.16, passed on review;
- *                   original beta approval 7.75 remains on record)
+ *   JupSOL        — re-reviewed 2026-12-14 (stakingVettingReview20261214: 7.07, passed — top two)
+ *   bSOL          — re-reviewed 2026-12-14 (stakingVettingReview20261214: 6.86, not passed)
+ *   JitoSOL       — re-reviewed 2026-12-14 (stakingVettingReview20261214: 7.08, passed — top two;
+ *                   Aug 11 7.16 and the original beta approval 7.75 remain on record)
+ *   Sanctum list  — three GROUPED rows, like Kamino Vaults (stakingVettingReview20261214, 2026-12-14):
+ *                   Validator LSTs 7.05, Multi-validator LSTs 6.83, SPL Stake Pool independent LSTs 6.87.
+ *                   Never passed and never suggested (Ashot, 2026-12-14).
  *   Meteora       — meteoraRubricV1AutomatedAssessment (5.83, not passed on review)
  *   Orca          — orcaRubricV1AutomatedAssessment (6.71, not passed on review)
  *   Raydium       — raydiumRubricV1AutomatedAssessment (6.03, not passed on review)
@@ -119,43 +122,43 @@ export interface SecurityScoreRow {
 /** Sorted by protocol name (then product) — display order is alphabetical, never a ranking. */
 export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
   {
-    // Rubric-v1 assessment + product-owner verdict (bsolRubricV1AutomatedAssessment,
-    // 2026-08-11) — replaces the retired draft-rubric score (7.35).
+    // Re-reviewed 2026-12-14 (stakingVettingReview20261214): program now official v2.2.0, upgrade multisig proven;
+    // Manager discretion by the one rule (single-key manager and staker). 6.95 → 6.86, not passed.
     protocol: "BlazeStake", icon: "blazestake", product: "bSOL liquid staking",
     scores: {
-      audit_security: 7, maturity: 7, upgrade_admin_authority: 6, manager_discretion: 8,
+      audit_security: 7, maturity: 7, upgrade_admin_authority: 7, manager_discretion: 6,
       strategy_complexity: 8, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 7,
       asset_stablecoin_risk: 8, withdrawal_fee_transparency: 4, operational_dependency_risk: 5, incident_history: 5,
     },
-    total: "6.95", result: "not_passed", vettedOn: "Aug 11, 2026",
+    total: "6.86", result: "not_passed", vettedOn: "Dec 14, 2026",
     resultReason:
-      "BlazeStake scored 6.95. The main concerns were that we could not verify the claimed multi-signature control over program upgrades, and the published fee information did not match the deployed configuration. The official docs state a 0% epoch fee, while the live configuration charges 5% of staking rewards.",
+      "BlazeStake falls short of our vetting standard because a single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%. Software upgrades require approval from 6 of 10 signers and can take effect as soon as they’re approved.",
   },
   {
-    // Rubric-v1 assessment + product-owner signoff (jitosolRubricV1AutomatedAssessment,
-    // 2026-08-11) — the current basis, replacing the aggregate-only beta display (7.75).
+    // Re-reviewed 2026-12-14 (stakingVettingReview20261214): 7.16 → 7.08. Passed — one of the top two liquid
+    // staking tokens (Ashot, 2026-12-14: "only top 2 passes").
     protocol: "Jito", icon: "jito", product: "JitoSOL liquid staking",
     scores: {
       audit_security: 7, maturity: 8, upgrade_admin_authority: 6, manager_discretion: 8,
-      strategy_complexity: 7, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 8,
+      strategy_complexity: 7, composability_dependency: 6, oracle_risk: 7, liquidity_withdrawal: 8,
       asset_stablecoin_risk: 8, withdrawal_fee_transparency: 7, operational_dependency_risk: 6, incident_history: 5,
     },
-    total: "7.16", result: "passed", vettedOn: "Aug 11, 2026",
+    total: "7.08", result: "passed", vettedOn: "Dec 14, 2026",
     resultReason:
-      "Jito scored 7.16 in our 12-dimension review. We verified that its deployed program matches the official release, its published fees match the live configuration, its validator delegation process is documented on-chain, and it had the strongest exit liquidity among the liquid staking options we reviewed.",
+      "JitoSOL meets our vetting standard. The pool’s fees match what Jito publishes, and a quote at the time of review put a $7.6 million sale within 1% of the value of the SOL backing it.\n\nJito can update its add-on software immediately with approval from 4 of 7 signers. If you deposit an existing stake account, there’s a 10-hour hold before you can use the JitoSOL from that deposit.",
   },
   {
-    // Rubric-v1 assessment + product-owner verdict (jupsolRubricV1AutomatedAssessment,
-    // 2026-08-11) — replaces the retired draft-rubric score (7.65).
+    // Re-reviewed 2026-12-14 (stakingVettingReview20261214): its program is now the official v2.2.0 release and its
+    // upgrade multisig is proven. 6.77 → 7.07. Passed — one of the top two (Ashot, 2026-12-14: "jup sol passes").
     protocol: "Jupiter", icon: "jupiter", product: "JupSOL liquid staking",
     scores: {
-      audit_security: 6, maturity: 7, upgrade_admin_authority: 6, manager_discretion: 7,
+      audit_security: 7, maturity: 7, upgrade_admin_authority: 7, manager_discretion: 7,
       strategy_complexity: 8, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 7,
       asset_stablecoin_risk: 8, withdrawal_fee_transparency: 7, operational_dependency_risk: 5, incident_history: 5,
     },
-    total: "6.77", result: "not_passed", vettedOn: "Aug 11, 2026",
+    total: "7.07", result: "passed", vettedOn: "Dec 14, 2026",
     resultReason:
-      "JupSOL scored 6.77 in our review. Its published fees matched the deployed configuration, but two areas reduced the score: JupSOL uses Sanctum’s modified version of the SPL Stake Pool program, and we could not verify an independent audit or reproducible build for those changes. In addition, all JupSOL stake is currently delegated to a single validator.",
+      "JupSOL now meets our vetting standard. It uses Solana’s official stake pool software, and the fees we verified match what Jupiter publishes.\n\nThe main risk is concentration. About 83% of the pool’s stake is with one validator, and a single key controls how stake is spread. Upgrades need approval from 6 of 11 signers and can take effect immediately. No audit covers the current software release in full.",
   },
   {
     protocol: "Jupiter", icon: "jupiter", product: "Jupiter Lend USDC",
@@ -259,6 +262,34 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
       "The main concerns were that we could not reproduce the deployed program from its published source, and that Infinity inherits the risks of the liquid staking tokens it holds, including several with weaker individual assessments. Its own audit coverage, on-chain pricing, and diversification across multiple staking tokens were clear strengths.",
   },
   {
+    // GROUPED ROW, like Kamino Vaults (stakingVettingReview20261214): the program for the whole group, the per-product
+    // parts through its largest token, definSOL. Stands for 42 tokens of Sanctum's list (JupSOL has its own row).
+    // Never makes its tokens suggestible (Ashot, 2026-12-14); holders can manage them.
+    protocol: "Sanctum", icon: "sanctum", product: "Multi-validator LSTs",
+    scores: {
+      audit_security: 7, maturity: 6, upgrade_admin_authority: 7, manager_discretion: 7,
+      strategy_complexity: 8, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 6,
+      asset_stablecoin_risk: 8, withdrawal_fee_transparency: 5, operational_dependency_risk: 6, incident_history: 5,
+    },
+    total: "6.83", result: "not_passed", vettedOn: "Dec 14, 2026",
+    resultReason:
+      "This group falls short of our vetting standard. We reviewed the shared software and used definSOL, the largest token in the group, to assess how individual pools work.\n\nIn practice, 41 of the 42 pools each stake with a single validator. During our review, instant exits relied on Sanctum, and Jupiter could fill a single definSOL sale of only about $2.5 million. Upgrades to the shared software can take effect immediately after approval, and no audit covers the current release in full.",
+  },
+  {
+    // GROUPED ROW, like Kamino Vaults (stakingVettingReview20261214): the program for the whole group, the per-product
+    // parts through its largest token, dfdvSOL. Stands for 165 tokens of Sanctum's list. 7.05 but NOT passed: only the
+    // top two liquid staking tokens pass, and a grouped row never makes its tokens suggestible (Ashot, 2026-12-14).
+    protocol: "Sanctum", icon: "sanctum", product: "Validator LSTs",
+    scores: {
+      audit_security: 7, maturity: 6, upgrade_admin_authority: 7, manager_discretion: 8,
+      strategy_complexity: 8, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 7,
+      asset_stablecoin_risk: 8, withdrawal_fee_transparency: 5, operational_dependency_risk: 5, incident_history: 5,
+    },
+    total: "7.05", result: "not_passed", vettedOn: "Dec 14, 2026",
+    resultReason:
+      "This score reflects a group review. We assessed the shared staking software and used dfdvSOL, the group’s largest token, to evaluate how an individual pool works. Tokens need an individual review to qualify for a WealthSmith suggestion.\n\ndfdvSOL has a short track record and relies on one validator. Across the group, a single key can move stake for 160 pools. Upgrades to the shared software require approval from 6 of 11 signers, and the current release has only been partially audited.",
+  },
+  {
     // Rubric-v1 assessment + product-owner signoff (nativeStakingRubricV1AutomatedAssessment,
     // 2026-08-11) — replaces the retired draft-rubric score (7.10); confirms the 14T approval.
     protocol: "Solana", icon: "sol", product: "Native validator staking",
@@ -271,7 +302,75 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
     resultReason:
       "Solana Native Validator Staking scored 8.19 in our review, the highest score on the board. Its structure removes several layers of protocol risk: staking uses Solana’s native stake program, with no upgrade authority, manager, wrapper token, external pricing mechanism, or additional protocol fees. We verified the validator’s 5% commission and 12.48M SOL delegated stake on-chain. The main trade-offs are that withdrawals require waiting roughly one epoch and all staking rewards depend on the performance of a single validator.",
   },
+  {
+    // GROUPED ROW, like Kamino Vaults (stakingVettingReview20261214): the official SPL stake-pool program for the
+    // whole group, the per-product parts through its largest token, BNSOL. Stands for 31 tokens in Sanctum's list
+    // that are NOT Sanctum's (JitoSOL and bSOL have their own rows). Never makes its tokens suggestible.
+    protocol: "SPL Stake Pool", icon: "sol", product: "Independent stake-pool LSTs",
+    scores: {
+      audit_security: 7, maturity: 7, upgrade_admin_authority: 7, manager_discretion: 6,
+      strategy_complexity: 8, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 7,
+      asset_stablecoin_risk: 8, withdrawal_fee_transparency: 5, operational_dependency_risk: 5, incident_history: 4,
+    },
+    total: "6.87", result: "not_passed", vettedOn: "Dec 14, 2026",
+    resultReason:
+      "This group falls short of our vetting standard. We reviewed the shared staking software and used BNSOL, the group’s largest token, to assess how an individual pool works.\n\nA single Binance key manages the BNSOL pool and must approve instant SOL withdrawals. About 75% of the pool’s stake is with one validator, and Binance’s documentation omits the pool’s 10% commission. Upgrades to the shared software require approval from 6 of 10 signers and can take effect immediately.",
+  },
 ];
+
+/* ---------- Search and pages (2026-12-14) ---------- */
+
+export const VETTING_SEARCH_LABEL = "Search vetted products";
+export const VETTING_SEARCH_PLACEHOLDER = "Search by protocol or product";
+export const VETTING_NO_RESULT = "No vetted product matches your search.";
+/** Rows per page: 10 by default (Ashot, 2026-12-14), with the same choices as the other tables. */
+export const VETTING_ROWS_PER_PAGE_DEFAULT = 10;
+export const VETTING_ROWS_PER_PAGE_OPTIONS = [5, 10, 25] as const;
+
+/** PURE. The rows whose protocol or product contains every word of the query (case and accents ignored). */
+export function filterVettingRows<R extends { protocol: string; product: string }>(rows: readonly R[], query: string): R[] {
+  const fold = (t: string) => t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...rows];
+  return rows.filter((r) => {
+    const text = fold(`${r.protocol} ${r.product}`);
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/* ---------- Sorting (Ashot, 2026-12-14) ---------- */
+
+/** The two sortable columns. With no sort the table keeps its own order (by protocol, then product). */
+export type VettingSortKey = "score" | "date";
+export type VettingSort = { key: VettingSortKey; dir: "asc" | "desc" } | null;
+
+const VETTING_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** PURE. "Dec 14, 2026" → a UTC time; NaN for anything else. */
+export function vettedOnTime(vettedOn: string): number {
+  const m = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})$/.exec(vettedOn.trim());
+  const month = m ? VETTING_MONTHS.indexOf(m[1]) : -1;
+  return m && month >= 0 ? Date.UTC(Number(m[3]), month, Number(m[2])) : NaN;
+}
+
+/** PURE. A header click: first highest/newest first, then lowest/oldest first, then back to the table's own order. */
+export function nextVettingSort(current: VettingSort, key: VettingSortKey): VettingSort {
+  if (current == null || current.key !== key) return { key, dir: "desc" };
+  return current.dir === "desc" ? { key, dir: "asc" } : null;
+}
+
+/** PURE. Rows sorted by score or vetting date; ties keep the table's own order; unreadable values go last. */
+export function sortVettingRows<R extends { total: string; vettedOn: string }>(rows: readonly R[], sort: VettingSort): R[] {
+  if (sort == null) return [...rows];
+  const value = (r: R) => (sort.key === "score" ? Number.parseFloat(r.total) : vettedOnTime(r.vettedOn));
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (Number.isNaN(x) || Number.isNaN(y)) return Number.isNaN(x) === Number.isNaN(y) ? 0 : Number.isNaN(x) ? 1 : -1;
+    return (x - y) * sign;
+  });
+}
 
 /* ---------- Detail drawer copy ---------- */
 

@@ -14,14 +14,18 @@
  * no-rate path).
  *
  * At equal scores the rule is plain APY; at the current scores JitoSOL is suggested only when its APY is at least
- * 8.19 / 7.16 ≈ 1.144× native's (with native at 4.99%, JitoSOL needs ≥ 5.71%).
+ * 8.19 / 7.16 ≈ 1.144× native's (with native at 4.99%, JitoSOL needed ≥ 5.71%; at 7.08 since 2026-12-14 the factor is ≈ 1.157).
  *
+ * AMENDED 2026-12-14 (stakingVettingReview20261214, Ashot: "jup sol passes … only top 2 passes"): the December re-review
+ * gives JitoSOL 7.08 and JupSOL 7.07, the two liquid staking tokens that pass, so JupSOL now competes too — the same
+ * rule, three options. The scores come from that record, never written in twice.
  * PURE: no fetching. The engine calls it on every read with that read's live figures, so the choice follows the
  * market. The scores are the recorded aggregates (stakingOptionChoice.fixtures pins them to the rubric files).
  */
 import { STAKING_APY_SANITY_RANGE_PCT } from "./marketData/marketDataContracts";
+import { STAKING_REVIEW_ROWS } from "./stakingVettingReview20261214";
 
-export type StakingOptionId = "native" | "jitosol";
+export type StakingOptionId = "native" | "jitosol" | "jupsol";
 
 export const STAKING_OPTION_CHOICE_DECISION = {
   decidedByRole: "ws_product_owner" as const,
@@ -32,7 +36,11 @@ export const STAKING_OPTION_CHOICE_DECISION = {
 };
 
 /** The recorded vetting aggregates (out of 10) of the options that passed. */
-export const STAKING_OPTION_SCORES: Readonly<Record<StakingOptionId, number>> = { native: 8.19, jitosol: 7.16 };
+export const STAKING_OPTION_SCORES: Readonly<Record<StakingOptionId, number>> = {
+  native: 8.19,
+  jitosol: STAKING_REVIEW_ROWS.jitosol.aggregate,
+  jupsol: STAKING_REVIEW_ROWS.jupsol.aggregate,
+};
 
 export interface RankedStakingOption {
   id: StakingOptionId;
@@ -55,9 +63,9 @@ export function usableStakingApy(apyPct: number | null | undefined): number | nu
 }
 
 /** PURE. The best staking option for these live rates. */
-export function chooseStakingOption(apys: Readonly<Record<StakingOptionId, number | null | undefined>>): StakingOptionChoice {
+export function chooseStakingOption(apys: Readonly<Partial<Record<StakingOptionId, number | null | undefined>>>): StakingOptionChoice {
   const ranked: RankedStakingOption[] = [];
-  for (const id of ["native", "jitosol"] as const) {
+  for (const id of ["native", "jitosol", "jupsol"] as const) {
     const apyPct = usableStakingApy(apys[id]);
     if (apyPct == null) continue;
     const score = STAKING_OPTION_SCORES[id];

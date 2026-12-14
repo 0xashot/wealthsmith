@@ -37,7 +37,7 @@
 import { compoundedApyPct, measureEpochTiming, type EpochTiming, type EpochTimingRpc } from "../../wallet/epochTiming";
 import { NATIVE_STAKE_VOTE_ACCOUNT } from "../../suggestions/stakeExecution/nativeStakeVerification";
 import {
-  JITOSOL_MINT, MARKET_DATA_SCHEMA_VERSION, STAKING_APY_SANITY_RANGE_PCT,
+  JITOSOL_MINT, JUPSOL_MINT, MARKET_DATA_SCHEMA_VERSION, STAKING_APY_SANITY_RANGE_PCT,
   type LiquidStakingFigure, type MarketData, type NativeStakingFigure, type NetworkTimingFigure,
 } from "../../suggestions/marketData/marketDataContracts";
 import type { KlendDirectUsdcRawRead } from "../../suggestions/klendDirectUsdcMarketData";
@@ -125,10 +125,15 @@ export async function readNativeStaking(rpc: MarketDataRpc, timing: EpochTiming,
   return null;
 }
 
-export async function readJitoSolStaking(rpc: MarketDataRpc, nowMs: number): Promise<LiquidStakingFigure | null> {
-  const apyPct = await rpc.getStakePoolApyPct(JITOSOL_MINT);
+/** A liquid staking token's realized rate from its stake pool (lstApy), inside the staking sanity range — else null. */
+export async function readLiquidStakingRate(rpc: MarketDataRpc, mint: string, nowMs: number): Promise<LiquidStakingFigure | null> {
+  const apyPct = await rpc.getStakePoolApyPct(mint);
   if (apyPct == null || !Number.isFinite(apyPct) || apyPct < STAKING_APY_SANITY_RANGE_PCT.min || apyPct > STAKING_APY_SANITY_RANGE_PCT.max) return null;
-  return { mint: JITOSOL_MINT, apyPct, observedAt: new Date(nowMs).toISOString() };
+  return { mint, apyPct, observedAt: new Date(nowMs).toISOString() };
+}
+
+export async function readJitoSolStaking(rpc: MarketDataRpc, nowMs: number): Promise<LiquidStakingFigure | null> {
+  return readLiquidStakingRate(rpc, JITOSOL_MINT, nowMs);
 }
 
 export interface MarketDataService {
@@ -175,15 +180,20 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamin
         }
       : null;
     // A staking rate needs the measured pace. Without it nothing new is derived this round.
-    const [nativeStaking, jitosol] = await Promise.all([
+    const [nativeStaking, jitosol, jupsol] = await Promise.all([
       timing ? safely(() => readNativeStaking(activeRpc, timing, memo, now())) : Promise.resolve(null),
       safely(() => readJitoSolStaking(activeRpc, now())),
+      // JupSOL passed vetting with JitoSOL (the top two liquid staking tokens, 2026-12-14): its rate is weighed too.
+      safely(() => readLiquidStakingRate(activeRpc, JUPSOL_MINT, now())),
     ]);
     // A read that failed keeps the previous reading — with the time IT was read, never restamped.
     snapshot = {
       network: network ?? previous?.network ?? null,
       nativeStaking: nativeStaking ?? previous?.nativeStaking ?? null,
-      liquidStaking: { jitosol: jitosol ?? previous?.liquidStaking.jitosol ?? null },
+      liquidStaking: {
+        jitosol: jitosol ?? previous?.liquidStaking.jitosol ?? null,
+        jupsol: jupsol ?? previous?.liquidStaking.jupsol ?? null,
+      },
     };
   };
 

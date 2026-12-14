@@ -27,6 +27,48 @@
         "Do not use as token, wallet, protocol, or chart legend identity."
       ]
     },
+    "arrow-down": {
+      "category": "ui",
+      "path": "assets/icons/ui/arrow-down.svg",
+      "defaultSize": "md",
+      "labelRequired": false,
+      "decorativeAllowed": true,
+      "colorSource": "semantic-icon-token",
+      "usage": "General UI action, navigation, or product control.",
+      "rules": [
+        "Use for UI actions, navigation, and product controls.",
+        "Use visible text or accessible label when the icon conveys meaning.",
+        "Do not use as token, wallet, protocol, or chart legend identity."
+      ]
+    },
+    "arrow-up-down": {
+      "category": "ui",
+      "path": "assets/icons/ui/arrow-up-down.svg",
+      "defaultSize": "md",
+      "labelRequired": false,
+      "decorativeAllowed": true,
+      "colorSource": "semantic-icon-token",
+      "usage": "General UI action, navigation, or product control.",
+      "rules": [
+        "Use for UI actions, navigation, and product controls.",
+        "Use visible text or accessible label when the icon conveys meaning.",
+        "Do not use as token, wallet, protocol, or chart legend identity."
+      ]
+    },
+    "search": {
+      "category": "ui",
+      "path": "assets/icons/ui/search.svg",
+      "defaultSize": "md",
+      "labelRequired": false,
+      "decorativeAllowed": true,
+      "colorSource": "semantic-icon-token",
+      "usage": "General UI action, navigation, or product control.",
+      "rules": [
+        "Use for UI actions, navigation, and product controls.",
+        "Use visible text or accessible label when the icon conveys meaning.",
+        "Do not use as token, wallet, protocol, or chart legend identity."
+      ]
+    },
     "brush-cleaning": {
       "category": "ui",
       "path": "assets/icons/ui/brush-cleaning.svg",

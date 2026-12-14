@@ -11,9 +11,11 @@
  *                Forever (until the situation changes), labelled Keep. Ranked after Trim and before Staking, so it can
  *                be the Top Pick: "exit card can be the top pick".
  *
- * Which tokens: of the app's four LSTs, the three that did NOT pass — mSOL (6.34), bSOL (6.95), JupSOL (6.77) — held
+ * AMENDED 2026-12-14 (stakingVettingReview20261214): JupSOL now passes (7.07 — "only top 2 passes": JitoSOL and JupSOL),
+ * so it no longer gets this card; bSOL's re-review is 6.86, still not passed.
+ * Which tokens: of the app's four LSTs, the two that did NOT pass — mSOL (6.34) and bSOL (6.86) — held
  * directly in the wallet (a token account: type "lst", detection "recognized_lst_mint", a raw amount), priced, worth at
- * least MIN_LST_EXIT_USD. JitoSOL passed (7.16) and never gets this card. One card per token.
+ * least MIN_LST_EXIT_USD. JitoSOL (7.08) and JupSOL (7.07) passed and never get this card. One card per token.
  *
  * PURE over SuggestionEngineInputs: no fetching. Nothing here builds a transaction; the review's Convert to SOL runs the
  * ordinary swap flow (the lst_convert lane), and the user approves in their own wallet.
@@ -26,6 +28,7 @@ import { notApplicableProtocolSelection } from "./protocolSelection";
 import { buildReviewDetails } from "./suggestionReviewDetails";
 import { SUPPORTED_LSTS } from "../wallet/lstUnderlyingNormalization";
 import { buildDismissalSignature } from "../state/dismissedSuggestions";
+import { STAKING_REVIEW_ROWS, STAKING_VETTING_DECISION } from "./stakingVettingReview20261214";
 import {
   LST_EXIT_CATEGORY_TITLE, lstExitTitle, lstExitDescription, lstExitImpact, LST_EXIT_HOLD_LABEL, LST_EXIT_SAFETY_LABEL,
   LST_EXIT_NOT_PASSED, lstExitScoreValue, LST_EXIT_APY_LABEL, LST_EXIT_SAFETY_TOOLTIP,
@@ -36,18 +39,15 @@ import {
 export const MIN_LST_EXIT_USD = MIN_STAKING_SUGGESTION_USD;
 
 /** The recorded vetting results of the LSTs that did not pass (stakingOptionChoice keeps the two that did). */
-export const LST_EXIT_VETTING: Readonly<Record<"msol" | "bsol" | "jupsol", { score: number; vettedOn: string; reason: string }>> = {
+export const LST_EXIT_VETTING: Readonly<Record<"msol" | "bsol", { score: number; vettedOn: string; reason: string }>> = {
   msol: {
     score: 6.34, vettedOn: "Aug 11, 2026",
     reason: "The main concerns were a confirmed delegation bug that resulted in about 37,000 SOL of missed staking rewards without a published postmortem, and weaker exit liquidity at larger sizes — our 50,000 mSOL test found no viable market route. Its documented 0% fee on staking rewards matched the on-chain configuration.",
   },
+  // Re-reviewed 2026-12-14 (stakingVettingReview20261214) — the Vetting page's own reason, word for word.
   bsol: {
-    score: 6.95, vettedOn: "Aug 11, 2026",
-    reason: "BlazeStake scored 6.95. The main concerns were that we could not verify the claimed multi-signature control over program upgrades, and the published fee information did not match the deployed configuration. The official docs state a 0% epoch fee, while the live configuration charges 5% of staking rewards.",
-  },
-  jupsol: {
-    score: 6.77, vettedOn: "Aug 11, 2026",
-    reason: "JupSOL scored 6.77 in our review. Its published fees matched the deployed configuration, but two areas reduced the score: JupSOL uses Sanctum’s modified version of the SPL Stake Pool program, and we could not verify an independent audit or reproducible build for those changes. In addition, all JupSOL stake is currently delegated to a single validator.",
+    score: STAKING_REVIEW_ROWS.bsol.aggregate, vettedOn: STAKING_VETTING_DECISION.vettedOn,
+    reason: "BlazeStake falls short of our vetting standard because a single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%. Software upgrades require approval from 6 of 10 signers and can take effect as soon as they’re approved.",
   },
 };
 
@@ -55,7 +55,7 @@ export const LST_EXIT_VETTING: Readonly<Record<"msol" | "bsol" | "jupsol", { sco
 export const lstExitSuggestionId = (productId: string): string => `lst_exit_${productId}`;
 
 /** The card's icon: the logo of the protocol behind the token (Ashot, 2026-12-11: "show marinade logo"). */
-export const LST_EXIT_ICON_PROTOCOL: Readonly<Record<"msol" | "bsol" | "jupsol", string>> = { msol: "marinade", bsol: "blazestake", jupsol: "jupiter" };
+export const LST_EXIT_ICON_PROTOCOL: Readonly<Record<"msol" | "bsol", string>> = { msol: "marinade", bsol: "blazestake" };
 
 /** What the review's Convert to SOL swaps: the whole token balance (raw, 9 decimals) and its price. */
 export interface LstExitExecution { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number }
@@ -67,7 +67,7 @@ const isHeldInWallet = (p: WalletPosition): boolean =>
 export function deriveLstExitSuggestions(inputs: SuggestionEngineInputs, generatedAt: number): EngineSuggestion[] {
   const out: EngineSuggestion[] = [];
   const totalUsd = inputs.value.totalUsd;
-  for (const productId of ["msol", "bsol", "jupsol"] as const) {
+  for (const productId of ["msol", "bsol"] as const) {
     const lst = SUPPORTED_LSTS[productId];
     if (!lst) continue;
     const held = inputs.positions.filter((p) => p.mint === lst.mint && isHeldInWallet(p));

@@ -22,13 +22,29 @@ import {
   VETTING_DESCRIPTION,
   VETTING_SCORES_TITLE,
   VETTING_SCORE_ROWS,
+  VETTING_SEARCH_LABEL,
+  VETTING_SEARCH_PLACEHOLDER,
+  VETTING_NO_RESULT,
+  VETTING_ROWS_PER_PAGE_DEFAULT,
+  VETTING_ROWS_PER_PAGE_OPTIONS,
+  filterVettingRows,
+  sortVettingRows,
+  nextVettingSort,
+  type VettingSort,
+  type VettingSortKey,
   type SecurityScoreRow,
 } from "../state/vettingState";
+import TablePagination from "../components/TablePagination";
 import GlobalNav from "../components/GlobalNav";
 import DemoHeader from "../components/DemoHeader";
 import PageHeader from "../components/PageHeader";
 import AssetIdentity from "../components/AssetIdentity";
 import Badge from "../components/Badge";
+import ButtonIcon from "../components/ButtonIcon";
+import SearchField from "../components/SearchField";
+import sortIconUrl from "../../../assets/icons/ui/arrow-up-down.svg";
+import sortUpIconUrl from "../../../assets/icons/ui/arrow-up.svg";
+import sortDownIconUrl from "../../../assets/icons/ui/arrow-down.svg";
 import VettingDetailDrawer from "../components/VettingDetailDrawer";
 import jitoIconUrl from "../../../assets/icons/protocol/jito.svg";
 import kaminoIconUrl from "../../../assets/icons/protocol/kamino.svg";
@@ -91,6 +107,38 @@ export default function VettingPage({
   const isDemo = mode === "demo";
   const isConnected = mode === "connected";
   const [detailRow, setDetailRow] = useState<SecurityScoreRow | null>(null);
+  // Search by name, then 10 rows a page (2026-12-14). A new search goes back to the first page.
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(VETTING_ROWS_PER_PAGE_DEFAULT);
+  const [sort, setSort] = useState<VettingSort>(null);
+  const matches = sortVettingRows(filterVettingRows(VETTING_SCORE_ROWS, query), sort);
+  // A sortable header: the column name and a Lucide arrow (both ways when unsorted). A new sort goes back to page 1.
+  const sortHeader = (key: VettingSortKey, label: string, right = false) => {
+    const dir = sort?.key === key ? sort.dir : null;
+    return (
+      <th
+        scope="col"
+        className={`portfolio-table__cell portfolio-table__header${right ? " portfolio-table__cell--right" : ""}`}
+        aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
+      >
+        <button
+          type="button"
+          className={`vetting-sort${dir ? " vetting-sort--active" : ""}`}
+          onClick={() => {
+            setSort((s) => nextVettingSort(s, key));
+            setPage(0);
+          }}
+        >
+          {label}
+          <ButtonIcon src={dir === "asc" ? sortUpIconUrl : dir === "desc" ? sortDownIconUrl : sortIconUrl} size={14} />
+        </button>
+      </th>
+    );
+  };
+  const pageCount = Math.max(1, Math.ceil(matches.length / rowsPerPage));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleRows = matches.slice(currentPage * rowsPerPage, (currentPage + 1) * rowsPerPage);
   /** The row element that opened the drawer — focus returns here on close. */
   const detailTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -141,6 +189,15 @@ export default function VettingPage({
           {/* Security scores — the recorded per-dimension numbers, one row per
               vetted product, sorted by protocol name. */}
           <section className="dash-section" aria-label={VETTING_SCORES_TITLE}>
+            <SearchField
+              label={VETTING_SEARCH_LABEL}
+              placeholder={VETTING_SEARCH_PLACEHOLDER}
+              value={query}
+              onChange={(q) => {
+                setQuery(q);
+                setPage(0);
+              }}
+            />
             <div className="card">
               {/* Scroll wrapper is a mobile-only safety net — at desktop widths the
                   five fixed columns always fit the card. */}
@@ -158,12 +215,19 @@ export default function VettingPage({
                   <tr>
                     <th scope="col" className="portfolio-table__cell portfolio-table__header">Protocol</th>
                     <th scope="col" className="portfolio-table__cell portfolio-table__header">Product</th>
-                    <th scope="col" className="portfolio-table__cell portfolio-table__header">Last vetting date</th>
-                    <th scope="col" className="portfolio-table__cell portfolio-table__header portfolio-table__cell--right">Security score</th>
+                    {sortHeader("date", "Last vetting date")}
+                    {sortHeader("score", "Security score", true)}
                   </tr>
                 </thead>
                 <tbody>
-                  {VETTING_SCORE_ROWS.map((r) => (
+                  {visibleRows.length === 0 && (
+                    <tr>
+                      <td className="portfolio-table__cell vetting-scores-table__empty" colSpan={4}>
+                        {VETTING_NO_RESULT}
+                      </td>
+                    </tr>
+                  )}
+                  {visibleRows.map((r) => (
                     <tr
                       key={`${r.protocol}-${r.product}`}
                       className="vetting-scores-table__row"
@@ -190,6 +254,20 @@ export default function VettingPage({
                 </tbody>
               </table>
               </div>
+              {matches.length > VETTING_ROWS_PER_PAGE_OPTIONS[0] && (
+                <TablePagination
+                  label={VETTING_SCORES_TITLE}
+                  page={currentPage}
+                  pageCount={pageCount}
+                  rowsPerPage={rowsPerPage}
+                  rowsPerPageOptions={VETTING_ROWS_PER_PAGE_OPTIONS}
+                  onPage={setPage}
+                  onRowsPerPage={(n) => {
+                    setRowsPerPage(n);
+                    setPage(0);
+                  }}
+                />
+              )}
             </div>
           </section>
         </main>
