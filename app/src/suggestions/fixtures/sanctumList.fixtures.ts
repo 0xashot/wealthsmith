@@ -89,7 +89,7 @@ export function runSanctumListFixtureChecks(): FixtureCheck[] {
 
   add("SLS-1: the list is parsed for symbol, name, program and pool; token_program is not the program; a bad pool is dropped; no symbol → skipped",
     map.size === 5
-      && JSON.stringify(map.get(HSOL)) === JSON.stringify({ symbol: "hSOL", name: "Helius Staked SOL", program: "SanctumSpl", pool: "3wK2g8ZdzAH8FJ7PKr2RcvGh7V9VYson5hrVsJM5Lmws", logoUri: "https://example.invalid/hSOL.png" }) // + logoUri (2026-12-14)
+      && JSON.stringify(map.get(HSOL)) === JSON.stringify({ symbol: "hSOL", name: "Helius Staked SOL", program: "SanctumSpl", pool: "3wK2g8ZdzAH8FJ7PKr2RcvGh7V9VYson5hrVsJM5Lmws" }) // its logo_uri (example.invalid) is not on the allow-listed icon hosts, so no logo (2026-12-14)
       && map.get(BNSOL)?.program === "Spl" && map.get(BNSOL)?.pool === "Hr9pzexrBge3vgmBNRR8u42CNQgBXdHm4UkUN2DH4a7r"
       && map.get(INF)?.program === "SPool" && map.get(INF)?.pool === undefined
       && map.get(STSOL)?.program === "Lido" && map.get(STSOL)?.pool === undefined

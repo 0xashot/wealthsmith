@@ -9,7 +9,7 @@
  *   SP2-5 pool health is carried onto list rows only; the wallet read passes the set; the program is kept on the row
  *   SP2-6 exit cards: one per held list token ≥ $50, its group's score, INF's own row, stSOL's own words, largest first
  *   SP2-7 Manage: app.sanctum.so only for rows labelled Sanctum
- *   SP2-8 logos: the list's logo_uri (https only) reaches the row, with the generic icon as fallback
+ *   SP2-8 logos: the list's logo_uri (https, allow-listed icon host only — tokenListings.cleanIconUrl) reaches the row; generic icon as fallback
  *   SP2-9 every liquid staking token row opens the stake list's drawer with one row — the holding — and the row's own menu
  */
 import { readFileSync } from "node:fs";
@@ -227,11 +227,16 @@ name = "Worse"
 symbol = "WORSE"
 mint = "${STSOL}"
 logo_uri = "javascript:alert(1)"
+[[sanctum_lst_list]]
+name = "Elsewhere"
+symbol = "ELSE"
+mint = "${INF}"
+logo_uri = "https://tracker.example.com/logo.png"
 `);
   const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
-  add("SP2-8: a list token's logo comes from the list (https only), reaches the row, and falls back to the generic icon",
+  add("SP2-8: a list token's logo comes from the list — https, on the app's allow-listed icon hosts only — reaches the row, and falls back to the generic icon",
     parsed.get(HSOL)?.logoUri === "https://raw.githubusercontent.com/igneous-labs/lst-offchain-metadata/master/hSOL/hSOL.png"
-      && parsed.get(BNSOL)?.logoUri === undefined && parsed.get(STSOL)?.logoUri === undefined
+      && parsed.get(BNSOL)?.logoUri === undefined && parsed.get(STSOL)?.logoUri === undefined && parsed.get(INF)?.logoUri === undefined
       && derivation.includes("...(sanctum.logoUri ? { logoUrl: sanctum.logoUri } : {}),")
       && card.includes("p.icon ? resolveTokenIcon(p.icon).url : p.logoUrl ?? fallbackTokenUrl")
       && card.includes("{...(!p.icon && p.logoUrl ? { iconFallbackUrl: fallbackTokenUrl } : {})}"),

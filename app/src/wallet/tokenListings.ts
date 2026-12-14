@@ -122,7 +122,8 @@ function cleanText(value: unknown): string | null {
   return text;
 }
 
-function cleanIconUrl(value: unknown): string | null {
+/** An icon URL the app may load: https, no credentials or port, on an allow-listed host — or null. Also used for Sanctum's list logos. */
+export function cleanIconUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 400) return null;
   let url: URL;
   try { url = new URL(value); } catch { return null; }
