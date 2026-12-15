@@ -367,6 +367,12 @@ export function deriveRailSuggestions(args: {
    * kind is produced until it is — what another device already completed is not known yet, and must not be offered.
    */
   contributionPeriodPending?: boolean;
+  /**
+   * REVIEW SURFACES AND FIXTURES ONLY (2026-12-15): show the Orca exit card although the recorded decision keeps it
+   * hidden until ORCA_EXECUTION_ENABLED is on in production (orcaExecutionDecision.exitCard.enabled). The hook below
+   * and the Demo dashboard never pass it — absent, the record answers.
+   */
+  orcaExitCardEnabled?: boolean;
 }): RailSuggestionsData {
   const { positions, pricedAsOf, goal, klendMarketSnapshot, directLendingExcessUsd, directLendingSuitability } = args;
   const dataMode = args.dataMode ?? "real_wallet";
@@ -999,6 +1005,7 @@ export function deriveRailSuggestions(args: {
       safetyBuffer: buffer,
       allocation: allocationInput,
       liveMarket: args.liveMarket ?? (dataMode === "demo_fixture" ? DEMO_LIVE_MARKET_FIGURES : null),
+      ...(args.orcaExitCardEnabled !== undefined ? { orcaExitCardEnabled: args.orcaExitCardEnabled } : {}),
     }),
     pricedAsOf ?? 0,
     contributionCandidate,

@@ -434,6 +434,7 @@ export const LST_EXIT_CATEGORY_TITLE = "Convert to SOL";
 /**
  * A Meteora LP row's APY cell: its unclaimed fees instead of an APY (decision 2026-12-11) — the amount and an info icon
  * whose hover says "Unclaimed fees" (Ashot's words, 2026-12-11; no label under the amount).
+ * AMENDED 2026-12-15 (orcaExecutionDecision): an Orca Whirlpool row shows the same figure, the same way.
  */
 export const LP_UNCLAIMED_FEES_INFO = "Unclaimed fees";
 /**
@@ -2383,3 +2384,150 @@ export const lstAddUnavailableTooltip = (neededSol: string): string => `You need
 /** When the route comparison refused this amount as too costly: it is too small for the network fee. */
 export const LST_TOO_SMALL_HEADING = "This amount is too small to swap";
 export const LST_TOO_SMALL_BODY = "Network fees would be more than 0.5% of it. Try a larger amount. No transaction was submitted.";
+
+/*
+ * ORCA ROW / WITHDRAW / ADD (2026-12-15, orcaExecutionDecision) — a held Orca Whirlpool position's row: an "Out of
+ * range" chip, Withdraw and Add in its More menu (Manage stays, for Orca's own site), greyed with the reason on a
+ * locked or bundled position. The dialogs follow Meteora's and reuse its approved wording wherever that wording does
+ * not name Meteora (the percentages, "You receive ~", "Review Withdrawal", "Review Add", the endings); only what is
+ * below is new.
+ * APPROVED by the owner 2026-12-15 (reviewed screen by screen).
+ * AMENDED 2026-12-15: was "NEW WORDING — for Ashot's review (2026-12-15)." The owner reviewed every Orca screen
+ * ("everything else looks good"); the one exception is ORCA_OTHER_SOL_TOOLTIP below, which was not shown on screen.
+ */
+export const ORCA_WITHDRAW_LABEL = "Withdraw";
+export const ORCA_ADD_LABEL = "Add";
+/** The row's chip while the pool's price is outside the position's range (it earns no fees then). */
+export const ORCA_OUT_OF_RANGE_LABEL = "Out of range";
+/** The chip's tooltip (2026-12-15, the owner: say what it means on hover). APPROVED by the owner 2026-12-15 (reviewed screen by screen).
+ * AMENDED 2026-12-15: was "NEW WORDING — for review (2026-12-15)." */
+export const ORCA_OUT_OF_RANGE_TOOLTIP = "Today’s price is outside this position’s price range, so it earns no fees until the price returns to its range.";
+/** Withdraw and Add greyed on a row (hover and focus say why); Manage stays. */
+export const ORCA_BLOCKED_REASON: Readonly<Record<"locked" | "bundled", string>> = {
+  locked: "This position is locked. Manage it on Orca.",
+  bundled: "This position is part of a bundle. Manage it on Orca.",
+};
+/**
+ * The Withdraw field is in dollars (2026-12-15, the owner): typed outside what the position can pay. The largest is
+ * Max. The smallest is a sliver of the position — on Orca plus the unclaimed fees (they come with every withdrawal);
+ * on Meteora without them (only Max collects them). AMENDED 2026-12-15: the comment named Orca's rule only.
+ * APPROVED by the owner 2026-12-15 (reviewed screen by screen). AMENDED 2026-12-15: was "NEW WORDING — for review (2026-12-15)."
+ */
+export const withdrawUsdRangeText = (min: string, max: string): string => `Enter an amount from ${min} to ${max}.`;
+/** AMENDED 2026-12-15 (the owner: "align Meteora to it as well"): the same approved words now serve Meteora's dollar
+ * field too, under the venue-neutral name above; Orca's name is kept as an alias (unchanged wording). */
+export const orcaWithdrawUsdRangeText = withdrawUsdRangeText;
+/**
+ * Meteora's dollar field, an amount between the largest partial withdrawal and Max: only Max collects the unclaimed
+ * fees, so nothing in between can be paid. NEW WORDING — for review (2026-12-15).
+ */
+export const meteoraWithdrawUsdGapText = (partialMax: string, max: string): string =>
+  `Enter up to ${partialMax}, or use Max to withdraw everything with its unclaimed fees (${max}).`;
+export const orcaWithdrawTitle = (pair: string): string => `Withdraw from ${pair}`;
+export const orcaWithdrawDescription = (pair: string): string => `Take liquidity out of your ${pair} position on Orca. Its unclaimed fees come with it.`;
+/** The review: the part of what comes back that is unclaimed fees ("0.031 SOL + 7.94 USDC"). */
+export const ORCA_FEES_INCLUDED_LABEL = "Unclaimed fees included";
+/**
+ * The review of a withdrawal that closes the position: the wallet's SOL change beyond the SOL the pool pays, before
+ * the network fee. Deliberately NOT Meteora's "Position deposit returned": the figure is measured from the try-out,
+ * not the deposit itself. It is the position's deposit coming back, PLUS any wrapped SOL the wallet already held (the
+ * plan unwraps it, with that account's own deposit), LESS the deposit for any token account the withdrawal has to
+ * open — and the browser cannot tell those parts apart, so the label claims no more than the figure is (review
+ * finding 6). The tooltip says what is in it.
+ * AMENDED 2026-12-15: was "NEW WORDING — for review (2026-12-15)." for both. The LABEL is approved; the TOOLTIP is
+ * not — the owner's review found the line had no tooltip on screen ("other sol returned doesn't have a tooltip"), so
+ * he has not seen its text. It stays for review until he has seen it in the info icon.
+ * Label: APPROVED by the owner 2026-12-15 (reviewed screen by screen).
+ */
+export const ORCA_OTHER_SOL_LABEL = "Other SOL returned";
+/** NEW WORDING — for review (2026-12-15): not yet seen by the owner (see above). */
+export const ORCA_OTHER_SOL_TOOLTIP =
+  "The position’s deposit comes back when it closes. This figure also counts any wrapped SOL you already held, less the deposit for any new token account.";
+/** The review: a reward collected with a full withdrawal ("JUP reward you receive"). */
+export const orcaRewardLabel = (symbol: string): string => `${symbol} reward you receive`;
+export const orcaAddTitle = (pair: string): string => `Add to ${pair}`;
+export const orcaAddDescription = (pair: string): string =>
+  `Add to your ${pair} position on Orca. It keeps its price range, so the second amount follows from the first.`;
+/** Under the greyed field of the token that cannot go in while the price is outside the range. */
+export const ORCA_ADD_FIELD_NOT_TAKEN = "Can’t go in right now";
+/** Adding while the price is outside the range: said on the amount screen and again on the review. */
+export const ORCA_ADD_OUT_OF_RANGE_NOTE = {
+  heading: "This position is out of range",
+  body: "What you add earns no fees until the price returns to its range.",
+} as const;
+/** The review: the most the transaction can take if the pool's price moves before it lands (the estimate plus 1%). */
+export const ORCA_ADD_CAP_LABEL = "At most, if the price moves";
+export const orcaAddDoneBody = (pair: string): string => `Your ${pair} position on Orca now holds more.`;
+export const ORCA_NO_WALLET = { heading: "Wallet not connected", body: "Reconnect your wallet to continue." } as const;
+export type OrcaNoticeKey =
+  | "disabled" | "no_position" | "bundled" | "locked" | "nft_outside_wallet_account" | "unsupported_token" | "rewards_do_not_fit" | "nothing_to_withdraw"
+  | "over_limit" | "wrong_side" | "nothing_to_add" | "price_moved" | "not_enough_funds" | "simulation_failed" | "unavailable" | "check_failed";
+const ORCA_NOTICE_SHARED = {
+  no_position: { heading: "Position not found", body: "We couldn’t find this position in your wallet. Refresh the dashboard and try again." },
+  bundled: { heading: "This position is part of a bundle", body: "Bundled positions can’t be changed here. You can manage it on Orca’s own site." },
+  locked: { heading: "This position is locked", body: "A locked position can’t be changed here. You can manage it on Orca’s own site." },
+  nft_outside_wallet_account: { heading: "Position held in another account", body: "This position isn’t in your wallet’s main account for it, so it can’t be changed here. You can manage it on Orca’s own site." },
+  unsupported_token: { heading: "This pool isn’t supported here", body: "One of its tokens has transfer rules we don’t handle. You can manage the position on Orca’s own site." },
+  price_moved: { heading: "The price moved", body: "The pool’s price moved while we prepared this. Try again." },
+  simulation_failed: { heading: "Orca turned this down", body: "We tried it first and Orca refused it, so nothing was sent. You can manage the position on Orca’s own site." },
+} as const;
+export const ORCA_PLAN_NOTICE: Readonly<Record<"withdraw" | "add", Readonly<Record<OrcaNoticeKey, { heading: string; body: string }>>>> = {
+  withdraw: {
+    ...ORCA_NOTICE_SHARED,
+    disabled: { heading: "Withdraw isn’t available right now", body: "In-app withdrawals from Orca are switched off. You can withdraw on Orca’s own site." },
+    rewards_do_not_fit: { heading: "Too many rewards for one withdrawal", body: "Closing this position means collecting three rewards first, which doesn’t fit one transaction. Try a smaller percentage, or withdraw on Orca’s own site." },
+    nothing_to_withdraw: { heading: "Nothing to withdraw", body: "That percentage is too small to take anything out. Try a larger one." },
+    over_limit: { heading: "Withdrawal unavailable", body: "We couldn’t prepare this withdrawal right now. Try again in a moment." },
+    wrong_side: { heading: "Withdrawal unavailable", body: "We couldn’t prepare this withdrawal right now. Try again in a moment." },
+    nothing_to_add: { heading: "Withdrawal unavailable", body: "We couldn’t prepare this withdrawal right now. Try again in a moment." },
+    not_enough_funds: { heading: "Not enough SOL for the fee", body: "Your wallet needs a little SOL to pay the network fee." },
+    unavailable: { heading: "Withdrawal unavailable", body: "We couldn’t prepare this withdrawal right now. Try again in a moment." },
+    check_failed: { heading: "Withdrawal not sent", body: "We couldn’t verify this withdrawal, so we didn’t send it to your wallet." },
+  },
+  add: {
+    ...ORCA_NOTICE_SHARED,
+    disabled: { heading: "Add isn’t available right now", body: "In-app adding to Orca is switched off. You can add on Orca’s own site." },
+    rewards_do_not_fit: { heading: "Add unavailable", body: "We couldn’t prepare this right now. Try again in a moment." },
+    nothing_to_withdraw: { heading: "Add unavailable", body: "We couldn’t prepare this right now. Try again in a moment." },
+    over_limit: { heading: "More than you can spare", body: "That amount needs more than your spare funds. Try a smaller amount, or Max." },
+    wrong_side: { heading: "Only one token can go in", body: "Today’s price is outside this position’s range. Enter the other token instead." },
+    nothing_to_add: { heading: "Nothing to add", body: "That amount is too small to add. Try a larger amount." },
+    not_enough_funds: { heading: "Not enough in your wallet", body: "Your wallet doesn’t hold enough for this add. Try a smaller amount." },
+    unavailable: { heading: "Add unavailable", body: "We couldn’t prepare this right now. Try again in a moment." },
+    check_failed: { heading: "Add not sent", body: "We couldn’t verify this add, so we didn’t send it to your wallet." },
+  },
+};
+/** An Add opened with no wallet connected. */
+export const ORCA_ADD_NO_WALLET = { heading: "Connect your wallet", body: "Connect the wallet that holds this position to add to it." } as const;
+
+/*
+ * ORCA EXIT CARD (2026-12-15, orcaExitSuggestion) — the Meteora exit card's twin for a held Orca Whirlpool position:
+ * the same "You hold" / "Safety review" / "Not passed" facts, the same Keep menu, "Unclaimed fees" and "Withdraw All"
+ * (those reuse the approved LST_EXIT_* and METEORA_EXIT_* wording, which does not name a venue). Only what is below is
+ * new. The description says "its tokens", not "both tokens": a position whose price has left its range holds one.
+ * APPROVED by the owner 2026-12-15 (reviewed screen by screen).
+ * AMENDED 2026-12-15: was "NEW WORDING — for Ashot's review (2026-12-15)."
+ */
+export const ORCA_EXIT_CATEGORY_TITLE = "Withdraw from Orca";
+export const ORCA_EXIT_DEFAULT_REASON = "You hold an Orca liquidity position, and Orca didn’t pass our safety review.";
+export const orcaExitTitle = (pair: string): string => `Withdraw ${pair} from Orca`;
+/** AMENDED 2026-12-15 (the owner): no score in the description — the review shows it. */
+export const orcaExitDescription = (pair: string): string =>
+  `Orca didn’t pass our safety review. Withdraw your ${pair} position to get its tokens back in your wallet.`;
+export const orcaExitImpact = (tokens: string): string => `Withdraw ${tokens}`;
+/**
+ * The Safety review fact's tooltip (value: lstExitScoreValue(6.71), subValue LST_EXIT_NOT_PASSED). APPROVED by the
+ * product owner 2026-12-15 (the Orca vetting amendment: score, result reason and tooltip as written) — verbatim from
+ * the review's rows_final.json → tooltip (wealthsmith-port/tools/vetting-2026-12-15-orca), 175 characters.
+ * AMENDED 2026-12-15: was "Liquidity pools carry impermanent-loss risk, more so in a concentrated price range. We
+ * couldn’t verify who controls program upgrades." (from the 2026-08-11 reason; the upgrade key is now proven to be a
+ * multisig, and the program lost its verified build with the 2026-10-15 upgrade). Only this tooltip is approved here;
+ * the rest of the exit card's wording above is still for review.
+ * AMENDED 2026-12-15: the rest of the exit card's wording is now approved too (the owner's screen-by-screen review).
+ */
+export const ORCA_EXIT_SAFETY_TOOLTIP =
+  "A liquidity position can end up worth less than holding the two tokens and needs active management. Orca’s program was upgraded in Oct 2026 and no longer has a verified build.";
+export const orcaExitKeepAccessibleName = (pair: string): string =>
+  `Keep your ${pair} position on Orca: choose for how long. The suggestion returns earlier if the position changes a lot.`;
+export const orcaExitKeepItemName = (pair: string, label: string, forever: boolean): string =>
+  forever ? `Keep ${pair} on Orca until the position changes` : `Keep ${pair} on Orca for ${label}`;

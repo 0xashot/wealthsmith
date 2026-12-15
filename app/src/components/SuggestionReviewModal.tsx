@@ -53,6 +53,7 @@ import LstStakeFooter from "./lst/LstStakeFooter";
 import LstExitFooter from "./lst/LstExitFooter";
 import MeteoraExitFooter from "./meteora/MeteoraExitFooter";
 import HubbleExitFooter from "./hubble/HubbleExitFooter";
+import OrcaExitFooter from "./orca/OrcaExitFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -1134,7 +1135,18 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             onProgress={onSwapProgress}
           />
         )}
-        {onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (
+        {/* An Orca exit card: Keep (this same Dismiss menu) beside Withdraw All (orcaExitSuggestion, 2026-12-15). */}
+        {details.orcaExit && !details.lstExit && !details.meteoraExit && !details.hubbleExit && !swapLeg && !lendAction && !stakeAction && (
+          <OrcaExitFooter
+            exit={details.orcaExit}
+            {...(onDismiss ? { onDismiss } : {})}
+            demo={demo}
+            onClose={onClose}
+            onStepChange={setSwapStep}
+            onProgress={onSwapProgress}
+          />
+        )}
+        {onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && !details.orcaExit && (
           <ModalActionsFooter
             onSecondary={onClose}
             primary={{

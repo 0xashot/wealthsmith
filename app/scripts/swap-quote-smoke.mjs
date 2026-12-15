@@ -52,7 +52,7 @@ const options = {
   priceSource: mod.createJupiterPriceSource(),      // Jupiter Price v3 (shared USD snapshot)
   liquiditySource: mod.createRaydiumLiquiditySource(), // Raydium pool TVL (per-leg liquidity)
   env,
-  // No rpcRead → Orca is unavailable in this environment (degraded, expected). Jupiter + Raydium compared.
+  // Jupiter + Raydium compared. (Orca left the comparison 2026-12-15; no RPC is needed for quotes.)
 };
 
 async function probe(label, action) {
@@ -74,7 +74,7 @@ async function probe(label, action) {
   }
 }
 
-console.log(`swap-quote live smoke — network=${hasNetwork} price=jupiter_price_v3 liquidity=raydium_pool_tvl_v3 orca=unavailable(no_rpc)`);
+console.log(`swap-quote live smoke — network=${hasNetwork} price=jupiter_price_v3 liquidity=raydium_pool_tvl_v3 providers=jupiter,raydium`);
 if (!hasNetwork) {
   console.log("LIVE SMOKE: NOT RUN — no network. Mocked fixture suite remains authoritative. No live success claimed.");
   process.exit(0);

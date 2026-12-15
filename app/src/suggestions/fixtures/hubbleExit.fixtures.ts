@@ -650,7 +650,7 @@ function hubbleExitCardChecks(add: (name: string, pass: boolean, detail: string)
     footer.includes("useHubbleFlow(exit.row, exit.action") && footer.includes("void flow.start();") && footer.includes("<HubbleSteps flow={flow} onClose={onClose} />")
       && footer.includes("DISMISS_DURATION_OPTIONS") && footer.includes("disabled: preparing") && footer.includes("busy: preparing") && footer.includes("review-modal__primary-action--disabled")
       && review.includes("{details.hubbleExit && !details.lstExit && !details.meteoraExit && !swapLeg && !lendAction && !stakeAction && (")
-      && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (") && !/Ashot/.test(footer), "footer");
+      && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && !details.orcaExit && (") /* AMENDED 2026-12-15: the Orca exit card stands aside too */ && !/Ashot/.test(footer), "footer");
   add("HBX-9: greyed by `blocked` alone — an earlier attempt's notice is shown beside the reason, never instead of the greyed action",
     footer.includes("if (blocked) {") && !footer.includes("blocked && !notice") && /if \(blocked\) \{[\s\S]{0,600}\{notice && <InfoBanner[\s\S]{0,200}<InfoBanner title=\{blocked\} \/>/.test(footer), "footer");
   const card = toSuggestionCards([close])[0];

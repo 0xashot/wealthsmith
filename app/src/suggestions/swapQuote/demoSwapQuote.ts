@@ -96,7 +96,7 @@ export function demoAssessment(action: SwapActionContext, nowMs: number, pricesU
   const expectedOutputRaw = BigInt(Math.max(0, Math.round(impliedOutTokens * scale))).toString();
   const minimumOutputRaw = BigInt(Math.max(0, Math.round(impliedOutTokens * (1 - DEMO_SLIPPAGE_PCT / 100) * scale))).toString();
 
-  const c = (providerId: "jupiter" | "raydium" | "orca", venues: string[], eligible: boolean): SwapQuoteCandidate => ({
+  const c = (providerId: "jupiter" | "raydium", venues: string[], eligible: boolean): SwapQuoteCandidate => ({
     providerId, providerName: SWAP_PROVIDER_NAME[providerId],
     executionSurface: providerId, underlyingVenues: venues, inputMint: action.inputAsset.mint, outputMint: action.outputAsset.mint,
     inputAmountRaw: action.inputAmountRaw, expectedOutputRaw, minimumOutputRaw,
@@ -109,8 +109,8 @@ export function demoAssessment(action: SwapActionContext, nowMs: number, pricesU
   // JUPITER WINS the demo comparison, and that is not cosmetic: `in_app_confirm` is assigned
   // to Jupiter alone, so a demo that selected anyone else could never reach the confirm step —
   // the Boundary would correctly refuse it and the demo would stop at the hand-off, hiding the
-  // part of the product a demo most needs to show. Raydium and Orca still appear as real
-  // compared candidates, so the comparison story is unchanged.
+  // part of the product a demo most needs to show. Raydium still appears as a real
+  // compared candidate, so the comparison story is unchanged. (Orca left the comparison 2026-12-15.)
   const selected = c("jupiter", ["Raydium CLMM"], true);
   // The SAME production methodology the live path uses — the fixture states no
   // cost of its own, so the displayed $ and % are consistent by construction.
@@ -119,8 +119,8 @@ export function demoAssessment(action: SwapActionContext, nowMs: number, pricesU
   return {
     status: "selected", actionId: action.actionId, legId: action.legId, pairClass: "major", comparedAt: quotedAt, expiresAt,
     selectedProviderId: "jupiter", selectionBasis: "lowest_estimated_total_cost", decidedBy: "net_output",
-    candidates: [selected, c("raydium", ["Raydium CLMM"], true), c("orca", ["Orca Whirlpool"], true)],
-    comparedProviders: ["jupiter", "raydium", "orca"], unavailableProviders: [],
+    candidates: [selected, c("raydium", ["Raydium CLMM"], true)],
+    comparedProviders: ["jupiter", "raydium"], unavailableProviders: [],
     estimatedTotalCostUsd: cost.estimatedTotalCostUsd, estimatedTotalCostPct: cost.estimatedTotalCostPct,
     expectedOutputTokens: selected.expectedOutputTokens, minimumOutputTokens: tokensFromRaw(minimumOutputRaw, outDecimals),
     economicallyEquivalent: false, warnings: [], blockingReasons: [], methodologyVersion: "swap_quote_methodology_1.0.0",

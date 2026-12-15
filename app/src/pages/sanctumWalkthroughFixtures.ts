@@ -75,7 +75,7 @@ export const SANCTUM_STATES: SanctumWalkthroughState[] = [
   { key: "add-greyed-bnsol", group: G1, label: "Add greyed: pool not confirmed (BNSOL)", note: "The table only. Open BNSOL's More menu: Add is there, greyed — hover or focus it: “We couldn’t confirm this token’s staking pool is being kept up to date…”. Convert to SOL works.", rows: ROWS, walletSolLamports: FIVE_SOL, open: null },
   { key: "add-greyed-stsol-inf", group: G1, label: "Add greyed: stSOL / INF", note: "The table only. stSOL's More → Add greyed: “Lido stopped taking deposits on Solana in 2023…”. INF's More → Add greyed too — INF has no stake pool of its own, so the reason is the pool one (“We couldn’t confirm this token’s staking pool…”), not a separate INF reason. Convert to SOL works on both.", rows: ROWS, walletSolLamports: FIVE_SOL, open: null },
   { key: "add-no-sol", group: G1, label: "Add greyed: too little SOL", note: "The table only, with 0.11 SOL in the wallet. Open hSOL's More menu: Add is greyed — hover it for the SOL needed (0.1 SOL stays for fees). On BNSOL / stSOL / INF the pool reason wins. Convert to SOL still works.", rows: ROWS, walletSolLamports: "110000000", open: null },
-  { key: "no-route", group: G1, label: "No route", note: "Press Convert (2 hSOL typed): no swap meets our limits (price impact too high on Jupiter and Orca; Raydium did not answer). The banner above the footer: “No swap currently meets our limits” · “Unavailable: Raydium”, with Close and Check Again (which finds nothing new here); the field opens again for another amount.", rows: ROWS, walletSolLamports: FIVE_SOL, open: CONVERT_HSOL, quote: "no_route" },
+  { key: "no-route", group: G1, label: "No route", note: "Press Convert (2 hSOL typed): no swap meets our limits (price impact too high on Jupiter; Raydium did not answer). The banner above the footer: “No swap currently meets our limits” · “Unavailable: Raydium”, with Close and Check Again (which finds nothing new here); the field opens again for another amount.", rows: ROWS, walletSolLamports: FIVE_SOL, open: CONVERT_HSOL, quote: "no_route" },
   { key: "quote-unavailable", group: G1, label: "No comparison at all", note: "Press Convert (2 hSOL typed): the quote source does not answer (as when it refuses the token). The banner: “Swap unavailable” — no route could be checked right now; nothing was submitted.", rows: ROWS, walletSolLamports: FIVE_SOL, open: CONVERT_HSOL, quote: "unavailable" },
 
   { key: "declined", group: G2, label: "Declined in the wallet", note: "Press Convert (2 hSOL typed), then Approve: the pretend wallet declines — “Swap Canceled”: the cross, nothing was sent, one button that closes.", rows: ROWS, walletSolLamports: FIVE_SOL, open: CONVERT_HSOL, wallet: "decline" },
@@ -113,7 +113,7 @@ export function sanctumWalkthroughQuoteFetcher(state: SanctumWalkthroughState): 
         ...assessment, status: "no_valid_route", selectedProviderId: null, selectionBasis: null, expiresAt: null,
         expectedOutputTokens: null, minimumOutputTokens: null, blockingReasons: [reason],
         candidates: assessment.candidates.filter((c) => !dropRaydium || c.providerId !== "raydium").map((c) => ({ ...c, eligible: false, exclusionReasons: [reason] })),
-        comparedProviders: dropRaydium ? ["jupiter", "orca"] : assessment.comparedProviders,
+        comparedProviders: dropRaydium ? ["jupiter"] : assessment.comparedProviders, // Orca left the comparison (2026-12-15)
         unavailableProviders: dropRaydium ? ["raydium"] : [],
       },
     };

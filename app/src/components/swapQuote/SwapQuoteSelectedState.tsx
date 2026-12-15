@@ -13,7 +13,7 @@ import { resolveProtocolIcon } from "../../state/iconRegistry";
 /** The compact Swap Route section shows only these figures, in this order. */
 const COMPACT_METRIC_LABELS = ["Est. total cost", "Price impact"] as const; // "Est." (Ashot, 2026-12-14)
 
-/** The selected execution surface's approved logo (Jupiter / Raydium / Orca), or null → text-only fallback. */
+/** The selected execution surface's approved logo (Jupiter / Raydium), or null → text-only fallback. */
 function providerLogo(providerId: QuoteView["selectedProviderId"]): string | null {
   return providerId ? resolveProtocolIcon(`${providerId}.svg`) : null;
 }
@@ -28,7 +28,9 @@ export default function SwapQuoteSelectedState({ view, headingOverride }: { view
   return (
     <section className="review-modal__section swap-quote__section" aria-label="Swap Route">
       <h3 className="review-modal__section-title">{headingOverride ?? "Swap Route"}</h3>
-      {view.body && <p className="modal__intro">{view.body}</p>}
+      {/* No body line here. Until 2026-12-15 every live comparison was "partial" (body null) because Orca never
+          quoted; with Orca out of the comparison the "equivalent" and "only route" views are reachable, and their
+          sentences (quotePresentation) have not been reviewed for this compact section. They stay in the view model. */}
 
       <dl className="review-modal__metrics">
         {providerName && (

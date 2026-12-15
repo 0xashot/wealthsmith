@@ -32,7 +32,7 @@ import type { SimulationRpc } from "../../suggestions/swapExecution/executionSim
 import type { SwapPlanVerification } from "../../suggestions/swapExecution/executionContracts";
 import type { EnvReader } from "../swapQuote/providerConfig";
 
-/** Server-only RPC. The same variable the quote service uses for Orca — one endpoint, two uses. */
+/** Server-only RPC. (The quote service once read it for Orca too; Orca left the comparison 2026-12-15.) */
 export const EXECUTION_RPC_ENV_KEY = "SOLANA_RPC_URL" as const;
 
 export type PlanVerificationFailure =

@@ -15,6 +15,8 @@ import { METEORA_WALKTHROUGH_ROWS } from "./meteoraWalkthroughFixtures";
 import { meteoraExitSuggestionId } from "../suggestions/meteoraExitSuggestion";
 import { HUBBLE_WALKTHROUGH_ROWS } from "./hubbleWalkthroughFixtures";
 import { hubbleExitSuggestionId } from "../suggestions/hubbleExitSuggestion";
+import { ORCA_WALKTHROUGH_ROWS } from "./orcaWalkthroughFixtures";
+import { orcaExitSuggestionId } from "../suggestions/orcaExitSuggestion";
 import type { StakeExecutionSeam } from "../components/stake/stakeExecutionSeam";
 import type { StakeFlowPreset } from "../components/stake/StakeFlowSection";
 import type { StakeExecutionClientError, StakeExecutionClientResult } from "../suggestions/stakeExecution/stakeExecutionClient";
@@ -93,6 +95,11 @@ export interface StakeWalkthroughState {
   extraPositions?: WalletPosition[];
   openId?: string;
   /**
+   * The Orca exit states only: build the rail WITH the Orca exit card. In production the card is hidden until Orca is
+   * switched on (orcaExecutionDecision.exitCard.enabled, 2026-12-15); here it can still be reviewed.
+   */
+  orcaExitCardEnabled?: boolean;
+  /**
    * Show the Portfolio's own tables with these rows. The staked table is the SAME component the Portfolio
    * uses, so which rows get Unstake / Withdraw is the app's decision, not the gallery's; pressing one
    * runs the real flow against the pretend server and wallet.
@@ -125,6 +132,12 @@ export const SANCTUM_GROUP = "Sanctum & liquid staking tokens";
 const SG = SANCTUM_GROUP;
 /** The Hubble exit card (2026-12-15): listed with the other Hubble states on the page, opened through ?stake=. */
 export const HUBBLE_EXIT_GROUP = "Hubble: exit card";
+/**
+ * The Orca exit card (2026-12-15): listed with the other Orca states on the page, opened through ?stake=, as Hubble's.
+ * AMENDED 2026-12-15: in production the card is HIDDEN until Orca is switched on (orcaExecutionDecision.exitCard.enabled);
+ * these states pass `orcaExitCardEnabled: true` to the engine so it can still be reviewed here.
+ */
+export const ORCA_EXIT_GROUP = "Orca: exit card";
 /** 60.1 SOL in the wallet: Stake More's Max is 59.9983 SOL (the 0.1 SOL reserve and the account's deposit stay). */
 const WALLET_SOL = "60100000000";
 
@@ -239,6 +252,9 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "exit-meteora", group: CARD, label: "Exit card: Meteora position", note: "The wallet also holds a Meteora SOL/USDC position worth $1,240. Meteora did not pass our safety review (5.83), so a card suggests withdrawing all of it. Its review: Keep (1 day, 1 week, 1 month, Forever) beside Withdraw All, which goes straight to the review of the full withdrawal (Position: Closes) and Approve. A pretend Meteora server and wallet: nothing is sent.", tx: R, walletConnected: true, rail: true, extraPositions: [METEORA_WALKTHROUGH_ROWS[0]], openId: meteoraExitSuggestionId(METEORA_WALKTHROUGH_ROWS[0].lpPosition!.position) },
   { key: "hubble-exit-close", group: HUBBLE_EXIT_GROUP, label: "Exit card: close a loan", note: "The wallet also has a Hubble loan: 190.5 USDH owed against 3 SOL + 1 mSOL, at 15% a year. Hubble did not pass our safety review (4.05), so a card suggests closing the loan. Its review: Debt (with the rate), Collateral, Safety review “4.05 / 10” · “Not passed” (the review’s short reason in the tooltip), then Keep (1 day, 1 week, 1 month, Forever) beside Close Loan, which goes straight to the review of the one transaction (50 USDH held, the rest converted from USDC, every token back) and Approve. A pretend Hubble server and wallet: nothing is sent.", tx: R, walletConnected: true, rail: true, extraPositions: [HUBBLE_WALKTHROUGH_ROWS[0]], openId: hubbleExitSuggestionId(HUBBLE_WALKTHROUGH_ROWS[0].hubbleLoan!.metadata) },
   { key: "hubble-exit-withdraw", group: HUBBLE_EXIT_GROUP, label: "Exit card: collateral only", note: "A repaid Hubble loan with 2.5 SOL still deposited, earning nothing: the card suggests withdrawing all of it. Keep beside Withdraw All, which goes straight to the review (2.5 SOL back, unwrapped to SOL in the same transaction) and Approve. A pretend Hubble server and wallet: nothing is sent.", tx: R, walletConnected: true, rail: true, extraPositions: [HUBBLE_WALKTHROUGH_ROWS[1]], openId: hubbleExitSuggestionId(HUBBLE_WALKTHROUGH_ROWS[1].hubbleLoan!.metadata) },
+  { key: "orca-exit", group: ORCA_EXIT_GROUP, label: "Exit card: Orca position", note: "The wallet also holds an Orca SOL/USDC position, in range, with unclaimed fees. Orca did not pass our safety review (6.71), so a card suggests withdrawing all of it. Its review: You hold, Safety review \u201c6.71 / 10\u201d \u00b7 \u201cNot passed\u201d (a short reason in the tooltip), Unclaimed fees, then Keep (1 day, 1 week, 1 month, Forever) beside Withdraw All, which goes straight to the review of the full withdrawal (each token with its fees, Position: Closes, the deposit returned) and Approve. Smith AI never suggests adding. In production this card is hidden until Orca is switched on; this page shows it for review. A pretend Orca server and wallet: nothing is sent.", tx: R, walletConnected: true, rail: true, orcaExitCardEnabled: true, extraPositions: [ORCA_WALKTHROUGH_ROWS[0]], openId: orcaExitSuggestionId(ORCA_WALKTHROUGH_ROWS[0].orcaPosition!.position) },
+  { key: "orca-exit-out-of-range", group: ORCA_EXIT_GROUP, label: "Exit card: out of range", note: "An Orca SOL/USDC position whose range is above today\u2019s price: it holds only SOL and earns no fees. The card names only the token it holds (its SOL, never \u201c0 USDC\u201d); Withdraw All goes straight to the review. In production this card is hidden until Orca is switched on; this page shows it for review. A pretend Orca server and wallet: nothing is sent.", tx: R, walletConnected: true, rail: true, orcaExitCardEnabled: true, extraPositions: [ORCA_WALKTHROUGH_ROWS[1]], openId: orcaExitSuggestionId(ORCA_WALKTHROUGH_ROWS[1].orcaPosition!.position) },
+  { key: "orca-exit-none", group: ORCA_EXIT_GROUP, label: "No card: locked or bundled", note: "The wallet holds only a locked Orca position and a bundled one. The app cannot withdraw either (their rows keep Manage, for Orca\u2019s own site), so Smith AI shows no Orca card: a button that could only be refused is not offered. (Built as if Orca were switched on; in production no Orca card is shown at all until then.)", tx: R, walletConnected: true, rail: true, orcaExitCardEnabled: true, extraPositions: [ORCA_WALKTHROUGH_ROWS[2], ORCA_WALKTHROUGH_ROWS[3]] },
   { key: "card-no-epoch", group: FIGURES, label: "Rate only", note: "Our server has the validator’s rate but not the epoch’s length. The card is shown; “Unstake” reads “Next epoch” and the tooltip names no duration.", tx: R, walletConnected: true, rail: true, market: RATE_ONLY },
   { key: "card-no-rate", group: FIGURES, label: "No live rate", note: "Our server has no rate for the validator (unreachable, or its reading is older than a day and a half). The card is still shown, but it says the live rate isn’t available: no APY, no yearly estimate, no stale or written-in number. Its review ends in “Stake on Jupiter”, which opens Jupiter’s own staking page in a new tab — there is no in-app stake without a rate.", tx: R, walletConnected: true, rail: true, market: NO_LIVE_MARKET_FIGURES },
 
@@ -327,10 +343,10 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
  * The rail of a wallet with idle SOL and a funded Safety Buffer — built by the REAL pipeline, so the
  * staking card, its amount and the stake it carries are what the engine produces, not a mock-up.
  */
-export function buildStakeWalkthroughRail(market?: LiveMarketFigures, extra: WalletPosition[] = []): RailSuggestions {
+export function buildStakeWalkthroughRail(market?: LiveMarketFigures, extra: WalletPosition[] = [], review?: { orcaExitCardEnabled?: boolean }): RailSuggestions {
   const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
   const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
-  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc, ...extra], undefined, market);
+  return buildDemoContributionRail(DEMO_GOAL, [sol, usdc, ...extra], undefined, market, undefined, review);
 }
 
 /** The edges, all pretend. A frozen state never calls them; a live one gets its scripted answers. */

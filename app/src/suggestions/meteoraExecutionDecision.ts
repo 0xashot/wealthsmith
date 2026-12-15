@@ -15,6 +15,8 @@
  *      API only reaches back 24 hours, and its "APY" compounds a single day of fees (1.3% in a day shown as 11,269%);
  *      no steady APY exists for an LP position. This AMENDS the rule that every live position shows an APY, for
  *      Meteora LP positions only.
+ *      AMENDED 2026-12-15 (orcaExecutionDecision — Ashot, 2026-12-14 "good" on the sprint plan): no longer Meteora
+ *      only. An Orca Whirlpool position's row shows "Fees earned" the same way (read on chain by orcaWhirlpools).
  *   4. An exit card, like the LST one: "Withdraw from Meteora" for a held position worth at least $50, ending in
  *      Remove 100%.
  *      AMENDED 2026-12-12 (Ashot, "agree with recommendations" on three questions): ONE CARD PER POSITION; ALL THREE pool

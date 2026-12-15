@@ -36,6 +36,38 @@ export interface HubbleLoanIdentity {
   collateral: Array<{ index: number; mint: string | null; raw: string; decimals: number | null; symbol: string | null }>;
 }
 
+/**
+ * An Orca Whirlpool row's own position (orcaWhirlpools.ts), for its in-app Withdraw / Add and its exit card
+ * (orcaExecutionDecision, 2026-12-15). TAGGED BY VENUE and kept apart from `lpPosition`, which is Meteora's: nothing
+ * that reads a Meteora position can ever pick up an Orca row. Amounts are base units as decimal strings; the server
+ * re-reads all of it from the chain before building anything.
+ */
+export interface OrcaPositionIdentity {
+  venue: "orca_whirlpool";
+  /** The position account — what Withdraw / Add name. */
+  position: string;
+  /** The position's NFT mint (a BUNDLED position: the bundle's mint) and the token program that owns it, when read. */
+  positionMint: string;
+  positionMintProgram: string | null;
+  whirlpool: string;
+  /** The position's price range (tick indexes) and the pool's tick spacing. */
+  tickLower: number;
+  tickUpper: number;
+  tickSpacing: number;
+  /** The position's liquidity and the pool's sqrt price (Q64.64) as last read — what the dialogs' instant figures use. */
+  liquidity: string;
+  sqrtPrice: string;
+  /** The pool's two tokens, in the pool's own order (A, B) — the same order as the row's `legs`. */
+  tokenA: { mint: string; program: string; decimals: number };
+  tokenB: { mint: string; program: string; decimals: number };
+  /** Where the pool's price sits against the range: "in" earns fees; "below" / "above" earn nothing until it returns. */
+  range: "in" | "below" | "above";
+  /** Held inside a position bundle: no in-app action (Manage only). */
+  bundled: boolean;
+  /** Locked on Orca (a lock record exists): it cannot be withdrawn from; no in-app action (Manage only). */
+  locked: boolean;
+}
+
 /** Normalized read-only position (per the approved data model). */
 export interface WalletPosition {
   id: string;
@@ -127,6 +159,9 @@ export interface WalletPosition {
    * A Meteora LP position's fees earned and not yet claimed, read on chain (lpFeesEarned) — shown on its row in
    * place of an APY (decision 2026-12-11). `valueUsd` is filled by priceFeesEarned from sourced prices; null when
    * a fee token has no price.
+   * AMENDED 2026-12-15 (orcaExecutionDecision): an Orca Whirlpool position carries it too (orcaWhirlpools.ts — the
+   * fees it could collect now, from the pool's and its ticks' fee growth). Absent on an Orca row whose tick data
+   * could not be read: a figure is never guessed.
    */
   feesEarned?: { legs: Array<{ mint: string; uiAmount: number }>; valueUsd: number | null };
   /**
@@ -141,6 +176,11 @@ export interface WalletPosition {
    * whole-token text and legs are display only. The server re-reads all of it from the chain before building anything.
    */
   hubbleLoan?: HubbleLoanIdentity;
+  /**
+   * An Orca Whirlpool row's own position (orcaExecutionDecision, 2026-12-15) — see OrcaPositionIdentity. An Orca row
+   * NEVER carries `lpPosition`.
+   */
+  orcaPosition?: OrcaPositionIdentity;
   /**
    * APY as a PERCENT (e.g. 5.24 = 5.24%), from an authoritative source only
    * (protocol SDK, on-chain rewards, approved APY API) — never invented. Null/

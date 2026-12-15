@@ -76,6 +76,8 @@ export interface RowStatus {
   blocksMenu?: boolean;
   /** "info" — the Top Pick chip's blue (default); "grey" — waiting on the network (unstaking, activating). */
   tone?: "info" | "grey";
+  /** What the chip means, shown on hover and keyboard focus (2026-12-15: Orca's "Out of range"). Plain chips only. */
+  tooltip?: string;
 }
 
 interface Props {
@@ -322,7 +324,7 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {p.feesEarned ? (
-                        // A Meteora LP row: its unclaimed fees, in place of an APY — the amount, and an info icon that says
+                        // A Meteora LP row (and, since 2026-12-15, an Orca Whirlpool row): its unclaimed fees, in place of an APY — the amount, and an info icon that says
                         // what it is (Ashot, 2026-12-11: no label under it; the icon's hover says "Unclaimed fees").
                         // The icon only beside an amount (Ashot, 2026-12-11: "show info only if there is a value"); its
                         // popover as in the suggestion reviews — the text as the popover's own content.
@@ -358,6 +360,14 @@ export default function EarningAssetsCard({
                           >
                             {status.detail ? `${status.label} ${status.detail}` : status.label}
                           </button>
+                        ) : status.tooltip ? (
+                          // A chip that says what it means on hover and on keyboard focus (the tooltip pattern of a disabled Approve).
+                          <span className="swap-confirm__approve-wrap portfolio-table__status-tip" tabIndex={0} aria-describedby={`${p.id}-status-tip`}>
+                            <span className={`badge badge--${status.tone ?? "info"} portfolio-table__updates`} {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
+                              {status.detail ? `${status.label} ${status.detail}` : status.label}
+                            </span>
+                            <span className="swap-confirm__approve-tip" role="tooltip" id={`${p.id}-status-tip`}>{status.tooltip}</span>
+                          </span>
                         ) : (
                           <span className={`badge badge--${status.tone ?? "info"} portfolio-table__updates`} {...(status.accessibleName ? { "aria-label": status.accessibleName } : {})}>
                             {status.detail ? `${status.label} ${status.detail}` : status.label}

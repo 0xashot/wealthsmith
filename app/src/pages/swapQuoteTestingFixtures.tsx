@@ -3,6 +3,12 @@
  * renders the PRODUCTION `SwapQuoteComparisonSection` across every required state. No live provider call — the
  * /testing gallery must never depend on provider availability. Uses the production component + production
  * presentation so what renders here is exactly what users see in the Review modal.
+ *
+ * AMENDED 2026-12-15 (orcaExecutionDecision, item 3): Orca left the comparison. The presets compare Jupiter and
+ * Raydium only; no preset lists Orca as compared or unavailable or carries an Orca candidate. "Orca Whirlpool" stays
+ * where it is a VENUE inside a Jupiter route. The partial case is now "Raydium unavailable" (it was "Orca
+ * unavailable" — which was every live comparison), and the plain no-route case shows the banner with no
+ * "Unavailable:" line, since both providers answered.
  */
 import type { SwapActionContext, SwapActionReadiness, SwapQuoteComparisonAssessment, SwapQuoteCandidate, SwapProviderId, SwapComparisonStatus, SwapExclusionReason } from "../suggestions/swapQuote/swapQuoteContracts";
 import SwapQuoteComparisonSection from "../components/swapQuote/SwapQuoteComparisonSection";
@@ -66,25 +72,25 @@ function mk(status: SwapComparisonStatus, l: SwapActionContext, o: { selected?: 
 const usdcSolLeg = leg("rb_usdc_sol", "rb_usdc_sol:0", USDC, "USDC", 6, WSOL, "SOL", 9, "605000000");
 const usdcSolReady: SwapActionReadiness = { status: "ready", legs: [usdcSolLeg] };
 
-const selected = mk("selected", usdcSolLeg, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium", "orca"], unavailable: [], candidates: [cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: true, pi: 0.01, factor: 0.9997, liq: "verified", venues: ["Orca Whirlpool"] }), cand(usdcSolLeg, "orca", { eligible: true, pi: 0.03, factor: 0.999, liq: "verified", venues: ["Orca Whirlpool"] })] });
-const partial = mk("partial_comparison", usdcSolLeg, { selected: "raydium", basis: "only_eligible_route", compared: ["jupiter", "raydium"], unavailable: ["orca"], candidates: [cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: false, pi: 0.01, factor: 0.9997, reasons: ["liquidity_unresolved"], venues: ["Quantum"], liq: "unresolved" }), cand(usdcSolLeg, "orca", { eligible: false, noQuote: true, reasons: ["provider_unavailable"] })] });
-const onlyRoute = mk("only_route_available", usdcSolLeg, { selected: "raydium", basis: "only_eligible_route", compared: ["jupiter", "raydium", "orca"], unavailable: [], candidates: [cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: false, pi: 0.7, factor: 0.96, reasons: ["price_impact_high"], liq: "verified" }), cand(usdcSolLeg, "orca", { eligible: false, noQuote: true, reasons: ["liquidity_low"], liq: "below_minimum" })] });
-const equivalent = mk("selected", usdcSolLeg, { selected: "jupiter", basis: "narrow_margin", compared: ["jupiter", "raydium", "orca"], unavailable: [], equiv: true, candidates: [cand(usdcSolLeg, "jupiter", { eligible: true, pi: 0.02, liq: "verified", venues: ["Raydium CLMM"] }), cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "orca", { eligible: true, pi: 0.02, liq: "verified", venues: ["Orca Whirlpool"] })] });
-const noValidRoute = mk("no_valid_route", usdcSolLeg, { selected: null, compared: ["jupiter", "raydium"], unavailable: ["orca"], blocking: ["estimated_cost_high"], candidates: [cand(usdcSolLeg, "raydium", { eligible: false, pi: 0.1, factor: 0.97, reasons: ["estimated_cost_high"], liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: false, noQuote: true, reasons: ["liquidity_unresolved"], liq: "unresolved" }), cand(usdcSolLeg, "orca", { eligible: false, noQuote: true, reasons: ["provider_unavailable"] })] });
+const selected = mk("selected", usdcSolLeg, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium"], unavailable: [], candidates: [cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: true, pi: 0.01, factor: 0.9997, liq: "verified", venues: ["Orca Whirlpool"] })] });
+const partial = mk("partial_comparison", usdcSolLeg, { selected: "jupiter", basis: "only_eligible_route", compared: ["jupiter"], unavailable: ["raydium"], candidates: [cand(usdcSolLeg, "jupiter", { eligible: true, pi: 0.01, liq: "verified", venues: ["Orca Whirlpool"] }), cand(usdcSolLeg, "raydium", { eligible: false, noQuote: true, reasons: ["provider_unavailable"] })] });
+const onlyRoute = mk("only_route_available", usdcSolLeg, { selected: "raydium", basis: "only_eligible_route", compared: ["jupiter", "raydium"], unavailable: [], candidates: [cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: false, pi: 0.7, factor: 0.96, reasons: ["price_impact_high"], liq: "verified" })] });
+const equivalent = mk("selected", usdcSolLeg, { selected: "jupiter", basis: "narrow_margin", compared: ["jupiter", "raydium"], unavailable: [], equiv: true, candidates: [cand(usdcSolLeg, "jupiter", { eligible: true, pi: 0.02, liq: "verified", venues: ["Raydium CLMM"] }), cand(usdcSolLeg, "raydium", { eligible: true, pi: 0.02, liq: "verified" })] });
+const noValidRoute = mk("no_valid_route", usdcSolLeg, { selected: null, compared: ["jupiter", "raydium"], unavailable: [], blocking: ["estimated_cost_high"], candidates: [cand(usdcSolLeg, "raydium", { eligible: false, pi: 0.1, factor: 0.97, reasons: ["estimated_cost_high"], liq: "verified" }), cand(usdcSolLeg, "jupiter", { eligible: false, noQuote: true, reasons: ["liquidity_unresolved"], liq: "unresolved" })] });
 
 // Multi-leg plan (two legs, mixed providers, one unresolved).
 const legA = leg("rb_plan", "rb_plan:0", USDC, "USDC", 6, WSOL, "SOL", 9, "605000000", 0, 2);
 const legB = leg("rb_plan", "rb_plan:1", WSOL, "SOL", 9, USDC, "USDC", 6, "50000000", 1, 2);
 const planReady: SwapActionReadiness = { status: "ready", legs: [legA, legB] };
 const planAssessments: Record<string, SwapQuoteComparisonAssessment> = {
-  [legA.legId]: mk("selected", legA, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium", "orca"], unavailable: [], candidates: [cand(legA, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(legA, "jupiter", { eligible: true, pi: 0.01, factor: 0.9995, liq: "verified" })] }),
-  [legB.legId]: mk("no_valid_route", legB, { selected: null, compared: ["raydium"], unavailable: ["jupiter", "orca"], blocking: ["liquidity_low"], candidates: [cand(legB, "raydium", { eligible: false, noQuote: true, reasons: ["liquidity_low"], liq: "below_minimum" })] }),
+  [legA.legId]: mk("selected", legA, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium"], unavailable: [], candidates: [cand(legA, "raydium", { eligible: true, pi: 0.02, liq: "verified" }), cand(legA, "jupiter", { eligible: true, pi: 0.01, factor: 0.9995, liq: "verified" })] }),
+  [legB.legId]: mk("no_valid_route", legB, { selected: null, compared: ["raydium"], unavailable: ["jupiter"], blocking: ["liquidity_low"], candidates: [cand(legB, "raydium", { eligible: false, noQuote: true, reasons: ["liquidity_low"], liq: "below_minimum" })] }),
 };
 
 // Trim exact token → USDC — sized to the gallery's $300 Trim card (15,000,000 BONK @ $0.00002).
 const trimLeg = leg("trim", "trim:0", "MintBonk11111111111111111111111111111111111", "BONK", 5, USDC, "USDC", 6, "1500000000000");
 const trimReady: SwapActionReadiness = { status: "ready", legs: [trimLeg] };
-const trimSelected = mk("selected", trimLeg, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium", "orca"], unavailable: [], candidates: [cand(trimLeg, "raydium", { eligible: true, pi: 0.2, liq: "verified" }), cand(trimLeg, "jupiter", { eligible: true, pi: 0.2, factor: 0.998, liq: "verified" })] });
+const trimSelected = mk("selected", trimLeg, { selected: "raydium", basis: "lowest_estimated_total_cost", compared: ["jupiter", "raydium"], unavailable: [], candidates: [cand(trimLeg, "raydium", { eligible: true, pi: 0.2, liq: "verified" }), cand(trimLeg, "jupiter", { eligible: true, pi: 0.2, factor: 0.998, liq: "verified" })] });
 
 // DCA funded USDC → SOL, plus not-ready / not-required readiness.
 const dcaLeg = leg("dca", "dca:0", USDC, "USDC", 6, WSOL, "SOL", 9, "605000000");
@@ -95,14 +101,14 @@ const dcaNotRequired: SwapActionReadiness = { status: "not_required", reasons: [
 interface Demo { key: string; label: string; readiness: SwapActionReadiness; presets?: Record<string, SwapQuoteComparisonAssessment>; loading?: boolean; isDca?: boolean }
 const DEMOS: Demo[] = [
   { key: "rb-selected", label: "Rebalance · selected (multiple eligible)", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: selected } },
-  { key: "rb-partial", label: "Rebalance · partial comparison (Orca unavailable)", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: partial } },
+  { key: "rb-partial", label: "Rebalance · partial comparison (Raydium unavailable)", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: partial } },
   { key: "rb-only", label: "Rebalance · only eligible route", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: onlyRoute } },
   { key: "rb-equiv", label: "Rebalance · economically equivalent (Jupiter tie-break)", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: equivalent } },
   { key: "rb-none", label: "Rebalance · no valid route", readiness: usdcSolReady, presets: { [usdcSolLeg.legId]: noValidRoute } },
   { key: "rb-multi", label: "Rebalance · multi-leg (mixed providers, one unresolved)", readiness: planReady, presets: planAssessments },
   { key: "rb-loading", label: "Rebalance · loading", readiness: usdcSolReady, loading: true },
   { key: "trim-selected", label: "Trim · selected route (token → USDC)", readiness: trimReady, presets: { [trimLeg.legId]: trimSelected } },
-  { key: "trim-none", label: "Trim · no valid route", readiness: trimReady, presets: { [trimLeg.legId]: mk("no_valid_route", trimLeg, { selected: null, compared: ["raydium"], unavailable: ["jupiter", "orca"], blocking: ["liquidity_low"], candidates: [cand(trimLeg, "raydium", { eligible: false, noQuote: true, reasons: ["liquidity_low"], liq: "below_minimum" })] }) } },
+  { key: "trim-none", label: "Trim · no valid route", readiness: trimReady, presets: { [trimLeg.legId]: mk("no_valid_route", trimLeg, { selected: null, compared: ["raydium"], unavailable: ["jupiter"], blocking: ["liquidity_low"], candidates: [cand(trimLeg, "raydium", { eligible: false, noQuote: true, reasons: ["liquidity_low"], liq: "below_minimum" })] }) } },
   { key: "dca-selected", label: "DCA · funded wallet USDC → SOL selected", readiness: dcaReady, isDca: true, presets: { [dcaLeg.legId]: { ...selected, legId: dcaLeg.legId } } },
   { key: "dca-partial", label: "DCA · partial comparison", readiness: dcaReady, isDca: true, presets: { [dcaLeg.legId]: { ...partial, legId: dcaLeg.legId } } },
   { key: "dca-not-ready", label: "DCA · future contribution not ready", readiness: dcaNotReady, isDca: true },

@@ -7,6 +7,8 @@
  *                            passes the rule set the server ran (meteoraRemoveVerification) — again, here.
  *   withdrawPercent / bps    the amount screen's field: a percentage of the position, 1–100 (Ashot: "Percentage").
  *   meteoraWithdrawEstimate  what the row's own figures say a percentage returns — an estimate; the plan says exactly.
+ *   meteoraWithdrawUsdRange / meteoraWithdrawUsdToBps  the Withdraw field in DOLLARS (2026-12-15, the owner: "align
+ *                            Meteora to it as well" — as Orca's): its range, and the share a typed dollar amount asks for.
  */
 import { resolveLendApiBase } from "../lendExecution/lendExecutionClient";
 import type { WalletPosition } from "../../wallet/walletPosition";
@@ -114,4 +116,46 @@ export function meteoraWithdrawEstimate(row: Pick<WalletPosition, "legs" | "fees
   const base = typeof row.valueUsd === "number" ? row.valueUsd * share : null;
   const fees = all ? row.feesEarned?.valueUsd ?? (row.feesEarned ? null : 0) : 0;
   return { legs, valueUsd: base != null && fees != null ? base + fees : null };
+}
+
+/**
+ * PURE (2026-12-15, the owner: align Meteora's Withdraw to Orca's — the field is in DOLLARS, Max shows the whole
+ * value). The dollar range of a withdrawal by the row's own figures (meteoraWithdrawEstimate's rule): only 100% (Max)
+ * collects the unclaimed fees, so the smallest withdrawal is one basis point of the position, and the largest — Max,
+ * which closes it — is the position plus the fees. Null when the row has no dollar value, or its fees are not priced
+ * (the dialog falls back to the percentage).
+ */
+export function meteoraWithdrawUsdRange(row: Pick<WalletPosition, "feesEarned" | "valueUsd">): { minUsd: number; partialMaxUsd: number; maxUsd: number; positionUsd: number; feesUsd: number } | null {
+  const positionUsd = row.valueUsd;
+  const feesUsd = row.feesEarned ? row.feesEarned.valueUsd : 0;
+  if (typeof positionUsd !== "number" || !Number.isFinite(positionUsd) || positionUsd <= 0 || feesUsd == null || !Number.isFinite(feesUsd) || feesUsd < 0) return null;
+  const minUsd = Math.ceil((positionUsd / METEORA_REMOVE_ALL_BPS) * 100) / 100;
+  const maxUsd = Math.round((positionUsd + feesUsd) * 100) / 100;
+  // AMENDED 2026-12-15 (verification): a dust position cannot be asked for in cents (its range would read
+  // "$0.01 to $0.00") — no range, so the dialog falls back to the percentage.
+  if (maxUsd < minUsd || maxUsd <= 0) return null;
+  // The most a PARTIAL withdrawal (9,999 basis points, no fees) pays, rounded down to the cent.
+  const partialMaxUsd = Math.floor(((positionUsd * (METEORA_REMOVE_ALL_BPS - 1)) / METEORA_REMOVE_ALL_BPS) * 100) / 100;
+  return { minUsd, partialMaxUsd, maxUsd, positionUsd, feesUsd };
+}
+
+/**
+ * PURE. The share (basis points) a typed dollar amount asks for: the whole value, to the cent, is Max (10,000 — it
+ * closes the position and collects the fees); anything else is that part of the position, rounded to the nearest
+ * basis point. Because only Max collects the fees, an amount between the largest partial withdrawal (9,999 basis
+ * points) and Max goes to whichever of the two is nearer. Null outside the range above (the dialog says the range).
+ */
+export function meteoraWithdrawUsdToBps(usd: number, range: NonNullable<ReturnType<typeof meteoraWithdrawUsdRange>>): number | null {
+  if (!Number.isFinite(usd) || usd < range.minUsd || usd > range.maxUsd) return null;
+  if (Math.round(usd * 100) === Math.round(range.maxUsd * 100)) return METEORA_REMOVE_ALL_BPS;
+  // AMENDED 2026-12-15 (verification): an amount between the largest partial withdrawal and Max cannot be paid —
+  // only Max brings the fees — so it is REFUSED (the dialog says why), never silently moved to either side.
+  if (Math.round(usd * 100) > Math.round(range.partialMaxUsd * 100)) return null;
+  const bps = Math.round((usd / range.positionUsd) * METEORA_REMOVE_ALL_BPS);
+  return Math.min(Math.max(bps, 1), METEORA_REMOVE_ALL_BPS - 1);
+}
+
+/** PURE. A typed amount in the gap between the largest partial withdrawal and Max (the dialog's own message). */
+export function meteoraWithdrawUsdInGap(usd: number, range: NonNullable<ReturnType<typeof meteoraWithdrawUsdRange>>): boolean {
+  return Number.isFinite(usd) && Math.round(usd * 100) > Math.round(range.partialMaxUsd * 100) && Math.round(usd * 100) < Math.round(range.maxUsd * 100);
 }

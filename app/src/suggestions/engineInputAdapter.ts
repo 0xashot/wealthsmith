@@ -42,6 +42,8 @@ export interface EngineAdapterArgs {
   allocation?: AllocationInputs | null;
   /** Live market figures, already checked for age (see SuggestionEngineInputs.liveMarket). */
   liveMarket?: LiveMarketFigures | null;
+  /** Review surfaces and fixtures only (see SuggestionEngineInputs.orcaExitCardEnabled). Absent → the recorded decision. */
+  orcaExitCardEnabled?: boolean;
 }
 
 /** Empty string / undefined → null (SavedGoal option IDs are non-empty strings). */
@@ -55,7 +57,7 @@ function usdOrNull(v: number | null | undefined): number | null {
 }
 
 export function buildSuggestionEngineInputs(args: EngineAdapterArgs): SuggestionEngineInputs {
-  const { positions, pricedAsOf, savedGoal, value, safetyBuffer, allocation, liveMarket } = args;
+  const { positions, pricedAsOf, savedGoal, value, safetyBuffer, allocation, liveMarket, orcaExitCardEnabled } = args;
 
   const riskTolerance = idOrNull(savedGoal?.risk_tolerance);
   const monthlyExpenses = usdOrNull(savedGoal?.expenses_monthly);
@@ -81,6 +83,7 @@ export function buildSuggestionEngineInputs(args: EngineAdapterArgs): Suggestion
     safetyBuffer: safetyBufferInputs,
     allocation: allocation ?? null,
     ...(liveMarket ? { liveMarket } : {}),
+    ...(orcaExitCardEnabled !== undefined ? { orcaExitCardEnabled } : {}),
     goal: {
       riskTolerance,
       monthlyExpenses,

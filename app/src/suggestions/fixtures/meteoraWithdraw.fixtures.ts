@@ -6,15 +6,19 @@
  *   MWD-5 the Yield Strategies order: lending and vaults first, then pool positions, each by value
  *   MWD-4 wiring: one row per position with its identity; Withdraw on DLMM / DAMM v2 / DAMM v1 rows; the walkthrough on a
  *         pretend seam (never a real wallet); the wording reviewed and approved by Ashot (2026-12-14)
+ *   MWD-6 AMENDED 2026-12-15 (the owner: "align Meteora to it as well" — Orca's Withdraw and row menu, approved today):
+ *         the field in dollars (only Max collects the fees), the tokens-only line, the banner under the description,
+ *         Manage only when Add and Withdraw are not available, and no "Out of range" chip (a Meteora row has no range)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FixtureCheck } from "./fixtureCheck";
-import { checkMeteoraRemovePlan, fetchMeteoraRemovePlan, meteoraWithdrawEstimate, sanitizeWithdrawPercent, withdrawPercentToBps } from "../meteoraExecution/meteoraRemoveApi";
+import { checkMeteoraRemovePlan, fetchMeteoraRemovePlan, meteoraWithdrawEstimate, meteoraWithdrawUsdInGap, meteoraWithdrawUsdRange, meteoraWithdrawUsdToBps, sanitizeWithdrawPercent, withdrawPercentToBps } from "../meteoraExecution/meteoraRemoveApi";
 import type { MeteoraRemoveRequest } from "../meteoraExecution/meteoraRemoveContracts";
 import { METEORA_STATES, METEORA_WALKTHROUGH_ROWS, meteoraWalkthroughSeam } from "../../pages/meteoraWalkthroughFixtures";
 import { WALKTHROUGH_STAKE_WALLET } from "../../pages/stakeWalkthroughTransactions";
-import { METEORA_PERCENT_CHOICES } from "../../state/approvedCopy";
+import { METEORA_PERCENT_CHOICES, meteoraWithdrawUsdGapText, orcaWithdrawUsdRangeText, withdrawUsdRangeText } from "../../state/approvedCopy";
+import { sanitizeUsd, usdDisplay } from "../../components/withdrawUsdField";
 import { manageUrlFor } from "../../components/deployTable";
 import { yieldRowGroup } from "../../components/yieldPositionActions";
 
@@ -105,6 +109,49 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
     manageUrlFor(dlmm) === "https://app.meteora.ag" && manageUrlFor(noAction) === "https://app.meteora.ag", String(manageUrlFor(noAction)));
   add("MWD-4: Demo Mode never reaches the wallet (Approve disabled)", modal.includes("if (plan == null || request == null || demo) return;") && modal.includes("METEORA_DEMO_APPROVE_DISABLED"), "demo");
   add("MWD-4: the Withdraw wording is recorded as reviewed and approved by Ashot (2026-12-14)", /METEORA WITHDRAW[\s\S]{0,400}Reviewed and approved by Ashot 2026-12-14/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")), "copy");
+  /* MWD-6 — AMENDED 2026-12-15 (the owner: "align Meteora to it as well"). */
+  {
+    const range = meteoraWithdrawUsdRange(dlmm);
+    const r = range!;
+    const back = (b: number) => meteoraWithdrawUsdToBps(Math.round(meteoraWithdrawEstimate(dlmm, b).valueUsd! * 100) / 100, r);
+    add("MWD-6: the dollar range by Meteora's own rule — the smallest is one basis point of the position (no fees: only Max collects them), the largest is Max (position + fees, $1,252.59)",
+      range != null && r.maxUsd === 1252.59 && r.minUsd === 0.13 && r.positionUsd === 1240 && Math.abs(r.feesUsd - 12.59) < 1e-9, JSON.stringify(range));
+    // AMENDED 2026-12-15 (verification): an amount between the largest partial withdrawal and Max is REFUSED with its
+    // own message (it was moved to the nearer of the two, so the field showed a figure that was not withdrawn).
+    add("MWD-6: a dollar amount maps to the share — Max to 10,000; 25/50/75% give their own share back from their dollar value; up to the largest partial withdrawal ($1,239.87) the share; between it and Max refused (its own message); outside the range, none",
+      meteoraWithdrawUsdToBps(r.maxUsd, r) === 10_000 && back(2_500) === 2_500 && back(5_000) === 5_000 && back(7_500) === 7_500
+        && r.partialMaxUsd === 1239.87 && meteoraWithdrawUsdToBps(1239.87, r) === 9_999 && meteoraWithdrawUsdToBps(1240, r) === null && meteoraWithdrawUsdToBps(1252.58, r) === null
+        && meteoraWithdrawUsdInGap(1240, r) && meteoraWithdrawUsdInGap(1252.58, r) && !meteoraWithdrawUsdInGap(1252.59, r) && !meteoraWithdrawUsdInGap(1239.87, r)
+        && meteoraWithdrawUsdGapText("$1,239.87", "$1,252.59") === "Enter up to $1,239.87, or use Max to withdraw everything with its unclaimed fees ($1,252.59)."
+        && meteoraWithdrawUsdRange({ ...dlmm, valueUsd: 0.003, feesEarned: undefined }) === null
+        && meteoraWithdrawUsdToBps(620, r) === 5_000
+        && meteoraWithdrawUsdToBps(r.minUsd, r) === 1 && meteoraWithdrawUsdToBps(r.minUsd - 0.01, r) === null && meteoraWithdrawUsdToBps(r.maxUsd + 0.01, r) === null
+        && meteoraWithdrawUsdToBps(Number.NaN, r) === null, [back(2_500), back(5_000), back(7_500), meteoraWithdrawUsdToBps(1240, r)].join(","));
+    add("MWD-6: a row with no dollar value, or with unpriced fees, has no range (the field falls back to the percentage)",
+      meteoraWithdrawUsdRange({ ...dlmm, valueUsd: null }) === null && meteoraWithdrawUsdRange({ ...dlmm, feesEarned: { ...dlmm.feesEarned!, valueUsd: null } }) === null
+        && meteoraWithdrawUsdRange({ ...dlmm, feesEarned: undefined })?.maxUsd === 1240, "fallback");
+    add("MWD-6: the out-of-range message is Orca's approved wording, under a venue-neutral name (Orca's name kept as an alias)",
+      withdrawUsdRangeText("$0.13", "$1,252.59") === "Enter an amount from $0.13 to $1,252.59." && orcaWithdrawUsdRangeText === withdrawUsdRangeText
+        && sanitizeUsd("$1,252.599") === "1252.59" && usdDisplay("1252.59") === "$1,252.59", "copy");
+    const wm = readFileSync(join(root, "components/meteora/MeteoraWithdrawModal.tsx"), "utf8");
+    add("MWD-6: the dialog shows dollars in the field; the quick buttons fill the dollar value of their share and keep that share; a typed amount maps through meteoraWithdrawUsdToBps; the error says the range; the percentage stays as the fallback",
+      wm.includes("value={usdDisplay(text)}") && wm.includes("setText(usdOf(c.bps)); setChosenBps(c.bps);") && wm.includes("meteoraWithdrawUsdToBps(usdTyped, usdRange)")
+        && wm.includes("withdrawUsdRangeText(usdCents(usdRange.minUsd), usdCents(usdRange.maxUsd))") && wm.includes("meteoraWithdrawUsdGapText(usdCents(usdRange.partialMaxUsd), usdCents(usdRange.maxUsd))") && wm.includes("onChange={(e) => { setText(sanitizeWithdrawPercent(e.target.value)); setNotice(null); }}")
+        && wm.includes("const usdRange = useMemo(() => meteoraWithdrawUsdRange(row), [row]);"), "field");
+    add("MWD-6: the line under the field lists the tokens only — no “≈ $…”",
+      wm.includes('<p className="goal-field__helper">{meteoraEstimateText(estimateTokens)}</p>') && !wm.includes("≈"), "line");
+    add("MWD-6: the banner (Position not found, the refusals) sits right under the description, and only there",
+      /meteoraWithdrawDescription\(pair\)\}<\/p>[\s\S]{0,300}\{notice && <InfoBanner/.test(wm) && (wm.match(/<InfoBanner/g) ?? []).length === 1, "banner");
+    const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
+    const branch = yieldTable.slice(yieldTable.indexOf("if (p.lpPosition && (p.legs?.length ?? 0) === 2) {"), yieldTable.indexOf("if (isJupiterLendRow(p) && !demo) {"));
+    add("MWD-6: the row menu — Add and Withdraw alone (DAMM v1: Withdraw alone), never greyed, so no Manage; a Meteora row without its position gets no in-app action and keeps Manage",
+      branch.length > 0 && !/disabled/.test(branch) && branch.includes("return [withdraw];") && branch.includes("}, withdraw];")
+        && yieldTable.includes("const keepsExternalLink = (p: WalletPosition) => isHubbleRow(p) || (isOrcaRow(p) && orcaActionBlockedReason(p.orcaPosition) != null);")
+        && card.includes("if (inAppActions.length > 0 && manageUrl && keepExternalLink?.(p)) {") && card.includes(": manageUrl && !nothingWhileInState"), "menu");
+    add("MWD-6: no “Out of range” chip on a Meteora row — its row carries no range reading (lpPosition is pool type, position, pool), so none is added",
+      /rowStatus=\{\(p\) => \(isOrcaRow\(p\) && p\.orcaPosition\.range !== "in"/.test(yieldTable) && Object.keys(dlmm.lpPosition ?? {}).sort().join(",") === "pool,poolType,position", "chip");
+  }
+
   /* MWD-5 */
   {
     const row = (id: string, valueUsd: number): { id: string; valueUsd: number; legs?: unknown[] } => ({ id, valueUsd });

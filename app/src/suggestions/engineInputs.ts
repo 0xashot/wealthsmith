@@ -114,4 +114,12 @@ export interface SuggestionEngineInputs {
    * holds no rate of its own to fall back on.
    */
   liveMarket?: LiveMarketFigures | null;
+
+  /**
+   * REVIEW SURFACES AND FIXTURES ONLY (2026-12-15). Whether the Orca exit card is produced. ABSENT — every live rail
+   * and Demo — the recorded decision answers (orcaExecutionDecision.exitCard.enabled: hidden until
+   * ORCA_EXECUTION_ENABLED is on in production). The walkthrough's Orca exit states and the card's fixtures pass
+   * true, so the card can be reviewed and stays tested while hidden. Read by orcaExitSuggestion alone.
+   */
+  orcaExitCardEnabled?: boolean;
 }

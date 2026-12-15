@@ -43,6 +43,8 @@ export const CATEGORY_PRIORITY: Record<SuggestionCategory, number> = {
   meteora_exit: 4.5,
   // With the other exit cards (hubbleDecision AMENDED 2026-12-15).
   hubble_exit: 4.5,
+  // With the other exit cards — the Meteora card's twin (orcaExecutionDecision, 2026-12-15).
+  orca_exit: 4.5,
   on_track: 99,
 };
 

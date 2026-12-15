@@ -36,6 +36,12 @@ import { runSanctumPart2FixtureChecks } from "./fixtures/sanctumPart2.fixtures";
 import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
+import { runOrcaVettingFixtureChecks } from "./fixtures/orcaVetting.fixtures";
+import { runOrcaExecutionDecisionFixtureChecks } from "./fixtures/orcaExecutionDecision.fixtures";
+import { runOrcaExecutionFixtureChecks } from "./fixtures/orcaExecution.fixtures";
+import { runOrcaReaderFixtureChecks } from "./fixtures/orcaReader.fixtures";
+import { runOrcaClientFixtureChecks } from "./fixtures/orcaClient.fixtures";
+import { runOrcaExitFixtureChecks } from "./fixtures/orcaExit.fixtures";
 import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
 import { runMeteoraWithdrawFixtureChecks } from "./fixtures/meteoraWithdraw.fixtures";
 import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
@@ -154,7 +160,13 @@ export async function printFixtureResults(): Promise<void> {
     ...runVettingTableFixtureChecks(),
     ...runStakingVettingReviewFixtureChecks(),
     ...runHubbleVettingFixtureChecks(),
+    ...runOrcaVettingFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),
+    ...runOrcaExecutionDecisionFixtureChecks(),
+    ...(await runOrcaExecutionFixtureChecks()),
+    ...(await runOrcaReaderFixtureChecks()),
+    ...(await runOrcaClientFixtureChecks()),
+    ...runOrcaExitFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),
     ...(await runKaminoScopeRefreshFixtureChecks()),

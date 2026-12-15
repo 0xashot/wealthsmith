@@ -165,7 +165,8 @@ export async function runHubbleRepayWithdrawFixtureChecks(): Promise<FixtureChec
     const card = read("components/EarningAssetsCard.tsx");
     add("HRW-3: the row menu — Repay only with debt, Withdraw always shown (disabled with its reason, never hidden), and Manage kept after them",
       table.includes("if (isHubbleRow(p)) {") && table.includes("if (!owes) return [withdraw];") && table.includes("disabledReason: withdrawState.reason === \"has_debt\" ? HUBBLE_WITHDRAW_HAS_DEBT_REASON : HUBBLE_WITHDRAW_NOTHING_REASON,")
-        && table.includes("keepExternalLink={isHubbleRow}") && card.includes("if (inAppActions.length > 0 && manageUrl && keepExternalLink?.(p)) {")
+        /* AMENDED 2026-12-15 (orcaExecutionDecision): the rows that keep Manage are now a Hubble loan AND an Orca position. */
+        && table.includes("keepExternalLink={keepsExternalLink}") && table.includes("const keepsExternalLink = (p: WalletPosition) => isHubbleRow(p) || (isOrcaRow(p) && orcaActionBlockedReason(p.orcaPosition) != null);") /* AMENDED 2026-12-15: an Orca row keeps Manage only when locked or bundled */ && card.includes("if (inAppActions.length > 0 && manageUrl && keepExternalLink?.(p)) {")
         && table.includes("<HubbleActionModal row={hubble.row} action={hubble.action} walletStables={hubbleWalletStablesRaw(walletPositions, walletUsdc.raw)}"), "menu");
     add("HRW-3: the collateral is named as tokens (unknown decimals → named only)",
       hubbleCollateralText(loan) === "3 SOL + 1 mSOL" && hubbleCollateralText({ ...coll, collateral: [{ index: 11, mint: null, raw: "5", decimals: null, symbol: null }] }) === "unknown token",

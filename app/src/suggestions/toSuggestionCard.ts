@@ -60,6 +60,7 @@ export const CARD_CATEGORY: Record<SuggestionCategory, CardCategory> = {
   lst_exit: "portfolio_health",
   meteora_exit: "portfolio_health",
   hubble_exit: "portfolio_health",
+  orca_exit: "portfolio_health",
   on_track: "portfolio_health",
 };
 
@@ -76,6 +77,8 @@ export const CARD_TYPE: Record<SuggestionCategory, string> = {
   lst_exit: "exit_unvetted_lst",
   meteora_exit: "exit_unvetted_lp",
   hubble_exit: "exit_hubble_loan",
+  // The same card type as Meteora's: an exit from a liquidity position that did not pass.
+  orca_exit: "exit_unvetted_lp",
   on_track: "on_track",
 };
 
@@ -233,6 +236,8 @@ export function toSuggestionCard(s: EngineSuggestion): SuggestionCardState {
     ...((s.observationOnly === true || s.category === "lst_exit" || s.category === "meteora_exit") && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
     // …and a Hubble exit card's Keep (2026-12-15).
     ...(s.category === "hubble_exit" && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
+    // …and an Orca exit card's Keep (2026-12-15).
+    ...(s.category === "orca_exit" && s.dismissalSignature ? { dismissalSignature: s.dismissalSignature } : {}),
     severity,
     description,
     impact_text,

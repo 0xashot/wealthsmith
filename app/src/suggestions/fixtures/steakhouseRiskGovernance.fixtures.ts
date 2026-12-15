@@ -1996,6 +1996,9 @@ export function runMeteoraRubricV1AssessmentFixtureChecks(): FixtureCheck[] {
 
 /* ------------------------------------------------------------------ *
  * OR — Orca liquidity pools rubric-v1 automated assessment (2026-08-11)
+ * AMENDED 2026-12-15: ORV1-5 and ORV1-6 follow the record's 2026-12-15 amendment (re-review after the 2026-10-15
+ * program upgrade). ORV1-1 (671 → 6.71) and ORV1-7 (the AUGUST decision, three reopen conditions) are unchanged.
+ * The amendment's own checks are OVR-1..7 (orcaVetting.fixtures).
  * ------------------------------------------------------------------ */
 export function runOrcaRubricV1AssessmentFixtureChecks(): FixtureCheck[] {
   const checks: FixtureCheck[] = [];
@@ -2016,14 +2019,23 @@ export function runOrcaRubricV1AssessmentFixtureChecks(): FixtureCheck[] {
   add("ORV1-4: the assessment approves nothing and was not tuned to the aggregate",
     ORCA_ASSESSMENT_APPROVES_ANYTHING === false && ORCA_ASSESSMENT_ENABLES_TRANSACTIONS === false && ORCA_ASSESSMENT_OUTCOME.scoresAdjustedAfterSeeingAggregate === false,
     "score-only");
-  add("ORV1-5: the distinguishing findings are recorded — active verified build, IL at partial, unattested authority",
-    ORCA_ONCHAIN_FACTS.verifiedBuild.currentlyVerified === true && ORCA_ONCHAIN_FACTS.verifiedBuild.onChainHashEqualsExecutableHash === true && D.find((d) => d.dimensionId === "asset_stablecoin_risk")!.score === 5 && D.find((d) => d.dimensionId === "upgrade_admin_authority")!.score === 6,
-    "verified + IL + authority gap");
+  // AMENDED 2026-12-15 (ORCA_ASSESSMENT_AMENDMENT_2026_12_15): was "active verified build, IL at partial, unattested authority"
+  // (currentlyVerified === true, hashes equal, upgrade_admin_authority === 6). The 2026-10-15 upgrade ended the verified
+  // build (audit 7 → 6) and the upgrade key is now a proven multisig (admin 6 → 7); August's facts stay under asOf20260811.
+  add("ORV1-5: the distinguishing findings are recorded — the verified build lapsed, IL at partial, a proven multisig; August's facts kept",
+    ORCA_ONCHAIN_FACTS.verifiedBuild.currentlyVerified === false && ORCA_ONCHAIN_FACTS.verifiedBuild.onChainHashEqualsExecutableHash === false && D.find((d) => d.dimensionId === "asset_stablecoin_risk")!.score === 5
+      && D.find((d) => d.dimensionId === "upgrade_admin_authority")!.score === 7 && D.find((d) => d.dimensionId === "audit_security")!.score === 6
+      && ORCA_ONCHAIN_FACTS.upgradeMultisig.threshold === 5 && ORCA_ONCHAIN_FACTS.upgradeMultisig.voters === 9 && ORCA_ONCHAIN_FACTS.upgradeMultisig.timeLockSeconds === 86_400
+      && ORCA_ONCHAIN_FACTS.asOf20260811.verifiedBuild.currentlyVerified === true && ORCA_ONCHAIN_FACTS.asOf20260811.verifiedBuild.onChainHashEqualsExecutableHash === true,
+    "lapsed build + IL + proven multisig");
   add("ORV1-7: the human review decision is recorded — not passed, no overrides, reopenable",
     ORCA_HUMAN_REVIEW_DECISION.outcome === "not_passed" && ORCA_HUMAN_REVIEW_DECISION.decidedByRole === "ws_product_owner" && ORCA_HUMAN_REVIEW_DECISION.overridesApplied === 0 && ORCA_HUMAN_REVIEW_DECISION.reopenOn.length === 3,
     "recorded");
-  add("ORV1-6: the assessment is bound to the Whirlpools program and verified commit",
-    ORCA_ASSESSMENT_BINDING.whirlpoolsProgram === "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" && ORCA_ASSESSMENT_BINDING.verifiedCommit === "e5f089bc5c49b01f5c8abb43c78457ab6c440568" && ORCA_ONCHAIN_FACTS.lastDeploySlot === 398_059_635,
+  // AMENDED 2026-12-15: was `verifiedCommit` and lastDeploySlot 398_059_635. The commit is now the LAST verified one
+  // (the running binary, deployed at slot 457_152_296 on 2026-10-15, is not verified); August's slot stays on record.
+  add("ORV1-6: the assessment is bound to the Whirlpools program, its last verified commit and the current deploy slot",
+    ORCA_ASSESSMENT_BINDING.whirlpoolsProgram === "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" && ORCA_ASSESSMENT_BINDING.lastVerifiedCommit === "e5f089bc5c49b01f5c8abb43c78457ab6c440568"
+      && ORCA_ONCHAIN_FACTS.lastDeploySlot === 457_152_296 && ORCA_ONCHAIN_FACTS.asOf20260811.lastDeploySlot === 398_059_635 && ORCA_ASSESSMENT_BINDING.evidenceCutoffAt === "2026-12-15T00:00:00.000Z",
     "bound");
 
   return checks;

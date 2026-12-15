@@ -23,7 +23,7 @@
  * suggestions and only ever marks `is_top_pick` on engine output.
  */
 import type { SolStakingSelectorPresentation } from "./solStakingSelectorPresentationTypes";
-import type { HubbleLoanIdentity } from "../wallet/walletPosition";
+import type { HubbleLoanIdentity, OrcaPositionIdentity } from "../wallet/walletPosition";
 import type { StableYieldPlanSuggestionMeta } from "./yieldStrategyPlanSuggestionTypes";
 
 /**
@@ -47,6 +47,8 @@ export type SuggestionCategory =
   | "meteora_exit"
   /** An exit card for a Hubble loan — close it, or withdraw the collateral of a repaid one (hubbleExitSuggestion). */
   | "hubble_exit"
+  /** An exit card for a held Orca Whirlpool position — Orca did not pass our safety review (orcaExitSuggestion). */
+  | "orca_exit"
   | "on_track";
 
 /**
@@ -101,6 +103,8 @@ export type SuggestionReasonCode =
   | "meteora_not_passed_vetting"
   // hubble_exit (a Hubble loan; Hubble did not pass our safety review — 4.05, 2026-12-15; was "hubble_not_reviewed")
   | "hubble_not_passed_vetting"
+  // orca_exit (a held Orca Whirlpool position; Orca did not pass our safety review)
+  | "orca_not_passed_vetting"
   // lst_exit (a held liquid staking token that did not pass our safety review)
   | "lst_not_passed_vetting"
   // trim (long-tail / non-core liquid token review)
@@ -564,6 +568,16 @@ export interface SuggestionReviewDetails {
     action: "close" | "withdraw";
     row: { id: string; symbol: string; hubbleLoan: HubbleLoanIdentity };
     walletStables: { usdhRaw: string; usdcRaw: string };
+  };
+  /**
+   * An Orca exit card's withdrawal (orcaExitSuggestion, 2026-12-15): the review's footer is Keep (the Dismiss menu)
+   * beside Withdraw All, which asks our server for the plan to withdraw ALL of this position (Max: its fees and any
+   * rewards collected, the position closed) and shows its review. A snapshot of the row: its pair, its two tokens in
+   * the pool's order, its identity (tagged "orca_whirlpool"). Nothing here builds a transaction.
+   */
+  orcaExit?: {
+    suggestionId: string;
+    row: { id: string; symbol: string; legs: Array<{ mint: string; uiAmount: number }>; orcaPosition: OrcaPositionIdentity };
   };
   /**
    * Read-only "Excluded from Safety Buffer" table (Asset / Amount / Value / Reason) — e.g. a frozen stablecoin that

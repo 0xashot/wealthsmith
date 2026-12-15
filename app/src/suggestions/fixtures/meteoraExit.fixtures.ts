@@ -89,7 +89,7 @@ export function runMeteoraExitFixtureChecks(): FixtureCheck[] {
   const review = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");
   const modal = readFileSync(join(root, "components/meteora/MeteoraWithdrawModal.tsx"), "utf8");
   add("MXT-5: the review's footer is Keep (the Dismiss durations) beside Withdraw All; the plain Dismiss footer stands aside",
-    review.includes("{details.meteoraExit && !details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (") /* AMENDED 2026-12-15: the Hubble exit card stands aside too */
+    review.includes("{details.meteoraExit && !details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && !details.orcaExit && (") /* AMENDED 2026-12-15: the Hubble exit card stands aside too */ /* AMENDED 2026-12-15: the Orca exit card stands aside too */
       && footer.includes("DISMISS_DURATION_OPTIONS") && footer.includes('kind: "menu" as const') && footer.includes("METEORA_EXIT_WITHDRAW_LABEL"), "footer");
   add("MXT-5: Withdraw All asks for the WHOLE position (10,000 bps), spinning in place with Keep greyed, then shows the shared review",
     footer.includes("const ALL_BPS = 10_000;") && footer.includes("flow.start(ALL_BPS)") && footer.includes("busy: preparing") && footer.includes("disabled: preparing")

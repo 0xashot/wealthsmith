@@ -5,6 +5,12 @@
  * amounts (USDC above the Safety Buffer, SOL less the 0.1 SOL fee reserve). When today's price is outside the range,
  * only one token can go in, and the other field says so.
  *
+ * AMENDED 2026-12-15 (the owner: "align Meteora to it as well" — Orca's Add, approved today): every banner sits right
+ * under the description; while the other amount is being updated, Add shows its loading state (no "Updating amount"
+ * line); "No … to spare" is derived from the Max quote (no click can clear it) and every field and quick button is
+ * disabled then; outside the range, the reason is a TOOLTIP on the greyed field of the token that cannot go in (hover
+ * or keyboard focus), not a paragraph, and that field's 25% / 50% / 75% / Max stay, disabled. The review is unchanged.
+ *
  *   1. THE AMOUNTS — two fields; typing in one fills the other; Add asks for the plan.
  *   2. REVIEW ADD — the plan our server built, checked here AGAIN before the wallet is asked (checkMeteoraAddPlan): what
  *      goes in exactly (the simulation's figures), the range unchanged, the network fee. Approve → the wallet → the chain.
@@ -40,6 +46,7 @@ import {
   METEORA_ADD_RANGE_VALUE, METEORA_ADD_REVIEW_TITLE, METEORA_ADD_PERCENT_CHOICES, meteoraAddTotal, METEORA_ADD_SPARE_TOOLTIP, METEORA_CONFIRMING, METEORA_DEMO_APPROVE_DISABLED, METEORA_PREPARING,
   METEORA_STILL_CONFIRMING, METEORA_VIEW_TRANSACTION, SWAP_CONFIRM_BACK_LABEL, WALLET_DECLINED_DESC, meteoraAddAvailable, meteoraAddDescription, meteoraAddDoneBody,
   meteoraAddOneSide, meteoraAddOverLimit, meteoraAddNoneSpare, meteoraAddNothingSpare, meteoraAddTitle, meteoraAddYouAdd, meteoraAwaitingWallet,
+  ORCA_ADD_FIELD_NOT_TAKEN,
 } from "../../state/approvedCopy";
 
 const QUOTE_DEBOUNCE_MS = 450;
@@ -124,12 +131,7 @@ export default function MeteoraAddModal({ row, walletPositions, aboveBufferRaw, 
       if (!res.ok || !("quote" in res)) { if (!res.ok) setNotice(noticeFor(res.error)); return; }
       if (!checkMeteoraAddQuote(res.quote, req, mints)) { setNotice(noticeFor("check_failed")); return; }
       setShape({ sides: res.quote.sides, decimals: [res.quote.tokenA.decimals, res.quote.tokenB.decimals], maxA: res.quote.amountA, maxB: res.quote.amountB });
-      // Nothing can go in: say which token is missing, and why it doesn't count.
-      if (res.quote.amountA === "0" && res.quote.amountB === "0") {
-        const sides = res.quote.sides;
-        const missing: 0 | 1 = sides === "a_only" ? 0 : sides === "b_only" ? 1 : BigInt(limits.b) === 0n ? 1 : 0;
-        setNotice(meteoraAddNothingSpare(sym(missing), sides === "both" ? "both" : "one", sym(missing === 0 ? 1 : 0)));
-      }
+      // Nothing can go in: the banner saying which token is missing is DERIVED from this quote below (nothingSpareNotice).
     });
   }, [limits.a, limits.b]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -166,7 +168,7 @@ export default function MeteoraAddModal({ row, walletPositions, aboveBufferRaw, 
     const raw = parseTokenInput(texts[i], shape.decimals[i]);
     const seq = ++quoteSeq.current;
     if (raw == null) { setQuote(null); setQuoting(false); return; }
-    // "Updating amount" from the first keystroke, through the pause, until the answer is in.
+    // Updating (Add spinning) from the first keystroke, through the pause, until the answer is in.
     setQuoting(true);
     const timer = setTimeout(() => { void askQuote({ side: lead, raw: raw.toString() }, seq); }, QUOTE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -296,7 +298,17 @@ export default function MeteoraAddModal({ row, walletPositions, aboveBufferRaw, 
 
   const takes = (i: 0 | 1) => shape == null || shape.sides === "both" || (shape.sides === "a_only" ? i === 0 : i === 1);
   const oneSideSymbol = shape?.sides === "a_only" ? sym(0) : shape?.sides === "b_only" ? sym(1) : null;
-  const ready = quote != null && !quoting && phase.kind === "amount" && fieldError == null;
+  const preparing = phase.kind === "preparing";
+  // AMENDED 2026-12-15 (the owner, as Orca): nothing can go in — the banner saying which token is missing is DERIVED
+  // from the Max quote, so no click (Max, 25%…) can clear it. Fields and buttons stay, disabled (disable, don't hide).
+  const nothingSpare = shape != null && shape.maxA === "0" && shape.maxB === "0";
+  const nothingSpareNotice = (() => {
+    if (!nothingSpare || shape == null) return null;
+    const missing: 0 | 1 = shape.sides === "a_only" ? 0 : shape.sides === "b_only" ? 1 : BigInt(limits.b) === 0n ? 1 : 0;
+    return meteoraAddNothingSpare(sym(missing), shape.sides === "both" ? "both" : "one", sym(missing === 0 ? 1 : 0));
+  })();
+  const shownNotice = notice ?? nothingSpareNotice;
+  const ready = quote != null && !quoting && phase.kind === "amount" && fieldError == null && !nothingSpare;
   const valueUsd = useMemo(() => {
     if (quote == null) return null;
     const price = (i: 0 | 1) => { const p = walletPositions.find((w) => (mints[i] === WSOL_MINT ? w.type === "native" : w.mint === mints[i]))?.priceUsd; return typeof p === "number" && p > 0 ? p : null; };
@@ -310,29 +322,36 @@ export default function MeteoraAddModal({ row, walletPositions, aboveBufferRaw, 
     // Before the first answer: the token's decimals from the wallet's own row (SOL: 9), so "Available" is right at once.
     const decimals = shape?.decimals[i] ?? (mints[i] === WSOL_MINT ? 9 : walletPositions.find((w) => w.mint === mints[i] && typeof w.decimals === "number")?.decimals ?? 9);
     const available = rawToInput(i === 0 ? limits.a : limits.b, decimals);
-    const disabled = shape == null || phase.kind === "preparing" || !takes(i);
+    const disabled = shape == null || preparing || !takes(i) || nothingSpare;
+    // AMENDED 2026-12-15 (the owner, as Orca): outside the range, the reason is a TOOLTIP on the greyed field of the
+    // token that cannot go in (hover, or keyboard focus on it), not a paragraph on the screen.
+    const notTaken = shape != null && !takes(i) && oneSideSymbol != null;
+    const tipId = `${id}-why`;
     return (
       <div className="goal-field lend-amount lend-amount--quick">
         <div className="lend-amount__top">
           <label className="goal-field__label" htmlFor={id}>{sym(i)}</label>
-          <span className="goal-field__helper" title={METEORA_ADD_SPARE_TOOLTIP}>{meteoraAddAvailable(fmt(Number(available)), sym(i))}</span>
+          {takes(i)
+            ? <span className="goal-field__helper" title={METEORA_ADD_SPARE_TOOLTIP}>{meteoraAddAvailable(fmt(Number(available)), sym(i))}</span>
+            : <span className="goal-field__helper">{ORCA_ADD_FIELD_NOT_TAKEN}</span>}
         </div>
-        <div className="lend-amount__control">
+        <div className={`lend-amount__control${notTaken ? " swap-confirm__approve-wrap lp-add__not-taken" : ""}`}
+          {...(notTaken ? { tabIndex: 0, "aria-describedby": tipId } : {})}>
+          {notTaken && <span className="swap-confirm__approve-tip swap-confirm__approve-tip--start" role="tooltip" id={tipId}>{meteoraAddOneSide(oneSideSymbol!)}</span>}
           <input id={id} type="text" inputMode="decimal" autoComplete="off" placeholder="0" className="goal-input lend-amount__input"
             value={takes(i) ? texts[i] : ""} disabled={disabled} aria-describedby={noteId} aria-invalid={fieldError ? true : undefined}
             onChange={(e) => type(i, e.target.value)} />
-          {/* 25% / 50% / Max inside the field, as on Withdraw (Ashot, 2026-12-12) — in each field that can take tokens. Each
-              fills BOTH fields: a share of the most you can spare, or all of it. The label above names the token. */}
-          {takes(i) && (
-            <span className="lend-amount__quick" role="group" aria-label="Quick amounts">
-              {METEORA_ADD_PERCENT_CHOICES.map((c) => (
-                <button key={c.pct} type="button" className="lend-amount__max" aria-pressed={pickedPct === c.pct && lead === (i === 0 ? "a" : "b")} disabled={shape == null || phase.kind === "preparing"}
-                  aria-label={`Add ${c.label} of what you can spare`} onClick={() => pickPct(i, c.pct)}>{c.label}</button>
-              ))}
-              <button type="button" className="lend-amount__max" aria-pressed={lead === "max"} disabled={shape == null || phase.kind === "preparing"} onClick={pickMax}
-                aria-label={`Add the most you can spare to ${pair}`}>{LEND_MAX_LABEL}</button>
-            </span>
-          )}
+          {/* 25% / 50% / 75% / Max inside each field, as on Withdraw (2026-12-12). Each fills BOTH fields: a share of the
+              most you can spare, or all of it. AMENDED 2026-12-15 (disable, don't hide): on a token the range does not
+              take right now they stay, disabled with the field. */}
+          <span className="lend-amount__quick" role="group" aria-label="Quick amounts">
+            {METEORA_ADD_PERCENT_CHOICES.map((c) => (
+              <button key={c.pct} type="button" className="lend-amount__max" aria-pressed={takes(i) && pickedPct === c.pct && lead === (i === 0 ? "a" : "b")} disabled={disabled}
+                aria-label={`Add ${c.label} of what you can spare`} onClick={() => pickPct(i, c.pct)}>{c.label}</button>
+            ))}
+            <button type="button" className="lend-amount__max" aria-pressed={takes(i) && lead === "max"} disabled={disabled} onClick={pickMax}
+              aria-label={`Add the most you can spare to ${pair}`}>{LEND_MAX_LABEL}</button>
+          </span>
         </div>
       </div>
     );
@@ -362,31 +381,33 @@ export default function MeteoraAddModal({ row, walletPositions, aboveBufferRaw, 
             <div className="review-modal__body">
               <section className="review-modal__section" aria-label="Add">
                 <p className="modal__intro">{meteoraAddDescription(pair)}</p>
-                {oneSideSymbol && <p className="modal__intro">{meteoraAddOneSide(oneSideSymbol)}</p>}
+                {/* AMENDED 2026-12-15 (the owner, as Orca): every banner — "No … to spare", "The price moved" and the other
+                    refusals — sits right under the description, not under the fields. The out-of-range reason is a
+                    tooltip on the greyed field (above), no longer a paragraph here. */}
+                {shownNotice && <InfoBanner title={shownNotice.heading} description={shownNotice.body} />}
               </section>
-              {/* The fields, their one-line note and any banner, close together (Ashot, 2026-12-12: "the gap between input
-                  and banner is huge"). The note keeps its line while typing; with a banner and nothing to say, it steps aside. */}
+              {/* The fields and their one-line note, close together (2026-12-12). With a banner and nothing to say, the note steps aside. */}
               <section className="review-modal__section meteora-add__amounts" aria-label="Amounts">
                 {field(0)}
                 {field(1)}
-                {(fieldError || quoting || valueUsd != null || !notice) && (
+                {(fieldError || valueUsd != null || !shownNotice) && (
                   <div id={noteId} className="lend-amount__note" aria-live="polite">
                     {fieldError ? <p className="goal-field__error">{fieldError}</p>
-                      : quoting ? <p className="goal-field__helper">{METEORA_ADD_QUOTING}</p>
                       : valueUsd != null ? <p className="goal-field__helper lend-amount__total">{meteoraAddTotal(usdCents(valueUsd))}</p>
                       : <p className="goal-field__helper">{" "}</p>}
                   </div>
                 )}
-                {notice && <InfoBanner title={notice.heading} description={notice.body} />}
               </section>
             </div>
             <div className="review-modal__footer review-modal__footer--actions">
-              <button type="button" className="review-modal__tertiary-action" onClick={onClose} disabled={phase.kind === "preparing"}>Cancel</button>
-              {phase.kind === "preparing" ? (
+              <button type="button" className="review-modal__tertiary-action" onClick={onClose} disabled={preparing}>Cancel</button>
+              {/* AMENDED 2026-12-15 (the owner, as Orca): while the other amount is being updated, Add shows its loading
+                  state (the same spinner as preparing) instead of looking disabled. */}
+              {preparing || quoting ? (
                 <button type="button" className="review-modal__primary-action review-modal__primary-action--busy cta-hold" aria-disabled="true" onClick={(e) => e.preventDefault()}>
                   <span className="cta-hold__label" aria-hidden="true">{METEORA_ADD_LABEL}</span>
                   <span className="swap-confirm__spinner cta-hold__spinner" aria-hidden="true" />
-                  <span role="status" aria-live="polite" className="sr-only">{METEORA_PREPARING}</span>
+                  <span role="status" aria-live="polite" className="sr-only">{preparing ? METEORA_PREPARING : METEORA_ADD_QUOTING}</span>
                 </button>
               ) : ready ? (
                 <button type="button" className="review-modal__primary-action" onClick={() => { void start(); }}><span>{METEORA_ADD_LABEL}</span></button>

@@ -14,7 +14,7 @@ services:
     envVars:
       - key: PORT
         value: 8787
-      - key: SOLANA_RPC_URL      # server-only; enables Orca. Set in the dashboard (never committed).
+      - key: SOLANA_RPC_URL      # server-only. No longer needed for quotes (Orca left the comparison 2026-12-15). Set in the dashboard (never committed).
         sync: false
       - key: SWAP_ALLOWED_ORIGIN # approved SPA origin for CORS.
         sync: false

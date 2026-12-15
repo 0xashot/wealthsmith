@@ -2,7 +2,7 @@
  * swapQuoteRanking — Step 23A. Deterministic ranking of ELIGIBLE candidates only. Primary key is normalized net
  * output (higher is better). Normalized economics are ALWAYS the primary selection method: a meaningfully better
  * economic route from any provider wins first, and a candidate is never chosen merely because it is Jupiter. The
- * deterministic provider tie-break (Jupiter → Raydium → Orca, from `SWAP_PROVIDER_PRIORITY`) is consulted ONLY
+ * deterministic provider tie-break (Jupiter → Raydium, from `SWAP_PROVIDER_PRIORITY`; Orca left the comparison 2026-12-15) is consulted ONLY
  * after every preceding value is EXACTLY equal — not merely within the epsilon. Since net output is compared
  * exactly, two providers reaching step 7 is vanishingly rare, and `decidedBy` on the result records which
  * comparison actually chose the winner so this is a measured fact rather than an inference.
@@ -10,7 +10,7 @@
  * Tie-break order (only after net output):
  *   1. lower estimated total-cost %   2. lower price impact   3. higher minimum output
  *   4. fresher quote (later quotedAt) 5. lower quote latency
- *   6. deterministic provider priority: Jupiter → Raydium → Orca (final, economics-equivalent only).
+ *   6. deterministic provider priority: Jupiter → Raydium (final, economics-equivalent only).
  *
  * ONE ADJUSTMENT AFTER THE SORT — the in-app preference. If the top route cannot be approved inside
  * WealthSmith and another eligible route can, AND that route's net output is within the equivalence

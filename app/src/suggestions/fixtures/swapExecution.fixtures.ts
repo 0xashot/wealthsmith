@@ -191,7 +191,7 @@ function assessment(o: Partial<SwapQuoteComparisonAssessment> = {}): SwapQuoteCo
     // Two eligible candidates: what a real `selected` looks like. The comparison emits
     // `only_route_available` when a single route ranks, so a one-candidate `selected` cannot occur.
     candidates: [candidate(), candidate({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium" })],
-    comparedProviders: ["jupiter", "raydium", "orca"],
+    comparedProviders: ["jupiter", "raydium"], /* AMENDED 2026-12-15: listed "orca" too — Orca left the comparison (orcaExecutionDecision) */
     unavailableProviders: [],
     estimatedTotalCostUsd: 0.03,
     estimatedTotalCostPct: 0.09,
@@ -340,6 +340,10 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     eligible({ totalLegs: 2 }).blockReasons.includes("multi_leg"), "single leg only");
   // A two-provider comparison where Jupiter won is a real comparison. Requiring all three would
   // gate execution on every provider being up, and Orca is routinely unavailable.
+  /* AMENDED 2026-12-15 (orcaExecutionDecision): Orca left the comparison, so the comparison itself no longer produces
+     this shape — two approved providers both eligible is "selected", and "partial" now means Jupiter or Raydium failed.
+     The eligibility rule is unchanged and stays pinned with the old shape: an assessment that says "partial" with two
+     eligible routes and a winner is executable, whoever the absent provider is. */
   const twoWay = assessment({
     status: "partial_comparison",
     unavailableProviders: ["orca"],
@@ -368,6 +372,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     ] });
     return eligible({ assessment: a }).blockReasons.includes("liquidity_unverified");
   })(), "liquidity required");
+  /* AMENDED 2026-12-15: the comparison can no longer select Orca (it is not approved). The gate stays, tested with the
+     same hand-built assessment: a selected provider outside EXECUTABLE_PROVIDER_IDS never gets a confirm step. */
   add("SWX-10: a winner we cannot build for blocks — Orca being the better route does not make it buildable; a Raydium winner is buildable", (() => {
     const orca = assessment({
       selectedProviderId: "orca",

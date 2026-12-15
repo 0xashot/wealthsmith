@@ -20,11 +20,12 @@ import { buildRebalanceSwapAction, buildTrimSwapAction, buildDcaSwapAction, SWAP
 import { normalizeJupiterQuote, normalizeRaydiumQuote, normalizeOrcaQuote } from "./swapQuoteNormalization";
 import { scanForTransactionFields } from "./swapQuoteSecurityGuard";
 import { usdToRaw, tokensToRaw, rawToTokens } from "./swapAmountMath";
-import { SWAP_PROVIDER_PRIORITY_ORDER } from "./swapQuotePolicy";
+import { SWAP_PROVIDER_PRIORITY_ORDER, SWAP_IN_APP_PROVIDER_IDS } from "./swapQuotePolicy";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { deriveNativeSolRebalanceSource, REBALANCE_NATIVE_SOL_RESERVE_POLICY } from "../rebalanceAssessment";
 import { existsSync, readFileSync } from "node:fs";
 import type { SwapQuoteComparisonAssessment, SwapComparisonStatus } from "./swapQuoteContracts";
+import { APPROVED_SWAP_PROVIDER_IDS } from "./swapQuoteContracts";
 import { presentSwapQuote, notReadyView, notRequiredView, unavailableView, isBlockedView, EXCLUSION_REASON_COPY, LOADING_VIEW } from "./quotePresentation";
 import { validateSanitizedAssessment, swapQuoteRequestKey } from "./swapQuoteClient";
 import { deriveRailSwapActions } from "./railSwapActions";
@@ -211,39 +212,49 @@ export function runSwapQuoteFixtureChecks(): SwapFixtureCheck[] {
     return r.ranked.length === 1 && r.ranked[0].candidate.providerId === "jupiter";
   })(), "eligible only");
   add("SWQ-R4: epsilon is versioned in policy (0.05%)", SWAP_QUOTE_OPERATIONAL_POLICY.economicallyEquivalentEpsilon === 0.0005, "epsilon");
-  add("SWQ-R5: approved provider tie-break order is exactly Jupiter → Raydium → Orca", SWAP_PROVIDER_PRIORITY_ORDER[0] === "jupiter" && SWAP_PROVIDER_PRIORITY_ORDER[1] === "raydium" && SWAP_PROVIDER_PRIORITY_ORDER[2] === "orca", SWAP_PROVIDER_PRIORITY_ORDER.join("→"));
+  /* AMENDED 2026-12-15 (orcaExecutionDecision, item 3): was "exactly Jupiter → Raydium → Orca". Orca left the comparison; the approved set and the order are Jupiter, Raydium. */
+  add("SWQ-R5: approved provider tie-break order is exactly Jupiter → Raydium — Orca is no longer in it, nor in the approved set", SWAP_PROVIDER_PRIORITY_ORDER.join("→") === "jupiter→raydium" && APPROVED_SWAP_PROVIDER_IDS.join(",") === "jupiter,raydium", SWAP_PROVIDER_PRIORITY_ORDER.join("→"));
   add("SWQ-R6: Raydium wins when it has meaningfully better net output than Jupiter (economics beat priority)", (() => {
     const jup = elig(cand({ providerId: "jupiter", expectedOutputUsd: 997.0 }));
     const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 998.5 }));
     const r = rankEligibleCandidates([jup, ray]);
     return r.ranked[0].candidate.providerId === "raydium" && r.economicallyEquivalent === false;
   })(), "raydium better");
-  add("SWQ-R7: Orca wins when it has meaningfully better net output than Jupiter AND Raydium (lowest priority still wins on economics)", (() => {
-    const jup = elig(cand({ providerId: "jupiter", expectedOutputUsd: 996.5 }));
-    const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.2 }));
-    const orc = elig(cand({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 998.4 }));
+  /* AMENDED 2026-12-15: was "Orca wins when it has meaningfully better net output than Jupiter AND Raydium (lowest
+     priority still wins on economics)". Orca is no longer an approved provider. The intent is kept with the two that
+     are — the LOWEST-priority approved provider still wins on economics — and the new rule is pinned beside it: an
+     Orca candidate, even with the best output of all, is not eligible and is never ranked. */
+  add("SWQ-R7: the lowest-priority approved provider (Raydium) still wins on economics; an Orca candidate with the best output of all is not approved, so never ranked", (() => {
+    const jup = elig(cand({ providerId: "jupiter", expectedOutputUsd: 997.4 }));
+    const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 998.2 }));
+    const orc = elig(cand({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 998.9 }));
     const r = rankEligibleCandidates([jup, ray, orc]);
-    return r.ranked[0].candidate.providerId === "orca" && r.economicallyEquivalent === false;
-  })(), "orca better");
+    return r.ranked[0].candidate.providerId === "raydium" && r.economicallyEquivalent === false && r.ranked.length === 2
+      && orc.candidate.eligible === false && orc.candidate.exclusionReasons.includes("provider_unavailable");
+  })(), "raydium better; orca not approved");
+  /* AMENDED 2026-12-15: the third, equivalent candidate was Orca's; the comparison has two providers now. */
   add("SWQ-R8: Jupiter wins ONLY when economically equivalent and all preceding tie-breaks are equal → economically_equivalent=true", (() => {
     const jup = elig(cand({ providerId: "jupiter", expectedOutputUsd: 997.5 }));
     const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.5 }));
-    const orc = elig(cand({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 997.5 }));
-    const r = rankEligibleCandidates([orc, ray, jup]);
-    return r.economicallyEquivalent && r.ranked[0].candidate.providerId === "jupiter";
+    const r = rankEligibleCandidates([ray, jup]);
+    return r.economicallyEquivalent && r.ranked[0].candidate.providerId === "jupiter" && r.ranked.length === 2;
   })(), "jupiter equiv only");
-  add("SWQ-R9: Raydium wins the final tie-break when Jupiter is ABSENT and Raydium/Orca are otherwise equivalent", (() => {
+  /* AMENDED 2026-12-15: was "Raydium wins the final tie-break when Jupiter is ABSENT and Raydium/Orca are otherwise
+     equivalent". With Orca out there is no second provider to tie with once Jupiter is absent: Raydium is the only
+     ranked route, and an identical Orca candidate beside it is not a tie — it is not ranked at all. */
+  add("SWQ-R9: with Jupiter ABSENT Raydium is the only ranked route — an identical Orca candidate beside it is not a tie (not approved, not ranked)", (() => {
     const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.5 }));
     const orc = elig(cand({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 997.5 }));
     const r = rankEligibleCandidates([orc, ray]);
-    return r.economicallyEquivalent && r.ranked[0].candidate.providerId === "raydium";
-  })(), "raydium tiebreak no-jupiter");
-  add("SWQ-R10: Orca wins when it is the only eligible provider", (() => {
-    const orc = elig(cand({ providerId: "orca", providerName: "Orca", executionSurface: "orca" }));
+    return r.economicallyEquivalent === false && r.ranked.length === 1 && r.ranked[0].candidate.providerId === "raydium";
+  })(), "raydium alone no-jupiter");
+  /* AMENDED 2026-12-15: was "Orca wins when it is the only eligible provider" — the lower-priority provider is Raydium now. */
+  add("SWQ-R10: Raydium wins when it is the only eligible provider", (() => {
+    const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium" }));
     const jupBad = elig(cand({ providerId: "jupiter", priceImpactPct: 0.9 }));
-    const r = rankEligibleCandidates([jupBad, orc]);
-    return r.ranked.length === 1 && r.ranked[0].candidate.providerId === "orca";
-  })(), "orca only");
+    const r = rankEligibleCandidates([jupBad, ray]);
+    return r.ranked.length === 1 && r.ranked[0].candidate.providerId === "raydium";
+  })(), "raydium only");
   add("SWQ-R11: provider priority NEVER overrides a meaningful cost difference — Jupiter (highest priority) loses on worse economics", (() => {
     const jup = elig(cand({ providerId: "jupiter", expectedOutputUsd: 997.0 })); // cost 0.30%
     const ray = elig(cand({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 998.2 })); // cost 0.18%
@@ -253,30 +264,43 @@ export function runSwapQuoteFixtureChecks(): SwapFixtureCheck[] {
 
   /* ---------------- Comparison statuses ---------------- */
   const mk = (over: Partial<SwapQuoteCandidate>) => cand(over);
-  add("SWQ-S1: ≥2 eligible providers → selected, basis lowest_estimated_total_cost", (() => {
-    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998.2 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.6 }), mk({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 997.4 })];
+  /* AMENDED 2026-12-15: three candidates and `comparedProviders.length === 3` before. Both approved providers compared = "selected". */
+  add("SWQ-S1: both approved providers eligible → selected, basis lowest_estimated_total_cost; Orca is neither compared nor unavailable", (() => {
+    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998.2 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.6 })];
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: cs, comparedAtMs: COMPARED_AT });
-    return a.status === "selected" && a.selectedProviderId === "jupiter" && a.selectionBasis === "lowest_estimated_total_cost" && a.comparedProviders.length === 3;
+    return a.status === "selected" && a.selectedProviderId === "jupiter" && a.selectionBasis === "lowest_estimated_total_cost" && a.comparedProviders.join(",") === "jupiter,raydium" && a.unavailableProviders.length === 0;
   })(), "selected");
-  add("SWQ-S2: exactly one eligible (others ineligible, no failure) → only_route_available (not called cheapest)", (() => {
-    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", priceImpactPct: 0.9 }), mk({ providerId: "orca", providerName: "Orca", executionSurface: "orca", priceImpactPct: 0.9 })];
+  /* AMENDED 2026-12-15: the second ineligible candidate was Orca's; one approved provider eligible and the other above a limit is the case now. */
+  add("SWQ-S2: exactly one eligible (the other ineligible, no failure) → only_route_available (not called cheapest)", (() => {
+    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", priceImpactPct: 0.9 })];
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: cs, comparedAtMs: COMPARED_AT });
-    return a.status === "only_route_available" && a.selectionBasis === "only_eligible_route";
+    return a.status === "only_route_available" && a.selectionBasis === "only_eligible_route" && a.unavailableProviders.length === 0;
   })(), "only route");
-  add("SWQ-S3: a provider call failed (no_route) but a winner exists → partial_comparison (disclosed)", (() => {
-    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 997.6 }), mk({ providerId: "orca", providerName: "Orca", executionSurface: "orca", eligible: false, exclusionReasons: ["no_route"], expectedOutputRaw: "0", expectedOutputUsd: null })];
+  /* AMENDED 2026-12-15: the failed provider was Orca (`unavailableProviders.includes("orca")`) — which was EVERY live
+     comparison. Now it is Raydium's own no_route, and the list never names Orca. */
+  add("SWQ-S3: a provider call failed (Raydium: no_route) but a winner exists → partial_comparison (disclosed); the unavailable list is exactly Raydium, never Orca", (() => {
+    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 998 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", eligible: false, exclusionReasons: ["no_route"], expectedOutputRaw: "0", expectedOutputUsd: null })];
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: cs, comparedAtMs: COMPARED_AT });
-    return a.status === "partial_comparison" && a.unavailableProviders.includes("orca") && a.warnings.length > 0;
+    return a.status === "partial_comparison" && a.unavailableProviders.join(",") === "raydium" && a.comparedProviders.join(",") === "jupiter" && a.warnings.length > 0 && !a.warnings.join(" ").includes("orca");
   })(), "partial");
+  /* AMENDED 2026-12-15: the third candidate was Orca's. */
   add("SWQ-S4: all providers above limits → no_valid_route", (() => {
-    const cs = [mk({ providerId: "jupiter", priceImpactPct: 0.9 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", priceImpactPct: 0.9 }), mk({ providerId: "orca", providerName: "Orca", executionSurface: "orca", priceImpactPct: 0.9 })];
+    const cs = [mk({ providerId: "jupiter", priceImpactPct: 0.9 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", priceImpactPct: 0.9 })];
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: cs, comparedAtMs: COMPARED_AT });
-    return a.status === "no_valid_route" && a.selectedProviderId === null && a.blockingReasons.includes("price_impact_high");
+    return a.status === "no_valid_route" && a.selectedProviderId === null && a.blockingReasons.includes("price_impact_high") && a.unavailableProviders.length === 0;
   })(), "no valid route");
-  add("SWQ-S5: all providers unavailable → no_valid_route with unavailableProviders populated", (() => {
+  /* AMENDED 2026-12-15: `unavailableProviders.length === 3` before — two approved providers now, and Orca is not among them. */
+  add("SWQ-S5: all providers unavailable → no_valid_route with unavailableProviders populated (Jupiter, Raydium — not Orca)", (() => {
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: [], comparedAtMs: COMPARED_AT });
-    return a.status === "no_valid_route" && a.unavailableProviders.length === 3;
+    return a.status === "no_valid_route" && a.unavailableProviders.join(",") === "jupiter,raydium";
   })(), "all unavailable");
+  add("SWQ-S7: an Orca candidate handed to the comparison is not approved — never selected, never listed as compared or unavailable (2026-12-15)", (() => {
+    const cs = [mk({ providerId: "jupiter", expectedOutputUsd: 997.6 }), mk({ providerId: "raydium", providerName: "Raydium", executionSurface: "raydium", expectedOutputUsd: 998.4 }), mk({ providerId: "orca", providerName: "Orca", executionSurface: "orca", expectedOutputUsd: 999.5 })];
+    const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: cs, comparedAtMs: COMPARED_AT });
+    const orca = a.candidates.find((c) => c.providerId === "orca");
+    return a.status === "selected" && a.selectedProviderId === "raydium" && !a.comparedProviders.includes("orca") && !a.unavailableProviders.includes("orca")
+      && orca?.eligible === false && orca.exclusionReasons.includes("provider_unavailable");
+  })(), "orca not approved");
   add("SWQ-S6: unresolved pair class → no_valid_route (pair_classification_unresolved)", (() => {
     const other: SwapAsset = { symbol: "BONK", mint: "Mint333333333333333333333333333333333333333", decimals: 5 };
     const a = compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: other, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1", inputAmountUsd: 100, candidates: [cand({ inputMint: other.mint })], comparedAtMs: COMPARED_AT });
@@ -473,18 +497,20 @@ export function runSwapQuoteUiFixtureChecks(): SwapFixtureCheck[] {
   const cand = (providerId: "jupiter" | "raydium" | "orca", o: Partial<SwapQuoteCandidate>): SwapQuoteCandidate => ({ providerId, providerName: providerId === "jupiter" ? "Jupiter" : providerId === "raydium" ? "Raydium" : "Orca", executionSurface: providerId, underlyingVenues: ["Raydium CLMM"], inputMint: USDC, outputMint: WSOL, inputAmountRaw: "15000000", expectedOutputRaw: "197901045", minimumOutputRaw: "196911540", expectedOutputTokens: "0.197901", expectedOutputUsd: 14.98, quotedAt: QUOTED, expiresAt: EXPIRES, quoteLatencyMs: 780, priceImpactPct: 0.02, includedSwapFeeUsd: null, explicitPlatformFeeUsd: null, estimatedNetworkFeeUsd: 0.01, estimatedRentFeeUsd: 0, liquidityAssessment: { status: "verified", minimumRouteLegLiquidityUsd: 331643, legs: [] }, freshness: "fresh", eligible: true, exclusionReasons: [], ...o });
   const mk = (status: SwapComparisonStatus, o: Partial<SwapQuoteComparisonAssessment>): SwapQuoteComparisonAssessment => ({ status, actionId: "a", legId: "a:0", pairClass: "major", comparedAt: QUOTED, expiresAt: EXPIRES, selectedProviderId: null, selectionBasis: null, decidedBy: null, candidates: [], comparedProviders: [], unavailableProviders: [], estimatedTotalCostUsd: null, estimatedTotalCostPct: null, expectedOutputTokens: null, minimumOutputTokens: null, economicallyEquivalent: false, warnings: [], blockingReasons: [], methodologyVersion: "swap_quote_methodology_1.0.0", ...o });
 
-  const selected = mk("selected", { selectedProviderId: "raydium", selectionBasis: "lowest_estimated_total_cost", comparedProviders: ["jupiter", "raydium", "orca"], estimatedTotalCostUsd: 0.03, estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {}), cand("jupiter", {}), cand("orca", {})] });
-  const partial = mk("partial_comparison", { selectedProviderId: "raydium", selectionBasis: "only_eligible_route", comparedProviders: ["jupiter", "raydium"], unavailableProviders: ["orca"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {}), cand("jupiter", { eligible: false, exclusionReasons: ["liquidity_unresolved"] }), cand("orca", { eligible: false, exclusionReasons: ["provider_unavailable"] })] });
-  const onlyRoute = mk("only_route_available", { selectedProviderId: "raydium", selectionBasis: "only_eligible_route", comparedProviders: ["jupiter", "raydium", "orca"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {})] });
-  const equivalent = mk("selected", { selectedProviderId: "jupiter", selectionBasis: "narrow_margin", economicallyEquivalent: true, comparedProviders: ["jupiter", "raydium", "orca"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("jupiter", {}), cand("raydium", {})] });
-  const noRoute = mk("no_valid_route", { comparedProviders: ["jupiter", "raydium"], unavailableProviders: ["orca"], blockingReasons: ["estimated_cost_high"], candidates: [cand("raydium", { eligible: false, exclusionReasons: ["estimated_cost_high"] })] });
+  /* AMENDED 2026-12-15 (orcaExecutionDecision): these five presets listed Orca as compared or unavailable; the comparison is Jupiter and Raydium now. */
+  const selected = mk("selected", { selectedProviderId: "raydium", selectionBasis: "lowest_estimated_total_cost", comparedProviders: ["jupiter", "raydium"], estimatedTotalCostUsd: 0.03, estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {}), cand("jupiter", {})] });
+  const partial = mk("partial_comparison", { selectedProviderId: "raydium", selectionBasis: "only_eligible_route", comparedProviders: ["raydium"], unavailableProviders: ["jupiter"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {}), cand("jupiter", { eligible: false, exclusionReasons: ["provider_unavailable"] })] });
+  const onlyRoute = mk("only_route_available", { selectedProviderId: "raydium", selectionBasis: "only_eligible_route", comparedProviders: ["jupiter", "raydium"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("raydium", {})] });
+  const equivalent = mk("selected", { selectedProviderId: "jupiter", selectionBasis: "narrow_margin", economicallyEquivalent: true, comparedProviders: ["jupiter", "raydium"], estimatedTotalCostPct: 0.09, expectedOutputTokens: "0.197901", candidates: [cand("jupiter", {}), cand("raydium", {})] });
+  const noRoute = mk("no_valid_route", { comparedProviders: ["raydium"], unavailableProviders: ["jupiter"], blockingReasons: ["estimated_cost_high"], candidates: [cand("raydium", { eligible: false, exclusionReasons: ["estimated_cost_high"] })] });
 
   // ---- Status → view kind + honest copy ----
   add("SWC-1: selected → 'Suggested route' + 'Lowest estimated total cost' + base disclosure", (() => { const v = presentSwapQuote(selected, { nowMs: NOW }); return v.kind === "selected" && v.heading === "Suggested route" && v.providerLabel === "Raydium — Lowest estimated total cost" && /No transaction has been prepared/.test(v.disclosure ?? ""); })(), "selected copy");
   add("SWC-2: partial → discloses incomplete comparison; NEVER 'cheapest across all'", (() => { const v = presentSwapQuote(partial, { nowMs: NOW }); return v.kind === "partial" && v.incompleteComparison && /could not verify every supported platform/.test(v.disclosure ?? "") && !/cheapest across|lowest total cost across all|best overall/i.test(JSON.stringify(v)); })(), "partial copy");
   add("SWC-3: only route → 'Only eligible route found'; never 'cheapest'/'lowest estimated total cost'", (() => { const v = presentSwapQuote(onlyRoute, { nowMs: NOW }); return v.kind === "only_route" && /Only eligible route found/.test(v.providerLabel ?? "") && !/cheapest|lowest estimated total cost/i.test(v.providerLabel ?? ""); })(), "only route copy");
   add("SWC-4: economically equivalent → 'Similar estimated cost' + tie-break disclosure", (() => { const v = presentSwapQuote(equivalent, { nowMs: NOW }); return v.kind === "equivalent" && /Similar estimated cost/.test(v.providerLabel ?? "") && /deterministic platform tie-break/.test(v.body ?? ""); })(), "equivalent copy");
-  add("SWC-5: no valid route → the heading, and only which platforms were unavailable (Ashot, 2026-12-14)", (() => { const v = presentSwapQuote(noRoute, { nowMs: NOW }); return v.kind === "no_valid_route" && v.heading === "No swap currently meets our limits" && v.body === (v.unavailableProviderNames.length > 0 ? `Unavailable: ${v.unavailableProviderNames.join(", ")}` : null) && v.providerLabel === null && v.selectedProviderId === null && v.metrics.length === 0 && v.showRefresh === true; })(), "no route copy");
+  /* AMENDED 2026-12-15: the banner read "Unavailable: Orca" (in production, always). It names a platform only when Jupiter or Raydium itself was unavailable, and no banner the comparison can produce names Orca. */
+  add("SWC-5: no valid route → the heading, and only which platforms were unavailable (Ashot, 2026-12-14) — never Orca", (() => { const v = presentSwapQuote(noRoute, { nowMs: NOW }); const none = presentSwapQuote(compareSwapQuotes({ actionId: "a", legId: "l", inputAsset: INPUT_USDC, outputAsset: OUTPUT_SOL, requestedInputAmountRaw: "1000000000", inputAmountUsd: 1000, candidates: [], comparedAtMs: NOW }), { nowMs: NOW }); return v.kind === "no_valid_route" && v.heading === "No swap currently meets our limits" && v.body === "Unavailable: Jupiter" && none.body === "Unavailable: Jupiter, Raydium" && v.body === (v.unavailableProviderNames.length > 0 ? `Unavailable: ${v.unavailableProviderNames.join(", ")}` : null) && v.providerLabel === null && v.selectedProviderId === null && v.metrics.length === 0 && v.showRefresh === true; })(), "no route copy");
   add("SWC-6: not-ready (DCA) → funded-contribution copy; not-ready (generic) → exact-source copy", notReadyView(true).body!.includes("present in your wallet") && notReadyView(false).body!.includes("exact transferable source"), "not ready copy");
   add("SWC-6b: not-ready (withdraw-first) → 'Withdraw the USDC from Kamino first' copy; never a quoted route", (() => { const v = notReadyView(false, ["usdc_source_requires_prior_withdrawal"]); return v.kind === "not_ready_for_quote" && v.body!.includes("Withdraw the USDC from Kamino first") && v.metrics.length === 0 && v.showRefresh === false; })(), "withdraw-first copy");
   add("SWC-7: not-required → 'No swap route is needed'", notRequiredView().body === "No swap route is needed for this contribution.", "not required copy");
@@ -594,6 +620,10 @@ export function runSwapQuoteUiFixtureChecks(): SwapFixtureCheck[] {
     return a.ranked[0].candidate.providerId === "raydium" && a.decidedBy === "net_output" && !a.economicallyEquivalent;
   })(), "economics win");
   // Raydium became approvable in-app on 2026-11-27, so the provider that can only be SHOWN is now Orca.
+  /* AMENDED 2026-12-15 (orcaExecutionDecision): Orca left the comparison, so NO approved provider is shown-only today
+     and this preference is dormant in production (every approved provider is in SWAP_IN_APP_PROVIDER_IDS — SWC-44
+     below pins that). SWC-40…42 keep exercising the RANKER's rule with a hand-built shown-only candidate ("orca" is
+     still a known id), so the rule is intact the day a shown-only provider is approved again. */
   add("SWC-40: INSIDE the band, the route that can be approved in-app is selected, and the result says so", (() => {
     const a = rankEligibleCandidates([
       { candidate: cand("jupiter", {}), cost: { netOutputUsd: 99.999999, estimatedTotalCostPct: 0.1 } as never },
@@ -641,6 +671,8 @@ export function runSwapQuoteUiFixtureChecks(): SwapFixtureCheck[] {
     ]);
     return a.ranked[0].candidate.providerId === "raydium" && a.decidedBy !== "in_app_execution" && !a.economicallyEquivalent;
   })(), "unknown is not a tie");
+  add("SWC-44: every APPROVED provider can be approved in-app (Jupiter, Raydium) — no shown-only provider is compared since Orca left (2026-12-15)",
+    APPROVED_SWAP_PROVIDER_IDS.every((p) => SWAP_IN_APP_PROVIDER_IDS.includes(p)) && !APPROVED_SWAP_PROVIDER_IDS.includes("orca"), APPROVED_SWAP_PROVIDER_IDS.join(","));
   add("SWC-39: decidedBy is null with fewer than two eligible candidates — nothing was decided", (() => {
     const a = rankEligibleCandidates([{ candidate: cand("jupiter", {}), cost: { netOutputUsd: 100 } as never }]);
     return a.decidedBy === null;

@@ -110,7 +110,7 @@ export function runLstExitFixtureChecks(): FixtureCheck[] {
   const footer = readFileSync(join(root, "components/lst/LstExitFooter.tsx"), "utf8");
   const review = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");
   add("LXT-5: the review's footer is Keep (the Dismiss durations) beside Convert to SOL; the plain Dismiss footer stands aside",
-    review.includes("{details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (") /* AMENDED 2026-12-12: the Meteora exit card stands aside too */ /* AMENDED 2026-12-15: the Hubble exit card stands aside too */
+    review.includes("{details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && !details.orcaExit && (") /* AMENDED 2026-12-15: the Orca exit card stands aside too */ /* AMENDED 2026-12-12: the Meteora exit card stands aside too */ /* AMENDED 2026-12-15: the Hubble exit card stands aside too */
       && footer.includes("DISMISS_DURATION_OPTIONS") && footer.includes('kind: "menu" as const') && footer.includes("LST_EXIT_KEEP_LABEL") && footer.includes("LST_EXIT_CONVERT_LABEL"), "footer");
   add("LXT-5: Convert to SOL runs the ordinary LST convert swap (token → SOL, the lst_convert lane), started for the user; Back returns to Keep / Convert",
     footer.includes('kind: "convert"') && footer.includes("<LstLegRunner") && !footer.includes("autoStart={false}") && footer.includes("setStarted(false)"), "convert");

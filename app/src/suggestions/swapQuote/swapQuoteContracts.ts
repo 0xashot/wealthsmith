@@ -23,10 +23,19 @@ import type { SwapDecidingFactor } from "./swapQuoteRanking";
 export const SWAP_QUOTE_METHODOLOGY_VERSION = "swap_quote_methodology_1.0.0" as const;
 export const SWAP_QUOTE_CONTRACTS_VERSION = "1.0.0" as const;
 
-/** The approved comparison set. Provider identity is a closed union — an unknown provider can never be compared. */
+/**
+ * The approved comparison set. Provider identity is a closed union — an unknown provider can never be compared.
+ *
+ * AMENDED 2026-12-15 (orcaExecutionDecision, item 3): ORCA LEFT THE COMPARISON. The approved set is Jupiter and
+ * Raydium. Orca's adapter never produced a quote (every comparison ended "partial" and every no-route banner read
+ * "Unavailable: Orca"), so it is no longer queried, listed as compared or unavailable, or counted by /health.
+ * "orca" stays a member of the id union ONLY so that a candidate naming it is still a known, NON-approved provider:
+ * eligibility marks it `provider_unavailable`, and no execution list contains it. Jupiter still routes through
+ * Orca's pools — that is a venue label on a Jupiter route ("Orca Whirlpool"), untouched by this.
+ */
 export type SwapProviderId = "jupiter" | "raydium" | "orca";
 export type SwapProviderName = "Jupiter" | "Raydium" | "Orca";
-export const APPROVED_SWAP_PROVIDER_IDS: readonly SwapProviderId[] = ["jupiter", "raydium", "orca"] as const;
+export const APPROVED_SWAP_PROVIDER_IDS: readonly SwapProviderId[] = ["jupiter", "raydium"] as const;
 export const SWAP_PROVIDER_NAME: Record<SwapProviderId, SwapProviderName> = {
   jupiter: "Jupiter",
   raydium: "Raydium",

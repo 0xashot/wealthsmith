@@ -52,6 +52,11 @@ export function buildDemoContributionRail(
    * and review surface, which stay byte-identical and clock-free.
    */
   contributionSchedule?: { nowMs: number; record: ContributionPeriodRecord | null; occasionalRequest?: OccasionalRequest | null },
+  /**
+   * Review surfaces and fixtures only (2026-12-15): show the Orca exit card, which the recorded decision keeps hidden
+   * until ORCA_EXECUTION_ENABLED is on in production. The Demo UI never passes it.
+   */
+  review?: { orcaExitCardEnabled?: boolean },
 ): RailSuggestions {
   // Step 22F (slice 7) — Demo consumes the SAME production five-factor target path via a DETERMINISTIC governed market
   // fixture (no real cache, no provider, no wall-clock). The canonical target + Market Conditions surface are derived,
@@ -60,6 +65,6 @@ export function buildDemoContributionRail(
   // `goal`/`positions` default to the canonical DEMO_GOAL + DEMO_POSITIONS (so every fixture/no-arg caller is
   // byte-identical). The Demo UI passes the (editable) sample goal and the richer demo holdings so the Demo Dashboard +
   // Portfolio recompute exactly like the connected app. Snapshot time and market cache stay fixed for determinism.
-  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), ...(liveMarket ? { liveMarket } : {}), ...(contributionSchedule ? { contributionSchedule } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
+  const data = deriveRailSuggestions({ positions, pricedAsOf: DEMO_PRICED_AS_OF, goal, dataMode: "demo_fixture", ...(externalMeasurementPositions?.length ? { externalMeasurementPositions } : {}), ...(liveMarket ? { liveMarket } : {}), ...(contributionSchedule ? { contributionSchedule } : {}), ...(review?.orcaExitCardEnabled !== undefined ? { orcaExitCardEnabled: review.orcaExitCardEnabled } : {}), marketConditionsCacheInput: buildDemoMarketCacheInput(DEMO_PRICED_AS_OF), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEMO_PRICED_AS_OF });
   return { ...data, loading: false };
 }

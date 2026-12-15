@@ -18,6 +18,8 @@ import LendReviewModal from "./lend/LendReviewModal";
 import MeteoraWithdrawModal from "./meteora/MeteoraWithdrawModal";
 import MeteoraAddModal from "./meteora/MeteoraAddModal";
 import HubbleActionModal from "./hubble/HubbleActionModal";
+import OrcaWithdrawModal from "./orca/OrcaWithdrawModal";
+import OrcaAddModal from "./orca/OrcaAddModal";
 import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildKaminoVaultRowDepositReview, buildKaminoVaultRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, kaminoVaultRow, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
@@ -27,10 +29,12 @@ import { METEORA_ADD_LABEL, METEORA_WITHDRAW_LABEL, lendContinueLabel } from "..
 import {
   HUBBLE_REPAY_LABEL, HUBBLE_WITHDRAW_HAS_DEBT_REASON, HUBBLE_WITHDRAW_LABEL, HUBBLE_WITHDRAW_NOTHING_REASON, hubbleRepayAccessibleName, hubbleWithdrawAccessibleName,
 } from "../state/approvedCopy";
+import { ORCA_ADD_LABEL, ORCA_BLOCKED_REASON, ORCA_OUT_OF_RANGE_LABEL, ORCA_OUT_OF_RANGE_TOOLTIP, ORCA_WITHDRAW_LABEL } from "../state/approvedCopy";
+import { orcaActionBlockedReason } from "../suggestions/orcaExecution/orcaRowAmounts";
 import { hubbleWithdrawState } from "../suggestions/hubbleExecution/hubbleAmounts";
 import { hubbleWalletStablesRaw } from "../suggestions/hubbleExecution/hubbleApi";
 import type { HubbleAction } from "../suggestions/hubbleExecution/hubbleContracts";
-import type { HubbleLoanIdentity, WalletPosition } from "../wallet/walletPosition";
+import type { HubbleLoanIdentity, OrcaPositionIdentity, WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
 /** The canonical USDC mint — the only USDC a Kamino USDC deposit takes. */
@@ -74,13 +78,32 @@ interface Props {
   initialMeteoraAddRowId?: string | null;
   /** REVIEW SURFACES ONLY (the walkthrough): open with this Hubble row's Repay / Withdraw / Close on screen. */
   initialHubble?: { rowId: string; action: HubbleAction } | null;
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this Orca row's Withdraw on screen (optionally at this share, in basis points). */
+  initialOrcaRowId?: string | null;
+  initialOrcaBps?: number | null;
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this Orca row's Add on screen. */
+  initialOrcaAddRowId?: string | null;
 }
 
 /** A Hubble row that carries its loan (hubbleLoan) — the one kind with in-app Repay / Withdraw (2026-12-15). */
 type HubbleRow = WalletPosition & { hubbleLoan: HubbleLoanIdentity };
 const isHubbleRow = (p: WalletPosition): p is HubbleRow => p.source === "hubble" && p.hubbleLoan != null;
 
-export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, walletPositions = [], spareUsdcRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null, initialMeteoraAddRowId = null, initialHubble = null }: Props) {
+/**
+ * An Orca Whirlpool row that carries its position (orcaPosition, tagged by venue) and its two tokens — the one kind
+ * with in-app Withdraw / Add on Orca (2026-12-15, orcaExecutionDecision). Never a Meteora row: those carry lpPosition.
+ */
+type OrcaRow = WalletPosition & { orcaPosition: OrcaPositionIdentity };
+const isOrcaRow = (p: WalletPosition): p is OrcaRow =>
+  p.source === "orca" && p.orcaPosition != null && p.orcaPosition.venue === "orca_whirlpool" && p.lpPosition == null && (p.legs?.length ?? 0) === 2;
+/**
+ * Rows whose Manage link stays after their in-app actions: a Hubble loan (more on its own site). AMENDED 2026-12-15
+ * (the owner): an Orca position shows Manage ONLY when Add and Withdraw are not available here — a locked or bundled
+ * position, where both are greyed with the reason; otherwise its menu is Add and Withdraw alone.
+ */
+const keepsExternalLink = (p: WalletPosition) => isHubbleRow(p) || (isOrcaRow(p) && orcaActionBlockedReason(p.orcaPosition) != null);
+
+export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, walletPositions = [], spareUsdcRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null, initialMeteoraAddRowId = null, initialHubble = null, initialOrcaRowId = null, initialOrcaBps = null, initialOrcaAddRowId = null }: Props) {
   const [review, setReview] = useState<LendReviewModelData | null>(initialReview);
   // METEORA (2026-12-11): a DLMM or DAMM v2 row's Withdraw — a percentage of the position.
   const [meteoraRow, setMeteoraRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraRowId && p.lpPosition) ?? null);
@@ -91,11 +114,24 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
     const row = initialHubble ? positions.find((p) => p.id === initialHubble.rowId) : undefined;
     return row && initialHubble && isHubbleRow(row) ? { row, action: initialHubble.action } : null;
   });
+  // ORCA (2026-12-15, orcaExecutionDecision): a Whirlpool row's Withdraw (a percentage) and Add — their own dialogs.
+  // A locked or bundled position never opens one, not even from a review surface.
+  const orcaRowById = (id: string | null) => {
+    const row = id ? positions.find((p) => p.id === id) : undefined;
+    return row && isOrcaRow(row) && orcaActionBlockedReason(row.orcaPosition) == null ? row : null;
+  };
+  const [orcaRow, setOrcaRow] = useState<OrcaRow | null>(() => orcaRowById(initialOrcaRowId));
+  const [orcaAddRow, setOrcaAddRow] = useState<OrcaRow | null>(() => orcaRowById(initialOrcaAddRowId));
+  // The share a review surface opened Withdraw at; forgotten once that dialog closes.
+  const [orcaBps, setOrcaBps] = useState<number | null>(initialOrcaBps);
   const sentRef = useRef(false);
   const close = () => {
     setReview(null);
     setMeteoraRow(null);
     setHubble(null);
+    setOrcaRow(null);
+    setOrcaAddRow(null);
+    setOrcaBps(null);
     if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); }
   };
   const open = (r: LendReviewModelData) => { sentRef.current = false; setReview(r); };
@@ -123,8 +159,12 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         // by value (Ashot, 2026-12-12).
         rowGroup={yieldRowGroup}
         // A Hubble loan keeps Manage (Hubble's own site) after Repay / Withdraw: partial withdrawals with debt, and
-        // anything else, still have a path there.
-        keepExternalLink={isHubbleRow}
+        // anything else, still have a path there. An Orca position keeps it only when locked or bundled (AMENDED
+        // 2026-12-15): then Add and Withdraw are greyed and Manage (Orca's own site) is the way.
+        keepExternalLink={keepsExternalLink}
+        // An Orca position whose pool price has left its range: one grey chip, "Out of range" (it earns no fees
+        // then). It never blocks the menu.
+        rowStatus={(p) => (isOrcaRow(p) && p.orcaPosition.range !== "in" ? { label: ORCA_OUT_OF_RANGE_LABEL, tone: "grey", tooltip: ORCA_OUT_OF_RANGE_TOOLTIP } : null)}
         rowActions={(p) => {
           // HUBBLE (2026-12-15, hubbleDecision AMENDED 2026-12-15): exit actions only, on a loan the wallet already
           // holds — Repay on a loan with debt; Withdraw (all of the collateral) shown on every loan, greyed with the
@@ -150,8 +190,31 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
               onClick: () => { sentRef.current = false; setHubble({ row: p, action: "repay" }); },
             }, withdraw];
           }
+          // ORCA (2026-12-15, orcaExecutionDecision): Add and Withdraw on a Whirlpool position the wallet already holds,
+          // its range kept. A LOCKED or BUNDLED position shows both greyed with the reason (never hidden); Manage stays
+          // below them either way. Approve is disabled in Demo Mode.
+          if (isOrcaRow(p)) {
+            const blocked = orcaActionBlockedReason(p.orcaPosition);
+            const off = blocked ? { disabled: true, disabledReason: ORCA_BLOCKED_REASON[blocked] } : {};
+            return [{
+              label: ORCA_ADD_LABEL,
+              accessibleName: `${ORCA_ADD_LABEL} to ${p.symbol} (Orca)`,
+              onClick: () => { if (!blocked) { sentRef.current = false; setOrcaAddRow(p); } },
+              ...off,
+            }, {
+              label: ORCA_WITHDRAW_LABEL,
+              accessibleName: `${ORCA_WITHDRAW_LABEL} from ${p.symbol} (Orca)`,
+              onClick: () => { if (!blocked) { sentRef.current = false; setOrcaRow(p); } },
+              ...off,
+            }];
+          }
           // METEORA (2026-12-11, meteoraExecutionDecision): Withdraw on a DLMM or DAMM v2 position the wallet holds — the
           // row exists only then. Its own modal; Approve is disabled in Demo Mode. (DLMM, DAMM v2 and DAMM v1.)
+          // AMENDED 2026-12-15 (the owner: "align Meteora to it as well" — Orca's menu): Manage ONLY when Add and Withdraw
+          // are not available. A row with its own position and two tokens always has Withdraw (DAMM v1: Withdraw alone),
+          // never greyed — the server's refusals (locked, too large…) are said in the dialog — so it shows no Manage
+          // (keepsExternalLink is false for it). A Meteora row without its position (lpPosition) gets no in-app action
+          // and keeps Manage (Meteora's own site).
           if (p.lpPosition && (p.legs?.length ?? 0) === 2) {
             const withdraw = {
               label: METEORA_WITHDRAW_LABEL,
@@ -234,6 +297,13 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         <MeteoraAddModal row={meteoraAddRow} walletPositions={walletPositions} aboveBufferRaw={spareUsdcRaw !== undefined ? spareUsdcRaw : aboveBufferRaw}
           onClose={() => { setMeteoraAddRow(null); if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); } }}
           onProgress={() => { sentRef.current = true; }} demo={demo} />
+      )}
+      {orcaAddRow && (
+        <OrcaAddModal row={orcaAddRow} walletPositions={walletPositions} aboveBufferRaw={spareUsdcRaw !== undefined ? spareUsdcRaw : aboveBufferRaw}
+          onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />
+      )}
+      {orcaRow && (
+        <OrcaWithdrawModal row={orcaRow} initialBps={orcaBps} onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />
       )}
       {hubble && (
         <HubbleActionModal row={hubble.row} action={hubble.action} walletStables={hubbleWalletStablesRaw(walletPositions, walletUsdc.raw)}

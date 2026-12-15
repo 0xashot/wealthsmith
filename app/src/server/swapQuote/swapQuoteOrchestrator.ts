@@ -1,7 +1,7 @@
 /**
  * swapQuoteOrchestrator — Step 23B (SERVER-ONLY). The fixed-snapshot comparison orchestrator. Over ONE immutable
  * `SwapActionContext` it: validates the action; resolves the approved pair class + a single shared USD price
- * snapshot; fires Jupiter/Raydium/Orca concurrently over the exact same pair/amount/slippage/window; enforces the
+ * snapshot; fires Jupiter and Raydium concurrently (Orca left the comparison 2026-12-15, orcaExecutionDecision) over the exact same pair/amount/slippage/window; enforces the
  * Step-23A per-provider + overall timeouts and bounded retry; resolves fresh per-leg liquidity; normalizes via the
  * 23A normalizers; runs the 23A eligibility + ranking (`compareSwapQuotes`); sanitizes; and caches ONLY the safe
  * assessment. It never mutates the action, never touches a suggestion, and never returns a raw payload.
@@ -18,7 +18,6 @@ import type { LiveSwapQuoteProvider, ProviderQuoteRequest, ProviderQuoteResult, 
 import { resolveProviderConfig, nodeEnvReader, type EnvReader } from "./providerConfig";
 import { jupiterQuoteClient } from "./jupiterQuoteClient";
 import { raydiumQuoteClient } from "./raydiumQuoteClient";
-import { orcaQuoteClient } from "./orcaQuoteClient";
 import { resolvePriceSnapshot, priceOf, type PriceSource } from "./priceSnapshot";
 import { resolveRouteLiquidity, type PoolLiquiditySource } from "./liquidityResolver";
 import { SwapQuoteCache, buildCacheKey } from "./swapQuoteCache";
@@ -42,7 +41,8 @@ export interface SwapQuoteOrchestratorOptions {
   sanctumList?: SanctumListAllowance | null;
 }
 
-const DEFAULT_PROVIDERS: Record<SwapProviderId, LiveSwapQuoteProvider> = { jupiter: jupiterQuoteClient, raydium: raydiumQuoteClient, orca: orcaQuoteClient };
+/** One client per APPROVED provider. Orca has none since 2026-12-15: it is not in the approved set, so it is never called. */
+const DEFAULT_PROVIDERS: Partial<Record<SwapProviderId, LiveSwapQuoteProvider>> = { jupiter: jupiterQuoteClient, raydium: raydiumQuoteClient };
 
 /** Map a non-success provider outcome to a failed candidate with the categorizing exclusion reason. */
 function failedCandidate(providerId: SwapProviderId, ctx: SwapQuoteSnapshotContext, result: Exclude<ProviderQuoteResult, { kind: "success" }>): SwapQuoteCandidate {
@@ -136,16 +136,21 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
     const ctxTemplate: SwapQuoteSnapshotContext = { inputMint: request.inputMint, outputMint: request.outputMint, inputDecimals: request.inputDecimals, outputDecimals: request.outputDecimals, inputAmountRaw: request.inputAmountRaw, outputUnitPriceUsd, comparedAtMs };
     const providers = { ...DEFAULT_PROVIDERS, ...(options.providers ?? {}) };
 
-    // 4. Fire all three concurrently over the SAME snapshot; isolate failures per provider.
+    // 4. Fire every approved provider concurrently over the SAME snapshot; isolate failures per provider.
     const telemetry: ProviderTelemetry[] = [];
     const results = await Promise.all(
       APPROVED_SWAP_PROVIDER_IDS.map(async (pid): Promise<SwapQuoteCandidate> => {
         const provider = providers[pid];
+        // An approved provider with no client is unavailable — never a throw, never a silent skip.
+        if (!provider) {
+          telemetry.push({ providerId: pid, outcome: "unavailable", latencyMs: 0, eligible: false, exclusionReasons: [] });
+          return failedCandidate(pid, ctxTemplate, { kind: "unavailable", reasonCode: "no_client", latencyMs: 0 });
+        }
         const makeContext = (signal: AbortSignal): ProviderRequestContext => ({ signal, fetchImpl: options.fetchImpl, rpcRead: options.rpcRead, config: resolveProviderConfig(pid, env), requestStartMs: now() });
         const result = await runProvider(provider, request, makeContext, policy.operational.providerTimeoutMs, policy.operational.maxRetriesPerProvider, overall.signal, now);
         if (result.kind === "success") {
           // 5. Resolve fresh per-leg liquidity and attach it to the candidate.
-          // Jupiter aggregates across venues; Raydium and Orca quote their own pools, so an unreadable leg
+          // Jupiter aggregates across venues; Raydium quotes its own pools, so an unreadable leg
           // there is a real failure rather than a source-coverage gap. See SWAP_AGGREGATOR_POLICY.
           const liquidityAssessment = await resolveRouteLiquidity(result.routeLegs, options.liquiditySource, overall.signal, comparedAtMs, policy.operational.freshnessWindowMs, { aggregatorRoute: pid === "jupiter" });
           const candidate: SwapQuoteCandidate = { ...result.candidate, liquidityAssessment };

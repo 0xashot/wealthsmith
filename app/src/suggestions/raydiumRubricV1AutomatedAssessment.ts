@@ -171,7 +171,7 @@ export const RAYDIUM_ASSESSMENT_OUTCOME = {
     "a multi-generation program surface where retired code stayed attackable (complexity 5 × w10), and an " +
     "unverified 11-day-old flagship binary (audit_security 6 × w15). Scale and remediation culture are real " +
     "($843M TVL; the 2022 response was exemplary) and are reflected where the evidence supports them. Ranking " +
-    "among AMMs: Orca 6.71 (clean record, verified build) > Raydium 6.03 > Meteora 5.83 (governance cloud). " +
+    "among AMMs: Orca 6.71 (clean record) > Raydium 6.03 > Meteora 5.83 (governance cloud). " + // AMENDED 2026-12-15: Orca's verified build lapsed with its Oct 15 upgrade (orcaRubricV1AutomatedAssessment)
     "A human reviewer may accept, reject, or override with a recorded rationale.",
 } as const;
 

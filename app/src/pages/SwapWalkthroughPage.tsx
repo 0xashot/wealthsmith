@@ -63,11 +63,13 @@ import { MeteoraWithdrawSeamContext } from "../components/meteora/meteoraWithdra
 import { METEORA_STATES, METEORA_WALKTHROUGH_ABOVE_BUFFER_RAW, METEORA_WALKTHROUGH_ROWS, METEORA_WALKTHROUGH_WALLET, meteoraWalkthroughSeam } from "./meteoraWalkthroughFixtures";
 import { HubbleSeamContext } from "../components/hubble/hubbleSeam";
 import { HUBBLE_STATES, HUBBLE_WALKTHROUGH_ROWS, hubbleWalkthroughSeam, hubbleWalkthroughWallet } from "./hubbleWalkthroughFixtures";
+import { OrcaSeamContext } from "../components/orca/orcaSeam";
+import { ORCA_STATES, ORCA_WALKTHROUGH_ABOVE_BUFFER_RAW, ORCA_WALKTHROUGH_ROWS, ORCA_WALKTHROUGH_WALLET, orcaWalkthroughSeam } from "./orcaWalkthroughFixtures";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, WALKTHROUGH_KAMINO_ROW, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
-import { STAKE_STATES, SANCTUM_GROUP, HUBBLE_EXIT_GROUP, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
+import { STAKE_STATES, SANCTUM_GROUP, HUBBLE_EXIT_GROUP, ORCA_EXIT_GROUP, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
 import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
@@ -230,6 +232,8 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
   const railStakeSeam = useMemo(() => stakeWalkthroughSeam(STAKE_STATES.find((x) => x.key === "card") ?? STAKE_STATES[0]), []);
   const railMeteoraSeam = useMemo(() => meteoraWalkthroughSeam(METEORA_STATES[0]), []);
   const railHubbleSeam = useMemo(() => hubbleWalkthroughSeam(HUBBLE_STATES.find((x) => x.key === "close") ?? HUBBLE_STATES[0]), []);
+  // …and anything on the rail that withdraws from Orca does it on the pretend Orca seam — never a real wallet.
+  const railOrcaSeam = useMemo(() => orcaWalkthroughSeam(ORCA_STATES.find((x) => x.key === "withdraw-max") ?? ORCA_STATES[0]), []);
   const s = dashboardState;
   return (
     <div className="app-shell">
@@ -295,6 +299,7 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
             <StakeExecutionSeamContext.Provider value={railStakeSeam}>
              <MeteoraWithdrawSeamContext.Provider value={railMeteoraSeam}>
              <HubbleSeamContext.Provider value={railHubbleSeam}>
+             <OrcaSeamContext.Provider value={railOrcaSeam}>
               <RealWalletSuggestionsRail
                 key={state.key}
                 rail={exitRail}
@@ -303,6 +308,7 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
                 onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
                 {...(state.demo ? { demo: true } : {})}
               />
+             </OrcaSeamContext.Provider>
              </HubbleSeamContext.Provider>
              </MeteoraWithdrawSeamContext.Provider>
             </StakeExecutionSeamContext.Provider>
@@ -358,6 +364,12 @@ export default function SwapWalkthroughPage() {
   const hubbleWallet = useMemo(() => (hubbleState ? hubbleWalkthroughWallet(hubbleState) : null), [hubbleState]);
   // The rail's Hubble exit card closes the loan on the pretend Hubble seam too — never a real wallet.
   const railHubbleSeam = useMemo(() => hubbleWalkthroughSeam(HUBBLE_STATES.find((x) => x.key === "close") ?? HUBBLE_STATES[0]), []);
+  // …and anything on the rail that withdraws from Orca does it on the pretend Orca seam — never a real wallet.
+  const railOrcaSeam = useMemo(() => orcaWalkthroughSeam(ORCA_STATES.find((x) => x.key === "withdraw-max") ?? ORCA_STATES[0]), []);
+  // ORCA (2026-12-15): Withdraw / Add and the row itself, every state, on a pretend server and wallet — never a real one.
+  const orcaKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("orca");
+  const orcaState = ORCA_STATES.find((x) => x.key === orcaKey) ?? null;
+  const orcaSeam = useMemo(() => (orcaState ? orcaWalkthroughSeam(orcaState) : null), [orcaState]);
   // The pretend wallet link of a lend state: reopened by the review's own button, kept here so that
   // opening it hands the review a new seam (one with a wallet) without losing the attempt count.
   const [lendLinked, setLendLinked] = useState(false);
@@ -392,7 +404,7 @@ export default function SwapWalkthroughPage() {
   const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
   const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
   // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
-  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market, stakeState.extraPositions) : null), [stakeState]);
+  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market, stakeState.extraPositions, stakeState.orcaExitCardEnabled === true ? { orcaExitCardEnabled: true } : undefined) : null), [stakeState]);
   const stakeCardInRail = stakeRail?.cards.some((c) => c.id === STAKING_SUGGESTION_ID) === true;
   // (A Portfolio state used to scroll its tables into view below the long list of states. It is now a
   // Portfolio page of its own — see the branch before the gallery's return — so nothing needs scrolling.)
@@ -823,6 +835,28 @@ export default function SwapWalkthroughPage() {
             ))}
           </nav>
           <p className="modal__intro">
+            <strong>Orca states</strong> — Withdraw and Add on an Orca Whirlpool position, and the row itself; every state, each
+            opened directly. A pretend server and wallet: nothing is sent anywhere.
+          </p>
+          {[...new Set(ORCA_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Orca states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {ORCA_STATES.filter((x) => x.group === group).map((x) => (
+                <a key={x.key} href={`?orca=${x.key}`} className={`swap-walkthrough__outcome${x.key === orcaState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                  aria-current={x.key === orcaState?.key ? "page" : undefined}>{x.label}</a>
+              ))}
+            </nav>
+          ))}
+          {/* The Orca exit card (2026-12-15): the production rail on the pretend Orca seam, its review open. In production the card is
+              hidden until Orca is switched on (orcaExecutionDecision.exitCard.enabled); these states ask the engine for it explicitly. */}
+          <nav className="swap-walkthrough__outcomes" aria-label={`Orca states: ${ORCA_EXIT_GROUP}`}>
+            <span className="swap-walkthrough__group">{ORCA_EXIT_GROUP}</span>
+            {STAKE_STATES.filter((x) => x.group === ORCA_EXIT_GROUP).map((x) => (
+              <a key={x.key} href={`?stake=${x.key}`} className={`swap-walkthrough__outcome${x.key === stakeState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === stakeState?.key ? "page" : undefined}>{x.label}</a>
+            ))}
+          </nav>
+          <p className="modal__intro">
             <strong>Kamino deposit and withdraw states</strong> — every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
@@ -845,7 +879,7 @@ export default function SwapWalkthroughPage() {
             <strong>Native SOL staking states</strong> — stake, unstake and withdraw; every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
-          {[...new Set(STAKE_STATES.map((x) => x.group))].filter((group) => group !== SANCTUM_GROUP && group !== HUBBLE_EXIT_GROUP).map((group) => (
+          {[...new Set(STAKE_STATES.map((x) => x.group))].filter((group) => group !== SANCTUM_GROUP && group !== HUBBLE_EXIT_GROUP && group !== ORCA_EXIT_GROUP).map((group) => (
             <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Staking states: ${group}`}>
               <span className="swap-walkthrough__group">{group}</span>
               {STAKE_STATES.filter((x) => x.group === group).map((x) => (
@@ -924,6 +958,28 @@ export default function SwapWalkthroughPage() {
              </SwapFlowEventsContext.Provider>
             </HubbleSeamContext.Provider>
           )}
+          {/* THE ORCA ROWS (2026-12-15): the Yield Strategies table on the pretend Orca seam — never a real wallet. */}
+          {orcaState && orcaSeam && (
+            <OrcaSeamContext.Provider value={orcaSeam}>
+             <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+              <p className="modal__intro"><strong>{orcaState.label}.</strong> {orcaState.note}</p>
+              <PortfolioYieldStrategies
+                key={orcaState.key}
+                title={PORT_YIELD_TITLE}
+                caption={PORT_YIELD_CAPTION}
+                positions={ORCA_WALKTHROUGH_ROWS}
+                walletUsdc={{ raw: 0n, priceUsd: 1 }}
+                aboveBufferRaw={orcaState.aboveBufferRaw ?? ORCA_WALKTHROUGH_ABOVE_BUFFER_RAW}
+                walletPositions={ORCA_WALKTHROUGH_WALLET}
+                demo={orcaState.demo === true}
+                initialOrcaRowId={orcaState.action === "withdraw" ? orcaState.rowId : null}
+                initialOrcaBps={orcaState.bps ?? null}
+                initialOrcaAddRowId={orcaState.action === "add" ? orcaState.rowId : null}
+                onClosedAfterSend={() => pushToast("The app re-reads the wallet here.")}
+              />
+             </SwapFlowEventsContext.Provider>
+            </OrcaSeamContext.Provider>
+          )}
           {/* THE KAMINO ROW (2026-12-04): the Yield Strategies table on the pretend lend seam — never a real wallet. */}
           {lendState?.menu && lendSeam && (
             <LendExecutionSeamContext.Provider value={lendSeam}>
@@ -954,6 +1010,7 @@ export default function SwapWalkthroughPage() {
           <StakeExecutionSeamContext.Provider value={stakeSeam}>
            <MeteoraWithdrawSeamContext.Provider value={railMeteoraSeam}>
            <HubbleSeamContext.Provider value={railHubbleSeam}>
+           <OrcaSeamContext.Provider value={railOrcaSeam}>
            <SwapFlowEventsContext.Provider value={recordFlowEvent}>
             <RealWalletSuggestionsRail
               rail={stakeRail}
@@ -967,6 +1024,7 @@ export default function SwapWalkthroughPage() {
             />
             {eventsPanel}
            </SwapFlowEventsContext.Provider>
+           </OrcaSeamContext.Provider>
            </HubbleSeamContext.Provider>
            </MeteoraWithdrawSeamContext.Provider>
           </StakeExecutionSeamContext.Provider>

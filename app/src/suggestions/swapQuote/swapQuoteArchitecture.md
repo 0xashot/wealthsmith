@@ -1,5 +1,13 @@
 # Step 23A — Canonical Live Swap-Quote Comparison Architecture
 
+> **AMENDED 2026-12-15 (orcaExecutionDecision, item 3) — Orca left the comparison.** The approved provider set is
+> **Jupiter and Raydium** (`APPROVED_SWAP_PROVIDER_IDS`); the tie-break order is Jupiter → Raydium;
+> `SWAP_QUOTE_POLICY_VERSION` is 1.2.0 and `SWAP_QUOTE_CACHE_VERSION` 1.1.0. Orca's adapter never produced a quote, so
+> every comparison ended `partial_comparison` and every no-route banner read "Unavailable: Orca". It is no longer
+> queried, listed, or counted by `/health` (which no longer needs `SOLANA_RPC_URL` to report `ready`). Jupiter still
+> routes through Orca's pools: "Orca Whirlpool" remains a venue label on a Jupiter route. Wherever the text below
+> names Orca as a provider, read it as history. `orcaQuoteClient.ts` / `orcaWhirlpoolRegistry.ts` remain, unwired.
+
 Read-only, non-custodial. This slice adds an **execution-assistance layer** that answers only **WHERE** an
 already-decided exact swap currently appears cheapest to complete. It never decides **WHAT / WHICH / HOW-MUCH**
 (the Suggestion Engine owns those), and it constructs / simulates / signs / submits **nothing**.

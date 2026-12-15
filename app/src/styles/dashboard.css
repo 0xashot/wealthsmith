@@ -7172,3 +7172,15 @@ td.vetting-scores-table__date {
 .suggestion-card__icon--round {
   border-radius: 50%;
 }
+
+/* Orca and Meteora Add, out of range (2026-12-15): the greyed field of the token that cannot go in carries the reason
+   as a tooltip. The field keeps its full width (the tooltip wrapper is otherwise inline-block).
+   AMENDED 2026-12-15: was .orca-add__not-taken — shared now that Meteora's Add follows Orca's (the owner). */
+.lend-amount__control.lp-add__not-taken {
+  display: flex;
+  cursor: not-allowed;
+}
+.lend-amount__control.lp-add__not-taken:focus-visible {
+  outline: 2px solid var(--color-focus, #003dff);
+  outline-offset: 2px;
+}

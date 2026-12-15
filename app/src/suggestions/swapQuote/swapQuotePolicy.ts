@@ -7,17 +7,20 @@
  */
 import { APPROVED_SWAP_PROVIDER_IDS, type SwapProviderId } from "./swapQuoteContracts";
 
-export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.1.0" as const;
+/** 1.2.0 (2026-12-15): Orca left the approved comparison set — part of the cache key, so no older assessment is served. */
+export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.2.0" as const;
 
 /**
- * The APPROVED deterministic provider tie-break order: Jupiter → Raydium → Orca (lower number ranks first).
+ * The APPROVED deterministic provider tie-break order: Jupiter → Raydium (lower number ranks first).
+ * AMENDED 2026-12-15 (orcaExecutionDecision): was Jupiter → Raydium → Orca; Orca is no longer compared. Its number
+ * stays in the map only because "orca" is still a member of the id union (a known, non-approved provider).
  * This is a DETERMINISTIC ordering, not a preference. It is consulted ONLY after every economic tie-break
  * (net output → cost % → price impact → minimum output → freshness → latency) is equivalent under the epsilon —
  * a meaningfully better economic route from ANY provider always wins first, and Jupiter is never chosen merely
  * for having the highest priority. Versioned so the order is reviewable.
  */
 export const SWAP_PROVIDER_PRIORITY: Record<SwapProviderId, number> = { jupiter: 0, raydium: 1, orca: 2 };
-export const SWAP_PROVIDER_PRIORITY_ORDER: readonly SwapProviderId[] = ["jupiter", "raydium", "orca"] as const;
+export const SWAP_PROVIDER_PRIORITY_ORDER: readonly SwapProviderId[] = ["jupiter", "raydium"] as const;
 
 /**
  * Providers whose route can be approved INSIDE WealthSmith (a confirm step, then the user's own

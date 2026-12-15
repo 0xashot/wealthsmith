@@ -13,6 +13,7 @@
 import { deriveLstExitSuggestions } from "./lstExitSuggestion";
 import { deriveMeteoraExitSuggestions } from "./meteoraExitSuggestion";
 import { deriveHubbleExitSuggestions } from "./hubbleExitSuggestion";
+import { deriveOrcaExitSuggestions } from "./orcaExitSuggestion";
 import type { SuggestionEngineInputs } from "./engineInputs";
 import type {
   SuggestionEngineResult,
@@ -183,6 +184,11 @@ export function runSuggestionEngine(
     // An exit card per Hubble loan (hubbleExitSuggestion, hubbleDecision AMENDED 2026-12-15), beside them: close the loan
     // (repay all + withdraw all) or, with nothing owed, withdraw all. Nothing else suggests anything about a Hubble row.
     candidates.push(...deriveHubbleExitSuggestions(inputs, generatedAt));
+    // An exit card per held Orca Whirlpool position worth $50+ that the app can withdraw (orcaExitSuggestion,
+    // orcaExecutionDecision 2026-12-15), beside them: the Meteora card's twin. Smith AI never suggests adding to one.
+    // AMENDED 2026-12-15: HIDDEN until Orca is switched on — the rule returns nothing unless the record's
+    // `exitCard.enabled` is true (it is false) or a review surface passes `inputs.orcaExitCardEnabled`.
+    candidates.push(...deriveOrcaExitSuggestions(inputs, generatedAt));
     // Step 18E — a PROVEN material crypto_to_stables need suppresses a new staking suggestion (staking
     // preserves crypto exposure and reduces liquid SOL; Rebalance outranks yield optimization). Narrows
     // only — never enables staking. Keyed on the material NEED, independent of Rebalance-card presence.

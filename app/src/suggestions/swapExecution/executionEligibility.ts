@@ -23,10 +23,11 @@ import type { ExecutionBlockReason } from "./executionContracts";
  *
  * Jupiter, and since 2026-11-27 Raydium: the server builds its transaction (raydiumSwapClient),
  * and its rule set exists in executionVerification — the router alone at the top level, one swap
- * whose amount in and minimum out equal the terms to the unit. Orca still appears as an
- * execution surface in the quote comparison and is NOT here: being the better route does not
- * make it executable. Showing a route and building its transaction are different capabilities,
- * and conflating them is how a confirm button ends up over a route nobody can build.
+ * whose amount in and minimum out equal the terms to the unit. Orca is NOT here, and since
+ * 2026-12-15 it is not in the quote comparison either (orcaExecutionDecision). The rule it
+ * illustrated stands for any provider: being the better route does not make it executable.
+ * Showing a route and building its transaction are different capabilities, and conflating them
+ * is how a confirm button ends up over a route nobody can build.
  *
  * Must stay a subset of `VERIFIABLE_EXECUTION_PROVIDER_IDS`: a provider we cannot verify is one
  * we do not offer to execute.
@@ -137,10 +138,11 @@ export function deriveExecutionEligibility(input: ExecutionEligibilityInput): Ex
 
   // 3. A real comparison with a winner.
   //
-  //    `selected` means all three providers were compared. `partial_comparison` means some were
+  //    `selected` means every approved provider was compared (two since 2026-12-15, when Orca left the
+  //    comparison; three when this was written). `partial_comparison` means some were
   //    unavailable — but if at least two were eligible and one won, a genuine comparison still
   //    happened, and the winner's terms are no less true because a third provider was down.
-  //    Requiring all three would gate execution on every provider being up, every time.
+  //    Requiring all of them would gate execution on every provider being up, every time.
   //
   //    `only_route_available` stays blocked, and the MIN_ELIGIBLE_FOR_COMPARISON check below is
   //    what enforces it: one surviving route is not a comparison, so "this is the best route"

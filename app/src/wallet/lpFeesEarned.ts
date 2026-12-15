@@ -6,6 +6,9 @@
  * claimed, read on chain by the reader (DLMM: each position's feeX / feeY; DAMM v2: the SDK's unclaimed LP fee). DAMM v1
  * adds its fees into the position itself, so it has none to show.
  *
+ * AMENDED 2026-12-15 (orcaExecutionDecision): an Orca Whirlpool row carries the same figure — the fees the position
+ * could collect now, from the pool's and its bound ticks' fee growth (orcaWhirlpools.orcaUnclaimedFees).
+ *
  * PURE. The dollar value comes from the same sourced prices as the row's legs; any unpriced fee token → no value
  * (never a partial sum).
  */

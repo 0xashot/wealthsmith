@@ -12,7 +12,8 @@ import { SWAP_ADAPTER_VERSIONS } from "./providerConfig";
 import { SWAP_PRICE_SNAPSHOT_VERSION } from "./priceSnapshot";
 import { SWAP_LIQUIDITY_RESOLVER_VERSION } from "./liquidityResolver";
 
-export const SWAP_QUOTE_CACHE_VERSION = "swap_quote_cache_1.0.0" as const;
+/** 1.1.0 (2026-12-15): the key no longer carries an Orca adapter segment (Orca left the comparison). */
+export const SWAP_QUOTE_CACHE_VERSION = "swap_quote_cache_1.1.0" as const;
 
 export interface SwapCacheKeyParts {
   inputMint: string;
@@ -32,7 +33,6 @@ export function buildCacheKey(parts: SwapCacheKeyParts): string {
     `policy${SWAP_QUOTE_POLICY_VERSION}`,
     `jup${SWAP_ADAPTER_VERSIONS.jupiter}`,
     `ray${SWAP_ADAPTER_VERSIONS.raydium}`,
-    `orca${SWAP_ADAPTER_VERSIONS.orca}`,
     `price${SWAP_PRICE_SNAPSHOT_VERSION}`,
     `liq${SWAP_LIQUIDITY_RESOLVER_VERSION}`,
     `cache${SWAP_QUOTE_CACHE_VERSION}`,

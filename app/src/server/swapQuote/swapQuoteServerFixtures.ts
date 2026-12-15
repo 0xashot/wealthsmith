@@ -72,20 +72,31 @@ export async function runSwapQuoteServerFixtureChecks(): Promise<SwapFixtureChec
   const add = (name: string, pass: boolean, detail: string) => checks.push({ name, pass, detail });
 
   // ---- Orchestration statuses + ranking ----
-  const three = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.2 }), raydium: succeed("raydium", { expectedOutputUsd: 997.6 }), orca: succeed("orca", { expectedOutputUsd: 997.4 }) });
-  add("SWS-1: three successful eligible quotes → selected, cheapest (highest net) wins; all three compared", three.status === "selected" && three.selectedProviderId === "jupiter" && three.comparedProviders.length === 3, `status=${three.status} sel=${three.selectedProviderId}`);
+  /* AMENDED 2026-12-15 (orcaExecutionDecision, item 3): ORCA LEFT THE COMPARISON. The orchestrator asks the approved
+     providers only — Jupiter and Raydium. Every `orca: …` client still passed below is now a client that is OFFERED
+     and must NEVER BE CALLED; SWS-1 and SWS-3 count its calls. `three` keeps its name (later checks use it). */
+  let orcaCalls = 0;
+  const orcaSpy = (over: Partial<SwapQuoteCandidate>): LiveSwapQuoteProvider => ({ providerId: "orca", async quoteExactIn() { orcaCalls++; return { kind: "success", candidate: mkCand("orca", over), routeLegs: [GOOD_LEG], latencyMs: 100 }; } });
+  const three = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.2 }), raydium: succeed("raydium", { expectedOutputUsd: 997.6 }), orca: orcaSpy({ expectedOutputUsd: 997.4 }) });
+  add("SWS-1: two successful eligible quotes → selected, cheapest (highest net) wins; both approved providers compared, an offered Orca client is never called (AMENDED 2026-12-15: was three)", three.status === "selected" && three.selectedProviderId === "jupiter" && three.comparedProviders.join(",") === "jupiter,raydium" && three.unavailableProviders.length === 0 && !three.candidates.some((c) => c.providerId === "orca") && orcaCalls === 0, `status=${three.status} sel=${three.selectedProviderId} orcaCalls=${orcaCalls}`);
   const rayWin = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 997.5 }), raydium: succeed("raydium", { expectedOutputUsd: 998.5 }), orca: succeed("orca", { expectedOutputUsd: 997.0 }) });
   add("SWS-2: Raydium cheapest → Raydium selected", rayWin.selectedProviderId === "raydium", `sel=${rayWin.selectedProviderId}`);
-  const orcaWin = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 997.5 }), raydium: succeed("raydium", { expectedOutputUsd: 997.2 }), orca: succeed("orca", { expectedOutputUsd: 998.6 }) });
-  add("SWS-3: Orca cheapest → Orca selected", orcaWin.selectedProviderId === "orca", `sel=${orcaWin.selectedProviderId}`);
+  /* AMENDED 2026-12-15: was "Orca cheapest → Orca selected". An Orca client with the best price of all is not asked. */
+  const orcaWin = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 997.5 }), raydium: succeed("raydium", { expectedOutputUsd: 997.2 }), orca: orcaSpy({ expectedOutputUsd: 998.6 }) });
+  add("SWS-3: an Orca client offering the cheapest route is never asked — the best APPROVED route (Jupiter) is selected; Orca is not a candidate, compared or unavailable", orcaWin.status === "selected" && orcaWin.selectedProviderId === "jupiter" && orcaCalls === 0 && !orcaWin.candidates.some((c) => c.providerId === "orca") && !orcaWin.comparedProviders.includes("orca") && !orcaWin.unavailableProviders.includes("orca"), `sel=${orcaWin.selectedProviderId} orcaCalls=${orcaCalls}`);
   const equiv = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 997.5 }), raydium: succeed("raydium", { expectedOutputUsd: 997.5 }), orca: succeed("orca", { expectedOutputUsd: 997.5 }) });
   add("SWS-4: economically equivalent → Jupiter via deterministic tie-break, economicallyEquivalent=true", equiv.selectedProviderId === "jupiter" && equiv.economicallyEquivalent, `sel=${equiv.selectedProviderId} equiv=${equiv.economicallyEquivalent}`);
   const noJup = await run({ jupiter: fail("jupiter", "unavailable"), raydium: succeed("raydium", { expectedOutputUsd: 998.0 }), orca: succeed("orca", { expectedOutputUsd: 997.0 }) });
-  add("SWS-5: Jupiter unavailable → Raydium vs Orca (Raydium wins), partial_comparison discloses Jupiter unavailable", noJup.status === "partial_comparison" && noJup.selectedProviderId === "raydium" && noJup.unavailableProviders.includes("jupiter"), `status=${noJup.status} sel=${noJup.selectedProviderId}`);
-  const oneTimeout = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.0 }), raydium: succeed("raydium", { expectedOutputUsd: 997.5 }), orca: fail("orca", "timeout") });
-  add("SWS-6: one provider timeout → partial_comparison (winner exists, orca in unavailable)", oneTimeout.status === "partial_comparison" && oneTimeout.unavailableProviders.includes("orca"), `status=${oneTimeout.status}`);
-  const twoTimeout = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.0 }), raydium: fail("raydium", "timeout"), orca: fail("orca", "timeout") });
-  add("SWS-7: two provider timeouts → partial_comparison with one eligible", twoTimeout.status === "partial_comparison" && twoTimeout.unavailableProviders.length === 2, `status=${twoTimeout.status}`);
+  /* AMENDED 2026-12-15: was "Raydium vs Orca (Raydium wins)" — Raydium is the one remaining route, and only Jupiter is listed unavailable. */
+  add("SWS-5: Jupiter unavailable → Raydium, the one remaining route, is selected; partial_comparison discloses exactly Jupiter unavailable", noJup.status === "partial_comparison" && noJup.selectedProviderId === "raydium" && noJup.unavailableProviders.join(",") === "jupiter", `status=${noJup.status} sel=${noJup.selectedProviderId}`);
+  /* AMENDED 2026-12-15: the provider timing out was Orca. Now it is Raydium; an Orca client timing out beside two good quotes changes nothing. */
+  const oneTimeout = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.0 }), raydium: fail("raydium", "timeout") });
+  const orcaTimeout = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.0 }), raydium: succeed("raydium", { expectedOutputUsd: 997.5 }), orca: fail("orca", "timeout") });
+  add("SWS-6: one provider timeout (Raydium) → partial_comparison (winner exists, exactly Raydium in unavailable); an Orca client timing out is not a failure of the comparison", oneTimeout.status === "partial_comparison" && oneTimeout.selectedProviderId === "jupiter" && oneTimeout.unavailableProviders.join(",") === "raydium" && orcaTimeout.status === "selected" && orcaTimeout.unavailableProviders.length === 0, `status=${oneTimeout.status}/${orcaTimeout.status}`);
+  /* AMENDED 2026-12-15: was "two provider timeouts → partial_comparison with one eligible" (two of three). With two
+     approved providers, two timeouts is all of them: no route, both named. One of two timing out is SWS-6. */
+  const twoTimeout = await run({ jupiter: fail("jupiter", "timeout"), raydium: fail("raydium", "timeout"), orca: succeed("orca", { expectedOutputUsd: 998.0 }) });
+  add("SWS-7: both approved providers time out → no_valid_route, both listed unavailable — an Orca client that would have answered is not used", twoTimeout.status === "no_valid_route" && twoTimeout.selectedProviderId === null && twoTimeout.unavailableProviders.join(",") === "jupiter,raydium", `status=${twoTimeout.status}`);
   const onlyRoute = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.0 }), raydium: succeed("raydium", { priceImpactPct: 0.9 }), orca: succeed("orca", { priceImpactPct: 0.9 }) });
   add("SWS-8: exactly one eligible (others ineligible, no failure) → only_route_available", onlyRoute.status === "only_route_available", `status=${onlyRoute.status}`);
   const allCost = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 996.0 }), raydium: succeed("raydium", { expectedOutputUsd: 996.0 }), orca: succeed("orca", { expectedOutputUsd: 996.0 }) });
@@ -151,13 +162,18 @@ export async function runSwapQuoteServerFixtureChecks(): Promise<SwapFixtureChec
   const retried = await run({ jupiter: flakyJup, raydium: succeed("raydium", { expectedOutputUsd: 997.6 }), orca: succeed("orca", { expectedOutputUsd: 997.4 }) });
   add("SWS-22: transient timeout retried ONCE then succeeds (retry bounded to 1)", flaky === 2 && retried.comparedProviders.includes("jupiter"), `calls=${flaky}`);
   let always = 0;
-  const alwaysTimeout: LiveSwapQuoteProvider = { providerId: "orca", async quoteExactIn() { always++; return { kind: "timeout", latencyMs: 1 }; } };
-  await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.2 }), raydium: succeed("raydium", { expectedOutputUsd: 997.6 }), orca: alwaysTimeout });
+  /* AMENDED 2026-12-15: the persistently-timing-out provider was Orca's (now never called at all); Raydium's stands in. */
+  const alwaysTimeout: LiveSwapQuoteProvider = { providerId: "raydium", async quoteExactIn() { always++; return { kind: "timeout", latencyMs: 1 }; } };
+  await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.2 }), raydium: alwaysTimeout });
   add("SWS-23: a persistently-timing-out provider is called at most twice (1 + 1 retry), never infinitely", always === 2, `calls=${always}`);
 
   // ---- Missing provider config fails per-provider, not globally ----
   const orcaUnconfigured = await run({ jupiter: succeed("jupiter", { expectedOutputUsd: 998.2 }), raydium: succeed("raydium", { expectedOutputUsd: 997.6 }), orca: createOrcaQuoteClient() }, { env: () => undefined, rpcRead: undefined });
-  add("SWS-24: missing provider configuration (Orca RPC) fails ONLY that provider → partial_comparison, others compared", orcaUnconfigured.status === "partial_comparison" && orcaUnconfigured.unavailableProviders.includes("orca") && orcaUnconfigured.comparedProviders.length >= 2, `status=${orcaUnconfigured.status}`);
+  /* AMENDED 2026-12-15: was "missing provider configuration (Orca RPC) fails ONLY that provider → partial_comparison".
+     No approved provider needs a secret or an RPC any more: with no environment at all, and the real (unwired) Orca
+     client offered, the comparison is complete — and the orchestrator no longer imports that client. */
+  const orchestratorSrc = readSrc("src/server/swapQuote/swapQuoteOrchestrator.ts");
+  add("SWS-24: no provider configuration is needed — with no environment and no RPC the comparison is complete (selected, nothing unavailable); the Orca client is not wired", orcaUnconfigured.status === "selected" && orcaUnconfigured.unavailableProviders.length === 0 && orcaUnconfigured.comparedProviders.join(",") === "jupiter,raydium" && !/orcaQuoteClient/.test(orchestratorSrc) && /\{ jupiter: jupiterQuoteClient, raydium: raydiumQuoteClient \}/.test(orchestratorSrc), `status=${orcaUnconfigured.status}`);
 
   // ---- Suggestion / action immutability ----
   const action = usdcToSolAction();
@@ -288,7 +304,10 @@ export async function runSwapQuoteServerFixtureChecks(): Promise<SwapFixtureChec
   // ---- 23B.1: service health states ----
   const envReady = (k: string) => (k === "SOLANA_RPC_URL" ? "https://rpc.example" : undefined);
   add("SWS-43: health = ready when price + liquidity + all providers configured", assessServiceHealth({ env: envReady }).state === "ready", assessServiceHealth({ env: envReady }).state);
-  add("SWS-44: health = degraded when Orca RPC missing (price + liquidity + Jupiter/Raydium still available)", assessServiceHealth({ env: () => undefined }).state === "degraded", assessServiceHealth({ env: () => undefined }).state);
+  /* AMENDED 2026-12-15: was "health = degraded when Orca RPC missing". Orca is not an approved provider, so a missing
+     SOLANA_RPC_URL no longer degrades the quote service — any monitor keyed on "degraded" sees "ready" now. */
+  add("SWS-44: health = ready WITHOUT an RPC variable — no approved provider needs one; Orca is not reported", (() => { const h = assessServiceHealth({ env: () => undefined }); return h.state === "ready" && Object.keys(h.providers).join(",") === "jupiter,raydium" && !h.reasons.some((r) => r.includes("orca")); })(), assessServiceHealth({ env: () => undefined }).state);
+  add("SWS-44b: the cache key carries no Orca segment, and the policy and cache versions moved with the change (1.2.0 / 1.1.0)", (() => { const k = buildCacheKey({ inputMint: USDC, outputMint: WSOL, inputAmountRaw: "1000000000", slippageBps: 50 }); return !/orca/i.test(k) && k.includes("policyswap_quote_policy_1.2.0") && k.includes("cacheswap_quote_cache_1.1.0"); })(), buildCacheKey({ inputMint: USDC, outputMint: WSOL, inputAmountRaw: "1000000000", slippageBps: 50 }));
   add("SWS-45: health = unavailable when required price/liquidity evidence cannot be produced", assessServiceHealth({ env: () => undefined, priceSourceConfigured: false }).state === "unavailable", assessServiceHealth({ env: () => undefined, priceSourceConfigured: false }).state);
   add("SWS-46: health = unavailable + reason when a VITE_ swap secret is present (leak refusal)", (() => { const h = assessServiceHealth({ env: (k) => (k === "VITE_SOLANA_RPC_URL" ? "leaked" : undefined) }); return h.state === "unavailable" && h.reasons.includes("vite_prefixed_secret_present"); })(), "leak health");
   add("SWS-47: health payload exposes NO secret value / URL / header (only booleans + safe reason codes)", (() => { const h = assessServiceHealth({ env: envReady }); return !/rpc\.example|https?:|apiKey|authorization/i.test(JSON.stringify(h)); })(), "health safe");

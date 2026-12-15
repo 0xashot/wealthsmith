@@ -23,7 +23,8 @@ export const SWAP_ADAPTER_VERSIONS: Record<SwapProviderId, string> = {
 /**
  * Default public quote endpoints (quote-only paths). These are documented, read-only quote surfaces; the actual
  * host may be overridden by a server-only env var. Orca has no HTTP quote endpoint — it reads on-chain Whirlpool
- * state via an approved server-only RPC.
+ * state via an approved server-only RPC. NOT USED since 2026-12-15: Orca left the approved comparison set
+ * (orcaExecutionDecision), so its config is never resolved by the orchestrator or by /health.
  */
 export const SWAP_PROVIDER_ENDPOINTS = {
   // One key covers every Jupiter API we call (quotes, swap build, prices, token listings). It is

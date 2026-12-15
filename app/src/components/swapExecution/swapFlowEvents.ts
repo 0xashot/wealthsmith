@@ -8,7 +8,7 @@
  * no trace in analytics.
  *
  * Every event is one of ours, with a closed set of fields: see `swapExecutionEvents`,
- * `trimEvents`, `lendEvents`, `stakeFlow` and `hubbleEvents` for what may and may not be in them.
+ * `trimEvents`, `lendEvents`, `stakeFlow`, `hubbleEvents` and `orcaEvents` for what may and may not be in them.
  */
 import { createContext } from "react";
 import type { SwapExecutionEvent } from "../../suggestions/swapExecution/swapExecutionEvents";
@@ -16,8 +16,9 @@ import type { TrimEvent } from "../../suggestions/swapExecution/trimEvents";
 import type { LendEvent } from "../../suggestions/lendExecution/lendEvents";
 import type { StakeEvent } from "../../suggestions/stakeExecution/stakeFlow";
 import type { HubbleEvent } from "../../suggestions/hubbleExecution/hubbleEvents";
+import type { OrcaEvent } from "../../suggestions/orcaExecution/orcaEvents";
 
-export type SwapFlowEvent = SwapExecutionEvent | TrimEvent | LendEvent | HubbleEvent | StakeEvent;
+export type SwapFlowEvent = SwapExecutionEvent | TrimEvent | LendEvent | HubbleEvent | OrcaEvent | StakeEvent;
 export type SwapFlowEmitter = (event: SwapFlowEvent) => void;
 
 export const SwapFlowEventsContext = createContext<SwapFlowEmitter | null>(null);

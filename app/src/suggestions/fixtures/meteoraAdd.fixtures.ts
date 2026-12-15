@@ -9,6 +9,9 @@
  *   MAD-4 the server: the shared switch, the caller never names an account, over the limit refused, a quote within the
  *         limits, a plan whose simulation took more than planned is not offered; what went in = the reserves' gain
  *   MAD-5 the browser's checks before the wallet, the screens' wiring, the walkthrough on its pretend seam
+ *   MAD-6 AMENDED 2026-12-15 (the owner: "align Meteora to it as well" — Orca's Add, approved today): banners under the
+ *         description, Add spinning while the other amount updates, "No … to spare" derived (no click clears it, all
+ *         disabled), the out-of-range reason as a tooltip on the greyed field with its quick buttons disabled, not hidden
  */
 import { Buffer } from "buffer";
 import { readFileSync } from "node:fs";
@@ -154,5 +157,29 @@ export async function runMeteoraAddFixtureChecks(): Promise<FixtureCheck[]> {
   add("MAD-5: the local server mounts /api/meteora-add; the dev proxy forwards it; the wording is recorded as approved by Ashot (2026-12-14)",
     server.includes('req.url?.startsWith("/api/meteora-add")') && readFileSync(join(process.cwd(), "vite.config.ts"), "utf8").includes('"/api/meteora-add"')
       && /METEORA ADD \(2026-12-12\) — wording Reviewed and approved by Ashot 2026-12-14/.test(readFileSync(join(root, "state/approvedCopy.ts"), "utf8")) && walletTokenAccount(W, USDC, TOKEN) != null, "mounted");
+  /* MAD-6 — AMENDED 2026-12-15 (the owner: "align Meteora to it as well"). */
+  {
+    const css = readFileSync(join(root, "styles/dashboard.css"), "utf8");
+    const orca = readFileSync(join(root, "components/orca/OrcaAddModal.tsx"), "utf8");
+    add("MAD-6: every banner — No … to spare, The price moved, the refusals — sits right under the description, never under the fields",
+      /meteoraAddDescription\(pair\)\}<\/p>[\s\S]{0,500}\{shownNotice && <InfoBanner title=\{shownNotice\.heading\}/.test(modal) && (modal.match(/<InfoBanner title=\{(shownNotice|notice)\./g) ?? []).length === 1, "banners");
+    add("MAD-6: while the other amount is being updated, Add shows its loading state (spinner); the “Updating amount” line under the fields is gone",
+      modal.includes("{preparing || quoting ? (") && modal.includes("{preparing ? METEORA_PREPARING : METEORA_ADD_QUOTING}")
+        && !modal.includes('quoting ? <p className="goal-field__helper">{METEORA_ADD_QUOTING}</p>') && !/\(fieldError \|\| quoting \|\|/.test(modal), "quoting");
+    add("MAD-6: nothing to spare — the banner is derived from the Max quote (no click can clear it); every field and quick button is disabled, and Add is never ready",
+      modal.includes('const nothingSpare = shape != null && shape.maxA === "0" && shape.maxB === "0";') && modal.includes("const shownNotice = notice ?? nothingSpareNotice;")
+        && !/setNotice\(meteoraAddNothingSpare/.test(modal) && modal.includes("const disabled = shape == null || preparing || !takes(i) || nothingSpare;")
+        && modal.includes("fieldError == null && !nothingSpare;"), "no spare");
+    add("MAD-6: price outside the range — no paragraph on the amount screen; the reason is a tooltip on the greyed field of the token that cannot go in (hover, or keyboard focus), as Orca's",
+      !modal.includes('<p className="modal__intro">{meteoraAddOneSide(') && modal.includes('role="tooltip" id={tipId}>{meteoraAddOneSide(oneSideSymbol!)}</span>')
+        && modal.includes('tabIndex: 0, "aria-describedby": tipId') && modal.includes("swap-confirm__approve-wrap lp-add__not-taken") && orca.includes("swap-confirm__approve-wrap lp-add__not-taken")
+        && css.includes(".lend-amount__control.lp-add__not-taken {") && css.includes(".lend-amount__control.lp-add__not-taken:focus-visible {") && !/\.orca-add__not-taken \{/.test(css)
+        && modal.includes("<span className=\"goal-field__helper\">{ORCA_ADD_FIELD_NOT_TAKEN}</span>"), "tooltip");
+    add("MAD-6: disable, don't hide — 25% / 50% / 75% / Max stay on the token that cannot go in, disabled with its field, never pressed",
+      !/\{takes\(i\) && \(\s*<span className="lend-amount__quick"/.test(modal) && (modal.match(/className="lend-amount__max"[^>]*disabled=\{disabled\}/g) ?? []).length === 2
+        && modal.includes('aria-pressed={takes(i) && pickedPct === c.pct && lead === (i === 0 ? "a" : "b")}') && modal.includes('aria-pressed={takes(i) && lead === "max"}'), "quick amounts");
+    add("MAD-6: the review is unchanged — what goes in, the range unchanged, the network fee",
+      modal.includes("{METEORA_ADD_RANGE_LABEL}") && modal.includes("{spendCards(plan).map((c) => (") && modal.includes("{LEND_NETWORK_FEE_LABEL}"), "review");
+  }
   return checks;
 }

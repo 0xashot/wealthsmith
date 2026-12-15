@@ -1,4 +1,8 @@
 /**
+ * NOT WIRED since 2026-12-15 (orcaExecutionDecision, item 3): Orca left the swap route comparison. The orchestrator
+ * no longer imports this client and nothing calls it; it and orcaWhirlpoolRegistry are kept, with their fixture, so
+ * the removal is a small, reviewable change to a live path. Deleting them is a follow-up with no behaviour in it.
+ *
  * orcaQuoteClient — Step 23B (SERVER-ONLY). Read-only Orca Whirlpools QUOTE adapter. It resolves the approved
  * Whirlpool for the exact pair, reads its on-chain account state via an approved server-only RPC (bounded,
  * read-only), and computes an exact-input quote via an injected `WhirlpoolQuoteComputer`. It constructs NO

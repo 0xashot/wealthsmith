@@ -24,6 +24,8 @@
  *                   Never passed and never suggested (Ashot, 2026-12-14).
  *   Meteora       — meteoraRubricV1AutomatedAssessment (5.83, not passed on review)
  *   Orca          — orcaRubricV1AutomatedAssessment (6.71, not passed on review)
+ *                   AMENDED 2026-12-15: re-reviewed after the 2026-10-15 program upgrade — still 6.71, not passed
+ *                   (audit 7 → 6, upgrade authority 6 → 7); wording approved 2026-12-15
  *   Raydium       — raydiumRubricV1AutomatedAssessment (6.03, not passed on review)
  *   Native staking — nativeStakingRubricV1AutomatedAssessment (8.19, passed on review)
  *   Hubble        — hubbleRubricV1Assessment (USDH borrowing, 2026-12-15: 4.05, not passed; the audit blockers apply,
@@ -241,15 +243,21 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
   {
     // Rubric-v1 assessment + product-owner verdict (orcaRubricV1AutomatedAssessment,
     // 2026-08-11) — cold-start vetting; the only active verified build assessed.
+    // AMENDED 2026-12-15 (orcaRubricV1AutomatedAssessment, ORCA_ASSESSMENT_AMENDMENT_2026_12_15; approved by the product
+    // owner 2026-12-15: score, result reason and tooltip as written): re-reviewed after the 2026-10-15 program upgrade.
+    // Still 6.71, not passed, with a different composition: audit_security 7 → 6 (the verified build lapsed),
+    // upgrade_admin_authority 6 → 7 (a proven 5-of-9 multisig with a 24-hour lock). Vetted on: was "Aug 11, 2026".
+    // Reason verbatim from wealthsmith-port/tools/vetting-2026-12-15-orca/rows_final.json. The August reason was:
+    //   "Its strongest area was code security: the deployed program has a verified build, has been reviewed through six audits, and we found no documented exploit in more than four years of operation. The main concerns were structural: concentrated liquidity positions are exposed to impermanent loss, which can become more significant when price moves outside the selected range, and we could not verify how Orca’s program upgrade authority is controlled."
     protocol: "Orca", icon: "orca", product: "Liquidity pools",
     scores: {
-      audit_security: 7, maturity: 7, upgrade_admin_authority: 6, manager_discretion: 7,
+      audit_security: 6, maturity: 7, upgrade_admin_authority: 7, manager_discretion: 7,
       strategy_complexity: 6, composability_dependency: 7, oracle_risk: 7, liquidity_withdrawal: 8,
       asset_stablecoin_risk: 5, withdrawal_fee_transparency: 7, operational_dependency_risk: 6, incident_history: 5,
     },
-    total: "6.71", result: "not_passed", vettedOn: "Aug 11, 2026",
+    total: "6.71", result: "not_passed", vettedOn: "Dec 15, 2026",
     resultReason:
-      "Its strongest area was code security: the deployed program has a verified build, has been reviewed through six audits, and we found no documented exploit in more than four years of operation. The main concerns were structural: concentrated liquidity positions are exposed to impermanent loss, which can become more significant when price moves outside the selected range, and we could not verify how Orca’s program upgrade authority is controlled.",
+      "Orca’s liquidity pools scored 6.71 in our 12-part review, below the 7 pass mark and the same total as in August. Two parts moved in opposite directions: we confirmed on chain that program upgrades need 5 approvals from a 9-voter multisig and then a 24-hour wait, but the program was upgraded on October 15, 2026 and no longer has a verified build, so we cannot tie the code running today to the code auditors reviewed. The audit record is strong, with 11 reports from four firms and nothing above low severity in the five newest, although three changes made between September 2025 and January 2026 have no published review. Orca was also reported to have merged with Loopscale in October 2026, and we do not know who holds the upgrade keys. The remaining concerns come with the product: a concentrated liquidity position can end up worth less than simply holding the two tokens, and it needs active management.",
   },
   {
     // Rubric-v1 assessment + product-owner verdict (raydiumRubricV1AutomatedAssessment,

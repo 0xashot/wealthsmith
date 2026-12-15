@@ -159,7 +159,7 @@ const GALLERY_ASSESSMENT = {
       exclusionReasons: [],
     },
   ],
-  comparedProviders: ["jupiter", "raydium", "orca"],
+  comparedProviders: ["jupiter", "raydium"], // Orca left the comparison (2026-12-15)
   unavailableProviders: [],
   estimatedTotalCostUsd: 0.01,
   estimatedTotalCostPct: 0.01,
