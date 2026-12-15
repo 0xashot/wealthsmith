@@ -1698,8 +1698,8 @@ export const swapConfirmRevertedDesc = (fee: { sol: string; usd: string | null }
  * the same thing could happen again. "May" because it depends on whether the next attempt
  * also reaches the chain; stating it as a certainty would be its own inaccuracy.
  */
-export const SWAP_CONFIRM_REVERTED_RETRY_NOTE =
-  "You can review a new quote and try again. Another attempt may incur a network fee.";
+// SWAP_CONFIRM_REVERTED_RETRY_NOTE removed 2026-12-15 (product owner: "when swap failed, let's remove this") — the
+// failed screen keeps its title, what happened and the fee; Try Again stays.
 
 /**
  * Submitted but unconfirmed. This must never read as failure: the transaction is

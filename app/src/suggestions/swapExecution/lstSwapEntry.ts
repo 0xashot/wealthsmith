@@ -18,6 +18,7 @@
  *
  * Every figure is raw integer math (lamports / token base units). Nothing here quotes, builds or sends.
  */
+import { cleanIconUrl } from "../../wallet/tokenListings";
 import { SUPPORTED_LSTS } from "../../wallet/lstUnderlyingNormalization";
 import { SANCTUM_ADD_PROGRAMS } from "../swapQuote/sanctumListSwapRule";
 import type { WalletPosition } from "../../wallet/walletPosition";
@@ -62,6 +63,8 @@ export interface LstRow {
   priceUsd: number | null;
   /** Sanctum-list rows only: why Add is greyed, or null when it may be used. Absent for the app's four LSTs. */
   addBlocked?: LstAddBlock | null;
+  /** Sanctum-list rows only: the token's own allow-listed logo, for the Add success screen (2026-12-15). Display only. */
+  logoUrl?: string | null;
 }
 
 /**
@@ -71,7 +74,7 @@ export interface LstRow {
  * 9 decimals; its symbol is the list's.
  */
 export function lstRowOf(
-  p: Pick<WalletPosition, "mint" | "type" | "amount" | "detection" | "priceUsd" | "decimals"> & Partial<Pick<WalletPosition, "source" | "symbol" | "lstProgram" | "lstPoolHealthy">>,
+  p: Pick<WalletPosition, "mint" | "type" | "amount" | "detection" | "priceUsd" | "decimals"> & Partial<Pick<WalletPosition, "source" | "symbol" | "lstProgram" | "lstPoolHealthy" | "logoUrl">>,
 ): LstRow | null {
   if (p.type !== "lst" || p.detection !== "recognized_lst_mint") return null;
   if (p.decimals != null && p.decimals !== 9) return null;
@@ -83,7 +86,7 @@ export function lstRowOf(
   if (id) return id.decimals === 9 ? { symbol: id.symbol, mint: id.mint, decimals: 9, balanceRaw, priceUsd } : null;
   // A Sanctum-list token (sanctumListSwapRule): needs the 9 decimals stated, a mint and a symbol from the list.
   if (p.source !== "sanctum" || p.decimals !== 9 || typeof p.mint !== "string" || !p.symbol) return null;
-  return { symbol: p.symbol, mint: p.mint, decimals: 9, balanceRaw, priceUsd, addBlocked: lstListAddBlock(p) };
+  return { symbol: p.symbol, mint: p.mint, decimals: 9, balanceRaw, priceUsd, addBlocked: lstListAddBlock(p), logoUrl: cleanIconUrl(p.logoUrl) };
 }
 
 /** PURE. Why Add is greyed on a Sanctum-list row, or null when it may be used (the server checks again). */

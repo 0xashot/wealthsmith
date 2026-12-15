@@ -41,13 +41,15 @@ interface Props {
   /** REVIEW SURFACES ONLY: a quote source other than the real server, and Demo Mode's disabled Approve. */
   fetcher?: SwapQuoteFetcher;
   demo?: boolean;
+  /** REVIEW SURFACES ONLY (the walkthrough): the amount already typed when the screen opens. */
+  initialText?: string;
 }
 
 export type Step = { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string };
 /** Why the swap's route comparison offered nothing — shown above the footer, and the field opens again. */
 export type Notice = { heading: string; body: string };
 
-export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, onSwapProgress, fetcher, demo = false }: Props) {
+export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, onSwapProgress, fetcher, demo = false, initialText = "" }: Props) {
   useScrollLock();
   const titleId = useId();
   const reasonId = useId();
@@ -56,7 +58,7 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [maxPicked, setMaxPicked] = useState(false);
   /** Min was pressed and the field not edited since — shown pressed, exactly as Max is. */
   const [minPicked, setMinPicked] = useState(false);
@@ -192,7 +194,7 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
           {notice && <InfoBanner title={notice.heading} description={notice.body} />}
         </div>
         {leg ? (
-          <LstLegRunner leg={leg} fetcher={fetcher} demo={demo} onClose={onClose} onConnectWallet={onConnectWallet} onStepChange={onStepChange} onSwapProgress={onSwapProgress} onNotice={setNotice} continueLabel={lstContinueLabel(entry.kind)} />
+          <LstLegRunner leg={leg} fetcher={fetcher} demo={demo} onClose={onClose} onConnectWallet={onConnectWallet} onStepChange={onStepChange} onSwapProgress={onSwapProgress} onNotice={setNotice} continueLabel={lstContinueLabel(entry.kind)} outputIconUrl={entry.kind === "add" ? entry.token.logoUrl ?? null : null} />
         ) : (
           <div className="review-modal__footer review-modal__footer--actions">
             <button type="button" className="review-modal__tertiary-action" onClick={onClose}>Cancel</button>
@@ -220,8 +222,10 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
  * amount screen's button was the press); the staking suggestion's review shows its own Stake button first
  * (`autoStart={false}`), the way a Rebalance review shows Swap.
  */
-export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, onOffered, continueLabel, autoStart = true }: {
+export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, onOffered, continueLabel, autoStart = true, outputIconUrl = null }: {
   leg: SwapActionContext;
+  /** The received token's own logo for the success screen (Sanctum-list Add). */
+  outputIconUrl?: string | null;
   fetcher?: SwapQuoteFetcher;
   demo: boolean;
   onClose: () => void;
@@ -263,6 +267,7 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
       continueLabel={continueLabel}
       perLegApproval
       autoStart={autoStart}
+      outputIconUrl={outputIconUrl}
     />
   );
 }

@@ -122,6 +122,8 @@ function cleanText(value: unknown): string | null {
   return text;
 }
 
+const NFTSTORAGE_SUFFIX = ".ipfs.nftstorage.link";
+
 /** An icon URL the app may load: https, no credentials or port, on an allow-listed host — or null. Also used for Sanctum's list logos. */
 export function cleanIconUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 400) return null;
@@ -131,7 +133,15 @@ export function cleanIconUrl(value: unknown): string | null {
   const host = url.hostname;
   const allowed = TOKEN_LISTING_ICON_HOSTS.includes(host) ||
     TOKEN_LISTING_ICON_HOST_SUFFIXES.some((suffix) => host.length > suffix.length && host.endsWith(suffix));
-  return allowed ? url.toString() : null;
+  if (!allowed) return null;
+  // nft.storage's gateway no longer serves files (checked 2026-12-15: INF's logo failed to load). The file is
+  // content-addressed by the CID in the subdomain, so the same bytes come from Pinata's gateway, already allow-listed.
+  if (host.endsWith(NFTSTORAGE_SUFFIX)) {
+    const cid = host.slice(0, -NFTSTORAGE_SUFFIX.length);
+    if (!/^[a-z0-9]{20,100}$/.test(cid)) return null;
+    return `https://gateway.pinata.cloud/ipfs/${cid}${url.pathname === "/" ? "" : url.pathname}`;
+  }
+  return url.toString();
 }
 
 /**

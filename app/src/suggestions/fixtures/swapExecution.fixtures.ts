@@ -118,7 +118,6 @@ import {
   SWAP_ENTRY_RECONNECT_LABEL,
   SWAP_ENTRY_WALLET_TOOLTIP,
   SWAP_CONFIRM_RETRY_LABEL,
-  SWAP_CONFIRM_REVERTED_RETRY_NOTE,
   SWAP_CONFIRM_AWAITING_WALLET,
   SWAP_CONFIRM_CHECKING,
   SWAP_CONFIRM_COMPLETE_TITLE,
@@ -1284,9 +1283,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const promiseKept = /please try again/i.test(SWAP_CONFIRM_SUBMIT_FAILED_DESC);
     // And the costly one warns before the reader presses it. A screen that has just said
     // they paid for nothing may not offer a button without saying it could happen again.
-    const warned = /network fee/i.test(SWAP_CONFIRM_REVERTED_RETRY_NOTE) &&
-      /may/i.test(SWAP_CONFIRM_REVERTED_RETRY_NOTE) &&
-      failureCopy("submit_failed", true)?.note === SWAP_CONFIRM_REVERTED_RETRY_NOTE &&
+    /* AMENDED 2026-12-15: the failed swap's retry note was removed at the product owner's request — no note on either. */
+    const warned = failureCopy("submit_failed", true)?.note == null &&
       // The never-sent screen has no such warning, because its retry is free.
       failureCopy("submit_failed", false)?.note == null;
     return both && nowhereElse && ordered && labelled && promiseKept && warned;

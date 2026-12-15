@@ -131,6 +131,8 @@ export interface SwapExecutionSectionProps {
    */
   perLegApproval?: boolean;
   autoStart?: boolean;
+  /** The received token's own logo, for the success screen when the app's icon set has none (Sanctum-list Add). */
+  outputIconUrl?: string | null;
   /** One more step offered on the success screen (see SwapConfirmSheet). */
   followUp?: { label: string; note: string; onClick: () => void };
   onSettled?: (result: SwapSettled) => void;
@@ -535,6 +537,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
     if (demoGaveUp) return null;
     return (
       <SwapConfirmSheet
+        outputIconUrl={props.outputIconUrl ?? null}
         demo
         phase={activeOutcome?.phase ?? "ready"}
         terms={demoTerms}
@@ -586,6 +589,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
 
   return (
     <SwapConfirmSheet
+        outputIconUrl={props.outputIconUrl ?? null}
       demo={props.demo}
       phase={execution.phase}
       terms={execution.plan?.terms ?? null}

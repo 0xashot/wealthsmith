@@ -11,6 +11,8 @@
  *   SP2-7 Manage: app.sanctum.so only for rows labelled Sanctum
  *   SP2-8 logos: the list's logo_uri (https, allow-listed icon host only — tokenListings.cleanIconUrl) reaches the row; generic icon as fallback
  *   SP2-9 every liquid staking token row opens the stake list's drawer with one row — the holding — and the row's own menu
+ *   SP2-10 review surfaces: every ?sanctum=<key> state opens directly on the pretend swap seam; its plans pass the browser's
+ *          real check (or end as the server would end them); the greyed rows, no-route and endings are what they say
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,6 +34,10 @@ import { VETTING_SCORE_ROWS } from "../../state/vettingState";
 import { LST_ADD_BLOCKED_TOOLTIP, LST_EXIT_GROUP_SAFETY_TOOLTIP, LST_EXIT_STSOL_DESCRIPTION, LST_EXIT_STSOL_SAFETY_TOOLTIP } from "../../state/approvedCopy";
 import { manageUrlFor } from "../../components/deployTable";
 import { parseSanctumLstList } from "../../wallet/sanctumLsts";
+import { SANCTUM_EXIT_CARD_ID, SANCTUM_STATES, buildSanctumWalkthroughRail, sanctumWalkthroughQuoteFetcher, sanctumWalkthroughSeam, type SanctumWalkthroughState } from "../../pages/sanctumWalkthroughFixtures";
+import { buildLstSwapLeg, lstAddEntry, lstAddUsable, lstConvertEntry } from "../swapExecution/lstSwapEntry";
+import { eventsForPlanResult } from "../swapExecution/planResolution";
+import { presentSwapQuote } from "../swapQuote/quotePresentation";
 import { bufferFixture, allocationFixture, inputsFor, solPosition, FIXTURE_GENERATED_AT } from "./engineFixtureHarness";
 
 const SOL = "So11111111111111111111111111111111111111112";
@@ -201,7 +207,7 @@ export async function runSanctumPart2FixtureChecks(): Promise<FixtureCheck[]> {
     String(st?.descriptionOverride));
   const hs = byId.get(lstExitSuggestionId(HSOL));
   const lstExitOf = (e: typeof hs) => (e?.reviewDetails as { lstExit?: { mint: string; amountRaw: string } } | undefined)?.lstExit;
-  add("SP2-6: Convert takes the whole holding; Sanctum's logo only for Sanctum's own tokens; mSOL/bSOL never come through the list path",
+  add("SP2-6: Convert takes the whole holding; Sanctum's logo for Sanctum's own tokens without a logo of their own; mSOL/bSOL never come through the list path",
     lstExitOf(hs)?.mint === HSOL && lstExitOf(hs)?.amountRaw === "600000000" && hs?.iconProtocolId === "sanctum" && byId.get(lstExitSuggestionId(BNSOL))?.iconProtocolId === undefined
       && deriveLstExitSuggestions(inputsFor({ safetyBuffer: bufferFixture(5000, 1000, 3), allocation: allocationFixture(15000, 62, 2), positions: [solPosition(5), { ...listPos(HSOL, 1, 200), source: "wallet" } as WalletPosition] }), FIXTURE_GENERATED_AT).length === 0,
     "convert");
@@ -213,8 +219,10 @@ export async function runSanctumPart2FixtureChecks(): Promise<FixtureCheck[]> {
     const ok = logoExits("https://arweave.net/abc?ext=png");
     const bad = logoExits("https://evil.example/abc.png");
     const bn = ok.find((e) => e.id === lstExitSuggestionId(BNSOL)), hs2 = ok.find((e) => e.id === lstExitSuggestionId(HSOL));
-    add("SP2-6b: BNSOL's card uses its own allow-listed logo; hSOL keeps Sanctum's; a logo on another host is dropped",
-      bn?.iconUrl === "https://arweave.net/abc?ext=png" && bn?.iconProtocolId === undefined && hs2?.iconProtocolId === "sanctum" && hs2?.iconUrl === undefined
+    /* AMENDED 2026-12-15 (later): every token's own allow-listed logo comes first, hSOL included; Sanctum's logo only without one. */
+    add("SP2-6b: BNSOL's and hSOL's cards use their own allow-listed logos; a Sanctum token without one gets Sanctum's; a logo on another host is dropped",
+      bn?.iconUrl === "https://arweave.net/abc?ext=png" && bn?.iconProtocolId === undefined && hs2?.iconUrl === "https://raw.githubusercontent.com/x/hSOL.png" && hs2?.iconProtocolId === undefined
+        && hs?.iconProtocolId === "sanctum" /* the SP2-6 hSOL row carries no logo */
         && bad.find((e) => e.id === lstExitSuggestionId(BNSOL))?.iconUrl === undefined,
       `${bn?.iconUrl} ${hs2?.iconProtocolId}`);
   }
@@ -266,5 +274,78 @@ logo_uri = "https://tracker.example.com/logo.png"
       && ["vetting-drawer", "stake-drawer__cards", "STAKE_LIST_TOTAL_LABEL", "STAKE_LIST_VALUE_LABEL", "STAKE_LIST_APY_LABEL", "stake-drawer__stake", "solscanTokenUrl(token.mint)"].every((k) => drawer.includes(k))
       && (drawer.match(/<li /g) ?? []).length === 1 && !/signTransaction|sendTransaction/.test(drawer),
     "drawer");
+  /* SP2-10 the walkthrough's Sanctum states (?sanctum=<key>) */
+  {
+    const keys = SANCTUM_STATES.map((x) => x.key);
+    const stateOf = (k: string) => SANCTUM_STATES.find((x) => x.key === k) as SanctumWalkthroughState;
+    // The swap each state starts: the row's amount screen as opened, or the exit card's whole holding.
+    const legOf = (st: SanctumWalkthroughState) => {
+      const open = st.open === "exit" ? { rowId: st.rows[0].id, kind: "convert" as const, text: String(st.rows[0].uiAmount) } : st.open;
+      if (open == null) return null;
+      const row = lstRowOf(st.rows.find((r) => r.id === open.rowId)!)!;
+      const entry = open.kind === "add" ? lstAddEntry(row, { lamports: BigInt(st.walletSolLamports), priceUsd: 175 }) : lstConvertEntry(row);
+      const amountRaw = open.text ? BigInt(Math.round(Number(open.text) * 1e9)) : entry.availableRaw;
+      return buildLstSwapLeg({ entry, amountRaw, rowId: open.rowId, nowIso: new Date().toISOString() });
+    };
+    const outcomes = await Promise.all(SANCTUM_STATES.map(async (st) => {
+      const leg = legOf(st);
+      if (leg == null) return `${st.key}:table`;
+      const quote = await sanctumWalkthroughQuoteFetcher(st)(leg, { slippageBps: 50 });
+      if (!quote.ok) return `${st.key}:quote_${quote.error}`;
+      if (quote.assessment.status === "no_valid_route") return `${st.key}:no_route_${quote.assessment.blockingReasons.join("+")}`;
+      const seam = sanctumWalkthroughSeam(st);
+      const plan = await seam.planFetcher({ action: leg, takerPublicKey: seam.takerPublicKey!, slippageBps: 50, providerId: "jupiter" });
+      const events = eventsForPlanResult(plan, { takerPublicKey: seam.takerPublicKey!, nowMs: Date.now(), providerId: "jupiter", inputAmountRaw: leg.inputAmountRaw });
+      const last = events[events.length - 1];
+      return `${st.key}:${last.type}${last.type === "plan_failed" ? `_${last.detail}` : last.type === "verification_failed" ? `_${last.detail}` : ""}`;
+    }));
+    const expected = ["convert-hsol:verified", "convert-exit:verified", "convert-stsol:verified", "convert-too-small:no_route_estimated_cost_high", "add-hsol:verified",
+      "add-greyed-bnsol:table", "add-greyed-stsol-inf:table", "add-no-sol:table", "no-route:no_route_price_impact_high", "quote-unavailable:quote_unavailable",
+      "declined:verified", "not-sent:verified", "failed:verified", "quote-expired:expire", "not-landed:verified", "pending:verified",
+      "disabled:plan_failed_disabled", "refused:plan_failed_rejected_request", "demo:verified"];
+    add("SP2-10: every ?sanctum= state's plan passes the browser's real check — or ends as the server or the comparison would end it",
+      new Set(keys).size === keys.length && outcomes.join(",") === expected.join(","), outcomes.join(","));
+
+    // The endings after Approve: the pretend wallet and chain answer as named (a send fault once, so Try Again goes through).
+    const run = async (k: string) => {
+      const seam = sanctumWalkthroughSeam(stateOf(k));
+      const leg = legOf(stateOf(k))!;
+      const plan = await seam.planFetcher({ action: leg, takerPublicKey: seam.takerPublicKey!, slippageBps: 50, providerId: "jupiter" });
+      if (!plan.ok) return "no plan";
+      const first = await seam.submit(plan.plan);
+      if (first.kind === "declined") return "declined";
+      const second = first.kind === "failed" ? await seam.submit(plan.plan) : null;
+      const sig = first.kind === "submitted" ? first.signature : second?.kind === "submitted" ? second.signature : "x";
+      const reads = [];
+      for (let i = 0; i < 4; i += 1) { const r = await seam.confirmationFetcher(sig); reads.push(r.ok ? r.state : "error"); }
+      return `${first.kind}${second ? `>${second.kind}` : ""}:${reads[reads.length - 1]}`;
+    };
+    const endings = await Promise.all(["convert-hsol", "declined", "not-sent", "failed", "not-landed", "pending"].map(async (k) => `${k}=${await run(k)}`));
+    add("SP2-10: the endings — declined, wasn't sent (then sent), failed on chain, expired after signing, still pending; the happy path lands",
+      endings.join(",") === "convert-hsol=submitted:confirmed,declined=declined,not-sent=failed>submitted:confirmed,failed=submitted:failed,not-landed=submitted:expired,pending=submitted:pending",
+      endings.join(","));
+
+    // The banner's words for no route, and the greyed Add on every row that has one.
+    const nr = stateOf("no-route");
+    const nrQuote = await sanctumWalkthroughQuoteFetcher(nr)(legOf(nr)!, { slippageBps: 50 });
+    const view = nrQuote.ok ? presentSwapQuote(nrQuote.assessment, { nowMs: Date.now() }) : null;
+    const rows = stateOf("add-greyed-bnsol").rows.map((r) => lstRowOf(r)!);
+    const blocked = rows.map((r) => `${r.symbol}:${r.addBlocked ?? "ok"}`).join(",");
+    const hsolLowSol = lstAddUsable(lstAddEntry(lstRowOf(stateOf("add-no-sol").rows[0])!, { lamports: BigInt(stateOf("add-no-sol").walletSolLamports), priceUsd: 175 }));
+    add("SP2-10: no route says “No swap currently meets our limits” · “Unavailable: Raydium”; Add is greyed on BNSOL, stSOL and INF for their reasons, and on hSOL with 0.11 SOL",
+      view?.heading === "No swap currently meets our limits" && view.body === "Unavailable: Raydium"
+        && blocked === "hSOL:ok,BNSOL:pool_unchecked,stSOL:deposits_closed,INF:pool_unchecked" && !hsolLowSol,
+      `${view?.heading} / ${view?.body} / ${blocked} / ${hsolLowSol}`);
+
+    // The exit card's state opens the hSOL card the real pipeline builds, on the state's own quotes.
+    const exitState = stateOf("convert-exit");
+    const rail = buildSanctumWalkthroughRail(exitState, sanctumWalkthroughQuoteFetcher(exitState));
+    const page = readFileSync(join(process.cwd(), "src/pages/SwapWalkthroughPage.tsx"), "utf8");
+    add("SP2-10: the walkthrough opens each state directly (?sanctum=<key>) on the pretend swap seam — never the real wallet — the rows' quotes and the exit card's too",
+      rail.cards.some((c) => c.id === SANCTUM_EXIT_CARD_ID) && page.includes("href={`?sanctum=${x.key}`}")
+        && /<SwapExecutionSeamContext\.Provider value=\{seam\}>[\s\S]{0,1500}<PortfolioStakedAssets[\s\S]{0,900}lstQuoteFetcher=\{quotes\}/.test(page)
+        && page.includes("initialLstSwap={state.open !== \"exit\" ? state.open : null}") && page.includes("autoOpenId={SANCTUM_EXIT_CARD_ID}"),
+      rail.cards.map((c) => c.id).join(","));
+  }
   return checks;
 }

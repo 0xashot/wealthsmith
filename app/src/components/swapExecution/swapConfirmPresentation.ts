@@ -19,7 +19,6 @@ import {
   SWAP_CONFIRM_EXPIRED_TITLE,
   SWAP_CONFIRM_SUBMITTING,
   swapConfirmRevertedDesc,
-  SWAP_CONFIRM_REVERTED_RETRY_NOTE,
   SWAP_CONFIRM_REVERTED_TITLE,
   SWAP_CONFIRM_SUBMIT_FAILED_DESC,
   SWAP_CONFIRM_SUBMIT_FAILED_TITLE,
@@ -239,10 +238,8 @@ export function failureCopy(
         ? {
             title: SWAP_CONFIRM_REVERTED_TITLE,
             desc: swapConfirmRevertedDesc(fee),
-            // A separate paragraph, not a third sentence: what happened and what to do next
-            // are different things to read, and the second one carries a cost warning that
-            // must not be buried at the end of a line about tokens.
-            note: SWAP_CONFIRM_REVERTED_RETRY_NOTE,
+            // The retry note ("You can review a new quote and try again. Another attempt may incur a network
+            // fee.") was removed (2026-12-15, product owner: "when swap failed, let's remove this").
           }
         : { title: SWAP_CONFIRM_SUBMIT_FAILED_TITLE, desc: SWAP_CONFIRM_SUBMIT_FAILED_DESC };
     case "confirm_timeout":

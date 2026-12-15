@@ -155,6 +155,44 @@ export function trimSimQuoteFetcher(shape: { singleRoute?: string[]; blocked?: s
   };
 }
 
+/**
+ * The pretend server's plan for a request: terms from the offline quote, the captured unsigned transaction (whose fee
+ * payer is the pretend wallet), and the proof computed against the very minimum the sheet will show — so the browser's
+ * own checks (planResolution) run on it for real. Offline: no wait, no request. Shared by every pretend swap seam.
+ */
+export async function simulatedSwapPlan(
+  request: Parameters<SwapExecutionSeam["planFetcher"]>[0],
+  quoteFetcher: SwapQuoteFetcher,
+  nowMs = Date.now(),
+): Promise<{ ok: true; plan: SwapExecutionPlan } | { ok: false; error: "unavailable" }> {
+  const quote = await quoteFetcher(request.action, { slippageBps: request.slippageBps });
+  const terms = quote.ok ? demoConfirmTerms(request.action, quote.assessment, request.slippageBps) : null;
+  const decimals = request.action.outputAsset.decimals;
+  const minimumRaw = terms?.minimumOutputTokens != null ? tokensToRaw(terms.minimumOutputTokens, decimals) : null;
+  const expectedRaw = terms?.expectedOutputTokens != null ? tokensToRaw(terms.expectedOutputTokens, decimals) : null;
+  if (terms == null || minimumRaw == null || expectedRaw == null) return { ok: false, error: "unavailable" };
+  return {
+    ok: true,
+    plan: {
+      planId: `sim_${nowMs}`,
+      actionId: request.action.actionId,
+      legId: request.action.legId,
+      unsignedTransaction: REAL_SWAP_TX,
+      terms,
+      verification: {
+        simulatedDeliveredRaw: expectedRaw,
+        checkedMinimumRaw: minimumRaw,
+        outputDecimals: decimals,
+        simulatedAt: new Date(nowMs).toISOString(),
+      },
+      lastValidBlockHeight: null,
+      expiresAt: new Date(nowMs + 25_000).toISOString(),
+      quotedAt: new Date(nowMs).toISOString(),
+      contractsVersion: SWAP_EXECUTION_CONTRACTS_VERSION,
+    },
+  };
+}
+
 export function buildLiveSimulationSeam(options: LiveSimulationOptions): SwapExecutionSeam {
   let polls = 0;
   let delivered: string | null = null;
@@ -169,33 +207,11 @@ export function buildLiveSimulationSeam(options: LiveSimulationOptions): SwapExe
       await wait(SIM_PLAN_DELAY_MS);
       currentMint = request.action.inputAsset.mint;
       if (planFaults.delete(currentMint)) return { ok: false, error: "unavailable" };
-      const quote = await options.quoteFetcher(request.action, { slippageBps: request.slippageBps });
-      const terms = quote.ok ? demoConfirmTerms(request.action, quote.assessment, request.slippageBps) : null;
-      const decimals = request.action.outputAsset.decimals;
-      const minimumRaw = terms?.minimumOutputTokens != null ? tokensToRaw(terms.minimumOutputTokens, decimals) : null;
-      const expectedRaw = terms?.expectedOutputTokens != null ? tokensToRaw(terms.expectedOutputTokens, decimals) : null;
-      if (terms == null || minimumRaw == null || expectedRaw == null) return { ok: false, error: "unavailable" };
-      delivered = expectedRaw;
+      const built = await simulatedSwapPlan(request, options.quoteFetcher);
+      if (!built.ok) return built;
+      delivered = built.plan.verification.simulatedDeliveredRaw;
       polls = 0;
-      const now = Date.now();
-      const plan: SwapExecutionPlan = {
-        planId: `sim_${now}`,
-        actionId: request.action.actionId,
-        legId: request.action.legId,
-        unsignedTransaction: REAL_SWAP_TX,
-        terms,
-        verification: {
-          simulatedDeliveredRaw: expectedRaw,
-          checkedMinimumRaw: minimumRaw,
-          outputDecimals: decimals,
-          simulatedAt: new Date(now).toISOString(),
-        },
-        lastValidBlockHeight: null,
-        expiresAt: new Date(now + 25_000).toISOString(),
-        quotedAt: new Date(now).toISOString(),
-        contractsVersion: SWAP_EXECUTION_CONTRACTS_VERSION,
-      };
-      return { ok: true, plan };
+      return built;
     },
 
     // The pretend wallet: it "opens", waits as long as a person takes to press Approve, and

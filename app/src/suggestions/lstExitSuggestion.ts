@@ -257,9 +257,10 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
       title_key: "suggestion.lst_exit.title",
       description_key: "suggestion.lst_exit.description",
       titleOverride: lstExitTitle(symbol),
-      // Sanctum's logo only for a token on Sanctum's own programs; stSOL and standard stake-pool tokens get the generic icon.
-      // Otherwise the token's own list logo (BNSOL, stSOL), re-checked against the allow-listed hosts (Ashot, 2026-12-15).
-      ...(held[0].protocol === "Sanctum" ? { iconProtocolId: "sanctum" } : held[0].logoUrl && cleanIconUrl(held[0].logoUrl) ? { iconUrl: cleanIconUrl(held[0].logoUrl)! } : {}),
+      // The token's own list logo first (hSOL, BNSOL, stSOL, INF), re-checked against the allow-listed hosts (Ashot,
+      // 2026-12-15: "we don't have logo for hSOL"); without one, Sanctum's logo for a token on Sanctum's own programs
+      // (definSOL), else the generic icon.
+      ...(held[0].logoUrl && cleanIconUrl(held[0].logoUrl) ? { iconUrl: cleanIconUrl(held[0].logoUrl)! } : held[0].protocol === "Sanctum" ? { iconProtocolId: "sanctum" } : {}),
       descriptionOverride: description,
       impactTextOverride: lstExitImpact(tokensText, symbol),
       is_actionable: true,

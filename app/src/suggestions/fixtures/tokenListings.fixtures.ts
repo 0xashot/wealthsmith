@@ -135,8 +135,12 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
       "https://evilmypinata.cloud/x.png", "https://mypinata.cloud/x.png", "https://x.mypinata.cloud.evil.example/x.png",
       "https://myfilebase.com.evil.example/x.png", "https://ipfs.nftstorage.link/x.png",
     ].every((v) => { const l = icon(v); return l != null && l.iconUrl === null && l.symbol === "PYUSD"; });
-    const subdomains = ["https://aqua-junior-shark-690.mypinata.cloud/ipfs/x", "https://bafkreigmu65.ipfs.nftstorage.link/", "https://desperate-moccasin-minnow.myfilebase.com/ipfs/x"]
-      .every((u) => icon(u)?.iconUrl === u);
+    const subdomains = ["https://aqua-junior-shark-690.mypinata.cloud/ipfs/x", "https://desperate-moccasin-minnow.myfilebase.com/ipfs/x"]
+      .every((u) => icon(u)?.iconUrl === u)
+      /* AMENDED 2026-12-15: nft.storage's gateway is dead; its CID subdomain is rewritten to Pinata's gateway (same bytes). */
+      && icon("https://bafkreiflz2xxkfn33qjch2wj55bvbn33q3s4mmb6bye5pt3mpgy4t2wg4e.ipfs.nftstorage.link/")?.iconUrl === "https://gateway.pinata.cloud/ipfs/bafkreiflz2xxkfn33qjch2wj55bvbn33q3s4mmb6bye5pt3mpgy4t2wg4e"
+      && icon("https://bafkreiflz2xxkfn33qjch2wj55bvbn33q3s4mmb6bye5pt3mpgy4t2wg4e.ipfs.nftstorage.link/logo.png")?.iconUrl === "https://gateway.pinata.cloud/ipfs/bafkreiflz2xxkfn33qjch2wj55bvbn33q3s4mmb6bye5pt3mpgy4t2wg4e/logo.png"
+      && icon("https://bad_cid!.ipfs.nftstorage.link/")?.iconUrl == null;
     return kept && dropped && subdomains && TOKEN_LISTING_ICON_HOSTS.length === 11 && TOKEN_LISTING_ICON_HOST_SUFFIXES.every((x) => x.startsWith("."));
   })(), "https + allow-list");
 

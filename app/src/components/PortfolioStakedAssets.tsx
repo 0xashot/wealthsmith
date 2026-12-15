@@ -21,7 +21,8 @@ import StakeAccountsDrawer from "./StakeAccountsDrawer";
 import LstSwapModal from "./lst/LstSwapModal";
 import LstHoldingDrawer from "./lst/LstHoldingDrawer";
 import type { RowMenuItem } from "./RowActionsMenu";
-import { formatLstAmount, lstAddEntry, lstAddNeededLamports, lstAddUsable, lstConvertEntry, lstRowOf, type LstSwapEntry } from "../suggestions/swapExecution/lstSwapEntry";
+import { formatLstAmount, lstAddEntry, lstAddNeededLamports, lstAddUsable, lstConvertEntry, lstRowOf, type LstSwapEntry, type LstSwapKind } from "../suggestions/swapExecution/lstSwapEntry";
+import type { SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient";
 import { LST_ROW_ADD_LABEL, LST_ROW_CONVERT_LABEL, lstAddUnavailableTooltip, LST_ADD_BLOCKED_TOOLTIP, lstHoldingOpenLabel } from "../state/approvedCopy";
 import { isStakeUpdate, stakeAccountsDetail } from "../suggestions/stakeExecution/stakeAccountsDetail";
 import { buildStakeRowStakeReview, stakeAccountReviews, stakeRowReviews, type StakeReviewModelData } from "../suggestions/stakeExecution/stakeReviewModels";
@@ -73,9 +74,13 @@ interface Props {
    * Approve stays disabled. A review surface that does not set it would reach the real wallet adapter (SWXE-21).
    */
   demo?: boolean;
+  /** REVIEW SURFACES ONLY (the walkthrough, on its pretend swap seam): the quote source of LST Add / Convert. */
+  lstQuoteFetcher?: SwapQuoteFetcher;
+  /** REVIEW SURFACES ONLY: open with a row's Add or Convert amount screen on screen, holding this text. */
+  initialLstSwap?: { rowId: string; kind: LstSwapKind; text: string } | null;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, initialLstDrawerId, walletSol, initialReview = null, demo = false }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, initialLstDrawerId, walletSol, initialReview = null, demo = false, lstQuoteFetcher, initialLstSwap = null }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
@@ -88,7 +93,13 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const coolingDetail = stakeCoolingChipDetail(readyIn, within);
   const [stakeReview, setStakeReview] = useState<StakeReviewModelData | null>(initialReview);
   // LST Add / Convert to SOL: the open amount screen, and whether a swap was sent from it (the host re-reads on close).
-  const [lstSwap, setLstSwap] = useState<{ entry: LstSwapEntry; rowId: string } | null>(null);
+  const [lstSwap, setLstSwap] = useState<{ entry: LstSwapEntry; rowId: string; initialText?: string } | null>(() => {
+    const p = initialLstSwap ? positions.find((x) => x.id === initialLstSwap.rowId) : undefined;
+    const lst = p ? lstRowOf(p) : null;
+    if (!initialLstSwap || !lst) return null;
+    const entry = initialLstSwap.kind === "add" ? (walletSol ? lstAddEntry(lst, walletSol) : null) : lstConvertEntry(lst);
+    return entry ? { entry, rowId: initialLstSwap.rowId, initialText: initialLstSwap.text } : null;
+  });
   const lstSentRef = useRef(false);
   // THE TOKEN DRAWER (LstHoldingDrawer): a liquid staking token row opens it, like the stake list. Held by the row's id.
   const [lstDrawerId, setLstDrawerId] = useState<string | null>(initialLstDrawerId ?? null);
@@ -265,6 +276,8 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
           onConnectWallet={onConnectWallet}
           onSwapProgress={() => { lstSentRef.current = true; }}
           demo={demo}
+          {...(lstQuoteFetcher ? { fetcher: lstQuoteFetcher } : {})}
+          {...(lstSwap.initialText ? { initialText: lstSwap.initialText } : {})}
         />
       )}
     </>

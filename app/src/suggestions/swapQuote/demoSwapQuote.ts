@@ -60,8 +60,11 @@ function tokensFromRaw(raw: string, decimals: number): string {
   }
 }
 
-/** Exported for the walkthrough's simulation, which shapes it per token. Offline; talks to nothing. */
-export function demoAssessment(action: SwapActionContext, nowMs: number): SwapQuoteComparisonAssessment | null {
+/**
+ * Exported for the walkthrough's simulation, which shapes it per token. Offline; talks to nothing. `pricesUsd`: the
+ * walkthrough's own sample prices (USD per whole token, by mint), over the demo pair's — for a pair Demo Mode never quotes.
+ */
+export function demoAssessment(action: SwapActionContext, nowMs: number, pricesUsd?: Readonly<Record<string, number>>): SwapQuoteComparisonAssessment | null {
   const quotedAt = new Date(nowMs - 8_000).toISOString();
   /**
    * Deliberately long. A demo quote is a FIXTURE — it is computed from the action, it talks to
@@ -86,7 +89,7 @@ export function demoAssessment(action: SwapActionContext, nowMs: number): SwapQu
   const outDecimals = action.outputAsset.decimals;
   // Token amount = USD ÷ the output asset's own price. Deriving it from the input
   // token count instead would silently assume both sides cost the same per token.
-  const outPrice = demoPriceUsd(action.outputAsset.mint);
+  const outPrice = pricesUsd?.[action.outputAsset.mint] ?? demoPriceUsd(action.outputAsset.mint);
   if (outPrice == null || outPrice <= 0) return null;
   const impliedOutTokens = outUsd / outPrice;
   const scale = 10 ** outDecimals;

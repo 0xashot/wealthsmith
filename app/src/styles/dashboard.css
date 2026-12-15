@@ -6312,9 +6312,8 @@ td.vetting-scores-table__date {
    estimate still holds: same size, darker label, and it is the only amount with
    no "~" in front of it. (No rule for the value itself — it inherits exactly
    what every other amount gets, which is the point.) */
-.swap-confirm__metric--minimum .review-modal__metric-label {
-  color: var(--color-text-primary);
-}
+/* AMENDED 2026-12-15 (product owner: "min received color differs from You swap, you receive…"): the darker label is
+   gone — every label is the same grey; the minimum keeps its info icon and is the only amount with no "~". */
 
 /* The busy button, after Approve. Same size and position as the button it
    replaces, so the footer does not shift at the one moment the user is looking
@@ -6487,6 +6486,8 @@ td.vetting-scores-table__date {
      touch the buttons at the end of the scroll. */
   background: var(--color-surface-card);
   padding-bottom: var(--spacing-inline-gap-sm);
+  /* Terms and buttons share this scroller (no scrollbar inset to match): Approve lines up with the cards (2026-12-15). */
+  padding-right: 0;
 }
 
 /* The confirm step's heading, in the review's OWN header row: back control and

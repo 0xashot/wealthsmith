@@ -100,6 +100,8 @@ export interface SwapConfirmSheetProps {
   receivedTokens?: string | null;
   /** Dismiss a FINISHED swap. Distinct from Cancel, which abandons one that has not happened. */
   onDone?: () => void;
+  /** The received token's own logo when the app's icon set has none (a Sanctum-list token on Add). Display only. */
+  outputIconUrl?: string | null;
   /**
    * One more step offered on the success screen, with a line saying why (the Sell card: close the account the sale
    * emptied). Done stays beside it; the Solscan link moves under the figures.
@@ -133,7 +135,7 @@ export interface SwapConfirmSheetProps {
 export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   const {
     phase, terms, failure, signature, receivedTokens = null,
-    onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false, followUp,
+    onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false, followUp, outputIconUrl = null,
   } = props;
   const demoTipId = useId();
 
@@ -148,7 +150,8 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   if (phase === "confirmed" && terms) {
     const received = receivedTokens ? formatSettledAmount(receivedTokens) : null;
     const swapped = formatSettledAmount(terms.inputAmountTokens);
-    const outputIcon = resolveTokenIcon(`${terms.outputSymbol.toLowerCase()}.svg`);
+    const registryIcon = resolveTokenIcon(`${terms.outputSymbol.toLowerCase()}.svg`);
+    const outputIcon = registryIcon.fallback && outputIconUrl ? { url: outputIconUrl } : registryIcon;
     const explorer = signature ? solscanTransactionUrl(signature) : null;
     return (
       <section className="review-modal__section swap-confirm swap-confirm--settled" aria-label={SWAP_CONFIRM_TITLE}>

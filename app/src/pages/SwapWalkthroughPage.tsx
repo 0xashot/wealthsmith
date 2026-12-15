@@ -83,6 +83,10 @@ import { TokenCleanupSeamContext } from "../components/tokenCleanup/tokenCleanup
 import { CLEANUP_STATES, buildCleanupWalkthroughRail, cleanupWalkthroughQuoteFetcher, cleanupWalkthroughSeam } from "./cleanupWalkthroughFixtures";
 import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCheckPositions";
 import { getLiquidPositions } from "../wallet/walletSummary";
+import {
+  SANCTUM_EXIT_CARD_ID, SANCTUM_STATES, SANCTUM_WALKTHROUGH_SOL_PRICE_USD, buildSanctumWalkthroughRail, sanctumWalkthroughQuoteFetcher, sanctumWalkthroughSeam,
+  type SanctumWalkthroughState,
+} from "./sanctumWalkthroughFixtures";
 
 /** The live-simulation variants. Each runs the real (non-demo) flow against stand-ins. */
 const SIMULATIONS = [
@@ -201,6 +205,111 @@ function DcaFlowsWalkthrough() {
           </DcaClockOffsetContext.Provider>
         </SwapExecutionSeamContext.Provider>
       </div>
+      <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+    </div>
+  );
+}
+
+/**
+ * EVERY SANCTUM CONVERT / ADD STATE (`?sanctum=…`, 2026-12-15) — the Hubble group's way: the Portfolio's own rows (and,
+ * for the exit card, the rail) on the PRETEND swap seam (sanctumWalkthroughFixtures): a pretend quote source, server,
+ * wallet and chain. The LIVE branch (no `demo`, except the Demo Mode state): the seam is what keeps it away from a real
+ * wallet and a real route. The amount screen or the exit card's review opens by itself.
+ */
+function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+  const pushToast = (message: string) => setToasts((t) => [...t, { id: Date.now(), message, variant: "info" }]);
+  const [log, setLog] = useState<string[]>([]);
+  const [flowEvents, setFlowEvents] = useState<SwapFlowEvent[]>([]);
+  const recordFlowEvent = useCallback((e: SwapFlowEvent) => setFlowEvents((prev) => [...prev, e]), []);
+  const seam = useMemo(() => sanctumWalkthroughSeam(state), [state]);
+  // The quotes the screens show, after a realistic round trip; the pretend server prices its plan from the same source.
+  const quotes = useMemo(() => slowedQuoteFetcher(sanctumWalkthroughQuoteFetcher(state)), [state]);
+  const exitRail = useMemo(() => (state.open === "exit" ? buildSanctumWalkthroughRail(state, quotes) : null), [state, quotes]);
+  // The rail's other cards act on their own pretend seams — never a real wallet.
+  const railStakeSeam = useMemo(() => stakeWalkthroughSeam(STAKE_STATES.find((x) => x.key === "card") ?? STAKE_STATES[0]), []);
+  const railMeteoraSeam = useMemo(() => meteoraWalkthroughSeam(METEORA_STATES[0]), []);
+  const railHubbleSeam = useMemo(() => hubbleWalkthroughSeam(HUBBLE_STATES.find((x) => x.key === "close") ?? HUBBLE_STATES[0]), []);
+  const s = dashboardState;
+  return (
+    <div className="app-shell">
+      <div className="swap-walkthrough__testbar" role="region" aria-label="Testing environment">
+        {[...new Set(SANCTUM_STATES.map((x) => x.group))].map((group) => (
+          <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Sanctum states: ${group}`}>
+            <span className="swap-walkthrough__group">Testing · {group}</span>
+            {SANCTUM_STATES.filter((x) => x.group === group).map((x) => (
+              <a key={x.key} href={`?sanctum=${x.key}`} className={`swap-walkthrough__outcome${x.key === state.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === state.key ? "page" : undefined}>{x.label}</a>
+            ))}
+          </nav>
+        ))}
+        <nav className="swap-walkthrough__outcomes" aria-label="Back"><a href="?" className="swap-walkthrough__outcome">All states</a></nav>
+        <p className="modal__intro">
+          <strong>{state.label}.</strong> {state.note} A pretend quote source, server, wallet and chain: nothing is signed or sent anywhere.
+          {log.length > 0 && <>{" "}<em>Reported to the page — shown here only; the app shows no message for these:</em> {log.join(" → ")}.</>}
+        </p>
+      </div>
+      <GlobalNav
+        mode="connected"
+        nav={s.global_nav}
+        wallet={s.wallet}
+        navLabel={s.accessibility.global_nav_label}
+        walletPillLabel={s.accessibility.wallet_pill_label}
+        askSmithAiLabel={s.global_nav.right_actions.ask_smith_ai.accessibility_label}
+        askAvailable
+        activePage="portfolio"
+        onRefreshPortfolio={() => {}}
+      />
+      <SwapExecutionSeamContext.Provider value={seam}>
+       <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+        <div className="dashboard">
+          <main className="dashboard__main">
+            <PageHeader header={portfolioState.page_header} />
+            <section className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
+              <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
+              <PortfolioStakedAssets
+                key={state.key}
+                positions={state.rows}
+                onManageOpen={() => pushToast(PROTOCOL_OPENED_TOAST)}
+                onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+                onClosedAfterSend={() => setLog((l) => [...l, "the amount screen was closed after a swap was sent (the app re-reads the wallet here)"])}
+                epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
+                epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
+                walletSol={{ lamports: BigInt(state.walletSolLamports), priceUsd: SANCTUM_WALKTHROUGH_SOL_PRICE_USD }}
+                lstQuoteFetcher={quotes}
+                initialLstSwap={state.open !== "exit" ? state.open : null}
+                demo={state.demo === true}
+              />
+            </section>
+            <details className="walkthrough-events" open={flowEvents.length > 0}>
+              <summary>Analytics events ({flowEvents.length}) — shown here only, sent nowhere</summary>
+              <ol>
+                {flowEvents.map((e, i) => {
+                  const { name, ...props } = e;
+                  return <li key={i}><code>{name}</code> {Object.keys(props).length > 0 ? <code>{JSON.stringify(props)}</code> : null}</li>;
+                })}
+              </ol>
+            </details>
+          </main>
+          {exitRail && (
+            <StakeExecutionSeamContext.Provider value={railStakeSeam}>
+             <MeteoraWithdrawSeamContext.Provider value={railMeteoraSeam}>
+             <HubbleSeamContext.Provider value={railHubbleSeam}>
+              <RealWalletSuggestionsRail
+                key={state.key}
+                rail={exitRail}
+                railLabel={s.accessibility.right_rail_label}
+                autoOpenId={SANCTUM_EXIT_CARD_ID}
+                onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+                {...(state.demo ? { demo: true } : {})}
+              />
+             </HubbleSeamContext.Provider>
+             </MeteoraWithdrawSeamContext.Provider>
+            </StakeExecutionSeamContext.Provider>
+          )}
+        </div>
+       </SwapFlowEventsContext.Provider>
+      </SwapExecutionSeamContext.Provider>
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>
   );
@@ -440,6 +549,11 @@ export default function SwapWalkthroughPage() {
     );
   }
 
+  // Every Sanctum Convert / Add state — its own component, on the pretend swap seam (2026-12-15).
+  const sanctumKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sanctum");
+  const sanctumState = SANCTUM_STATES.find((x) => x.key === sanctumKey) ?? null;
+  if (sanctumState) return <SanctumWalkthrough key={sanctumState.key} state={sanctumState} />;
+
   // Every DCA flow on one page — its own component, with its own pretend wallet and clock.
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("dca")) return <DcaFlowsWalkthrough />;
 
@@ -597,8 +711,9 @@ export default function SwapWalkthroughPage() {
           </p>
           {/* Every Sanctum-list / liquid staking token case in one place, for testing (2026-12-15). */}
           <p className="modal__intro">
-            <strong>Sanctum &amp; liquid staking tokens — every case in one place.</strong> Each opens directly; Demo Mode,
-            nothing is sent. Also changed in this round: the Vetting page (Trust → Vetting: groups, sorting, search),
+            <strong>Sanctum &amp; liquid staking tokens — every case in one place.</strong> Each opens directly; nothing is sent.
+            The first group runs in Demo Mode; <strong>Sanctum: Convert / Add</strong> and <strong>Sanctum: endings</strong> run
+            the live flow on a pretend wallet and server (Approve works and lands nowhere). Also changed in this round: the Vetting page (Trust → Vetting: groups, sorting, search),
             the Support search field, and the <a href="/testing?tab=routes">route comparison states</a> (Est. total cost,
             the no-route banner, a failed swap among several).
           </p>
@@ -615,6 +730,15 @@ export default function SwapWalkthroughPage() {
               </a>
             ))}
           </nav>
+          {/* Every Sanctum Convert / Add state, each opened directly on the pretend swap seam (2026-12-15). */}
+          {[...new Set(SANCTUM_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Sanctum states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {SANCTUM_STATES.filter((x) => x.group === group).map((x) => (
+                <a key={x.key} href={`?sanctum=${x.key}`} className="swap-walkthrough__outcome">{x.label}</a>
+              ))}
+            </nav>
+          ))}
           <nav className="swap-walkthrough__outcomes" aria-label="Walkthrough outcome">
             {DEMO_OUTCOMES.map((o) => (
               <a
