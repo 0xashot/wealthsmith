@@ -6186,6 +6186,11 @@ td.vetting-scores-table__date {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A note under fixed details (no amount field to jump around): show it whole (Hubble Close/Withdraw, 2026-12-15). */
+.lend-amount__note--wrap p {
+  white-space: normal;
+  overflow: visible;
+}
 .lend-amount__earnings {
   color: var(--color-feedback-success-text-tint);
 }
@@ -7161,4 +7166,8 @@ td.vetting-scores-table__date {
 }
 .lend-amount--quick .lend-amount__input {
   padding-right: 15rem;
+}
+
+.suggestion-card__icon--round {
+  border-radius: 50%;
 }

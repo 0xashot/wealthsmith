@@ -192,11 +192,11 @@ export async function runSanctumPart2FixtureChecks(): Promise<FixtureCheck[]> {
       && vettingRow("Validator LSTs")?.total === "7.05" && vettingRow("Multi-validator LSTs")?.total === "6.83" && vettingRow("Independent stake-pool LSTs")?.total === "6.87" && vettingRow("INF multi-LST pool")?.total === "6.02"
       && fact(lstExitSuggestionId(HSOL))?.tooltip === LST_EXIT_GROUP_SAFETY_TOOLTIP.sanctumValidatorGroup && fact(lstExitSuggestionId(INF))?.subValue === "Not passed"
       && Object.values(LST_EXIT_GROUP_SAFETY_TOOLTIP).every((t) => t.length < 200)
-      && /hasn’t had its own safety review\. Its group, Sanctum Validator LSTs, scored 7\.05 \/ 10 and didn’t pass\./.test(byId.get(lstExitSuggestionId(HSOL))?.descriptionOverride ?? ""),
+      && /^hSOL was assessed as part of Sanctum’s validator token group, which didn’t pass our safety review\. After converting, you can stake your SOL with an option that passed its own review\.$/.test(byId.get(lstExitSuggestionId(HSOL))?.descriptionOverride ?? ""),
     String(byId.get(lstExitSuggestionId(HSOL))?.descriptionOverride));
   const st = byId.get(lstExitSuggestionId(STSOL));
   add("SP2-6: stSOL's card says it earns almost nothing and names Lido's own full-value site; no score, \"Not reviewed\"",
-    st?.descriptionOverride === LST_EXIT_STSOL_DESCRIPTION && /stsol\.nansen\.ai/.test(LST_EXIT_STSOL_DESCRIPTION) && fact(lstExitSuggestionId(STSOL))?.value === "Not reviewed"
+    st?.descriptionOverride === LST_EXIT_STSOL_DESCRIPTION && !/nansen/.test(LST_EXIT_STSOL_DESCRIPTION) && fact(lstExitSuggestionId(STSOL))?.value === "Not reviewed"
       && fact(lstExitSuggestionId(STSOL))?.tooltip === LST_EXIT_STSOL_SAFETY_TOOLTIP && st?.iconProtocolId === undefined,
     String(st?.descriptionOverride));
   const hs = byId.get(lstExitSuggestionId(HSOL));
@@ -205,6 +205,19 @@ export async function runSanctumPart2FixtureChecks(): Promise<FixtureCheck[]> {
     lstExitOf(hs)?.mint === HSOL && lstExitOf(hs)?.amountRaw === "600000000" && hs?.iconProtocolId === "sanctum" && byId.get(lstExitSuggestionId(BNSOL))?.iconProtocolId === undefined
       && deriveLstExitSuggestions(inputsFor({ safetyBuffer: bufferFixture(5000, 1000, 3), allocation: allocationFixture(15000, 62, 2), positions: [solPosition(5), { ...listPos(HSOL, 1, 200), source: "wallet" } as WalletPosition] }), FIXTURE_GENERATED_AT).length === 0,
     "convert");
+
+  /* SP2-6b card logo (Ashot, 2026-12-15): Sanctum's own tokens keep Sanctum's logo; others use their own list logo if allow-listed. */
+  {
+    const logoExits = (logo: string) => deriveLstExitSuggestions(inputsFor({ safetyBuffer: bufferFixture(5000, 1000, 3), allocation: allocationFixture(15000, 62, 2),
+      positions: [solPosition(5), listPos(BNSOL, 2, 200, { logoUrl: logo } as Partial<WalletPosition>), listPos(HSOL, 1, 200, { logoUrl: "https://raw.githubusercontent.com/x/hSOL.png" } as Partial<WalletPosition>)] }), FIXTURE_GENERATED_AT);
+    const ok = logoExits("https://arweave.net/abc?ext=png");
+    const bad = logoExits("https://evil.example/abc.png");
+    const bn = ok.find((e) => e.id === lstExitSuggestionId(BNSOL)), hs2 = ok.find((e) => e.id === lstExitSuggestionId(HSOL));
+    add("SP2-6b: BNSOL's card uses its own allow-listed logo; hSOL keeps Sanctum's; a logo on another host is dropped",
+      bn?.iconUrl === "https://arweave.net/abc?ext=png" && bn?.iconProtocolId === undefined && hs2?.iconProtocolId === "sanctum" && hs2?.iconUrl === undefined
+        && bad.find((e) => e.id === lstExitSuggestionId(BNSOL))?.iconUrl === undefined,
+      `${bn?.iconUrl} ${hs2?.iconProtocolId}`);
+  }
 
   /* SP2-7 Manage */
   add("SP2-7: Manage goes to app.sanctum.so only for a row labelled Sanctum — not stSOL (Lido), not BNSOL (standard stake pool)",

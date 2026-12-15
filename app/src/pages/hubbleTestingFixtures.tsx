@@ -6,9 +6,12 @@
  * Strategies table. Values use SAMPLE prices (SOL $140, mSOL $175, USDH $1) — never a live read. Fixture-only.
  */
 import type { ReactNode } from "react";
+import { Keypair } from "@solana/web3.js";
 import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
-import { hubbleLoanToPosition, type HubbleLoanFacts } from "../wallet/hubble";
-import type { WalletPosition } from "../wallet/walletPosition";
+import { HubbleSeamContext } from "../components/hubble/hubbleSeam";
+import { hubbleLoanToPosition, type HubbleBaseCollateralKey, type HubbleLoanFacts } from "../wallet/hubble";
+import type { HubbleLoanIdentity, WalletPosition } from "../wallet/walletPosition";
+import { HUBBLE_STATES, hubbleWalkthroughSeam, hubbleWalkthroughWallet } from "./hubbleWalkthroughFixtures";
 import { PORT_YIELD_CAPTION, PORT_YIELD_TITLE } from "../state/approvedCopy";
 import "../styles/dashboard.css";
 
@@ -18,9 +21,38 @@ const SAMPLE_PRICE: Record<string, number> = {
   USDH1SM1ojwWUga67PGrgFWUHibbjqMvuMaDkRJTgkX: 1,
 };
 
+/** Hubble's collateral index, mint and decimals for the named collateral fields (its CollateralToken enum). */
+const COLLATERAL_INFO: Record<HubbleBaseCollateralKey, { index: number; mint: string; decimals: number; symbol: string }> = {
+  sol: { index: 0, mint: "So11111111111111111111111111111111111111112", decimals: 9, symbol: "SOL" },
+  eth: { index: 1, mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", decimals: 8, symbol: "ETH" },
+  btc: { index: 2, mint: "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E", decimals: 6, symbol: "BTC" },
+  srm: { index: 3, mint: "SRMuApVNdxXokk5GT7XD5cUUgXMBCoAz2LHeuAoKWRt", decimals: 6, symbol: "SRM" },
+  ray: { index: 4, mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", decimals: 6, symbol: "RAY" },
+  ftt: { index: 5, mint: "AGFEad2et2ZJif9jaGpdMixQqvW5i81aBdvKe7PHNfz3", decimals: 6, symbol: "FTT" },
+  msol: { index: 6, mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", decimals: 9, symbol: "mSOL" },
+};
+
+/** A sample loan's execution identity (2026-12-15) — what Repay / Withdraw name. A synthetic loan account per row. */
+function identity(facts: Partial<HubbleLoanFacts> & { id: string }): HubbleLoanIdentity {
+  const seed = [...facts.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 251, 7);
+  return {
+    metadata: Keypair.fromSeed(Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? seed : 17))).publicKey.toBase58(),
+    market: Keypair.fromSeed(Uint8Array.from({ length: 32 }, () => 62)).publicKey.toBase58(),
+    debtRaw: String(Math.round((facts.debtUsdh ?? 0) * 1e6)),
+    collateral: [
+      ...Object.entries(facts.base ?? {}).map(([k, amount]) => {
+        const c = COLLATERAL_INFO[k as HubbleBaseCollateralKey];
+        return { index: c.index, mint: c.mint, raw: String(Math.round((amount ?? 0) * 10 ** c.decimals)), decimals: c.decimals, symbol: c.symbol };
+      }),
+      // A token the SDK does not know by mint: named by Hubble's index only (the server reads its mint from the chain).
+      ...(facts.extras ?? []).map((x) => ({ index: x.tokenId, mint: null, raw: String(Math.round(x.amount * 1e9)), decimals: null, symbol: null })),
+    ],
+  };
+}
+
 /** The reader's row, valued the way the price pass would: legs summed, debt subtracted, any unpriced leg → "—". */
 function row(facts: Partial<HubbleLoanFacts> & { id: string }): WalletPosition {
-  const p = hubbleLoanToPosition({ debtUsdh: 0, base: {}, extras: [], unknownCollateralCount: 0, stabilityFeeBps: 1500, ...facts });
+  const p = hubbleLoanToPosition({ debtUsdh: 0, base: {}, extras: [], unknownCollateralCount: 0, stabilityFeeBps: 1500, loan: identity(facts), ...facts });
   if (!p) throw new Error("empty sample loan");
   let total = 0;
   for (const leg of p.legs ?? []) {
@@ -31,17 +63,28 @@ function row(facts: Partial<HubbleLoanFacts> & { id: string }): WalletPosition {
   return { ...p, valueUsd: total };
 }
 
+/** The gallery's wallet: 250 USDH, no USDC (the walkthrough's first state). */
+const GALLERY_STATE = HUBBLE_STATES[0];
+const GALLERY_WALLET = hubbleWalkthroughWallet(GALLERY_STATE);
+
+/**
+ * The real table. Its Repay / Withdraw run on the walkthrough's PRETEND server and wallet (never a real one), in Demo
+ * Mode: the review shows, Approve is disabled.
+ */
 function Table({ positions }: { positions: WalletPosition[] }) {
   return (
     <div className="dashboard__main">
-      <PortfolioYieldStrategies
-        title={PORT_YIELD_TITLE}
-        caption={PORT_YIELD_CAPTION}
-        positions={positions}
-        walletUsdc={{ raw: 0n, priceUsd: 1 }}
-        aboveBufferRaw={null}
-        demo
-      />
+      <HubbleSeamContext.Provider value={hubbleWalkthroughSeam(GALLERY_STATE, positions)}>
+        <PortfolioYieldStrategies
+          title={PORT_YIELD_TITLE}
+          caption={PORT_YIELD_CAPTION}
+          positions={positions}
+          walletUsdc={{ raw: GALLERY_WALLET.usdcRaw, priceUsd: 1 }}
+          walletPositions={GALLERY_WALLET.positions}
+          aboveBufferRaw={null}
+          demo
+        />
+      </HubbleSeamContext.Provider>
     </div>
   );
 }
@@ -57,13 +100,13 @@ export const HUBBLE_GALLERY_CASES: Array<{ key: string; label: string; when: str
   {
     key: "loan",
     label: "A loan with debt",
-    when: "3 SOL + 1 mSOL deposited, 190.5 USDH borrowed in the main market. The debt sits under the collateral, in grey, with what it costs a year (15%, read live from its market). A loan earns nothing, so APY and Est. Earnings stay “—”. More → Manage opens Hubble’s app.",
+    when: "3 SOL + 1 mSOL deposited, 190.5 USDH borrowed in the main market. The debt sits under the collateral, in grey, with what it costs a year (15%, read live from its market). A loan earns nothing, so APY and Est. Earnings stay “—”. More → Repay (USDH, with any shortfall converted from USDC), Withdraw greyed with “Repay the debt first”, and Manage (Hubble’s app). Demo Mode: the review shows, Approve is disabled.",
     node: <Table positions={[LOAN]} />,
   },
   {
     key: "collateral",
     label: "Debt repaid, collateral still deposited (used to be hidden)",
-    when: "No debt left, 2.5 SOL still in Hubble: a collateral row with “No debt” under it and no cost. With two tokens left, the row shows both, with both logos, like a pool.",
+    when: "No debt left, 2.5 SOL still in Hubble: a collateral row with “No debt” under it and no cost. With two tokens left, the row shows both, with both logos, like a pool. More → Withdraw (all of it, in one transaction) and Manage.",
     node: <Table positions={[COLLATERAL, COLLATERAL_TWO]} />,
   },
   {

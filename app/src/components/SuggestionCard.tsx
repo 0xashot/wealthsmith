@@ -117,6 +117,8 @@ function resolveCardIcon(card: SuggestionCardState): string | undefined {
   }
   // A card about a position in a protocol, without selecting it (an LST exit card → Marinade for mSOL).
   if (card.iconProtocolId && PROTOCOL_ICONS[card.iconProtocolId]) return PROTOCOL_ICONS[card.iconProtocolId];
+  // Otherwise the token's own logo (an allow-listed list logo: BNSOL, stSOL), shown round.
+  if (card.iconUrl) return card.iconUrl;
   // Selected-protocol suggestions (e.g. Staking → Jito) show the chosen protocol's logo, resolved from the
   // approved protocol icon set by the selected protocol name. Falls through to the category icon when unmatched.
   if (card.protocolName) {
@@ -125,6 +127,9 @@ function resolveCardIcon(card: SuggestionCardState): string | undefined {
   }
   return GENERIC_ICONS_BY_TYPE[card.type] ?? GENERIC_ICONS_BY_CATEGORY[card.category];
 }
+
+/* BlazeStake's logo is a square image; shown round on the card (2026-12-15). */
+const ROUND_ICONS: ReadonlySet<string> = new Set([blazestakeUrl]);
 
 const BADGE_TONES: Record<string, "info" | "warning" | "danger" | "success" | "neutral"> = {
   "Top Pick": "info",
@@ -201,7 +206,7 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
       </div>
 
       <div className="suggestion-card__header">
-        {icon && <img src={icon} alt="" width={20} height={20} aria-hidden="true" />}
+        {icon && <img src={icon} alt="" width={20} height={20} aria-hidden="true" className={ROUND_ICONS.has(icon) || icon === card.iconUrl ? "suggestion-card__icon--round" : undefined} />}
         <h3 className="suggestion-card__title">{card.title}</h3>
       </div>
 

@@ -29,6 +29,7 @@
  * ordinary swap flow (the lst_convert lane), and the user approves in their own wallet.
  */
 import type { WalletPosition } from "../wallet/walletPosition";
+import { cleanIconUrl } from "../wallet/tokenListings";
 import type { SuggestionEngineInputs } from "./engineInputs";
 import type { EngineSuggestion, SuggestionGuardrail } from "./engineTypes";
 import { SUGGESTION_ENGINE_VERSION, MIN_STAKING_SUGGESTION_USD } from "./engineThresholds";
@@ -138,7 +139,7 @@ function deriveAppLstExits(inputs: SuggestionEngineInputs, generatedAt: number):
         guardrails,
         protocolSelection: notApplicableProtocolSelection(),
         title: lstExitTitle(lst.symbol),
-        reason: lstExitDescription(lst.symbol, vetting.score),
+        reason: lstExitDescription(lst.symbol),
         focusedLayout: true,
         safetyNotesOverride: [
           { kind: "no_auto_move", text: "WealthSmith does not move funds for you." },
@@ -162,7 +163,7 @@ function deriveAppLstExits(inputs: SuggestionEngineInputs, generatedAt: number):
       description_key: "suggestion.lst_exit.description",
       titleOverride: lstExitTitle(lst.symbol),
       iconProtocolId: LST_EXIT_ICON_PROTOCOL[productId],
-      descriptionOverride: lstExitDescription(lst.symbol, vetting.score),
+      descriptionOverride: lstExitDescription(lst.symbol),
       impactTextOverride: lstExitImpact(tokensText, lst.symbol),
       is_actionable: true,
       action_kind: "review_only",
@@ -212,8 +213,8 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
     const usdText = `$${Math.round(valueUsd).toLocaleString("en-US")}`;
     const id = lstExitSuggestionId(mint);
     const description = review.kind === "group"
-      ? lstExitGroupDescription(symbol, LST_EXIT_GROUP_NAME[review.group], review.score)
-      : review.kind === "own" ? lstExitDescription(symbol, review.score) : LST_EXIT_STSOL_DESCRIPTION;
+      ? lstExitGroupDescription(symbol, LST_EXIT_GROUP_NAME[review.group])
+      : review.kind === "own" ? lstExitDescription(symbol) : LST_EXIT_STSOL_DESCRIPTION;
     const safetyFact = review.kind === "none"
       ? { label: LST_EXIT_SAFETY_LABEL, value: LST_EXIT_NOT_REVIEWED, kind: "count" as const, tooltip: LST_EXIT_STSOL_SAFETY_TOOLTIP }
       : {
@@ -257,7 +258,8 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
       description_key: "suggestion.lst_exit.description",
       titleOverride: lstExitTitle(symbol),
       // Sanctum's logo only for a token on Sanctum's own programs; stSOL and standard stake-pool tokens get the generic icon.
-      ...(held[0].protocol === "Sanctum" ? { iconProtocolId: "sanctum" } : {}),
+      // Otherwise the token's own list logo (BNSOL, stSOL), re-checked against the allow-listed hosts (Ashot, 2026-12-15).
+      ...(held[0].protocol === "Sanctum" ? { iconProtocolId: "sanctum" } : held[0].logoUrl && cleanIconUrl(held[0].logoUrl) ? { iconUrl: cleanIconUrl(held[0].logoUrl)! } : {}),
       descriptionOverride: description,
       impactTextOverride: lstExitImpact(tokensText, symbol),
       is_actionable: true,

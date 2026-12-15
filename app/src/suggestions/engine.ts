@@ -12,6 +12,7 @@
  */
 import { deriveLstExitSuggestions } from "./lstExitSuggestion";
 import { deriveMeteoraExitSuggestions } from "./meteoraExitSuggestion";
+import { deriveHubbleExitSuggestions } from "./hubbleExitSuggestion";
 import type { SuggestionEngineInputs } from "./engineInputs";
 import type {
   SuggestionEngineResult,
@@ -179,6 +180,9 @@ export function runSuggestionEngine(
     // An exit card per held Meteora position worth $50+ (meteoraExitSuggestion, 2026-12-12), beside the LST ones: withdrawing
     // returns the same two tokens to the wallet, which the cards below then see on the next read.
     candidates.push(...deriveMeteoraExitSuggestions(inputs, generatedAt));
+    // An exit card per Hubble loan (hubbleExitSuggestion, hubbleDecision AMENDED 2026-12-15), beside them: close the loan
+    // (repay all + withdraw all) or, with nothing owed, withdraw all. Nothing else suggests anything about a Hubble row.
+    candidates.push(...deriveHubbleExitSuggestions(inputs, generatedAt));
     // Step 18E — a PROVEN material crypto_to_stables need suppresses a new staking suggestion (staking
     // preserves crypto exposure and reduces liquid SOL; Rebalance outranks yield optimization). Narrows
     // only — never enables staking. Keyed on the material NEED, independent of Rebalance-card presence.

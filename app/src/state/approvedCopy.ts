@@ -477,7 +477,7 @@ export const METEORA_REVIEW_AGAIN_LABEL = "Review Withdrawal";
 export const METEORA_CHAIN_FAILED = "The withdrawal didn't go through. Your position is unchanged; the network fee was charged.";
 export const METEORA_STILL_CONFIRMING = "Still confirming. It may still go through — check it on Solscan.";
 export const meteoraPartlyDone = (done: number, total: number): string => `Only ${done} of ${total} transactions went through. The rest of the position stays open.`;
-export const METEORA_DEMO_APPROVE_DISABLED = "Approving is turned off in Demo Mode.";
+export const METEORA_DEMO_APPROVE_DISABLED = "Approving is not available in Demo Mode.";
 export const METEORA_NO_WALLET = { heading: "Wallet not connected", body: "Reconnect your wallet to withdraw." } as const;
 export const METEORA_PLAN_NOTICE: Readonly<Record<"disabled" | "no_position" | "locked" | "too_many_transactions" | "unavailable" | "check_failed", { heading: string; body: string }>> = {
   disabled: { heading: "Withdraw isn't available right now", body: "In-app withdrawals from Meteora are switched off. You can withdraw on Meteora's own site." },
@@ -487,11 +487,149 @@ export const METEORA_PLAN_NOTICE: Readonly<Record<"disabled" | "no_position" | "
   unavailable: { heading: "Withdrawal unavailable", body: "We couldn't prepare this withdrawal right now. Try again in a moment." },
   check_failed: { heading: "Withdrawal not sent", body: "We couldn't verify this withdrawal, so we didn't send it to your wallet." },
 };
+/**
+ * HUBBLE REPAY / WITHDRAW / CLOSE — a Hubble loan's row (2026-12-15; hubbleDecision AMENDED 2026-12-15). Repay pays back
+ * USDH (any USDH the wallet lacks is converted from its USDC 1:1 through Hubble's own converter, in the same
+ * transaction); Withdraw takes ALL the collateral back, and only when nothing is owed; Close does both at once (what the
+ * Hubble exit card ends in). Manage stays in the row's menu, for anything else on Hubble's own site.
+ * NEW WORDING — for Ashot's review (2026-12-15).
+ */
+export const HUBBLE_REPAY_LABEL = "Repay";
+export const HUBBLE_WITHDRAW_LABEL = "Withdraw";
+export const HUBBLE_CLOSE_LABEL = "Close Loan";
+/** The row's Withdraw while the loan still has debt: shown, greyed, with this reason. */
+export const HUBBLE_WITHDRAW_HAS_DEBT_REASON = "Repay the debt first";
+export const HUBBLE_WITHDRAW_NOTHING_REASON = "Nothing to withdraw";
+export const hubbleRepayAccessibleName = (symbol: string): string => `Repay the ${symbol} loan (Hubble)`;
+export const hubbleWithdrawAccessibleName = (what: string): string => `Withdraw ${what} (Hubble)`;
+export const HUBBLE_ACTION_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Repay Hubble Loan", withdraw: "Withdraw from Hubble", close: "Close Hubble Loan",
+};
+export const HUBBLE_REPAY_DESCRIPTION = "Pay back the USDH you borrowed on Hubble. If you don't hold enough USDH, the rest is converted from your USDC at 1:1 in the same transaction.";
+export const HUBBLE_WITHDRAW_DESCRIPTION = "Nothing is owed on this loan, so all of your collateral can come back to your wallet in one transaction.";
+export const HUBBLE_CLOSE_DESCRIPTION = "Repay the whole debt and take all of your collateral back, in one transaction. Any USDH you're short is converted from your USDC at 1:1.";
+export const hubbleOwedText = (usdh: string): string => `Owed: ${usdh} USDH`;
+export const HUBBLE_REPAY_MAX_ACCESSIBLE_NAME = "Repay everything owed";
+/** Under the amount: what pays for it — "Paid with 150.00 USDH + 40.50 USDC". */
+export const hubblePaidWithText = (parts: readonly string[]): string => `Paid with ${parts.join(" + ")}`;
+export const HUBBLE_NOT_ENOUGH_FUNDS = "Not enough USDH or USDC in your wallet.";
+export const HUBBLE_OVER_DEBT = "That's more than you owe. Max repays all of it.";
+export const HUBBLE_INVALID_AMOUNT = "Enter an amount of USDH.";
+/** The withdraw / close screens, before the plan: what the loan holds, and the debt a close repays. */
+export const HUBBLE_HOLDS_LABEL = "Collateral";
+export const HUBBLE_DEBT_LABEL = "Debt";
+export const HUBBLE_DEBT_BUFFER_NOTE = "A little extra is sent to cover interest added before it lands; anything unused stays in your wallet.";
+export const HUBBLE_REVIEW_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Review Repayment", withdraw: "Review Withdrawal", close: "Review Loan Closing",
+};
+export const HUBBLE_REPAY_AMOUNT_LABEL = "You repay";
+export const HUBBLE_FROM_USDH_LABEL = "From your USDH";
+export const HUBBLE_FROM_USDC_LABEL = "Converted from your USDC";
+export const HUBBLE_CONVERSION_FEE_LABEL = "Conversion fee";
+export const HUBBLE_DEBT_AFTER_LABEL = "Debt after";
+export const HUBBLE_DEBT_PAID_OFF = "Paid off";
+export const hubbleGetBackLabel = (symbol: string): string => `${symbol} you get back`;
+/**
+ * The review, when USDC is converted and the repay carries the small buffer: what may stay in the wallet as USDH.
+ * NEW WORDING — for Ashot's review (2026-12-15, review finding 6).
+ */
+export const HUBBLE_LEFTOVER_LABEL = "Left in your wallet";
+export const hubbleLeftoverText = (usdh: string): string => `Up to ${usdh} USDH`;
+export const HUBBLE_PREPARING = "Preparing";
+export const HUBBLE_AWAITING_WALLET = "Approve in your wallet";
+export const HUBBLE_CONFIRMING = "Confirming";
+export const HUBBLE_DONE_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Repayment Completed", withdraw: "Withdrawal Completed", close: "Loan Closed",
+};
+export const HUBBLE_DONE_LABEL: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "You repaid", withdraw: "You withdrew", close: "You repaid the loan and got back",
+};
+export const HUBBLE_DONE_BODY: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Any USDH not needed stays in your wallet.", withdraw: "The tokens are back in your wallet.", close: "The loan is paid off and the tokens are back in your wallet.",
+};
+export const HUBBLE_VIEW_TRANSACTION = "View on Solscan";
+export const HUBBLE_DECLINED_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Repayment Canceled", withdraw: "Withdrawal Canceled", close: "Loan Closing Canceled",
+};
+export const HUBBLE_NOT_SENT_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {
+  repay: "Your Repayment Wasn't Sent", withdraw: "Your Withdrawal Wasn't Sent", close: "Your Loan Closing Wasn't Sent",
+};
+export const HUBBLE_NOT_SENT_DESC = "Your wallet couldn't send it, so nothing moved. Try again.";
+export const HUBBLE_CHAIN_FAILED = "It didn't go through. Your loan is unchanged; the network fee was charged.";
+export const HUBBLE_EXPIRED = "It expired before it went through. Nothing moved and no fee was charged. Try again.";
+export const HUBBLE_STILL_CONFIRMING = "Still confirming. It may still go through — check it on Solscan.";
+export const HUBBLE_DEMO_APPROVE_DISABLED = "Approving is not available in Demo Mode.";
+export const HUBBLE_NO_WALLET = { heading: "Wallet not connected", body: "Reconnect your wallet to continue." } as const;
+export type HubbleNoticeKey =
+  | "disabled" | "no_position" | "has_debt" | "no_debt" | "no_collateral" | "not_enough_funds" | "conversion_unavailable"
+  | "conversion_capacity" | "paused" | "too_many_tokens" | "simulation_failed" | "unavailable" | "check_failed";
+export const HUBBLE_PLAN_NOTICE: Readonly<Record<HubbleNoticeKey, { heading: string; body: string }>> = {
+  disabled: { heading: "Not available right now", body: "Repaying and withdrawing on Hubble in the app are switched off. You can do it on Hubble's own site." },
+  no_position: { heading: "Loan not found", body: "We couldn't find this loan in your wallet. Refresh the dashboard and try again." },
+  has_debt: { heading: "Repay the debt first", body: "Something is still owed on this loan, so the collateral can't all come out yet." },
+  no_debt: { heading: "Nothing owed", body: "This loan has no debt left. Withdraw takes your collateral back." },
+  no_collateral: { heading: "Nothing to withdraw", body: "This loan holds no collateral." },
+  // AMENDED 2026-12-15 (review finding 4) — NEW WORDING, for Ashot's review: only the wallet's main (associated) USDH and
+  // USDC accounts can pay, which the dashboard's totals can't tell apart.
+  not_enough_funds: { heading: "Not enough USDH or USDC", body: "Your wallet doesn't hold enough USDH and USDC together to cover this. Only your wallet's main USDH and USDC accounts can be used. Add USDH or USDC, or repay less." },
+  conversion_unavailable: { heading: "USDC can't be converted right now", body: "Hubble's USDC converter is switched off, so only the USDH in your wallet can be used." },
+  conversion_capacity: { heading: "USDC can't be converted right now", body: "Hubble's USDC converter is full, so only the USDH in your wallet can be used." },
+  paused: { heading: "Hubble is paused", body: "Hubble has paused repayments and withdrawals. Try again later." },
+  too_many_tokens: { heading: "Too many tokens for one go", body: "This loan holds too many tokens to withdraw in one transaction here. You can withdraw on Hubble's own site." },
+  // NEW WORDING — for Ashot's review (2026-12-15, review finding 2): Hubble refused it when we tried it out first,
+  // e.g. a collateral token whose price Hubble no longer updates.
+  simulation_failed: { heading: "Hubble can't do this right now", body: "One of the loan's tokens may no longer have a price on Hubble." },
+  unavailable: { heading: "Couldn't prepare it", body: "We couldn't prepare this right now. Nothing moved. Try again in a moment." },
+  check_failed: { heading: "Not sent", body: "We couldn't verify the transaction, so we didn't send it to your wallet." },
+};
+/*
+ * HUBBLE EXIT CARD (2026-12-15, hubbleExitSuggestion; hubbleDecision AMENDED 2026-12-15) — one card per Hubble loan on
+ * the Smith AI rail, built like the Meteora exit card (the Keep menu beside the action). With debt: close the loan (repay
+ * all + withdraw all, one transaction). With no debt left: withdraw all the collateral. Hubble has no safety score, so
+ * the Safety review fact says "Not reviewed", never a rating.
+ * NEW WORDING — for Ashot's review (2026-12-15).
+ * AMENDED 2026-12-15 (Ashot: "show 4.05, wording approved"; hubbleRubricV1Assessment): Hubble is now reviewed — 4.05,
+ * not passed. The Safety review fact shows "4.05 / 10" · "Not passed" (as on the LST and Meteora cards), never "Not
+ * reviewed"; its tooltip is the review's approved one (approved 2026-12-15).
+ */
+export const HUBBLE_EXIT_CATEGORY_TITLE = "Leave Hubble";
+/* AMENDED 2026-12-15: was "…and Hubble hasn't been through our safety review." Hubble is now reviewed (4.05, not passed).
+   NEW WORDING, for Ashot's review — in the Meteora exit card's pattern (METEORA_EXIT_DEFAULT_REASON). */
+export const HUBBLE_EXIT_DEFAULT_REASON = "You have a loan on Hubble, and Hubble didn’t pass our safety review.";
+export const HUBBLE_EXIT_CLOSE_TITLE = "Close your Hubble loan";
+/** A repaid loan's card: named after its collateral ("SOL", "SOL/mSOL"), or "collateral" when the row has no one name. */
+export const hubbleExitWithdrawTitle = (symbol: string): string =>
+  symbol === "Collateral" ? "Withdraw your collateral from Hubble" : `Withdraw your ${symbol} from Hubble`;
+/** "15" → "15%", "1.25" → "1.25%". */
+export const hubbleExitRateText = (pct: number): string => `${pct.toLocaleString("en-US", { maximumFractionDigits: 2 })}% a year`;
+/** Why, and what comes back. The rate is left out when it could not be read. */
+export const hubbleExitCloseDescription = (owed: string, collateral: string, ratePct: number | null): string =>
+  `${ratePct != null ? `Your Hubble loan costs ${hubbleExitRateText(ratePct)}. ` : ""}Repay the ${owed} USDH you owe and get your ${collateral} back, in one transaction.`;
+export const hubbleExitWithdrawDescription = (collateral: string): string =>
+  `Nothing is owed on this Hubble loan, but your ${collateral} is still deposited there, earning nothing. Withdraw all of it back to your wallet in one transaction.`;
+export const hubbleExitCloseImpact = (owed: string, collateral: string): string => `Repay ${owed} USDH, get back ${collateral}`;
+export const hubbleExitWithdrawImpact = (collateral: string): string => `Withdraw ${collateral}`;
+/**
+ * The Safety review fact's tooltip (value: lstExitScoreValue(4.05), subValue LST_EXIT_NOT_PASSED). APPROVED by Ashot
+ * 2026-12-15 ("show 4.05, wording approved") — verbatim from the review's rows_final.json → tooltip.
+ * AMENDED 2026-12-15: was "Hubble hasn't been through our safety review, so we never suggest adding to it."
+ */
+export const HUBBLE_EXIT_SAFETY_TOOLTIP =
+  "Hubble’s audits predate the code now running, which isn’t public. A small council can change the terms of existing loans with no delay, and use has fallen about 97% since 2022.";
+export const HUBBLE_EXIT_WALLET_NOTE = "You approve it in your own wallet.";
+/** The collateral-only card's action (a loan with debt uses HUBBLE_CLOSE_LABEL, "Close Loan"). */
+export const HUBBLE_EXIT_WITHDRAW_LABEL = "Withdraw All";
+export const HUBBLE_EXIT_KEEP_ACCESSIBLE_NAME =
+  "Keep your Hubble loan: choose for how long. The suggestion returns earlier if the loan changes.";
+export const hubbleExitKeepItemName = (duration: string | null): string =>
+  duration == null ? "Keep your Hubble loan until it changes" : `Keep your Hubble loan for ${duration}`;
 export const LP_UNCLAIMED_FEES_ARIA = "About this amount";
 export const LST_EXIT_DEFAULT_REASON = "You hold a liquid staking token that didn’t pass our safety review.";
 export const lstExitTitle = (symbol: string): string => `Convert ${symbol} to SOL`;
-export const lstExitDescription = (symbol: string, score: number): string =>
-  `${symbol} didn’t pass our safety review (${score.toFixed(2)} / 10). Convert it to SOL so it can be staked with an option that passed.`; // "You can also keep it." removed (Ashot, 2026-12-12)
+// "You can also keep it." removed (Ashot, 2026-12-12); the score removed from the text (Ashot, 2026-12-15) — the card's
+// Safety review fact still shows it.
+export const lstExitDescription = (symbol: string): string =>
+  `${symbol} didn’t pass our safety review. Convert it to SOL so it can be staked with an option that passed.`;
 export const lstExitImpact = (tokens: string, symbol: string): string => `Convert ${tokens} ${symbol}`;
 export const LST_EXIT_HOLD_LABEL = "You hold";
 export const LST_EXIT_SAFETY_LABEL = "Safety review";
@@ -511,12 +649,13 @@ export const LST_EXIT_APY_LABEL = "Current APY";
  * none and earns almost nothing (Lido unstaked nearly all of it). NEW WORDING, for Ashot's review — the tooltips are
  * shortened from his own Vetting texts.
  */
-export const lstExitGroupDescription = (symbol: string, groupName: string, score: number): string =>
-  `${symbol} hasn’t had its own safety review. Its group, ${groupName}, scored ${score.toFixed(2)} / 10 and didn’t pass. Convert it to SOL so it can be staked with an option that passed.`;
+/* AMENDED 2026-12-15 (Ashot): group description reworded — no score in the text (the card's Safety review fact shows it). */
+export const lstExitGroupDescription = (symbol: string, groupPhrase: string): string =>
+  `${symbol} was assessed as part of ${groupPhrase}, which didn’t pass our safety review. After converting, you can stake your SOL with an option that passed its own review.`;
 export const LST_EXIT_GROUP_NAME: Readonly<Record<"sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup", string>> = {
-  sanctumValidatorGroup: "Sanctum Validator LSTs",
-  sanctumMultiGroup: "Sanctum Multi-validator LSTs",
-  stakePoolGroup: "Independent stake-pool LSTs",
+  sanctumValidatorGroup: "Sanctum’s validator token group",
+  sanctumMultiGroup: "Sanctum’s multi-validator token group",
+  stakePoolGroup: "the independent stake-pool token group",
 };
 export const LST_EXIT_GROUP_SAFETY_TOOLTIP: Readonly<Record<"sanctumValidatorGroup" | "sanctumMultiGroup" | "stakePoolGroup" | "inf", string>> = {
   sanctumValidatorGroup: "dfdvSOL, the group’s largest token, has a short track record and relies on one validator. A single key can move stake for 160 pools.",
@@ -524,8 +663,9 @@ export const LST_EXIT_GROUP_SAFETY_TOOLTIP: Readonly<Record<"sanctumValidatorGro
   stakePoolGroup: "A single Binance key manages the BNSOL pool, about 75% of its stake is with one validator, and Binance’s documentation omits the 10% commission.",
   inf: "We couldn’t reproduce INF’s deployed program from its published source, and INF carries the risks of every token it holds.",
 };
+/* AMENDED 2026-12-15 (Ashot): reworded; the withdrawal-site sentence removed. */
 export const LST_EXIT_STSOL_DESCRIPTION =
-  "stSOL earns almost nothing now. Lido stopped staking on Solana in 2023, and nearly all the SOL behind stSOL sits unstaked. Convert it to SOL so it can earn again. For the full value, you can also withdraw on Lido’s site, stsol.nansen.ai.";
+  "Lido ended Solana staking in 2023, and stSOL now earns almost no staking rewards. Once you convert to SOL, you can stake it again to earn rewards.";
 export const LST_EXIT_NOT_REVIEWED = "Not reviewed";
 export const LST_EXIT_STSOL_SAFETY_TOOLTIP = "Lido stopped staking on Solana in 2023. Nearly all the SOL behind stSOL now sits unstaked, so it earns almost nothing.";
 export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol", string>> = {

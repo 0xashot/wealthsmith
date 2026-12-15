@@ -18,12 +18,15 @@
  *      chain 2026-12-14: the main market's 1500 = 15.0% a year). It is read live from the loan's own market, never
  *      written in. It is a COST, so it is carried in `borrowRatePct`, never in `apy` (the engine reads `apy` as yield).
  *   4. The row links to Hubble's own app, where Repay and Withdraw still work.
+ *   AMENDED 2026-12-15 (hubbleDecision: "start building repay, withdraw and exit card"): each row also carries the
+ *   loan's execution identity, `hubbleLoan` — the loan account, its market, the debt and every collateral token in
+ *   BASE UNITS (exact, from the same account fields the program uses; hubbleLoanRawTotals). Manage stays.
  *
  * Lazy-imported so the SDK stays off the main bundle. READ-ONLY: account reads only; no signing.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { ExtraCollateralMap, Hubble, calculateTotalCollateral, calculateTotalDebt } from "@hubbleprotocol/hubble-sdk";
-import { lookupMint, type PositionLeg, type WalletPosition } from "./walletPosition";
+import { lookupMint, type HubbleLoanIdentity, type PositionLeg, type WalletPosition } from "./walletPosition";
 
 // One fixed format, wherever the read runs (a server or a browser in any locale).
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -93,6 +96,54 @@ export interface HubbleLoanFacts {
   unknownCollateralCount: number;
   /** The loan's market's stability fee, in annual basis points; null when it could not be read. */
   stabilityFeeBps: number | null;
+  /** The loan's execution identity (2026-12-15) — carried onto the row as `hubbleLoan`. Absent in display-only uses. */
+  loan?: HubbleLoanIdentity;
+}
+
+/**
+ * One loan's account fields, in BASE UNITS, as the program stores them (UserMetadata + its market's reward-per-token
+ * figures). The seven named collateral fields are in Hubble's collateral-index order: SOL 0, ETH 1, BTC 2, SRM 3,
+ * RAY 4, FTT 5, mSOL 6; extra collateral carries its own index (tokenId).
+ */
+export interface HubbleRawLoan {
+  status: number;
+  borrowedStablecoin: bigint;
+  userStake: bigint;
+  userStablecoinRewardPerToken: bigint;
+  marketStablecoinRewardPerToken: bigint;
+  deposited: bigint[];
+  inactive: bigint[];
+  extras: Array<{ tokenId: number; amount: bigint }>;
+  userCollateralRewardPerToken: bigint[];
+  marketCollateralRewardPerToken: bigint[];
+}
+
+/** The reward-per-token scale (the SDK's DECIMAL_FACTOR). */
+const REWARD_SCALE = 1_000_000_000_000_000n;
+
+/**
+ * PURE. A loan's debt and collateral in BASE UNITS — the SDK's calculateTotalDebt / calculateTotalCollateral, without
+ * its unit conversions: debt = borrowed + pending (a loan's share of redistributed debt and the stability fee, rounded
+ * UP — a repay never falls short by a unit); collateral = deposited + inactive + pending redistributed collateral
+ * (rounded DOWN — a withdrawal never asks for a unit the loan does not hold). Pending amounts apply to an active loan
+ * (status 1) only, as the SDK's. Collateral with nothing in it is left out; the list is in index order.
+ */
+export function hubbleLoanRawTotals(l: HubbleRawLoan): { debtRaw: bigint; collateral: Array<{ index: number; raw: bigint }> } {
+  const active = l.status === 1;
+  const diff = l.marketStablecoinRewardPerToken - l.userStablecoinRewardPerToken;
+  const pendingDebt = active && diff > 0n ? (diff * l.userStake + REWARD_SCALE - 1n) / REWARD_SCALE : 0n;
+  const byIndex = new Map<number, bigint>();
+  const put = (index: number, raw: bigint) => { if (raw > 0n) byIndex.set(index, (byIndex.get(index) ?? 0n) + raw); };
+  for (let i = 0; i < 7; i++) {
+    const cdiff = (l.marketCollateralRewardPerToken[i] ?? 0n) - (l.userCollateralRewardPerToken[i] ?? 0n);
+    const pending = active && cdiff > 0n ? (cdiff * l.userStake) / REWARD_SCALE : 0n;
+    put(i, (l.deposited[i] ?? 0n) + (l.inactive[i] ?? 0n) + pending);
+  }
+  for (const e of l.extras) put(e.tokenId, e.amount);
+  return {
+    debtRaw: l.borrowedStablecoin + pendingDebt,
+    collateral: [...byIndex].sort((a, b) => a[0] - b[0]).map(([index, raw]) => ({ index, raw })),
+  };
 }
 
 /**
@@ -161,6 +212,7 @@ export function hubbleLoanToPosition(loan: HubbleLoanFacts): WalletPosition | nu
       valueUsd: null,
       apy: null, // deposited collateral earns nothing on Hubble
       manageUrl: HUBBLE_MANAGE_URL,
+      ...(loan.loan ? { hubbleLoan: loan.loan } : {}),
     };
   }
 
@@ -184,6 +236,7 @@ export function hubbleLoanToPosition(loan: HubbleLoanFacts): WalletPosition | nu
     apy: null, // a loan earns nothing; its cost is borrowRatePct
     borrowRatePct: typeof bps === "number" && Number.isFinite(bps) && bps >= 0 ? bps / 100 : null,
     manageUrl: HUBBLE_MANAGE_URL,
+    ...(loan.loan ? { hubbleLoan: loan.loan } : {}),
   };
 }
 
@@ -197,6 +250,71 @@ function unknownExtraIds(...lists: Array<Array<{ tokenId: unknown; amount: unkno
     }
   }
   return ids.size;
+}
+
+/** A whole number from an SDK amount (a Decimal of base units), exact; 0n when it is not one. */
+const big = (v: unknown): bigint => {
+  try {
+    const t = (v as { toFixed?: (n: number) => string })?.toFixed?.(0) ?? String(v ?? 0);
+    return /^-?[0-9]+$/.test(t) ? BigInt(t) : 0n;
+  } catch {
+    return 0n;
+  }
+};
+const BASE_ORDER = ["sol", "eth", "btc", "srm", "ray", "ftt", "msol"] as const;
+/** The seven named fields' decimals (the SDK's own unit constants). */
+const BASE_DECIMALS: Record<(typeof BASE_ORDER)[number], number> = { sol: 9, eth: 8, btc: 6, srm: 6, ray: 6, ftt: 6, msol: 9 };
+
+/** The extra collateral tokens' decimals, by the SDK's name (its convertTokenLamportsToDecimal factors). */
+const EXTRA_DECIMALS: Record<string, number> = { SOL: 9, ETH: 8, BTC: 6, SRM: 6, RAY: 6, FTT: 6, MSOL: 9, daoSOL: 9, STSOL: 9, scnSOL: 9, wstETH: 8, LDO: 8, KUSDHUSDCORCA: 6, JSOL: 9 };
+
+/** A collateral index → its mint, decimals and display symbol, as far as the SDK knows them. */
+function collateralInfo(index: number): { mint: string | null; decimals: number | null; symbol: string | null } {
+  if (index < BASE_ORDER.length) {
+    const key = BASE_ORDER[index];
+    const c = BASE_COLLATERAL.find((b) => b.key === key);
+    return { mint: c?.mint ?? null, decimals: BASE_DECIMALS[key], symbol: c?.symbol ?? null };
+  }
+  const token = ExtraCollateralMap.find((t) => t.id === index);
+  if (!token) return { mint: null, decimals: null, symbol: null };
+  // The SDK's own unit per token name (convertTokenLamportsToDecimal); an unlisted name stays null.
+  const decimals = EXTRA_DECIMALS[token.name] ?? null;
+  return { mint: token.mint, decimals, symbol: EXTRA_SYMBOL[token.name] ?? token.name };
+}
+
+/** The loan's execution identity from the SDK's account objects (base units throughout), or null when unreadable. */
+function hubbleLoanIdentityOf(meta: unknown, market: unknown): HubbleLoanIdentity | null {
+  try {
+    const m = meta as Record<string, any>;
+    const k = market as Record<string, any>;
+    const metadata = m.metadataPk?.toBase58?.();
+    const marketKey = m.borrowingMarketState?.toBase58?.();
+    if (typeof metadata !== "string" || typeof marketKey !== "string") return null;
+    const fields = (c: any) => BASE_ORDER.map((f) => big(c?.[f]));
+    const extras = [...(m.depositedCollateral?.extraCollaterals ?? []), ...(m.inactiveCollateral?.extraCollaterals ?? [])]
+      .map((e: { tokenId: unknown; amount: unknown }) => ({ tokenId: Number(big(e.tokenId)), amount: big(e.amount) }))
+      .filter((e: { amount: bigint }) => e.amount > 0n);
+    const totals = hubbleLoanRawTotals({
+      status: num(m.status),
+      borrowedStablecoin: big(m.borrowedStablecoin),
+      userStake: big(m.userStake),
+      userStablecoinRewardPerToken: big(m.userStablecoinRewardPerToken),
+      marketStablecoinRewardPerToken: big(k.stablecoinRewardPerToken),
+      deposited: fields(m.depositedCollateral),
+      inactive: fields(m.inactiveCollateral),
+      extras,
+      userCollateralRewardPerToken: fields(m.userCollateralRewardPerToken),
+      marketCollateralRewardPerToken: fields(k.collateralRewardPerToken),
+    });
+    return {
+      metadata,
+      market: marketKey,
+      debtRaw: totals.debtRaw.toString(),
+      collateral: totals.collateral.map((c) => ({ index: c.index, raw: c.raw.toString(), ...collateralInfo(c.index) })),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchHubbleLoans(
@@ -221,6 +339,7 @@ export async function fetchHubbleLoans(
     for (const c of BASE_COLLATERAL) base[c.key] = num(collateral[c.key]);
     // The market account carries the fee although the SDK's type does not name it.
     const feeBps = (market as unknown as { stabilityFeeBps?: unknown }).stabilityFeeBps;
+    const loanIdentity = hubbleLoanIdentityOf(meta, market);
     const position = hubbleLoanToPosition({
       id: `hubble-loan-${meta.metadataPk?.toBase58?.() ?? `${owner}-${i}`}`,
       debtUsdh: num(calculateTotalDebt(meta, market)),
@@ -228,6 +347,7 @@ export async function fetchHubbleLoans(
       extras: (collateral.extraCollaterals ?? []).map((e) => ({ tokenId: num(e.tokenId), amount: num(e.amount) })),
       unknownCollateralCount: unknownExtraIds(meta.depositedCollateral?.extraCollaterals, meta.inactiveCollateral?.extraCollaterals),
       stabilityFeeBps: feeBps == null ? null : num(feeBps),
+      ...(loanIdentity ? { loan: loanIdentity } : {}),
     });
     if (position) positions.push(position);
   }

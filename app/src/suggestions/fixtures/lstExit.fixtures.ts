@@ -73,7 +73,7 @@ export function runLstExitFixtureChecks(): FixtureCheck[] {
   const m = three[0];
   const card = toSuggestionCards([m])[0];
   add("LXT-3: the card — “Convert mSOL to SOL”, the score in the wording, “Convert 15.82 mSOL”, Review",
-    card.title === "Convert mSOL to SOL" && card.description === "mSOL didn’t pass our safety review (6.34 / 10). Convert it to SOL so it can be staked with an option that passed." /* AMENDED 2026-12-12: "You can also keep it." removed */ && card.impact_text === "Convert 15.82 mSOL" && card.type === "exit_unvetted_lst",
+    card.title === "Convert mSOL to SOL" && card.description === "mSOL didn’t pass our safety review. Convert it to SOL so it can be staked with an option that passed." /* AMENDED 2026-12-12: "You can also keep it." removed */ && card.impact_text === "Convert 15.82 mSOL" && card.type === "exit_unvetted_lst",
     JSON.stringify({ t: card.title, d: card.description, i: card.impact_text, ty: card.type }));
   const facts = (m.reviewDetails?.metrics ?? []).map((x) => `${x.label}=${x.value}${x.subValue ? `(${x.subValue})` : ""}`);
   add("LXT-3: its review — You hold (with $), Safety review 6.34 / 10 Not passed (a short reason as its tooltip), Current APY",
@@ -110,7 +110,7 @@ export function runLstExitFixtureChecks(): FixtureCheck[] {
   const footer = readFileSync(join(root, "components/lst/LstExitFooter.tsx"), "utf8");
   const review = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");
   add("LXT-5: the review's footer is Keep (the Dismiss durations) beside Convert to SOL; the plain Dismiss footer stands aside",
-    review.includes("{details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && (") /* AMENDED 2026-12-12: the Meteora exit card stands aside too */
+    review.includes("{details.lstExit && !swapLeg && !lendAction && !stakeAction && (") && review.includes("{onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (") /* AMENDED 2026-12-12: the Meteora exit card stands aside too */ /* AMENDED 2026-12-15: the Hubble exit card stands aside too */
       && footer.includes("DISMISS_DURATION_OPTIONS") && footer.includes('kind: "menu" as const') && footer.includes("LST_EXIT_KEEP_LABEL") && footer.includes("LST_EXIT_CONVERT_LABEL"), "footer");
   add("LXT-5: Convert to SOL runs the ordinary LST convert swap (token → SOL, the lst_convert lane), started for the user; Back returns to Keep / Convert",
     footer.includes('kind: "convert"') && footer.includes("<LstLegRunner") && !footer.includes("autoStart={false}") && footer.includes("setStarted(false)"), "convert");

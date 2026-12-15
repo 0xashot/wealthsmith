@@ -17,13 +17,20 @@ import EarningAssetsCard from "./EarningAssetsCard";
 import LendReviewModal from "./lend/LendReviewModal";
 import MeteoraWithdrawModal from "./meteora/MeteoraWithdrawModal";
 import MeteoraAddModal from "./meteora/MeteoraAddModal";
+import HubbleActionModal from "./hubble/HubbleActionModal";
 import { buildJupiterLendRowDepositReview, buildJupiterLendRowWithdrawReview, buildKaminoVaultRowDepositReview, buildKaminoVaultRowWithdrawReview, buildLendRowDepositReview, buildLendRowWithdrawReview, kaminoVaultRow, type LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
 import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue";
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_ENTRY_MIN_RAW } from "../suggestions/lendExecution/lendAmountEntry";
 import { METEORA_ADD_LABEL, METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
-import type { WalletPosition } from "../wallet/walletPosition";
+import {
+  HUBBLE_REPAY_LABEL, HUBBLE_WITHDRAW_HAS_DEBT_REASON, HUBBLE_WITHDRAW_LABEL, HUBBLE_WITHDRAW_NOTHING_REASON, hubbleRepayAccessibleName, hubbleWithdrawAccessibleName,
+} from "../state/approvedCopy";
+import { hubbleWithdrawState } from "../suggestions/hubbleExecution/hubbleAmounts";
+import { hubbleWalletStablesRaw } from "../suggestions/hubbleExecution/hubbleApi";
+import type { HubbleAction } from "../suggestions/hubbleExecution/hubbleContracts";
+import type { HubbleLoanIdentity, WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 
 /** The canonical USDC mint — the only USDC a Kamino USDC deposit takes. */
@@ -65,18 +72,30 @@ interface Props {
   initialMeteoraRowId?: string | null;
   /** REVIEW SURFACES ONLY (the walkthrough): open with this Meteora row's Add on screen. */
   initialMeteoraAddRowId?: string | null;
+  /** REVIEW SURFACES ONLY (the walkthrough): open with this Hubble row's Repay / Withdraw / Close on screen. */
+  initialHubble?: { rowId: string; action: HubbleAction } | null;
 }
 
-export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, walletPositions = [], spareUsdcRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null, initialMeteoraAddRowId = null }: Props) {
+/** A Hubble row that carries its loan (hubbleLoan) — the one kind with in-app Repay / Withdraw (2026-12-15). */
+type HubbleRow = WalletPosition & { hubbleLoan: HubbleLoanIdentity };
+const isHubbleRow = (p: WalletPosition): p is HubbleRow => p.source === "hubble" && p.hubbleLoan != null;
+
+export default function PortfolioYieldStrategies({ title, caption, positions, walletUsdc, aboveBufferRaw, walletPositions = [], spareUsdcRaw, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, demo = false, initialReview = null, initialMeteoraRowId = null, initialMeteoraAddRowId = null, initialHubble = null }: Props) {
   const [review, setReview] = useState<LendReviewModelData | null>(initialReview);
   // METEORA (2026-12-11): a DLMM or DAMM v2 row's Withdraw — a percentage of the position.
   const [meteoraRow, setMeteoraRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraRowId && p.lpPosition) ?? null);
   // Meteora Add (2026-12-12): its own dialog, on a DLMM or DAMM v2 row.
   const [meteoraAddRow, setMeteoraAddRow] = useState<WalletPosition | null>(() => positions.find((p) => p.id === initialMeteoraAddRowId && p.lpPosition) ?? null);
+  // HUBBLE (2026-12-15, hubbleDecision AMENDED 2026-12-15): a loan row's Repay or Withdraw — its own dialog.
+  const [hubble, setHubble] = useState<{ row: HubbleRow; action: HubbleAction } | null>(() => {
+    const row = initialHubble ? positions.find((p) => p.id === initialHubble.rowId) : undefined;
+    return row && initialHubble && isHubbleRow(row) ? { row, action: initialHubble.action } : null;
+  });
   const sentRef = useRef(false);
   const close = () => {
     setReview(null);
     setMeteoraRow(null);
+    setHubble(null);
     if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); }
   };
   const open = (r: LendReviewModelData) => { sentRef.current = false; setReview(r); };
@@ -103,7 +122,34 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         // Lending and vault positions first, then liquidity-pool positions (Meteora and other two-token pools), each
         // by value (Ashot, 2026-12-12).
         rowGroup={yieldRowGroup}
+        // A Hubble loan keeps Manage (Hubble's own site) after Repay / Withdraw: partial withdrawals with debt, and
+        // anything else, still have a path there.
+        keepExternalLink={isHubbleRow}
         rowActions={(p) => {
+          // HUBBLE (2026-12-15, hubbleDecision AMENDED 2026-12-15): exit actions only, on a loan the wallet already
+          // holds — Repay on a loan with debt; Withdraw (all of the collateral) shown on every loan, greyed with the
+          // reason while anything is owed. Never a deposit or a borrow. Approve is disabled in Demo Mode.
+          if (isHubbleRow(p)) {
+            const loan = p.hubbleLoan;
+            const owes = /^[0-9]+$/.test(loan.debtRaw) && BigInt(loan.debtRaw) > 0n;
+            const withdrawState = hubbleWithdrawState(loan);
+            const what = p.symbol === "USDH" ? "collateral" : p.symbol;
+            const withdraw = {
+              label: HUBBLE_WITHDRAW_LABEL,
+              accessibleName: hubbleWithdrawAccessibleName(what),
+              onClick: () => { if (withdrawState.allowed) { sentRef.current = false; setHubble({ row: p, action: "withdraw" }); } },
+              ...(withdrawState.allowed ? {} : {
+                disabled: true,
+                disabledReason: withdrawState.reason === "has_debt" ? HUBBLE_WITHDRAW_HAS_DEBT_REASON : HUBBLE_WITHDRAW_NOTHING_REASON,
+              }),
+            };
+            if (!owes) return [withdraw];
+            return [{
+              label: HUBBLE_REPAY_LABEL,
+              accessibleName: hubbleRepayAccessibleName(p.symbol),
+              onClick: () => { sentRef.current = false; setHubble({ row: p, action: "repay" }); },
+            }, withdraw];
+          }
           // METEORA (2026-12-11, meteoraExecutionDecision): Withdraw on a DLMM or DAMM v2 position the wallet holds — the
           // row exists only then. Its own modal; Approve is disabled in Demo Mode. (DLMM, DAMM v2 and DAMM v1.)
           if (p.lpPosition && (p.legs?.length ?? 0) === 2) {
@@ -188,6 +234,10 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
         <MeteoraAddModal row={meteoraAddRow} walletPositions={walletPositions} aboveBufferRaw={spareUsdcRaw !== undefined ? spareUsdcRaw : aboveBufferRaw}
           onClose={() => { setMeteoraAddRow(null); if (sentRef.current) { sentRef.current = false; onClosedAfterSend?.(); } }}
           onProgress={() => { sentRef.current = true; }} demo={demo} />
+      )}
+      {hubble && (
+        <HubbleActionModal row={hubble.row} action={hubble.action} walletStables={hubbleWalletStablesRaw(walletPositions, walletUsdc.raw)}
+          onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />
       )}
       {meteoraRow && (
         <MeteoraWithdrawModal row={meteoraRow} onClose={close} onProgress={() => { sentRef.current = true; }} demo={demo} />

@@ -26,6 +26,8 @@
  *   Orca          — orcaRubricV1AutomatedAssessment (6.71, not passed on review)
  *   Raydium       — raydiumRubricV1AutomatedAssessment (6.03, not passed on review)
  *   Native staking — nativeStakingRubricV1AutomatedAssessment (8.19, passed on review)
+ *   Hubble        — hubbleRubricV1Assessment (USDH borrowing, 2026-12-15: 4.05, not passed; the audit blockers apply,
+ *                   the score is shown by decision, like Jupiter Lend)
  * Results mirror the recorded governance conclusions (approvals, signoffs,
  * reviews). Update this file whenever a governance record changes; it is
  * display copy, not a live read — the page imports no scoring module.
@@ -133,6 +135,20 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
     total: "6.86", result: "not_passed", vettedOn: "Dec 14, 2026",
     resultReason:
       "BlazeStake falls short of our vetting standard because a single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%. Software upgrades require approval from 6 of 10 signers and can take effect as soon as they’re approved.",
+  },
+  {
+    // Reviewed 2026-12-15 (hubbleRubricV1Assessment): rubric V1, 4.05, not passed. The two audit blockers apply; the
+    // score is SHOWN, not a blocked state, by the product owner's decision (2026-12-15: "show 4.05, wording approved"),
+    // following the Jupiter Lend precedent (4.22, not passed). Reason verbatim from the review's rows_final.json.
+    protocol: "Hubble", icon: "hubble", product: "USDH borrowing",
+    scores: {
+      audit_security: 3, maturity: 5, upgrade_admin_authority: 4, manager_discretion: 3,
+      strategy_complexity: 4, composability_dependency: 4, oracle_risk: 4, liquidity_withdrawal: 6,
+      asset_stablecoin_risk: 4, withdrawal_fee_transparency: 4, operational_dependency_risk: 4, incident_history: 4,
+    },
+    total: "4.05", result: "not_passed", vettedOn: "Dec 15, 2026",
+    resultReason:
+      "Hubble’s USDH borrowing scored 4.05 in our 12-part review, well below the 7 pass mark. Its four audits date from 2021–2022, while the code running today was last changed in August 2024, is not public, and could not be matched to anything an auditor reviewed. A small council, whose members we could not identify, can change the terms of existing loans with no waiting period; in December 2024 it set the main market’s yearly fee to 15%. The value locked in Hubble has fallen about 97% since its 2022 peak, its documentation site is offline, and we found no public word on who maintains it. Repaying and withdrawing still work: we decoded a full exit made on November 21, 2026.",
   },
   {
     // Re-reviewed 2026-12-14 (stakingVettingReview20261214): 7.16 → 7.08. Passed — one of the top two liquid

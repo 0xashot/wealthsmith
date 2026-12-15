@@ -23,6 +23,7 @@
  * suggestions and only ever marks `is_top_pick` on engine output.
  */
 import type { SolStakingSelectorPresentation } from "./solStakingSelectorPresentationTypes";
+import type { HubbleLoanIdentity } from "../wallet/walletPosition";
 import type { StableYieldPlanSuggestionMeta } from "./yieldStrategyPlanSuggestionTypes";
 
 /**
@@ -44,6 +45,8 @@ export type SuggestionCategory =
   | "lst_exit"
   /** An exit card for a held Meteora liquidity position — Meteora did not pass our safety review (meteoraExitSuggestion). */
   | "meteora_exit"
+  /** An exit card for a Hubble loan — close it, or withdraw the collateral of a repaid one (hubbleExitSuggestion). */
+  | "hubble_exit"
   | "on_track";
 
 /**
@@ -96,6 +99,8 @@ export type SuggestionReasonCode =
   | "gradual_entry_candidate"
   // meteora_exit (a held Meteora liquidity position; Meteora did not pass our safety review)
   | "meteora_not_passed_vetting"
+  // hubble_exit (a Hubble loan; Hubble did not pass our safety review — 4.05, 2026-12-15; was "hubble_not_reviewed")
+  | "hubble_not_passed_vetting"
   // lst_exit (a held liquid staking token that did not pass our safety review)
   | "lst_not_passed_vetting"
   // trim (long-tail / non-core liquid token review)
@@ -548,6 +553,19 @@ export interface SuggestionReviewDetails {
     row: { id: string; symbol: string; legs: Array<{ mint: string; uiAmount: number }>; lpPosition: { poolType: "dlmm" | "damm_v2" | "damm_v1"; position: string; pool: string } };
   };
   /**
+   * A Hubble exit card's action (hubbleExitSuggestion, 2026-12-15): the review's footer is Keep (the Dismiss menu)
+   * beside Close Loan (a loan with debt: repay all + withdraw all) or Withdraw All (a repaid loan), which asks our server
+   * for that one transaction and shows its review. A snapshot of the row (its name and its loan) and of the wallet's own
+   * USDH and USDC (base units), so a close the wallet cannot pay for stays visible, greyed, with the reason.
+   * Nothing here builds a transaction.
+   */
+  hubbleExit?: {
+    suggestionId: string;
+    action: "close" | "withdraw";
+    row: { id: string; symbol: string; hubbleLoan: HubbleLoanIdentity };
+    walletStables: { usdhRaw: string; usdcRaw: string };
+  };
+  /**
    * Read-only "Excluded from Safety Buffer" table (Asset / Amount / Value / Reason) — e.g. a frozen stablecoin that
    * can't be counted as a liquid reserve. Safe display identity only; never implies the asset can be moved.
    */
@@ -788,6 +806,8 @@ export interface EngineSuggestion {
    * position in that protocol that does not SELECT it (an LST exit card). Display only; nothing else follows from it.
    */
   iconProtocolId?: string;
+  /** Without an iconProtocolId: the token's own logo (an allow-listed list logo, e.g. BNSOL, stSOL). Display only. */
+  iconUrl?: string;
   descriptionOverride?: string;
   /**
    * Card-face impact text override. When set it REPLACES the generic `${amount.label}: $${amount}` line in the card

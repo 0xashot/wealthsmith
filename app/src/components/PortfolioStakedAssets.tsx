@@ -62,6 +62,8 @@ interface Props {
   epochEndsInSeconds?: number | null;
   /** A row whose stake list is open from the start — for the walkthrough, which shows each state directly. */
   initialStakeListId?: string | null;
+  /** A liquid staking token row whose drawer is open from the start — for the walkthrough, likewise. */
+  initialLstDrawerId?: string | null;
   /** The wallet's own SOL (walletSolLamportsOf over the liquid rows) — Stake More's Max. Absent: no Stake More. */
   walletSol?: { lamports: bigint; priceUsd: number | null };
   /** REVIEW SURFACES ONLY (the walkthrough): open with this review on screen. */
@@ -73,7 +75,7 @@ interface Props {
   demo?: boolean;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, walletSol, initialReview = null, demo = false }: Props) {
+export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, initialLstDrawerId, walletSol, initialReview = null, demo = false }: Props) {
   // How long an epoch lasts now — the Unstake review's estimate of the unstaking period. The live figure
   // from our server, unless a review surface (the walkthrough) supplies its own.
   const live = useMarketData({ enabled: epochSeconds === undefined });
@@ -89,7 +91,7 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
   const [lstSwap, setLstSwap] = useState<{ entry: LstSwapEntry; rowId: string } | null>(null);
   const lstSentRef = useRef(false);
   // THE TOKEN DRAWER (LstHoldingDrawer): a liquid staking token row opens it, like the stake list. Held by the row's id.
-  const [lstDrawerId, setLstDrawerId] = useState<string | null>(null);
+  const [lstDrawerId, setLstDrawerId] = useState<string | null>(initialLstDrawerId ?? null);
   const lstDrawerTriggerRef = useRef<HTMLElement | null>(null);
   /** Add / Convert opened from the drawer: the drawer steps aside and comes back when the amount screen closes. */
   const lstDrawerToReopenRef = useRef<string | null>(null);

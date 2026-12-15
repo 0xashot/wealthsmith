@@ -243,6 +243,8 @@ export interface SuggestionCardState {
   protocolName?: string;
   /** Show this protocol's logo as the card's icon (EngineSuggestion.iconProtocolId). Display only. */
   iconProtocolId?: string;
+  /** The token's own logo (EngineSuggestion.iconUrl), when there is no protocol logo. Display only. */
+  iconUrl?: string;
   lstSymbol?: string;
   protocolStatusLabel?: string;
   protocolSelectionDisplay?: {

@@ -17,6 +17,8 @@
  *         card; an unvalued Hubble row is a holding (it flags the value as unresolved) and sits with lending, not pools
  *   HBL-10 dust of FTT, SRM and Sollet BTC is named in the text but never blocks the value
  *   HBL-7 the decision is recorded: reading fixes only, no actions, no card, not assessed
+ *         AMENDED 2026-12-15 (Ashot: "start building repay, withdraw and exit card"): exit actions — Repay and Withdraw,
+ *         an exit card, Smith AI suggests the exit only; still not assessed; Manage stays
  */
 import { readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
@@ -141,9 +143,17 @@ export function runHubbleFixtureChecks(): FixtureCheck[] {
       && HUBBLE_DECISION.ignoresDust.length === 3 && HUBBLE_DECISION.borrowRatePlacement === "debt_line",
     JSON.stringify({ ftt: ftt?.legs?.map((l) => l.mint.slice(0, 4)), btc: btcDust?.amount }));
 
-  add("HBL-7: the decision is recorded — reading fixes only, no actions, no card, not assessed",
-    HUBBLE_DECISION.scope === "reading_fixes_only" && HUBBLE_DECISION.inAppActions.length === 0 && HUBBLE_DECISION.exitCard === false
-      && HUBBLE_DECISION.smithAiSuggests === false && HUBBLE_DECISION.vetting === "not_assessed" && HUBBLE_DECISION.decidedAt === "2026-12-14"
+  add("HBL-7: the decision is recorded — AMENDED 2026-12-15: reviewed, 4.05 not passed (was not assessed); AMENDED 2026-12-15: exit actions (Repay, Withdraw), an exit card, the exit suggested only",
+    /* AMENDED 2026-12-15: was scope === "reading_fixes_only" && inAppActions.length === 0 && exitCard === false
+       && smithAiSuggests === false (2026-12-14). Ashot, 2026-12-15: "start building repay, withdraw and exit card". */
+    HUBBLE_DECISION.scope === "exit_actions" && JSON.stringify(HUBBLE_DECISION.inAppActions) === JSON.stringify(["repay", "withdraw"])
+      /* AMENDED 2026-12-15 (Ashot: "show 4.05, wording approved"): was safetyFact === "not_reviewed". */
+      && HUBBLE_DECISION.exitCard.enabled === true && HUBBLE_DECISION.exitCard.amendedAt === "2026-12-15" && HUBBLE_DECISION.exitCard.safetyFact === "score_not_passed"
+      && HUBBLE_DECISION.smithAiSuggests === true && HUBBLE_DECISION.amendedAt === "2026-12-15"
+      && HUBBLE_DECISION.actionRules.withdrawRequiresNoDebt === true && HUBBLE_DECISION.actionRules.switch === "HUBBLE_EXECUTION_ENABLED"
+      && HUBBLE_DECISION.rowShows.includes("manage_link")
+      /* AMENDED 2026-12-15 (Ashot: "show 4.05, wording approved"): was vetting === "not_assessed". */
+      && HUBBLE_DECISION.vetting === "hubble_rubric_v1_assessment_2026_12_15" && HUBBLE_DECISION.decidedAt === "2026-12-14"
       && HUBBLE_DECISION.measured.mainMarketStabilityFeeBps === 1500,
     JSON.stringify(HUBBLE_DECISION.scope));
   return checks;

@@ -52,6 +52,7 @@ import type { StakeProgress } from "./stake/StakeFlowSection";
 import LstStakeFooter from "./lst/LstStakeFooter";
 import LstExitFooter from "./lst/LstExitFooter";
 import MeteoraExitFooter from "./meteora/MeteoraExitFooter";
+import HubbleExitFooter from "./hubble/HubbleExitFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
 
 interface Props {
@@ -1122,7 +1123,18 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             onProgress={onSwapProgress}
           />
         )}
-        {onDismiss && !details.lstExit && !details.meteoraExit && (
+        {/* A Hubble exit card: Keep (this same Dismiss menu) beside Close Loan / Withdraw All (hubbleExitSuggestion, 2026-12-15). */}
+        {details.hubbleExit && !details.lstExit && !details.meteoraExit && !swapLeg && !lendAction && !stakeAction && (
+          <HubbleExitFooter
+            exit={details.hubbleExit}
+            {...(onDismiss ? { onDismiss } : {})}
+            demo={demo}
+            onClose={onClose}
+            onStepChange={setSwapStep}
+            onProgress={onSwapProgress}
+          />
+        )}
+        {onDismiss && !details.lstExit && !details.meteoraExit && !details.hubbleExit && (
           <ModalActionsFooter
             onSecondary={onClose}
             primary={{

@@ -20,6 +20,22 @@ export interface PositionLeg {
   side?: "long" | "debt";
 }
 
+/** A Hubble loan's execution identity (hubble.ts). Amounts are base units as decimal strings. */
+export interface HubbleLoanIdentity {
+  /** The loan account (UserMetadata) — what Repay / Withdraw name. */
+  metadata: string;
+  /** Its borrowing market (userMetadata.borrowingMarketState). */
+  market: string;
+  /** USDH owed, base units (6 decimals), the pending (redistributed + stability-fee) part included. */
+  debtRaw: string;
+  /**
+   * Every collateral token the loan holds (deposited + inactive + pending redistributed — what a full withdrawal takes),
+   * by Hubble's collateral index. `mint` / `decimals` / `symbol` are null when the SDK does not know the token (the
+   * server resolves the mint from the chain); `raw` is always exact.
+   */
+  collateral: Array<{ index: number; mint: string | null; raw: string; decimals: number | null; symbol: string | null }>;
+}
+
 /** Normalized read-only position (per the approved data model). */
 export interface WalletPosition {
   id: string;
@@ -119,6 +135,12 @@ export interface WalletPosition {
    * is the pool's LP mint (the wallet's LP tokens are the position).
    */
   lpPosition?: { poolType: "dlmm" | "damm_v2" | "damm_v1"; position: string; pool: string };
+  /**
+   * A Hubble loan row's own loan, for its in-app Repay / Withdraw and exit card (hubbleDecision AMENDED 2026-12-15):
+   * the loan account (UserMetadata), its market, the debt and the collateral in BASE UNITS (raw, exact) — the row's
+   * whole-token text and legs are display only. The server re-reads all of it from the chain before building anything.
+   */
+  hubbleLoan?: HubbleLoanIdentity;
   /**
    * APY as a PERCENT (e.g. 5.24 = 5.24%), from an authoritative source only
    * (protocol SDK, on-chain rewards, approved APY API) — never invented. Null/

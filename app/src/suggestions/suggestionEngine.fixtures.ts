@@ -29,10 +29,13 @@ import { runMeteoraAddFixtureChecks } from "./fixtures/meteoraAdd.fixtures";
 import { runReadRetryFixtureChecks } from "./fixtures/readRetry.fixtures";
 import { runWalletReadFailureFixtureChecks } from "./fixtures/walletReadFailure.fixtures";
 import { runHubbleFixtureChecks } from "./fixtures/hubble.fixtures";
+import { runHubbleExitFixtureChecks } from "./fixtures/hubbleExit.fixtures";
+import { runHubbleRepayWithdrawFixtureChecks } from "./fixtures/hubbleRepayWithdraw.fixtures";
 import { runSanctumListFixtureChecks } from "./fixtures/sanctumList.fixtures";
 import { runSanctumPart2FixtureChecks } from "./fixtures/sanctumPart2.fixtures";
 import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
+import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
 import { runMeteoraRemoveFixtureChecks } from "./fixtures/meteoraRemove.fixtures";
 import { runMeteoraWithdrawFixtureChecks } from "./fixtures/meteoraWithdraw.fixtures";
 import { runMeteoraExecutionDecisionFixtureChecks } from "./fixtures/meteoraExecutionDecision.fixtures";
@@ -144,10 +147,13 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runReadRetryFixtureChecks()),
     ...runWalletReadFailureFixtureChecks(),
     ...runHubbleFixtureChecks(),
+    ...(await runHubbleExitFixtureChecks()),
+    ...(await runHubbleRepayWithdrawFixtureChecks()),
     ...runSanctumListFixtureChecks(),
     ...(await runSanctumPart2FixtureChecks()),
     ...runVettingTableFixtureChecks(),
     ...runStakingVettingReviewFixtureChecks(),
+    ...runHubbleVettingFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...(await runStakeAmountEntryFixtureChecks()),
     ...runDemoKaminoFixtureChecks(),

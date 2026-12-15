@@ -55,10 +55,12 @@ import orcaIconUrl from "../../../assets/icons/protocol/orca.svg";
 import raydiumIconUrl from "../../../assets/icons/protocol/raydium.svg";
 import meteoraIconUrl from "../../../assets/icons/protocol/meteora.svg";
 import blazestakeIconUrl from "../../../assets/icons/protocol/blazestake.png";
+import hubbleIconUrl from "../../../assets/icons/protocol/hubble.svg";
 import solIconUrl from "../../../assets/icons/token/sol.svg";
 
 const PROTOCOL_ICONS: Record<string, string> = {
   blazestake: blazestakeIconUrl,
+  hubble: hubbleIconUrl,
   jito: jitoIconUrl,
   kamino: kaminoIconUrl,
   jupiter: jupiterIconUrl,

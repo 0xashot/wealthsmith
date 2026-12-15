@@ -118,6 +118,11 @@ interface Props {
    * on top. Without it, the rows are in value order only.
    */
   rowGroup?: (p: WalletPosition) => number;
+  /**
+   * Rows whose "Manage" link stays in the More menu AFTER their in-app actions (2026-12-15: a Hubble loan — Repay and
+   * Withdraw in the app, and Manage for anything else on Hubble's own site). Without it, in-app actions replace Manage.
+   */
+  keepExternalLink?: (p: WalletPosition) => boolean;
 }
 
 export default function EarningAssetsCard({
@@ -134,6 +139,7 @@ export default function EarningAssetsCard({
   rowStatus,
   rowDetail,
   rowGroup,
+  keepExternalLink,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -236,6 +242,10 @@ export default function EarningAssetsCard({
                   : manageUrl && !nothingWhileInState
                     ? [{ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`, onOpen: () => onManageOpen?.() }]
                     : [];
+                // A row that keeps its Manage link beside its in-app actions (keepExternalLink): Manage comes last.
+                if (inAppActions.length > 0 && manageUrl && keepExternalLink?.(p)) {
+                  menuItems.push({ kind: "external-link", label: "Manage", href: manageUrl, accessibleName: `Manage ${primary}${sub ? ` (${sub})` : ""} in a new tab`, onOpen: () => onManageOpen?.() });
+                }
                 return (
                   <tr
                     key={p.id}

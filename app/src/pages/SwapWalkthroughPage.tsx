@@ -61,11 +61,13 @@ import LendReviewModal from "../components/lend/LendReviewModal";
 import PortfolioYieldStrategies from "../components/PortfolioYieldStrategies";
 import { MeteoraWithdrawSeamContext } from "../components/meteora/meteoraWithdrawSeam";
 import { METEORA_STATES, METEORA_WALKTHROUGH_ABOVE_BUFFER_RAW, METEORA_WALKTHROUGH_ROWS, METEORA_WALKTHROUGH_WALLET, meteoraWalkthroughSeam } from "./meteoraWalkthroughFixtures";
+import { HubbleSeamContext } from "../components/hubble/hubbleSeam";
+import { HUBBLE_STATES, HUBBLE_WALKTHROUGH_ROWS, hubbleWalkthroughSeam, hubbleWalkthroughWallet } from "./hubbleWalkthroughFixtures";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { KAMINO_DEPOSIT_CARD_ID, LEND_STATES, WALKTHROUGH_KAMINO_ROW, buildKaminoCardWalkthroughRail, buildKaminoRebalanceWalkthroughRail, lendWalkthroughReview, lendWalkthroughSeam, walkthroughLendPlan } from "./lendWalkthroughFixtures";
 import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
-import { STAKE_STATES, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
+import { STAKE_STATES, SANCTUM_GROUP, HUBBLE_EXIT_GROUP, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
 import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
@@ -209,6 +211,8 @@ export default function SwapWalkthroughPage() {
   // Chosen in the URL so a particular walkthrough can be linked to and returned to.
   const outcomeKey = typeof window === "undefined" ? "ready" : (new URLSearchParams(window.location.search).get("outcome") ?? "ready");
   const outcome = DEMO_OUTCOMES.find((o) => o.key === outcomeKey) ?? DEMO_OUTCOMES[0];
+  // A swap ending picked in the URL opens the Rebalance review by itself (2026-12-15): press Swap to reach that ending.
+  const outcomeChosen = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("outcome");
   const pushToast = (message: string, helper?: string) =>
     setToasts((t) => [...t, { id: Date.now(), message, helper, variant: "info" }]);
 
@@ -238,6 +242,13 @@ export default function SwapWalkthroughPage() {
   const meteoraSeam = useMemo(() => (meteoraState ? meteoraWalkthroughSeam(meteoraState) : null), [meteoraState]);
   // The staking rail's Meteora exit card (2026-12-12) withdraws on the pretend Meteora seam too — never a real wallet.
   const railMeteoraSeam = useMemo(() => meteoraWalkthroughSeam(METEORA_STATES[0]), []);
+  // HUBBLE (2026-12-15): Repay / Withdraw / Close, every state, on a pretend server and wallet — never a real one.
+  const hubbleKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("hubble");
+  const hubbleState = HUBBLE_STATES.find((x) => x.key === hubbleKey) ?? null;
+  const hubbleSeam = useMemo(() => (hubbleState ? hubbleWalkthroughSeam(hubbleState) : null), [hubbleState]);
+  const hubbleWallet = useMemo(() => (hubbleState ? hubbleWalkthroughWallet(hubbleState) : null), [hubbleState]);
+  // The rail's Hubble exit card closes the loan on the pretend Hubble seam too — never a real wallet.
+  const railHubbleSeam = useMemo(() => hubbleWalkthroughSeam(HUBBLE_STATES.find((x) => x.key === "close") ?? HUBBLE_STATES[0]), []);
   // The pretend wallet link of a lend state: reopened by the review's own button, kept here so that
   // opening it hands the review a new seam (one with a wallet) without losing the attempt count.
   const [lendLinked, setLendLinked] = useState(false);
@@ -540,6 +551,7 @@ export default function SwapWalkthroughPage() {
                   epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
                   epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
                   initialStakeListId={stakeState.portfolio.openStakeList ?? null}
+                  initialLstDrawerId={stakeState.portfolio.openLstDrawer ?? null}
                   // With the wallet's SOL, the Jupiter row offers Stake More (2026-12-05).
                   {...(stakeState.portfolio.walletSolLamports != null ? { walletSol: { lamports: BigInt(stakeState.portfolio.walletSolLamports), priceUsd: 150 } } : {})}
                   initialReview={stakeRowWalkthroughReview(stakeState)}
@@ -583,6 +595,26 @@ export default function SwapWalkthroughPage() {
             confirm step. Approve is unavailable because there is no wallet — hover it for the
             reason. Nothing here can reach the execution endpoint.
           </p>
+          {/* Every Sanctum-list / liquid staking token case in one place, for testing (2026-12-15). */}
+          <p className="modal__intro">
+            <strong>Sanctum &amp; liquid staking tokens — every case in one place.</strong> Each opens directly; Demo Mode,
+            nothing is sent. Also changed in this round: the Vetting page (Trust → Vetting: groups, sorting, search),
+            the Support search field, and the <a href="/testing?tab=routes">route comparison states</a> (Est. total cost,
+            the no-route banner, a failed swap among several).
+          </p>
+          <nav className="swap-walkthrough__outcomes" aria-label={`Staking states: ${SANCTUM_GROUP}`}>
+            <span className="swap-walkthrough__group">{SANCTUM_GROUP}</span>
+            {STAKE_STATES.filter((x) => x.group === SANCTUM_GROUP).map((x) => (
+              <a
+                key={x.key}
+                href={`?stake=${x.key}`}
+                className={`swap-walkthrough__outcome${x.key === stakeState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === stakeState?.key ? "page" : undefined}
+              >
+                {x.label}
+              </a>
+            ))}
+          </nav>
           <nav className="swap-walkthrough__outcomes" aria-label="Walkthrough outcome">
             {DEMO_OUTCOMES.map((o) => (
               <a
@@ -646,6 +678,27 @@ export default function SwapWalkthroughPage() {
             ))}
           </nav>
           <p className="modal__intro">
+            <strong>Hubble states</strong> — Repay, Withdraw and Close on a Hubble loan; every state, each opened directly. A
+            pretend server and wallet: nothing is sent anywhere.
+          </p>
+          {[...new Set(HUBBLE_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Hubble states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {HUBBLE_STATES.filter((x) => x.group === group).map((x) => (
+                <a key={x.key} href={`?hubble=${x.key}`} className={`swap-walkthrough__outcome${x.key === hubbleState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                  aria-current={x.key === hubbleState?.key ? "page" : undefined}>{x.label}</a>
+              ))}
+            </nav>
+          ))}
+          {/* The Hubble exit card (2026-12-15): the production rail on the pretend Hubble seam, its review open. */}
+          <nav className="swap-walkthrough__outcomes" aria-label={`Hubble states: ${HUBBLE_EXIT_GROUP}`}>
+            <span className="swap-walkthrough__group">{HUBBLE_EXIT_GROUP}</span>
+            {STAKE_STATES.filter((x) => x.group === HUBBLE_EXIT_GROUP).map((x) => (
+              <a key={x.key} href={`?stake=${x.key}`} className={`swap-walkthrough__outcome${x.key === stakeState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === stakeState?.key ? "page" : undefined}>{x.label}</a>
+            ))}
+          </nav>
+          <p className="modal__intro">
             <strong>Kamino deposit and withdraw states</strong> — every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
@@ -668,7 +721,7 @@ export default function SwapWalkthroughPage() {
             <strong>Native SOL staking states</strong> — stake, unstake and withdraw; every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
-          {[...new Set(STAKE_STATES.map((x) => x.group))].map((group) => (
+          {[...new Set(STAKE_STATES.map((x) => x.group))].filter((group) => group !== SANCTUM_GROUP && group !== HUBBLE_EXIT_GROUP).map((group) => (
             <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Staking states: ${group}`}>
               <span className="swap-walkthrough__group">{group}</span>
               {STAKE_STATES.filter((x) => x.group === group).map((x) => (
@@ -707,7 +760,7 @@ export default function SwapWalkthroughPage() {
             ? <p className="modal__intro"><strong>{trimState.label}.</strong> {trimState.note}</p>
             : simulation
               ? <p className="modal__intro"><strong>{simulation.label}.</strong> {simulation.note}</p>
-              : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}</p>}
+              : <p className="modal__intro"><strong>{outcome.label}.</strong> {outcome.note}{outcomeChosen ? " The Rebalance review is open: press Swap to see this ending." : ""}</p>}
           {/* THE METEORA ROWS (2026-12-11): the Yield Strategies table on the pretend Meteora seam — never a real wallet. */}
           {meteoraState && meteoraSeam && (
             <MeteoraWithdrawSeamContext.Provider value={meteoraSeam}>
@@ -726,6 +779,26 @@ export default function SwapWalkthroughPage() {
                 onClosedAfterSend={() => pushToast("The app re-reads the wallet here.")}
               />
             </MeteoraWithdrawSeamContext.Provider>
+          )}
+          {/* THE HUBBLE ROWS (2026-12-15): the Yield Strategies table on the pretend Hubble seam — never a real wallet. */}
+          {hubbleState && hubbleSeam && hubbleWallet && (
+            <HubbleSeamContext.Provider value={hubbleSeam}>
+             <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+              <p className="modal__intro"><strong>{hubbleState.label}.</strong> {hubbleState.note}</p>
+              <PortfolioYieldStrategies
+                key={hubbleState.key}
+                title={PORT_YIELD_TITLE}
+                caption={PORT_YIELD_CAPTION}
+                positions={HUBBLE_WALKTHROUGH_ROWS}
+                walletUsdc={{ raw: hubbleWallet.usdcRaw, priceUsd: 1 }}
+                aboveBufferRaw={null}
+                walletPositions={hubbleWallet.positions}
+                demo={hubbleState.demo === true}
+                initialHubble={hubbleState.action ? { rowId: hubbleState.rowId, action: hubbleState.action } : null}
+                onClosedAfterSend={() => pushToast("The app re-reads the wallet here.")}
+              />
+             </SwapFlowEventsContext.Provider>
+            </HubbleSeamContext.Provider>
           )}
           {/* THE KAMINO ROW (2026-12-04): the Yield Strategies table on the pretend lend seam — never a real wallet. */}
           {lendState?.menu && lendSeam && (
@@ -756,6 +829,7 @@ export default function SwapWalkthroughPage() {
           // branch (no `demo`): the stake seam is what keeps it away from a real wallet and a real route.
           <StakeExecutionSeamContext.Provider value={stakeSeam}>
            <MeteoraWithdrawSeamContext.Provider value={railMeteoraSeam}>
+           <HubbleSeamContext.Provider value={railHubbleSeam}>
            <SwapFlowEventsContext.Provider value={recordFlowEvent}>
             <RealWalletSuggestionsRail
               rail={stakeRail}
@@ -769,6 +843,7 @@ export default function SwapWalkthroughPage() {
             />
             {eventsPanel}
            </SwapFlowEventsContext.Provider>
+           </HubbleSeamContext.Provider>
            </MeteoraWithdrawSeamContext.Provider>
           </StakeExecutionSeamContext.Provider>
         ) : lendState?.rail && kaminoRail && lendSeam ? (
@@ -820,6 +895,7 @@ export default function SwapWalkthroughPage() {
               railLabel="Suggestions"
               demo
               demoOutcome={outcome.outcome}
+              autoOpenId={outcomeChosen && !lendState && !stakeState ? REBALANCE_SUGGESTION_ID : undefined}
               onSwapQuoteGaveUp={() => pushToast(SWAP_CONFIRM_EXPIRED_TOAST)}
             />
             {/* A Kamino state's review is opened over this rail; its events are listed here. */}
