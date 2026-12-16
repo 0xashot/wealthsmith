@@ -49,8 +49,10 @@ export function runOrcaExecutionDecisionFixtureChecks(): FixtureCheck[] {
   // AMENDED 2026-12-15: was `enabled` true, `confirmedByOwner === false` and "exit_card" in the awaiting list. The owner
   // confirmed the card and decided it stays hidden until ORCA_EXECUTION_ENABLED is on in production; the original
   // "NOT IN THE OWNER'S WORDS" paragraph is kept as written, with the amendment under it.
-  add("OXD-3: the exit card mirrors Meteora's ($50, one per position, straight to the review of withdrawing everything) — confirmed by the owner 2026-12-15 and hidden (`enabled: false`) until the switch is on; the first record of it is kept",
-    d.exitCard.enabled === false && d.exitCard.minUsd === METEORA_EXECUTION_DECISION.exitCard.minUsd && d.exitCard.perPosition && d.exitCard.opensReviewDirectly && d.exitCard.endsIn === "withdraw_all" && d.exitCard.confirmedByOwner === true
+  // AMENDED 2026-12-16: was `enabled === false`. The owner's real test passed and he approved shipping the card with the
+  // switch ("yes, commit and push") — `enabled: true`, with his words and the date recorded on it.
+  add("OXD-3: the exit card mirrors Meteora's ($50, one per position, straight to the review of withdrawing everything) — confirmed by the owner 2026-12-15, hidden until the switch, SHOWN from 2026-12-16 with the switch; the first record of it is kept",
+    d.exitCard.enabled === true && d.exitCard.shownFrom === "2026-12-16" && d.exitCard.shownOwnerWords === "yes, commit and push" && /AMENDED 2026-12-16 \(the product owner\)/.test(record) && d.exitCard.minUsd === METEORA_EXECUTION_DECISION.exitCard.minUsd && d.exitCard.perPosition && d.exitCard.opensReviewDirectly && d.exitCard.endsIn === "withdraw_all" && d.exitCard.confirmedByOwner === true
       && d.exitCard.amendedOwnerWords === "Hide the card until the switch is on" && /NOT IN THE OWNER'S WORDS/.test(record) && /AMENDED 2026-12-15 \(the product owner, on the card/.test(record)
       && !(d.awaitingOwnerConfirmation as readonly string[]).includes("exit_card"), JSON.stringify(d.exitCard));
   // AMENDED 2026-12-15: "out_of_range_add_wording" left the list — the owner approved all Orca wording after reviewing every

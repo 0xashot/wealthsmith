@@ -60,6 +60,9 @@
  *      returned doesn't have a tooltip"), so its text stays for review until he has seen it. The Manage URL, the 1%
  *      price tolerance and the APY column are choices, not wording, and stay on the list.
  *
+ * REAL TEST DONE 2026-12-16 (AMENDED): a ~$2 position in the main pool Czfq3x… opened in Orca's app (Token-2022 NFT) —
+ * Add, a partial Withdraw and Withdraw everything (closing it) all landed from localhost against production. The exit
+ * card is shown from now on (`exitCard.enabled: true`, item 7 amendment of 2026-12-16), together with the switch.
  * BEFORE THE SWITCH IS TURNED ON: Ashot's real test with a tiny SOL/USDC position (about $15–20, the main pool
  * Czfq3x…), planned for about 2026-12-22 — a withdrawal and an add on localhost, then on the live domain (Phantom
  * blocked Kamino there; Meteora passed). That pool pays no reward today and a position opened in Orca's app gets a
@@ -100,10 +103,16 @@ export const ORCA_EXECUTION_DECISION = {
    * AMENDED 2026-12-15: the owner confirmed the card (was `confirmedByOwner: false`) and decided it stays hidden
    * until ORCA_EXECUTION_ENABLED is on in production (`enabled` was true). To show it: `enabled: true`, one line,
    * shipped together with the switch.
+   * AMENDED 2026-12-16 (the product owner): the real test passed on 2026-12-16 (localhost against production, his
+   * Ledger: a ~$2 SOL/USDC position in the main pool — Add, a partial Withdraw, then Withdraw everything, which closed
+   * it; every transaction landed). Asked "push … together with the exit-card change for turning Orca on?", he answered
+   * "yes, commit and push". So `enabled: true` (was false) — shipped in the same push as the request to turn
+   * ORCA_EXECUTION_ENABLED on in production; the card must not go live before that switch does.
    */
   exitCard: {
-    enabled: false, minUsd: 50, endsIn: "withdraw_all" as const, perPosition: true, opensReviewDirectly: true, confirmedByOwner: true,
+    enabled: true, minUsd: 50, endsIn: "withdraw_all" as const, perPosition: true, opensReviewDirectly: true, confirmedByOwner: true,
     hiddenUntil: "ORCA_EXECUTION_ENABLED_on_in_production" as const, amendedAt: "2026-12-15", amendedOwnerWords: "Hide the card until the switch is on",
+    shownFrom: "2026-12-16" as const, shownOwnerWords: "yes, commit and push" as const,
   },
   /** Orca is no longer queried or listed as a swap provider; Jupiter still routes through its pools. */
   swapComparison: "removed" as const,

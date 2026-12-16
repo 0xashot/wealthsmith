@@ -187,7 +187,8 @@ export function runSuggestionEngine(
     // An exit card per held Orca Whirlpool position worth $50+ that the app can withdraw (orcaExitSuggestion,
     // orcaExecutionDecision 2026-12-15), beside them: the Meteora card's twin. Smith AI never suggests adding to one.
     // AMENDED 2026-12-15: HIDDEN until Orca is switched on — the rule returns nothing unless the record's
-    // `exitCard.enabled` is true (it is false) or a review surface passes `inputs.orcaExitCardEnabled`.
+    // `exitCard.enabled` is true or a review surface passes `inputs.orcaExitCardEnabled`.
+    // AMENDED 2026-12-16: `exitCard.enabled` is now true (the owner's real test passed; shipped with the switch).
     candidates.push(...deriveOrcaExitSuggestions(inputs, generatedAt));
     // Step 18E — a PROVEN material crypto_to_stables need suppresses a new staking suggestion (staking
     // preserves crypto exposure and reduces liquid SOL; Rebalance outranks yield optimization). Narrows

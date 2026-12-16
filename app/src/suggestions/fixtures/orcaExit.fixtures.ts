@@ -13,7 +13,7 @@
  *         seam answers it with a plan the browser's own check accepts; the walkthrough states
  *   OXC-7 the wording is present and marked approved (AMENDED 2026-12-15: was "marked new"); no reviewer name in user-facing component files
  *   OXC-8 the swap comparison without Orca, as orcaExecutionDecision records it
- *   OXC-9 (2026-12-15) hidden until the switch is on: by default NO Orca card — the rule, the engine, the rail — for a
+ *   OXC-9 (2026-12-15; AMENDED 2026-12-16 — the card is SHOWN by default from 2026-12-16, with the switch) hidden until the switch is on: by default NO Orca card — the rule, the engine, the rail — for a
  *         wallet that would get one; with the explicit review input the card is exactly as before; only the Orca exit
  *         walkthrough states pass it; the Portfolio row's Add / Withdraw / Manage do not read the flag
  *
@@ -73,7 +73,7 @@ export function runOrcaExitFixtureChecks(): FixtureCheck[] {
   // AMENDED 2026-12-15: was `enabled === true`, `confirmedByOwner === false`, "exit_card" awaiting confirmation and the
   // rule's header saying "AWAITING THE OWNER'S CONFIRMATION". The owner confirmed the card and hid it until the switch is on.
   add("OXC-1: the decision is recorded — one card per position, straight to the review of withdrawing everything, from $50; confirmed by the owner, and hidden until the switch is on",
-    ec.enabled === false && ec.perPosition === true && ec.opensReviewDirectly === true && ec.endsIn === "withdraw_all" && ec.confirmedByOwner === true
+    /* AMENDED 2026-12-16: was `ec.enabled === false` — the card is shown with the switch (owner, "yes, commit and push") */ ec.enabled === true && ec.perPosition === true && ec.opensReviewDirectly === true && ec.endsIn === "withdraw_all" && ec.confirmedByOwner === true
       && MIN_ORCA_EXIT_USD === 50 && !(ORCA_EXECUTION_DECISION.awaitingOwnerConfirmation as readonly string[]).includes("exit_card")
       && rule.includes("ONE CARD PER POSITION") && rule.includes("STRAIGHT TO THE REVIEW") && rule.includes("STAYS HIDDEN UNTIL THE SWITCH IS ON") && !/AWAITING THE OWNER'S CONFIRMATION/.test(rule), JSON.stringify(ec));
   const vetting = VETTING_SCORE_ROWS.find((r) => r.protocol === "Orca");
@@ -223,15 +223,17 @@ export function runOrcaExitFixtureChecks(): FixtureCheck[] {
   /* OXC-9 — hidden until the switch is on (the owner, 2026-12-15) */
   const record = read("suggestions/orcaExecutionDecision.ts");
   add("OXC-9: the record — the card is confirmed, `enabled: false`, hidden until ORCA_EXECUTION_ENABLED is on in production; showing it is one line, shipped with the switch; the owner's words are kept",
-    ec.enabled === false && ec.confirmedByOwner === true && ec.hiddenUntil === "ORCA_EXECUTION_ENABLED_on_in_production" && ec.amendedAt === "2026-12-15" && ec.amendedOwnerWords === "Hide the card until the switch is on"
+    /* AMENDED 2026-12-16: was `ec.enabled === false` */ ec.enabled === true && ec.confirmedByOwner === true && ec.hiddenUntil === "ORCA_EXECUTION_ENABLED_on_in_production" && ec.amendedAt === "2026-12-15" && ec.amendedOwnerWords === "Hide the card until the switch is on"
       && ORCA_EXECUTION_DECISION.switch === "ORCA_EXECUTION_ENABLED" && /AMENDED 2026-12-15 \(the product owner, on the card: "Hide the card until the switch is on"\)/.test(record)
       && /STAYS HIDDEN\s+\*?\s*until ORCA_EXECUTION_ENABLED is turned on in production/.test(record) && /one-line change here \(`enabled: true`\), shipped TOGETHER WITH\s+\*?\s*the switch/.test(record)
       && /AWAITING HIS\s+\*?\s*CONFIRMATION/.test(record), JSON.stringify(ec));
   const wouldGet = [IN, OUT];
   const hidden = deriveOrcaExitSuggestions(defaultInputs(wouldGet), FIXTURE_GENERATED_AT);
   const explicitOff = deriveOrcaExitSuggestions({ ...defaultInputs(wouldGet), orcaExitCardEnabled: false }, FIXTURE_GENERATED_AT);
-  add("OXC-9: by default the rule produces NO card for a wallet that would get two; the default is the record's own flag, not a second constant",
-    hidden.length === 0 && explicitOff.length === 0 && two.length === 2 && orcaExitCardShown(defaultInputs(wouldGet)) === ec.enabled && orcaExitCardShown(inputs(wouldGet)) === true
+  // AMENDED 2026-12-16: was "by default the rule produces NO card" (`hidden.length === 0`). The card is shown with the switch
+  // (owner, "yes, commit and push"): the default now gives both cards; an explicit `false` still hides them.
+  add("OXC-9: by default the rule now produces BOTH cards for a wallet that would get two (shown from 2026-12-16); an explicit `orcaExitCardEnabled: false` hides them; the default is the record's own flag, not a second constant",
+    JSON.stringify(hidden) === JSON.stringify(two) && explicitOff.length === 0 && two.length === 2 && orcaExitCardShown(defaultInputs(wouldGet)) === ec.enabled && orcaExitCardShown(inputs(wouldGet)) === true
       && !("orcaExitCardEnabled" in defaultInputs(wouldGet)) && rule.includes("return inputs.orcaExitCardEnabled ?? ORCA_EXECUTION_DECISION.exitCard.enabled;")
       && rule.includes("if (!orcaExitCardShown(inputs)) return out;"), `${hidden.length}/${explicitOff.length}/${two.length}`);
   // The LIVE path (dataMode "real_wallet", what the connected Dashboard and Portfolio run): the same wallet, with and without the review input.
@@ -242,15 +244,20 @@ export function runOrcaExitFixtureChecks(): FixtureCheck[] {
   const liveShown = deriveRailSuggestions({ ...liveArgs, orcaExitCardEnabled: true });
   const orcaCards = (xs: Array<{ id: string }>) => xs.filter((c) => c.id.startsWith("orca_exit_"));
   const others = (xs: typeof liveShown.cards) => JSON.stringify(xs.filter((c) => !c.id.startsWith("orca_exit_")).map((c) => ({ ...c, is_top_pick: false, badge: "" })));
-  add("OXC-9: the live rail (real wallet) through the engine — by default no Orca exit card and no review for one; with the explicit input both cards; every OTHER card is the same either way",
-    liveDefault.cards.length > 0 && orcaCards(liveDefault.cards).length === 0 && Object.keys(liveDefault.reviewDetailsById ?? {}).every((id) => !id.startsWith("orca_exit_"))
-      && orcaCards(liveShown.cards).length === 2 && others(liveDefault.cards) === others(liveShown.cards) && engineSrc.includes("candidates.push(...deriveOrcaExitSuggestions(inputs, generatedAt));"),
-    `${liveDefault.cards.map((c) => c.id).join(",")} / ${liveShown.cards.map((c) => c.id).join(",")}`);
+  // AMENDED 2026-12-16: was "by default no Orca exit card" — the live rail now shows both by default; `false` hides them.
+  const liveOff = deriveRailSuggestions({ ...liveArgs, orcaExitCardEnabled: false });
+  add("OXC-9: the live rail (real wallet) through the engine — by default (from 2026-12-16) both Orca exit cards with their reviews, the same as the explicit input; an explicit `false` gives none and no review; every OTHER card is the same either way",
+    orcaCards(liveDefault.cards).length === 2 && orcaCards(liveDefault.cards).every((c) => liveDefault.reviewDetailsById?.[c.id] != null)
+      && JSON.stringify(liveDefault.cards.map((c) => c.id)) === JSON.stringify(liveShown.cards.map((c) => c.id))
+      && liveOff.cards.length > 0 && orcaCards(liveOff.cards).length === 0 && Object.keys(liveOff.reviewDetailsById ?? {}).every((id) => !id.startsWith("orca_exit_"))
+      && others(liveOff.cards) === others(liveShown.cards) && engineSrc.includes("candidates.push(...deriveOrcaExitSuggestions(inputs, generatedAt));"),
+    `${liveDefault.cards.map((c) => c.id).join(",")} / ${liveOff.cards.map((c) => c.id).join(",")}`);
   const railDefault = buildStakeWalkthroughRail(undefined, [IN, OUT, LOCKED, BUNDLED]);
   const isOrca = (c: { id: string; type: string; iconProtocolId?: string; title: string }) => c.iconProtocolId === "orca" || c.type === "exit_unvetted_lp" || /Orca/.test(c.title) || c.id.startsWith("orca_exit_");
-  add("OXC-9: the production rail — by default NO card names Orca for the wallet that gets two when shown; the same rail without them otherwise",
-    railDefault.cards.filter(isOrca).length === 0 && railTwo.cards.filter(isOrca).length === 2
-      && railDefault.cards.map((c) => c.id).join(",") === railTwo.cards.filter((c) => !isOrca(c)).map((c) => c.id).join(","), `${railDefault.cards.map((c) => c.id).join(",")} / ${railTwo.cards.map((c) => c.id).join(",")}`);
+  // AMENDED 2026-12-16: was "by default NO card names Orca" — the production rail now carries both, the same rail as when shown.
+  add("OXC-9: the production rail — by default (from 2026-12-16) the two Orca cards, exactly the rail the explicit input gives",
+    railDefault.cards.filter(isOrca).length === 2 && railTwo.cards.filter(isOrca).length === 2
+      && railDefault.cards.map((c) => c.id).join(",") === railTwo.cards.map((c) => c.id).join(","), `${railDefault.cards.map((c) => c.id).join(",")} / ${railTwo.cards.map((c) => c.id).join(",")}`);
   const shownAgain = deriveOrcaExitSuggestions({ ...defaultInputs(wouldGet), orcaExitCardEnabled: true }, FIXTURE_GENERATED_AT);
   add("OXC-9: with the override the card is EXACTLY as before — the same two suggestions, byte for byte, and the walkthrough rail's card is the rule's own",
     JSON.stringify(shownAgain) === JSON.stringify(two) && JSON.stringify(toSuggestionCards([shownAgain[0]])[0]) === JSON.stringify(card)

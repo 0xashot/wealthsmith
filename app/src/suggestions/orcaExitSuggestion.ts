@@ -18,6 +18,9 @@
  *                NO card by default. Showing it is one line there (`enabled: true`), shipped with the switch.
  *                REVIEW AND TESTS ONLY: an explicit engine input, `orcaExitCardEnabled: true`, set by the walkthrough
  *                states and the fixtures (never by the live rail or Demo), shows the card as it will be.
+ *   2026-12-16 — AMENDED (orcaExecutionDecision, item 7): the owner's real test passed and he approved shipping the
+ *                card with the switch ("yes, commit and push") — `exitCard.enabled` is now TRUE, so the rule produces
+ *                the card by default; `orcaExitCardEnabled: false` still hides it for a review surface.
  *
  * Which rows: an Orca row carrying its own position (`orcaPosition`, tagged "orca_whirlpool" — never `lpPosition`,
  * which is Meteora's) and two legs, priced, worth at least MIN_ORCA_EXIT_USD. NOT a locked or bundled position: the
