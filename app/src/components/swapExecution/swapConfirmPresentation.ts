@@ -81,14 +81,21 @@ export function formatPercent(value: number | null | undefined): string {
 export function termsTotalCostPct(
   terms: Pick<SwapExecutionTerms, "inputAmountUsd" | "expectedOutputUsd" | "estimatedNetworkFeeUsd"> | null,
   fallbackPct: number | null | undefined,
+  priceImpactPct?: number | null,
 ): number | null {
   const inUsd = terms?.inputAmountUsd;
   const outUsd = terms?.expectedOutputUsd;
+  let cost: number | null = null;
   if (typeof inUsd === "number" && Number.isFinite(inUsd) && inUsd > 0 && typeof outUsd === "number" && Number.isFinite(outUsd)) {
     const fee = typeof terms?.estimatedNetworkFeeUsd === "number" && Number.isFinite(terms.estimatedNetworkFeeUsd) ? terms.estimatedNetworkFeeUsd : 0;
-    return ((inUsd - (outUsd - fee)) / inUsd) * 100;
-  }
-  return typeof fallbackPct === "number" && Number.isFinite(fallbackPct) ? fallbackPct : null;
+    cost = ((inUsd - (outUsd - fee)) / inUsd) * 100;
+  } else if (typeof fallbackPct === "number" && Number.isFinite(fallbackPct)) cost = fallbackPct;
+  // AMENDED 2026-12-16 (real test: hSOL → SOL showed −1.9%): the dollar figures come from two price sources that can
+  // disagree, so the difference can come out BELOW the route's own price impact, even negative. A swap never costs
+  // less than its price impact: show at least that, and nothing rather than a negative cost.
+  const impact = typeof priceImpactPct === "number" && Number.isFinite(priceImpactPct) && priceImpactPct > 0 ? priceImpactPct : null;
+  if (impact != null && (cost == null || cost < impact)) cost = impact;
+  return cost != null && cost >= 0 ? cost : null;
 }
 
 /** Whether a swap is an LST exit for display (category lst_convert, a token → SOL): its review shows the total cost. */

@@ -233,8 +233,11 @@ export async function runDecisions20261216FixtureChecks(): Promise<FixtureCheck[
   add("D16-4: the exit's review states its total cost before Approve — a “Total cost” row right after Price impact, for an exit only, from the plan's own terms (else the comparison's)",
     SWAP_CONFIRM_TOTAL_COST_LABEL === "Total cost" && iImpact > 0 && iCost > iImpact && iApprove > iCost
       && Math.abs((termsTotalCostPct(T, null) ?? 0) - 0.8838) < 0.001 && termsTotalCostPct({ ...T, expectedOutputUsd: null }, 0.88) === 0.88 && termsTotalCostPct(null, null) === null
+      // AMENDED 2026-12-16 (real test showed −1.9%): never below the route's price impact, never negative.
+      && termsTotalCostPct({ ...T, expectedOutputUsd: (T.inputAmountUsd as number) * 1.02 }, null, 0.89) === 0.89
+      && termsTotalCostPct({ ...T, expectedOutputUsd: (T.inputAmountUsd as number) * 1.02 }, null) === null
       && showsExitTotalCost(action("lst_convert", HSOL_IN, SOL_OUT)) && !showsExitTotalCost(action("lst_add", solIn89, HSOL_IN)) && !showsExitTotalCost(action("trim", HSOL_IN, { mint: USDC, symbol: "USDC", decimals: 6, raw: "1" }))
-      && (sectionSrc.match(/showsExitTotalCost\(action\) \? \{ totalCostPct: termsTotalCostPct\(/g) ?? []).length === 2,
+      && (sectionSrc.match(/showsExitTotalCost\(action\) \? \{ totalCostPct: termsTotalCostPct\(/g) ?? []).length === 2 && (sectionSrc.match(/\?\.priceImpactPct\)/g) ?? []).length >= 2,
     `cost=${termsTotalCostPct(T, null)}`);
 
   const reviewSrc = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");

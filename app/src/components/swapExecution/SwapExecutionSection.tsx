@@ -542,7 +542,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
         phase={activeOutcome?.phase ?? "ready"}
         terms={demoTerms}
         // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY).
-        {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(demoTerms, assessment?.estimatedTotalCostPct) } : {})}
+        {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(demoTerms, assessment?.estimatedTotalCostPct, assessment?.candidates.find((c) => c.providerId === assessment.selectedProviderId)?.priceImpactPct) } : {})}
         failure={activeOutcome?.failure ?? null}
         // Null unless the chosen ending is one the live path would have reached WITH a
         // signature. The sheet reads it to decide the explorer link and which `submit_failed`
@@ -597,7 +597,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
       terms={execution.plan?.terms ?? null}
       // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY): from the plan's own terms,
       // else the comparison's estimate.
-      {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(execution.plan?.terms ?? null, assessment?.estimatedTotalCostPct) } : {})}
+      {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(execution.plan?.terms ?? null, assessment?.estimatedTotalCostPct, assessment?.candidates.find((c) => c.providerId === assessment.selectedProviderId)?.priceImpactPct) } : {})}
       failure={execution.failure}
       signature={execution.signature}
       // What the chain says arrived, converted with the plan's OWN output decimals — the same
