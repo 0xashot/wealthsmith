@@ -56,8 +56,11 @@ export function formatAmountWhole(p: WalletPosition): string {
  */
 export function explorerUrl(p: WalletPosition): string | undefined {
   if (p.explorerUrl) return p.explorerUrl;
+  // A Hubble loan row (the product owner, 2026-12-16: "can we add USDH link as well?") links the same way, to its loan
+  // account (UserMetadata) — the row has no token of its own.
   const positionAccount = p.orcaPosition?.position
-    ?? (p.lpPosition && p.lpPosition.poolType !== "damm_v1" ? p.lpPosition.position : undefined);
+    ?? (p.lpPosition && p.lpPosition.poolType !== "damm_v1" ? p.lpPosition.position : undefined)
+    ?? p.hubbleLoan?.metadata;
   if (positionAccount) return `https://solscan.io/account/${positionAccount}`;
   const mint = p.type === "native" || p.type === "stake" ? NATIVE_SOL_ID : p.mint;
   return mint ? `https://solscan.io/token/${mint}` : undefined;

@@ -385,6 +385,22 @@ export interface HubbleSimulationEffect {
  * Simulates the transaction (no signature check, the latest blockhash) and reads, before and after: the wallet's SOL,
  * its token accounts for the watched mints, and the loan account.
  */
+/**
+ * The loan's debt after a simulated transaction, from the loan account as the simulation returns it.
+ * FOUND IN THE OWNER'S REAL TEST (2026-12-16, close-loan card → "Couldn't prepare it"): when a withdrawal empties a
+ * loan that owes nothing, Hubble's own WithdrawCollateral DELETES the loan account and refunds its rent (simulated on
+ * mainnet: 2,889,150 lamports → 0, no data, back with the System Program). A deleted loan owes nothing, so it reads as
+ * a debt of 0 — before this, it read as "unreadable" and every close was refused. An account that is present but is
+ * not a Hubble loan (or the simulation not returning it at all) stays null: unreadable, refused.
+ */
+const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
+export function hubbleDebtAfter(account: { lamports: number; owner: string; data: [string, string] | string[] } | null): bigint | null {
+  if (account == null) return null;
+  const data = Buffer.from(account.data[0] ?? "", "base64");
+  if (account.lamports === 0 && data.length === 0 && account.owner === SYSTEM_PROGRAM_ID) return 0n;
+  return data.length >= UM.size && disc(data) === HUBBLE_ACCOUNT.userMetadata ? u64(data, UM.borrowed) : null;
+}
+
 export async function simulateHubble(connection: Connection, tx: VersionedTransaction, wallet: string, metadata: string, mints: string[]): Promise<HubbleSimulationEffect> {
   const tokenAccounts = mints.map((m) => hubbleWalletTokenAccount(wallet, m) as string);
   const addresses = [wallet, metadata, ...tokenAccounts];
@@ -395,8 +411,7 @@ export async function simulateHubble(connection: Connection, tx: VersionedTransa
   if (sim.value.accounts == null) return none;
   const after = sim.value.accounts;
   const lamportsDelta = BigInt(after[0]?.lamports ?? 0) - BigInt(before[0]?.lamports ?? 0);
-  const metaAfter = after[1] ? Buffer.from(after[1].data[0], "base64") : null;
-  const debtAfterRaw = metaAfter && metaAfter.length >= UM.size && disc(metaAfter) === HUBBLE_ACCOUNT.userMetadata ? u64(metaAfter, UM.borrowed) : null;
+  const debtAfterRaw = hubbleDebtAfter(after[1] ?? null);
   const tokenDelta = new Map<string, bigint>();
   mints.forEach((mint, i) => {
     const post = after[i + 2];

@@ -12,7 +12,11 @@
  *         own ceiling is covered by SWXS-19j (swapExecutionServer.fixtures).
  *   D16-5 LP LINKS ("link all LP rows to the position page"): an Orca, Meteora DLMM or DAMM v2 row links to its POSITION's
  *         Solscan account page (not the position NFT's token page, not nothing); a DAMM v1 row — whose position IS its LP
- *         token — keeps the token page; every other row is unchanged.
+ *         token — keeps the token page; a Hubble loan row links to its loan account (same day: "can we add USDH link as
+ *         well?"); every other row is unchanged.
+ *   D16-6 HUBBLE CLOSE (found in the owner's real test): a close empties the loan and Hubble deletes the loan account
+ *         (rent refunded) — that reads as "nothing owed" (0), not "unreadable"; a present non-loan account or a missing
+ *         one stays unreadable (null), so the handler still refuses those.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +35,7 @@ import { computePortfolioCompleteness } from "../../wallet/portfolioCompleteness
 import { SWAP_EXIT_COST_POLICY, priceImpactCeilingPct, totalCostCapPct } from "../swapQuote/swapQuotePolicy";
 import { formatRefusalPct, lstSwapRefusal } from "../swapExecution/lstSwapEntry";
 import { explorerUrl } from "../../components/deployTable";
+import { hubbleDebtAfter } from "../../server/hubbleExecution/hubbleClient";
 import type { SwapQuoteComparisonAssessment } from "../swapQuote/swapQuoteContracts";
 import { LST_TOO_COSTLY_HEADING, LST_TOO_SMALL_HEADING, SWAP_CONFIRM_TOTAL_COST_LABEL, lstTooCostlyBody } from "../../state/approvedCopy";
 import { showsExitTotalCost, termsTotalCostPct } from "../../components/swapExecution/swapConfirmPresentation";
@@ -293,10 +298,28 @@ export async function runDecisions20261216FixtureChecks(): Promise<FixtureCheck[
     orcaUrl === `${SC}account/OrcaPos11111111111111111111111111111111111111` && dlmmUrl === `${SC}account/DlmmPos11111111111111111111111111111111111111`
       && v2Url === `${SC}account/V2Pos111111111111111111111111111111111111111` && v1Url === `${SC}token/LpMint11111111111111111111111111111111111111`,
     `orca=${orcaUrl} dlmm=${dlmmUrl} v2=${v2Url} v1=${v1Url}`);
+  const hubbleUrl = explorerUrl(lp({ symbol: "USDH", hubbleLoan: { metadata: "HubLoan1111111111111111111111111111111111111", market: "M", debtRaw: "1005000", collateral: [] } as WalletPosition["hubbleLoan"] }));
+  add("D16-5: a Hubble loan row links to its loan account page (\"can we add USDH link as well?\")",
+    hubbleUrl === `${SC}account/HubLoan1111111111111111111111111111111111111`, String(hubbleUrl));
   add("D16-5: non-LP rows are unchanged — a token by its mint, native SOL by the SOL page, a row's own explorer link wins",
     explorerUrl(priced) === `${SC}token/${priced.mint}` && explorerUrl(solPos()) === `${SC}token/So11111111111111111111111111111111111111111`
       && explorerUrl(lp({ explorerUrl: "https://example.org/x", orcaPosition: { position: "P" } as WalletPosition["orcaPosition"] })) === "https://example.org/x",
     `${explorerUrl(priced)} ${explorerUrl(solPos())}`);
+
+  /* ---- D16-6 HUBBLE CLOSE ---- */
+  const SYS = "11111111111111111111111111111111";
+  const deleted = hubbleDebtAfter({ lamports: 0, owner: SYS, data: ["", "base64"] });
+  const notDeleted = hubbleDebtAfter({ lamports: 0, owner: "HubbLeXBb7qyLHt3x7gvYaRrxQmmgExb7fCJgDqFuB6T", data: ["", "base64"] });
+  const withRent = hubbleDebtAfter({ lamports: 2_889_150, owner: SYS, data: ["", "base64"] });
+  const garbage = hubbleDebtAfter({ lamports: 2_889_150, owner: "HubbLeXBb7qyLHt3x7gvYaRrxQmmgExb7fCJgDqFuB6T", data: [Buffer.alloc(994).toString("base64"), "base64"] });
+  add("D16-6: a loan account the close DELETED (0 lamports, no data, System Program) reads as nothing owed (0) — the real-test close that was refused",
+    deleted === 0n, String(deleted));
+  add("D16-6: anything else that is not a readable loan stays unreadable (null) — missing, still owned by another program, still holding rent, or not a loan",
+    hubbleDebtAfter(null) === null && notDeleted === null && withRent === null && garbage === null, `${notDeleted} ${withRent} ${garbage}`);
+  const clientSrc = readFileSync(join(root, "server/hubbleExecution/hubbleClient.ts"), "utf8");
+  add("D16-6: the simulation reads the loan through that one function; the handler's close rule (`debtAfterRaw !== 0n` → refused) is unchanged",
+    clientSrc.includes("const debtAfterRaw = hubbleDebtAfter(after[1] ?? null);") && readFileSync(join(root, "server/hubbleExecution/hubbleHandler.ts"), "utf8").includes('if (e.action === "close" && sim.debtAfterRaw !== 0n) return down;'),
+    "source");
 
   return checks;
 }
