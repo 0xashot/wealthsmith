@@ -10,6 +10,9 @@
  *         keeps 0.5%; the review states the exit's total cost before Approve; a Convert refused for its market says so
  *         (not "too small"); the exit card's review shows its banner under the description. The execution server's
  *         own ceiling is covered by SWXS-19j (swapExecutionServer.fixtures).
+ *   D16-5 LP LINKS ("link all LP rows to the position page"): an Orca, Meteora DLMM or DAMM v2 row links to its POSITION's
+ *         Solscan account page (not the position NFT's token page, not nothing); a DAMM v1 row — whose position IS its LP
+ *         token — keeps the token page; every other row is unchanged.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,6 +30,7 @@ import { SINGLE_ROUTE_EXECUTION_CATEGORIES } from "../swapExecution/executionOff
 import { computePortfolioCompleteness } from "../../wallet/portfolioCompleteness";
 import { SWAP_EXIT_COST_POLICY, priceImpactCeilingPct, totalCostCapPct } from "../swapQuote/swapQuotePolicy";
 import { formatRefusalPct, lstSwapRefusal } from "../swapExecution/lstSwapEntry";
+import { explorerUrl } from "../../components/deployTable";
 import type { SwapQuoteComparisonAssessment } from "../swapQuote/swapQuoteContracts";
 import { LST_TOO_COSTLY_HEADING, LST_TOO_SMALL_HEADING, SWAP_CONFIRM_TOTAL_COST_LABEL, lstTooCostlyBody } from "../../state/approvedCopy";
 import { showsExitTotalCost, termsTotalCostPct } from "../../components/swapExecution/swapConfirmPresentation";
@@ -277,6 +281,22 @@ export async function runDecisions20261216FixtureChecks(): Promise<FixtureCheck[
     Rp.netWorthState === "complete" && Rp.walletWideState === "complete" && Rp.positionAssessments.find((x) => x.positionId === priced.id)!.positionClass === "layered_receipt"
       && Rp.stakingSuggestionState === computePortfolioCompleteness([solPos()], { requiredBufferUsd: 0 }).stakingSuggestionState,
     `nw=${Rp.netWorthState} wide=${Rp.walletWideState}`);
+
+  /* ---- D16-5 LP LINKS ---- */
+  const lp = (extra: Partial<WalletPosition>): WalletPosition => ({ id: "lp", source: "wallet", type: "lp", symbol: "SOL/USDC", amount: "0", uiAmount: 0, decimals: 0, detection: "recognized_lp", priceUsd: undefined, valueUsd: 2, apy: null, ...extra } as WalletPosition);
+  const SC = "https://solscan.io/";
+  const orcaUrl = explorerUrl(lp({ mint: "NftMint1111111111111111111111111111111111111", orcaPosition: { venue: "orca_whirlpool", position: "OrcaPos11111111111111111111111111111111111111" } as WalletPosition["orcaPosition"] }));
+  const dlmmUrl = explorerUrl(lp({ lpPosition: { poolType: "dlmm", position: "DlmmPos11111111111111111111111111111111111111", pool: "Pool" } }));
+  const v2Url = explorerUrl(lp({ mint: "NftMint2222222222222222222222222222222222222", lpPosition: { poolType: "damm_v2", position: "V2Pos111111111111111111111111111111111111111", pool: "Pool" } }));
+  const v1Url = explorerUrl(lp({ mint: "LpMint11111111111111111111111111111111111111", lpPosition: { poolType: "damm_v1", position: "LpMint11111111111111111111111111111111111111", pool: "Pool" } }));
+  add("D16-5: every LP row links to its position's own page — Orca, DLMM (which had no link) and DAMM v2 open the position account; DAMM v1 keeps its LP token page",
+    orcaUrl === `${SC}account/OrcaPos11111111111111111111111111111111111111` && dlmmUrl === `${SC}account/DlmmPos11111111111111111111111111111111111111`
+      && v2Url === `${SC}account/V2Pos111111111111111111111111111111111111111` && v1Url === `${SC}token/LpMint11111111111111111111111111111111111111`,
+    `orca=${orcaUrl} dlmm=${dlmmUrl} v2=${v2Url} v1=${v1Url}`);
+  add("D16-5: non-LP rows are unchanged — a token by its mint, native SOL by the SOL page, a row's own explorer link wins",
+    explorerUrl(priced) === `${SC}token/${priced.mint}` && explorerUrl(solPos()) === `${SC}token/So11111111111111111111111111111111111111111`
+      && explorerUrl(lp({ explorerUrl: "https://example.org/x", orcaPosition: { position: "P" } as WalletPosition["orcaPosition"] })) === "https://example.org/x",
+    `${explorerUrl(priced)} ${explorerUrl(solPos())}`);
 
   return checks;
 }

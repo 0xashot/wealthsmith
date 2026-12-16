@@ -48,9 +48,17 @@ export function formatAmountWhole(p: WalletPosition): string {
  * Block-explorer page for the row. A position that carries its own explorer wins
  * (a manually added BTC/ETH holding lives on its own chain, not Solana);
  * otherwise Solscan by mint (native SOL / native stake → the native SOL page).
+ *
+ * LP rows (the product owner, 2026-12-16: "link all LP rows to the position page") link to the POSITION's own
+ * Solscan account page — Orca Whirlpool, Meteora DLMM and DAMM v2 — never to the position NFT's token page (Orca,
+ * DAMM v2) or to nothing (DLMM has no token). A DAMM v1 position IS its LP token (`lpPosition.position` is the LP
+ * mint), so it keeps the token page.
  */
 export function explorerUrl(p: WalletPosition): string | undefined {
   if (p.explorerUrl) return p.explorerUrl;
+  const positionAccount = p.orcaPosition?.position
+    ?? (p.lpPosition && p.lpPosition.poolType !== "damm_v1" ? p.lpPosition.position : undefined);
+  if (positionAccount) return `https://solscan.io/account/${positionAccount}`;
   const mint = p.type === "native" || p.type === "stake" ? NATIVE_SOL_ID : p.mint;
   return mint ? `https://solscan.io/token/${mint}` : undefined;
 }
