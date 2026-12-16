@@ -20,13 +20,14 @@ import type {
   SwapComparisonStatus,
   SwapSelectionBasis,
   SwapPlanQuoteSummary,
+  SuggestionSwapCategory,
 } from "./swapQuoteContracts";
 import { SWAP_QUOTE_METHODOLOGY_VERSION, APPROVED_SWAP_PROVIDER_IDS } from "./swapQuoteContracts";
 import { classifySwapPair } from "./swapPairRegistry";
 import { evaluateCandidateEligibility } from "./swapQuoteEligibility";
 import { rankEligibleCandidates, type RankableCandidate } from "./swapQuoteRanking";
 import { rawToTokens } from "./swapAmountMath";
-import { DEFAULT_SWAP_QUOTE_POLICY, type SwapQuotePolicy, SWAP_QUOTE_OPERATIONAL_POLICY } from "./swapQuotePolicy";
+import { DEFAULT_SWAP_QUOTE_POLICY, type SwapQuotePolicy, SWAP_QUOTE_OPERATIONAL_POLICY, isExitLiquidityExempt } from "./swapQuotePolicy";
 
 export interface SwapQuoteComparisonInput {
   actionId: string;
@@ -41,6 +42,21 @@ export interface SwapQuoteComparisonInput {
   policy?: SwapQuotePolicy;
   /** Optional override; otherwise derived from the exact mint pair. */
   pairClass?: SwapPairClass;
+  /**
+   * The swap's category (AMENDED 2026-12-16). Used for one thing: an LST exit (`lst_convert` to SOL on a minor pair —
+   * isExitLiquidityExempt) is not held to the route-pool liquidity minimum. Absent → the minimum applies.
+   */
+  suggestionCategory?: SuggestionSwapCategory;
+}
+
+/**
+ * AMENDED 2026-12-16 (SWAP_EXIT_LIQUIDITY_POLICY). For an LST exit, a route whose legs were all read fresh but some pool
+ * was under the minimum is restated as verified-with-the-minimum-waived. Only `below_minimum` changes: that status is
+ * reached only when every leg was read, so an unreadable or stale leg stays `unresolved` (liquidity_unresolved).
+ */
+function waiveExitMinimum(c: SwapQuoteCandidate): SwapQuoteCandidate {
+  if (c.liquidityAssessment.status !== "below_minimum") return c;
+  return { ...c, liquidityAssessment: { ...c.liquidityAssessment, status: "verified", minimumWaivedFor: "lst_convert_exit" } };
 }
 
 /** Reasons that mean a provider did NOT return a usable, comparable quote (a hard failure / no route). */
@@ -83,8 +99,11 @@ export function compareSwapQuotes(input: SwapQuoteComparisonInput): SwapQuoteCom
   const pairClass: SwapPairClass = input.pairClass ?? classifySwapPair(input.inputAsset.mint, input.outputAsset.mint);
   const comparedAt = new Date(input.comparedAtMs).toISOString();
 
+  const exitExempt = isExitLiquidityExempt({ suggestionCategory: input.suggestionCategory, inputMint: input.inputAsset.mint, outputMint: input.outputAsset.mint, pairClass });
+  const candidates = exitExempt ? input.candidates.map(waiveExitMinimum) : input.candidates;
+
   // Evaluate eligibility for every candidate (never mutates the inputs).
-  const evaluated: RankableCandidate[] = input.candidates.map((c) => {
+  const evaluated: RankableCandidate[] = candidates.map((c) => {
     const r = evaluateCandidateEligibility({
       candidate: c,
       inputAsset: input.inputAsset,

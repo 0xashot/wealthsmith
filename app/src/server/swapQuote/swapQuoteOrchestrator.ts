@@ -107,7 +107,9 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
   const pairClass = classifySwapPair(action.inputAsset.mint, action.outputAsset.mint, options.sanctumList);
 
   // 2. Cache lookup (keyed by immutable action + policy versions — no profile data).
-  const cacheKey = buildCacheKey({ inputMint: action.inputAsset.mint, outputMint: action.outputAsset.mint, inputAmountRaw: action.inputAmountRaw, slippageBps: options.slippageBps });
+  // AMENDED 2026-12-16: the category is in the key — an LST exit is judged without the pool minimum (SWAP_EXIT_LIQUIDITY_POLICY),
+  // so the same pair under another category must never be served its assessment.
+  const cacheKey = buildCacheKey({ inputMint: action.inputAsset.mint, outputMint: action.outputAsset.mint, inputAmountRaw: action.inputAmountRaw, slippageBps: options.slippageBps, category: action.suggestionCategory });
   if (options.cache) {
     const hit = options.cache.get(cacheKey);
     if (hit) return hit;
@@ -174,6 +176,7 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
       comparedAtMs,
       policy,
       pairClass,
+      suggestionCategory: action.suggestionCategory,
     });
 
     // 7. Sanitize (reject any transaction/credential field), then cache the SAFE assessment only.

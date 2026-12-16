@@ -155,6 +155,9 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
         <div className={`review-modal__body${stepOpen ? " review-modal__body--behind-subpage" : ""}`}>
           <section className="review-modal__section" aria-label="Recommendation">
             <p id={reasonId} className="modal__intro">{lstSwapDescription(entry.kind, symbol)}</p>
+            {/* AMENDED 2026-12-16 (the owner, as Orca and Meteora): every banner — Swap unavailable, no route, too small and
+                the other refusals — sits directly under the description, not under the amount field. */}
+            {notice && <InfoBanner title={notice.heading} description={notice.body} />}
           </section>
           <section className="review-modal__section" aria-label="Details">
             <div className="goal-field lend-amount lend-amount--with-min">
@@ -191,7 +194,6 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
               </div>
             </div>
           </section>
-          {notice && <InfoBanner title={notice.heading} description={notice.body} />}
         </div>
         {leg ? (
           <LstLegRunner leg={leg} fetcher={fetcher} demo={demo} onClose={onClose} onConnectWallet={onConnectWallet} onStepChange={onStepChange} onSwapProgress={onSwapProgress} onNotice={setNotice} continueLabel={lstContinueLabel(entry.kind)} outputIconUrl={entry.kind === "add" ? entry.token.logoUrl ?? null : null} />

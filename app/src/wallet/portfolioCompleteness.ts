@@ -185,11 +185,17 @@ export function assessPositionCompleteness(p: WalletPosition): PositionCompleten
     liquidityState === "not_applicable" ? "not_applicable" : "unresolved";
 
   // --- SOL exposure ---
+  // AMENDED 2026-12-16 (owner: "hide the note"): a PRICED Sanctum-list token (layered_receipt from source "sanctum",
+  // value complete) is an ordinary priced holding — no "Underlying SOL could not be refreshed" and no "Position type is
+  // not fully supported" on its row. Its exposure is not_applicable (we do not count its underlying SOL; nothing mounted
+  // reads it) and its identity complete (the list named it). mSOL (lst_msol) keeps its note; an UNPRICED list token
+  // keeps both states, and so its note. Classification is unchanged: Rebalance still never sells these rows.
+  const pricedListLst = cls === "layered_receipt" && p.source === "sanctum" && valueState === "complete";
   let exposureState: CompletenessState = "not_applicable";
   if (cls === "native_sol" || cls === "native_stake") exposureState = positive ? "complete" : "not_applicable";
   else if (cls === "lst_supported") exposureState = p.lstNormalizationState === "complete" ? "complete" : "unresolved";
   else if (cls === "lst_msol") { exposureState = "unsupported"; nonBlocking.add("net_worth"); blocking.add("sol_exposure"); reasons.push("underlying SOL could not be refreshed"); }
-  else if (cls === "layered_receipt") { exposureState = "unresolved"; blocking.add("sol_exposure"); }
+  else if (cls === "layered_receipt" && !pricedListLst) { exposureState = "unresolved"; blocking.add("sol_exposure"); }
   if (exposureState === "unresolved") blocking.add("sol_exposure");
 
   // --- allocation / freshness / identity / ownership / dedupe ---
@@ -197,7 +203,7 @@ export function assessPositionCompleteness(p: WalletPosition): PositionCompleten
   const stale = ws === "stale" || p.lstNormalizationState === "stale";
   const freshnessState: CompletenessState = stale ? "stale" : "complete";
   if (stale) { blocking.add("net_worth"); blocking.add("liquidity"); reasons.push("data is stale"); }
-  const identityState: CompletenessState = cls === "unknown_token" || cls === "layered_receipt" ? "unsupported" : "complete";
+  const identityState: CompletenessState = cls === "unknown_token" || (cls === "layered_receipt" && !pricedListLst) ? "unsupported" : "complete";
   const ownershipState: CompletenessState = "complete"; // detection proves ownership; amount known
   const dedupeState: CompletenessState = "complete"; // portfolio-level dedupe check runs separately
 

@@ -5,10 +5,13 @@
  *
  * READ-ONLY: these values gate a quote comparison. They never authorize a transaction, simulation, or signature.
  */
-import { APPROVED_SWAP_PROVIDER_IDS, type SwapProviderId } from "./swapQuoteContracts";
+import { APPROVED_SWAP_PROVIDER_IDS, type SwapProviderId, type SuggestionSwapCategory, type SwapPairClass } from "./swapQuoteContracts";
 
-/** 1.2.0 (2026-12-15): Orca left the approved comparison set — part of the cache key, so no older assessment is served. */
-export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.2.0" as const;
+/**
+ * 1.2.0 (2026-12-15): Orca left the approved comparison set — part of the cache key, so no older assessment is served.
+ * 1.3.0 (2026-12-16): the route-pool liquidity minimum no longer applies to an LST exit (SWAP_EXIT_LIQUIDITY_POLICY).
+ */
+export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.3.0" as const;
 
 /**
  * The APPROVED deterministic provider tie-break order: Jupiter → Raydium (lower number ranks first).
@@ -52,9 +55,59 @@ export const SWAP_COST_THRESHOLDS = {
   minorMaxTotalCostPct: 0.5,
   /** Price impact must be strictly BELOW 0.50% (exclusive — exactly 0.50% is rejected). */
   maxPriceImpactPctExclusive: 0.5,
-  /** Every on-chain pool route leg must have ≥ $100,000 fresh liquidity (inclusive — exactly $100k accepted). */
+  /**
+   * Every on-chain pool route leg must have ≥ $100,000 fresh liquidity (inclusive — exactly $100k accepted).
+   * AMENDED 2026-12-16: except an LST exit (converting a held token TO SOL) — see SWAP_EXIT_LIQUIDITY_POLICY.
+   */
   minRouteLegLiquidityUsd: 100_000,
 } as const;
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+
+/* ------------------------------------------------------------------ *
+ * AMENDED 2026-12-16 — EXIT LIQUIDITY (owner decision, option "A": "A for convert").
+ *
+ * The $100k route-pool minimum above does NOT apply to an EXIT: converting a held liquid-staking token TO SOL —
+ * the swap category `lst_convert`, used by the LST exit cards and by the Portfolio row's Convert (the app's own
+ * LSTs, and the Sanctum-list tokens). Every other limit stays exactly as it is: the price-impact ceiling (strictly
+ * below 0.50%), the pair's total-cost cap (minor: 0.50%), a positive output and the on-chain minimum output, quote
+ * freshness, and FRESH, READABLE liquidity on every pool leg (an unreadable or stale leg is still
+ * `liquidity_unresolved` — the minimum is waived, the reading is not).
+ *
+ * Why: the pool-depth minimum is a proxy for how much a trade will cost. When the user is LEAVING a token — often one
+ * that failed our own review — a thin pool matters less than what the trade actually costs, and that cost is measured
+ * directly by the limits kept above. Evidence: hSOL → SOL, 0.833 hSOL, whose only route was one Raydium CLMM pool with
+ * $32,814 of liquidity at 0.25% price impact for 0.9998 SOL, was refused as `liquidity_low` in production.
+ *
+ * Buying in (`lst_add`) and every other category keep the $100k rule unchanged.
+ *
+ * Decided on the SERVER, from facts it checks itself: the category must be `lst_convert` (one of the categories the
+ * quote route already validates) AND the request itself must be an exit — output SOL, and a pair the server classifies
+ * as MINOR (the registry's SOL ↔ LST pairs, or a Sanctum-list token the server just read as convertible). A browser
+ * that labels any other swap `lst_convert` gets no exemption: USDC → SOL is MAJOR, anything → USDC has output USDC,
+ * and SOL → token has input SOL.
+ * ------------------------------------------------------------------ */
+export const SWAP_EXIT_LIQUIDITY_POLICY = {
+  exemptCategory: "lst_convert" as SuggestionSwapCategory,
+  exitOutputMint: SOL_MINT,
+  decidedOn: "2026-12-16",
+  methodologyVersion: "swap_exit_liquidity_1.0.0",
+} as const;
+
+/** PURE. Whether this swap is an LST exit to which the route-pool liquidity minimum does not apply. */
+export function isExitLiquidityExempt(input: {
+  suggestionCategory: SuggestionSwapCategory | string | null | undefined;
+  inputMint: string;
+  outputMint: string;
+  pairClass: SwapPairClass;
+}): boolean {
+  return (
+    input.suggestionCategory === SWAP_EXIT_LIQUIDITY_POLICY.exemptCategory &&
+    input.outputMint === SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint &&
+    input.inputMint !== SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint &&
+    input.pairClass === "minor"
+  );
+}
 
 /* ------------------------------------------------------------------ *
  * Freshness + concurrency operational policy. Values are proposed defaults; they are versioned so they can be

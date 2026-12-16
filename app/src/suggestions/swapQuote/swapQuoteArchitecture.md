@@ -1,5 +1,12 @@
 # Step 23A — Canonical Live Swap-Quote Comparison Architecture
 
+> **AMENDED 2026-12-16 — LST exits are not held to the pool-depth minimum (owner: "A for convert").** For
+> `lst_convert` — converting a held LST or Sanctum-list token TO SOL, decided on the server from the category AND the pair
+> (output SOL, a MINOR pair) — the $100k route-pool minimum does not apply (`SWAP_EXIT_LIQUIDITY_POLICY`,
+> `isExitLiquidityExempt`). Every other limit stays: price impact, total cost, output, freshness, and readable fresh
+> legs. `lst_add` and every other category are unchanged. `SWAP_QUOTE_POLICY_VERSION` is 1.3.0 and
+> `SWAP_QUOTE_CACHE_VERSION` 1.2.0 (the cache key carries the category).
+
 > **AMENDED 2026-12-15 (orcaExecutionDecision, item 3) — Orca left the comparison.** The approved provider set is
 > **Jupiter and Raydium** (`APPROVED_SWAP_PROVIDER_IDS`); the tie-break order is Jupiter → Raydium;
 > `SWAP_QUOTE_POLICY_VERSION` is 1.2.0 and `SWAP_QUOTE_CACHE_VERSION` 1.1.0. Orca's adapter never produced a quote, so

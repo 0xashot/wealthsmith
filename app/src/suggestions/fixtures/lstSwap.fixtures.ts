@@ -128,8 +128,12 @@ export function runLstSwapFixtureChecks(): FixtureCheck[] {
     /setMaxPicked\(false\); setMinPicked\(false\);/.test(modal) && /disabled=\{locked \|\| !minUsable\}/.test(modal) && /disabled=\{locked\} onClick=\{pickMax\}/.test(modal), "alike");
   add("LSW-5: until the amount is usable the button stays Add / Convert, shown disabled in the lending screen's style",
     /review-modal__primary-action review-modal__primary-action--disabled" aria-disabled="true"/.test(modal) && /\{usable \? \(/.test(modal), "disabled");
-  add("LSW-5: a refused route says why above the footer — too costly for the amount in its own words — and the field opens again",
+  /* AMENDED 2026-12-16 (the owner, as Orca and Meteora): was "says why above the footer" (the banner sat under the amount
+     field). Every banner now sits directly under the description, and there is exactly one. */
+  add("LSW-5: a refused route says why directly under the description — too costly for the amount in its own words — and the field opens again",
     /blockingReasons\.includes\("estimated_cost_high"\)/.test(modal) && /\{notice && <InfoBanner title=\{notice\.heading\} description=\{notice\.body\} \/>\}/.test(modal) &&
+    /lstSwapDescription\(entry\.kind, symbol\)\}<\/p>[\s\S]{0,400}\{notice && <InfoBanner/.test(modal) && (modal.match(/<InfoBanner/g) ?? []).length === 1 &&
+    modal.indexOf("<InfoBanner") < modal.indexOf("lend-amount__control") &&
     /const locked = leg != null && notice == null;/.test(modal) && /setLeg\(null\); setNotice\(null\);/.test(modal), "notice");
   return checks;
 }

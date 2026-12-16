@@ -114,6 +114,12 @@ export interface SwapRouteLiquidityAssessment {
   minimumRouteLegLiquidityUsd: number | null;
   /** One entry per underlying route leg (pool id + its fresh liquidity), for transparency. Never total TVL. */
   legs: SwapRouteLegLiquidity[];
+  /**
+   * AMENDED 2026-12-16 (SWAP_EXIT_LIQUIDITY_POLICY): present only when the route-pool minimum was waived because the
+   * swap is an LST exit. Every leg was still read fresh; `status` is then "verified" against no minimum, and
+   * `minimumRouteLegLiquidityUsd` still reports the real smallest leg.
+   */
+  minimumWaivedFor?: "lst_convert_exit";
 }
 
 export interface SwapRouteLegLiquidity {

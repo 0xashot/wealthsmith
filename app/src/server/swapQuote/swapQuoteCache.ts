@@ -12,14 +12,19 @@ import { SWAP_ADAPTER_VERSIONS } from "./providerConfig";
 import { SWAP_PRICE_SNAPSHOT_VERSION } from "./priceSnapshot";
 import { SWAP_LIQUIDITY_RESOLVER_VERSION } from "./liquidityResolver";
 
-/** 1.1.0 (2026-12-15): the key no longer carries an Orca adapter segment (Orca left the comparison). */
-export const SWAP_QUOTE_CACHE_VERSION = "swap_quote_cache_1.1.0" as const;
+/**
+ * 1.1.0 (2026-12-15): the key no longer carries an Orca adapter segment (Orca left the comparison).
+ * 1.2.0 (2026-12-16): the key carries the swap category — an LST exit is judged without the pool minimum (SWAP_EXIT_LIQUIDITY_POLICY).
+ */
+export const SWAP_QUOTE_CACHE_VERSION = "swap_quote_cache_1.2.0" as const;
 
 export interface SwapCacheKeyParts {
   inputMint: string;
   outputMint: string;
   inputAmountRaw: string;
   slippageBps: number;
+  /** The swap category (2026-12-16). Absent → "none", so a caller without one never shares an entry with a category. */
+  category?: string;
 }
 
 /** Build the deterministic cache key. Includes pair/amount/slippage + every policy/adapter/snapshot version. */
@@ -29,6 +34,7 @@ export function buildCacheKey(parts: SwapCacheKeyParts): string {
     parts.outputMint,
     parts.inputAmountRaw,
     `slip${parts.slippageBps}`,
+    `cat${parts.category ?? "none"}`,
     `pair${SWAP_PAIR_REGISTRY_VERSION}`,
     `policy${SWAP_QUOTE_POLICY_VERSION}`,
     `jup${SWAP_ADAPTER_VERSIONS.jupiter}`,

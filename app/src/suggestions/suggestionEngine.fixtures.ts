@@ -33,6 +33,7 @@ import { runHubbleExitFixtureChecks } from "./fixtures/hubbleExit.fixtures";
 import { runHubbleRepayWithdrawFixtureChecks } from "./fixtures/hubbleRepayWithdraw.fixtures";
 import { runSanctumListFixtureChecks } from "./fixtures/sanctumList.fixtures";
 import { runSanctumPart2FixtureChecks } from "./fixtures/sanctumPart2.fixtures";
+import { runDecisions20261216FixtureChecks } from "./fixtures/decisions20261216.fixtures";
 import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
@@ -125,6 +126,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runSwapExecutionFixtureChecks(),
     ...(await runSwapExecutionServerFixtureChecks()),
     ...(await runMeteoraRemoveFixtureChecks()),
+    ...(await runDecisions20261216FixtureChecks()),
     ...(await runMeteoraWithdrawFixtureChecks()),
     ...(await runTokenListingsFixtureChecks()),
     ...(await runJupiterApiFixtureChecks()),
