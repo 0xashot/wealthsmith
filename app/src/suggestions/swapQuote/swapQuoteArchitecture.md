@@ -1,5 +1,12 @@
 # Step 23A — Canonical Live Swap-Quote Comparison Architecture
 
+> **AMENDED 2026-12-16 — LST exits may cost up to 1.0% (owner: "A").** For the same exits (`isExitLiquidityExempt`),
+> the total-cost cap is ≤ 1.0% (inclusive) and the price-impact ceiling < 1.0% (exclusive), instead of 0.5% for both
+> (`SWAP_EXIT_COST_POLICY`). Evidence: 0.878 hSOL → SOL refused at ~0.83–0.89% impact at any size — its only pool
+> trades ~0.8% below fair value. The execution server re-checks its own quote with the same exit ceiling, deciding the
+> exit from the request's mints and its own pair class (the client sends `category`). Every other category keeps 0.5%.
+> `SWAP_QUOTE_POLICY_VERSION` is 1.4.0 (already part of the cache key, so the cache version is unchanged).
+
 > **AMENDED 2026-12-16 — LST exits are not held to the pool-depth minimum (owner: "A for convert").** For
 > `lst_convert` — converting a held LST or Sanctum-list token TO SOL, decided on the server from the category AND the pair
 > (output SOL, a MINOR pair) — the $100k route-pool minimum does not apply (`SWAP_EXIT_LIQUIDITY_POLICY`,

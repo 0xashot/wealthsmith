@@ -234,6 +234,23 @@ export async function runSwapExecutionServerFixtureChecks(): Promise<FixtureChec
     overCeiling.status === 422 && (overCeiling.body as { error: string }).error === "price_impact_high" &&
     justUnder.status === 200 &&
     SWAP_COST_THRESHOLDS.maxPriceImpactPctExclusive === 0.5, "ceiling at plan time");
+  /* AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY, "A"): an LST exit's ceiling on its own quote is 1.0%, decided from the
+     request's mints and this server's pair class — the label alone moves nothing. */
+  const JUPSOL = "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v";
+  const exitBody = (o: Record<string, unknown> = {}) => body({ inputMint: JUPSOL, outputMint: WSOL, inputSymbol: "JupSOL", inputDecimals: 9, inputAmountRaw: "1000000000", category: "lst_convert", ...o });
+  const errOf = (r: { body: unknown }) => (r.body as { error?: string }).error;
+  const exit89 = await handler({ fetchImpl: quoteWith("0.0089") })({ method: "POST", body: exitBody() });
+  const exit100 = await handler({ fetchImpl: quoteWith("0.01") })({ method: "POST", body: exitBody() });
+  const exitUnlabelled = await handler({ fetchImpl: quoteWith("0.0089") })({ method: "POST", body: exitBody({ category: undefined }) });
+  const buyIn89 = await handler({ fetchImpl: quoteWith("0.0089") })({ method: "POST", body: exitBody({ inputMint: WSOL, outputMint: JUPSOL, inputSymbol: "SOL", outputSymbol: "JupSOL", category: "lst_add" }) });
+  const buyInLabelled = await handler({ fetchImpl: quoteWith("0.0089") })({ method: "POST", body: exitBody({ inputMint: WSOL, outputMint: JUPSOL, inputSymbol: "SOL", outputSymbol: "JupSOL" }) });
+  const forgedMajor = await handler({ fetchImpl: quoteWith("0.0089") })({ method: "POST", body: body({ category: "lst_convert" }) });
+  const badCategory = await handler()({ method: "POST", body: exitBody({ category: 7 }) });
+  add("SWXS-19j: the plan-time ceiling for an LST exit is 1.0% — an exit at 0.89% passes it; at 1.0% it is refused; a buy-in (or a buy-in / USDC → SOL labelled lst_convert, or an exit sent without its category) at 0.89% is refused",
+    errOf(exit89) !== "price_impact_high" && exit100.status === 422 && errOf(exit100) === "price_impact_high"
+      && errOf(exitUnlabelled) === "price_impact_high" && errOf(buyIn89) === "price_impact_high" && errOf(buyInLabelled) === "price_impact_high"
+      && errOf(forgedMajor) === "price_impact_high" && badCategory.status === 400 && errOf(badCategory) === "invalid_category",
+    `exit89=${exit89.status}/${errOf(exit89) ?? "plan"} exit100=${errOf(exit100)} buyIn=${errOf(buyIn89)} forged=${errOf(forgedMajor)}`);
   add("SWXS-19i: a price impact that cannot be read is refused too — unknown is not low",
     unreadable.status === 422 && (unreadable.body as { error: string }).error === "price_impact_high", "unknown impact");
   const floatAmount = await handler()({ method: "POST", body: body({ inputAmountRaw: "15.5" }) });

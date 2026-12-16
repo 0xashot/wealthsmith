@@ -22,9 +22,9 @@ import { useSwapQuoteComparison } from "../swapQuote/useSwapQuoteComparison";
 import type { SwapQuoteFetcher } from "../../suggestions/swapQuote/swapQuoteClient";
 import type { SwapActionContext } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { lamportsToSolInput, sanitizeSolInput } from "../../suggestions/stakeExecution/stakeAmountEntry";
-import { assessLstAmount, buildLstSwapLeg, formatLstAmount, lstMaxInput, lstMinRaw, type LstSwapEntry } from "../../suggestions/swapExecution/lstSwapEntry";
+import { assessLstAmount, buildLstSwapLeg, formatLstAmount, formatRefusalPct, lstMaxInput, lstMinRaw, lstSwapRefusal, type LstSwapEntry } from "../../suggestions/swapExecution/lstSwapEntry";
 import {
-  LEND_AMOUNT_FIELD_LABEL, LEND_MAX_LABEL, LST_INVALID_AMOUNT_TEXT, LST_MIN_LABEL, lstMinAccessibleName, LST_TOO_SMALL_BODY, LST_TOO_SMALL_HEADING, SWAP_CONFIRM_BACK_LABEL,
+  LEND_AMOUNT_FIELD_LABEL, LEND_MAX_LABEL, LST_INVALID_AMOUNT_TEXT, LST_MIN_LABEL, lstMinAccessibleName, LST_TOO_SMALL_BODY, LST_TOO_SMALL_HEADING, LST_TOO_COSTLY_HEADING, lstTooCostlyBody, SWAP_CONFIRM_BACK_LABEL,
   lstAvailableText, lstBelowMinText, lstContinueLabel, lstMaxAccessibleName, lstSwapDescription, lstSwapTitle, lstTooMuchText,
 } from "../../state/approvedCopy";
 
@@ -245,14 +245,20 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
   const first = legResults[0];
   const assessment = first?.result.ok ? first.result.assessment : null;
   // Once the comparison has answered: why nothing can be offered, if so. Too costly for the amount gets its own words
-  // (the fixed network fee against the 0.5% limit); anything else, the shared notice the suggestion reviews show.
+  // (the fixed network fee against the 0.5% limit); a Convert too costly because of its market gets its own (AMENDED
+  // 2026-12-16); anything else, the shared notice the suggestion reviews show. The row's Convert and the exit card's
+  // review (LstExitFooter) both run through here.
   const answered = phase === "done" && !refreshing;
   useEffect(() => {
     if (!answered) { onNotice(null); return; }
     const view = assessment ? presentSwapQuote(assessment, { nowMs: Date.now() }) : null;
     if (view && !isBlockedView(view)) { onNotice(null); onOffered?.(); return; }
-    const tooCostly = assessment?.blockingReasons.includes("estimated_cost_high") === true;
-    onNotice(tooCostly ? { heading: LST_TOO_SMALL_HEADING, body: LST_TOO_SMALL_BODY } : view ? { heading: view.heading, body: view.body ?? "" } : { heading: "Swap unavailable", body: "No route could be checked right now. No transaction was submitted." });
+    // Refused for its cost: too small only when the network fee drove it; a Convert whose market itself costs too much
+    // says so, with the figures (lstSwapRefusal, 2026-12-16).
+    const refusal = lstSwapRefusal(leg, assessment);
+    onNotice(refusal?.kind === "too_small" ? { heading: LST_TOO_SMALL_HEADING, body: LST_TOO_SMALL_BODY }
+      : refusal?.kind === "too_costly" ? { heading: LST_TOO_COSTLY_HEADING, body: lstTooCostlyBody(leg.inputAsset.symbol, formatRefusalPct(refusal.costPct), formatRefusalPct(refusal.capPct)) }
+      : view ? { heading: view.heading, body: view.body ?? "" } : { heading: "Swap unavailable", body: "No route could be checked right now. No transaction was submitted." });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, assessment, onNotice]);
   return (

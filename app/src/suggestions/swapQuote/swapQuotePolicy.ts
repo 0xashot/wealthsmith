@@ -10,8 +10,9 @@ import { APPROVED_SWAP_PROVIDER_IDS, type SwapProviderId, type SuggestionSwapCat
 /**
  * 1.2.0 (2026-12-15): Orca left the approved comparison set — part of the cache key, so no older assessment is served.
  * 1.3.0 (2026-12-16): the route-pool liquidity minimum no longer applies to an LST exit (SWAP_EXIT_LIQUIDITY_POLICY).
+ * 1.4.0 (2026-12-16): an LST exit may cost up to 1.0% (total cost ≤ 1.0%, price impact < 1.0%) — SWAP_EXIT_COST_POLICY.
  */
-export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.3.0" as const;
+export const SWAP_QUOTE_POLICY_VERSION = "swap_quote_policy_1.4.0" as const;
 
 /**
  * The APPROVED deterministic provider tie-break order: Jupiter → Raydium (lower number ranks first).
@@ -55,6 +56,16 @@ export const SWAP_COST_THRESHOLDS = {
   minorMaxTotalCostPct: 0.5,
   /** Price impact must be strictly BELOW 0.50% (exclusive — exactly 0.50% is rejected). */
   maxPriceImpactPctExclusive: 0.5,
+  /**
+   * AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): an LST EXIT only (isExitLiquidityExempt) — estimated total cost
+   * ≤ 1.00% (inclusive, like the pair caps above). Replaces the pair's cap for that swap; every other swap keeps it.
+   */
+  exitMaxTotalCostPct: 1.0,
+  /**
+   * AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): an LST EXIT only — price impact strictly BELOW 1.00% (exclusive,
+   * like the 0.50% ceiling above). Every other swap keeps 0.50%.
+   */
+  exitMaxPriceImpactPctExclusive: 1.0,
   /**
    * Every on-chain pool route leg must have ≥ $100,000 fresh liquidity (inclusive — exactly $100k accepted).
    * AMENDED 2026-12-16: except an LST exit (converting a held token TO SOL) — see SWAP_EXIT_LIQUIDITY_POLICY.
@@ -107,6 +118,43 @@ export function isExitLiquidityExempt(input: {
     input.inputMint !== SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint &&
     input.pairClass === "minor"
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * AMENDED 2026-12-16 — EXIT COST (owner decision, option "A": "A").
+ *
+ * For an EXIT only — the same swaps as SWAP_EXIT_LIQUIDITY_POLICY, decided by isExitLiquidityExempt on facts the
+ * server checks itself (category `lst_convert`, a non-SOL input, output SOL, a pair the server classifies MINOR) — the
+ * two cost limits are 1.0% instead of 0.5%:
+ *   • estimated total cost ≤ 1.00% (inclusive, as the pair caps are), and
+ *   • price impact strictly below 1.00% (exclusive, as the 0.50% ceiling is).
+ * Buying in (`lst_add`) and every other category keep 0.50% for both, unchanged.
+ *
+ * Evidence (2026-12-16, real test): converting 0.878 hSOL → SOL was refused with `price_impact_high` and
+ * `estimated_cost_high`. Jupiter reported ~0.83–0.89% price impact at ANY size tried (0.3, 0.44 and 0.88 hSOL):
+ * hSOL's only pool trades ~0.8% below fair value, so the cost does not shrink with a smaller amount — under 0.5% the
+ * user could never leave the token at all.
+ *
+ * The same ceiling holds where the transaction is built: the execution server re-checks price impact on its own
+ * fresh quote with `priceImpactCeilingPct(exit)`, deciding `exit` from the same server-verified conditions.
+ * ------------------------------------------------------------------ */
+export const SWAP_EXIT_COST_POLICY = {
+  appliesTo: "isExitLiquidityExempt",
+  maxTotalCostPctInclusive: SWAP_COST_THRESHOLDS.exitMaxTotalCostPct,
+  maxPriceImpactPctExclusive: SWAP_COST_THRESHOLDS.exitMaxPriceImpactPctExclusive,
+  decidedOn: "2026-12-16",
+  methodologyVersion: "swap_exit_cost_1.0.0",
+} as const;
+
+/** PURE. The price-impact ceiling (exclusive) for a swap: 1.0% for an LST exit, 0.5% for everything else. */
+export function priceImpactCeilingPct(isExit: boolean, thresholds: typeof SWAP_COST_THRESHOLDS = SWAP_COST_THRESHOLDS): number {
+  return isExit ? thresholds.exitMaxPriceImpactPctExclusive : thresholds.maxPriceImpactPctExclusive;
+}
+
+/** PURE. The total-cost cap (inclusive) for a swap: 1.0% for an LST exit, the pair's cap otherwise. */
+export function totalCostCapPct(isExit: boolean, pairClass: SwapPairClass, thresholds: typeof SWAP_COST_THRESHOLDS = SWAP_COST_THRESHOLDS): number {
+  if (isExit) return thresholds.exitMaxTotalCostPct;
+  return pairClass === "major" ? thresholds.majorMaxTotalCostPct : thresholds.minorMaxTotalCostPct;
 }
 
 /* ------------------------------------------------------------------ *

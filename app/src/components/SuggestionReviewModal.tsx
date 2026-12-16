@@ -242,6 +242,8 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
   const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; backDisabled?: boolean; title: string } | null>(null);
   /** The Sell card's close step, after a one-token sale landed. */
   const [closeStep, setCloseStep] = useState(false);
+  /** An LST exit card's reason it could not convert, shown under the description (LstExitFooter → onNotice, 2026-12-16). */
+  const [lstExitNotice, setLstExitNotice] = useState<{ heading: string; body: string } | null>(null);
   /**
    * A TRIM NAMING SEVERAL TOKENS. Each token is its own sale, so there is no single swap for
    * this review to offer; instead its footer is "Trim", which opens a token selector and then
@@ -645,6 +647,11 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
           <p id={reasonId} className="modal__intro">
             {summary.reason}
           </p>
+          {/* An LST exit's reason it could not convert — directly under the description, above the figures (AMENDED
+              2026-12-16: "move the banner below the description"). LstExitFooter reports it here. */}
+          {details.lstExit && lstExitNotice && !swapStepActive && (
+            <InfoBanner title={lstExitNotice.heading} description={lstExitNotice.body} />
+          )}
 
           {details.protocolSelectionDisplay && !details.focusedLayout && (
             /* Presented like the Key metrics grid: one card per protocol data point (Protocol + market data). */
@@ -1111,6 +1118,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             onConnectWallet={onConnectWallet}
             onStepChange={setSwapStep}
             onSwapProgress={onSwapProgress}
+            onNotice={setLstExitNotice}
           />
         )}
         {/* A Meteora exit card: Keep (this same Dismiss menu) beside Withdraw All (meteoraExitSuggestion, 2026-12-12). */}

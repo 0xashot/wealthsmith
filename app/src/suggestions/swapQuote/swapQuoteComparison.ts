@@ -44,7 +44,8 @@ export interface SwapQuoteComparisonInput {
   pairClass?: SwapPairClass;
   /**
    * The swap's category (AMENDED 2026-12-16). Used for one thing: an LST exit (`lst_convert` to SOL on a minor pair —
-   * isExitLiquidityExempt) is not held to the route-pool liquidity minimum. Absent → the minimum applies.
+   * isExitLiquidityExempt) is not held to the route-pool liquidity minimum, and (AMENDED 2026-12-16, SWAP_EXIT_COST_POLICY)
+   * its total cost may reach 1.0% and its price impact stay under 1.0%. Absent → the minimum and the 0.5% limits apply.
    */
   suggestionCategory?: SuggestionSwapCategory;
 }
@@ -112,6 +113,8 @@ export function compareSwapQuotes(input: SwapQuoteComparisonInput): SwapQuoteCom
       inputAmountUsd: input.inputAmountUsd,
       pairClass,
       policy,
+      // AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): an exit's cost limits are 1.0% — the same exit decision as above.
+      isExit: exitExempt,
     });
     return { candidate: r.candidate, cost: r.cost };
   });

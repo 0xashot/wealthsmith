@@ -23,7 +23,9 @@ import { SUPPORTED_LSTS } from "../../wallet/lstUnderlyingNormalization";
 import { SANCTUM_ADD_PROGRAMS } from "../swapQuote/sanctumListSwapRule";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { SWAP_WSOL } from "../swapQuote/swapActionContext";
-import type { SwapActionContext, SwapAsset } from "../swapQuote/swapQuoteContracts";
+import type { SwapActionContext, SwapAsset, SwapQuoteComparisonAssessment } from "../swapQuote/swapQuoteContracts";
+import { computeSwapCostBreakdown } from "../swapQuote/swapCostMethodology";
+import { isExitLiquidityExempt, priceImpactCeilingPct, totalCostCapPct } from "../swapQuote/swapQuotePolicy";
 import { STAKE_ENTRY_FEE_RESERVE_LAMPORTS, floorToTenThousandthSol, lamportsToSolInput, parseSolInput } from "../stakeExecution/stakeAmountEntry";
 
 export type LstSwapKind = "add" | "convert";
@@ -35,6 +37,53 @@ export type LstSwapKind = "add" | "convert";
  * $3 leaves room for the fee to vary. Convert's Max may still try a smaller holding (it may be refused, and then says why).
  */
 export const LST_SWAP_MIN_USD = 3;
+/**
+ * WHY AN LST SWAP WAS REFUSED FOR ITS COST (2026-12-16). The comparison refuses with `estimated_cost_high` or
+ * `price_impact_high`; which words are true depends on what drove the cost.
+ *
+ *   "too_small"  — the fixed network fee against a small amount: a larger amount would pass. Only for a refusal on
+ *                  total cost alone, where the price impact is under half the impact ceiling and the amount is at most
+ *                  LST_SWAP_SMALL_AMOUNT_FACTOR × LST_SWAP_MIN_USD (or unknown). Add keeps this for every cost refusal,
+ *                  as before.
+ *   "too_costly" — a Convert whose cost is the market itself (price impact high, or at least half the ceiling, or a
+ *                  larger amount): a larger amount would cost the same share. Carries the cheapest route's estimated
+ *                  total cost % and the cap that applied, when the comparison has them.
+ *   null         — not a cost refusal (or not refused).
+ */
+export const LST_SWAP_SMALL_AMOUNT_FACTOR = 5;
+export type LstSwapRefusal = { kind: "too_small" } | { kind: "too_costly"; costPct: number | null; capPct: number | null };
+
+/** PURE. See above. `leg` is the swap that was compared; `assessment` its comparison. */
+export function lstSwapRefusal(leg: Pick<SwapActionContext, "suggestionCategory" | "inputAsset" | "outputAsset" | "inputAmountUsd">, assessment: SwapQuoteComparisonAssessment | null): LstSwapRefusal | null {
+  if (assessment == null) return null;
+  const costHigh = assessment.blockingReasons.includes("estimated_cost_high");
+  const impactHigh = assessment.blockingReasons.includes("price_impact_high");
+  if (!costHigh && !impactHigh) return null;
+  if (leg.suggestionCategory !== "lst_convert") return costHigh ? { kind: "too_small" } : null;
+  const isExit = isExitLiquidityExempt({ suggestionCategory: leg.suggestionCategory, inputMint: leg.inputAsset.mint, outputMint: leg.outputAsset.mint, pairClass: assessment.pairClass });
+  const ceiling = priceImpactCeilingPct(isExit);
+  const impacts = assessment.candidates.map((c) => c.priceImpactPct).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const impact = impacts.length > 0 ? Math.min(...impacts) : null;
+  const amountUsd = leg.inputAmountUsd;
+  const largeAmount = typeof amountUsd === "number" && Number.isFinite(amountUsd) && amountUsd > LST_SWAP_MIN_USD * LST_SWAP_SMALL_AMOUNT_FACTOR;
+  const marketDriven = impactHigh || (impact != null && impact >= ceiling / 2) || largeAmount;
+  if (!marketDriven) return { kind: "too_small" };
+  const costs = assessment.candidates
+    .map((c) => computeSwapCostBreakdown(c, leg.inputAmountUsd).estimatedTotalCostPct)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const costPct = costs.length > 0 ? Math.min(...costs) : null;
+  const capPct = assessment.pairClass === "unresolved" ? null : totalCostCapPct(isExit, assessment.pairClass);
+  // Refused on price impact while the estimated cost is within its cap: the figures that were over are the impact and
+  // its ceiling — never "about 0.6%, above our 1% limit".
+  if (impactHigh && impact != null && (costPct == null || capPct == null || costPct <= capPct)) return { kind: "too_costly", costPct: impact, capPct: ceiling };
+  return { kind: "too_costly", costPct, capPct };
+}
+
+/** "0.89", "1.2", "1" — a percentage for the refusal's words (at most two decimals, no trailing zeros). */
+export function formatRefusalPct(v: number | null): string | null {
+  return v == null || !Number.isFinite(v) ? null : String(Number(v.toFixed(2)));
+}
+
 /** The minimum when no price is known: 0.05 (SOL or the token). */
 export const LST_SWAP_MIN_RAW = 50_000_000n;
 

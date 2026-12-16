@@ -33,6 +33,8 @@ import {
 } from "../../state/approvedCopy";
 import type { ExecutionFailureKey, ExecutionPhase } from "../../suggestions/swapExecution/executionLifecycle";
 import { pct, usd } from "../../suggestions/swapQuote/quotePresentation";
+import type { SwapExecutionTerms } from "../../suggestions/swapExecution/executionContracts";
+import { SWAP_EXIT_LIQUIDITY_POLICY } from "../../suggestions/swapQuote/swapQuotePolicy";
 
 /** The placeholder for a figure we do not have. Never a zero, never a guess. */
 const ABSENT = "—";
@@ -67,6 +69,33 @@ export function formatPercent(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return ABSENT;
   return pct(value) ?? ABSENT;
 }
+
+/**
+ * AN LST EXIT'S TOTAL COST, for its review (2026-12-16, SWAP_EXIT_COST_POLICY). An exit may now cost up to 1.0%, so the
+ * review states that cost plainly before Approve, beside the price impact.
+ *
+ * From the plan's OWN terms when both of its USD figures are priced — the same methodology as the comparison
+ * (swapCostMethodology): input USD minus (expected output USD minus the network fee), as a share of the input. When
+ * the terms are unpriced, the comparison's estimated total cost % (`fallbackPct`); otherwise null (rendered "—").
+ */
+export function termsTotalCostPct(
+  terms: Pick<SwapExecutionTerms, "inputAmountUsd" | "expectedOutputUsd" | "estimatedNetworkFeeUsd"> | null,
+  fallbackPct: number | null | undefined,
+): number | null {
+  const inUsd = terms?.inputAmountUsd;
+  const outUsd = terms?.expectedOutputUsd;
+  if (typeof inUsd === "number" && Number.isFinite(inUsd) && inUsd > 0 && typeof outUsd === "number" && Number.isFinite(outUsd)) {
+    const fee = typeof terms?.estimatedNetworkFeeUsd === "number" && Number.isFinite(terms.estimatedNetworkFeeUsd) ? terms.estimatedNetworkFeeUsd : 0;
+    return ((inUsd - (outUsd - fee)) / inUsd) * 100;
+  }
+  return typeof fallbackPct === "number" && Number.isFinite(fallbackPct) ? fallbackPct : null;
+}
+
+/** Whether a swap is an LST exit for display (category lst_convert, a token → SOL): its review shows the total cost. */
+export function showsExitTotalCost(action: { suggestionCategory: string; inputAsset: { mint: string }; outputAsset: { mint: string } }): boolean {
+  return action.suggestionCategory === "lst_convert" && action.outputAsset.mint === SOL_MINT_FOR_EXIT && action.inputAsset.mint !== SOL_MINT_FOR_EXIT;
+}
+const SOL_MINT_FOR_EXIT = SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint;
 
 export function formatUsd(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return ABSENT;

@@ -48,6 +48,7 @@ import {
   SWAP_CONFIRM_RETRY_LABEL,
   SWAP_CONFIRM_ROUTE_LABEL,
   SWAP_CONFIRM_SELL_LABEL,
+  SWAP_CONFIRM_TOTAL_COST_LABEL,
   SWAP_CONFIRM_TITLE,
   SWAP_CONFIRM_VIEW_TRANSACTION,
 } from "../../state/approvedCopy";
@@ -114,6 +115,11 @@ export interface SwapConfirmSheetProps {
    */
   fee?: { lamports: string; usd: number | null } | null;
   onCancel: () => void;
+  /**
+   * An LST exit's total cost % (2026-12-16, SWAP_EXIT_COST_POLICY — termsTotalCostPct). When PRESENT (null included,
+   * rendered "—") a "Total cost" row follows Price impact, so the cost is stated before Approve. Absent → no row.
+   */
+  totalCostPct?: number | null;
   /** Re-quote. Offered only where new terms would help. */
   onRefresh?: () => void;
   /** Phase 5. Undefined until a signer is wired — the button is then not rendered. */
@@ -136,6 +142,7 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   const {
     phase, terms, failure, signature, receivedTokens = null,
     onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false, followUp, outputIconUrl = null,
+    totalCostPct,
   } = props;
   const demoTipId = useId();
 
@@ -354,6 +361,12 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
             <dt className="review-modal__metric-label">{SWAP_CONFIRM_PRICE_IMPACT_LABEL}</dt>
             <dd className="review-modal__metric-value">{formatPercent(terms.priceImpactPct)}</dd>
           </div>
+          {totalCostPct !== undefined && (
+            <div className="review-modal__metric">
+              <dt className="review-modal__metric-label">{SWAP_CONFIRM_TOTAL_COST_LABEL}</dt>
+              <dd className="review-modal__metric-value">{formatPercent(totalCostPct)}</dd>
+            </div>
+          )}
           <div className="review-modal__metric">
             <dt className="review-modal__metric-label">{SWAP_CONFIRM_NETWORK_FEE_LABEL}</dt>
             <dd className="review-modal__metric-value">{formatApproxUsd(terms.estimatedNetworkFeeUsd)}</dd>

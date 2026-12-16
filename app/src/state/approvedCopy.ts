@@ -2384,6 +2384,21 @@ export const lstAddUnavailableTooltip = (neededSol: string): string => `You need
 /** When the route comparison refused this amount as too costly: it is too small for the network fee. */
 export const LST_TOO_SMALL_HEADING = "This amount is too small to swap";
 export const LST_TOO_SMALL_BODY = "Network fees would be more than 0.5% of it. Try a larger amount. No transaction was submitted.";
+/**
+ * When a Convert is refused for its cost and the cost is NOT mainly the network fee (lstSwapRefusal → "too_costly";
+ * the hSOL test, 2026-12-16: ~0.85% price impact at any size, its only pool trading below fair value) — the too-small
+ * words above would be untrue there: a larger amount costs the same share. Numbers from the comparison when it has
+ * them (the cheapest route's estimated total cost, and the limit that applied); otherwise the same words without them.
+ * NEW WORDING — for review (2026-12-16).
+ */
+export const LST_TOO_COSTLY_HEADING = "Converting now would cost too much";
+/** NEW WORDING — for review (2026-12-16). */
+export const lstTooCostlyBody = (symbol: string, costPct: string | null, capPct: string | null): string =>
+  costPct != null && capPct != null
+    ? `Selling ${symbol} right now would cost about ${costPct}% of its value, above our ${capPct}% limit. Its market is trading below its value; try again later. No transaction was submitted.`
+    : `Selling ${symbol} right now would cost more than our limit allows. Its market is trading below its value; try again later. No transaction was submitted.`;
+/** The swap review's total-cost row (an LST exit's confirm, 2026-12-16). NEW WORDING — for review (2026-12-16). */
+export const SWAP_CONFIRM_TOTAL_COST_LABEL = "Total cost";
 
 /*
  * ORCA ROW / WITHDRAW / ADD (2026-12-15, orcaExecutionDecision) — a held Orca Whirlpool position's row: an "Out of

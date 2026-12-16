@@ -10,7 +10,7 @@ import type {
   SwapAsset,
 } from "./swapQuoteContracts";
 import { computeSwapCostBreakdown, type SwapCostBreakdown } from "./swapCostMethodology";
-import type { SwapQuotePolicy } from "./swapQuotePolicy";
+import { priceImpactCeilingPct, totalCostCapPct, type SwapQuotePolicy } from "./swapQuotePolicy";
 
 export interface EligibilityInput {
   candidate: SwapQuoteCandidate;
@@ -21,6 +21,11 @@ export interface EligibilityInput {
   inputAmountUsd: number | null;
   pairClass: SwapPairClass;
   policy: SwapQuotePolicy;
+  /**
+   * AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): this swap is an LST exit (isExitLiquidityExempt, decided by the caller
+   * from the category, the mints and the pair class). Its cost limits are 1.0% instead of 0.5%. Absent → not an exit.
+   */
+  isExit?: boolean;
 }
 
 export interface EligibilityResult {
@@ -58,7 +63,7 @@ export function evaluateCandidateEligibility(input: EligibilityInput): Eligibili
 
   // Price impact available + strictly below the exclusive threshold.
   if (c.priceImpactPct == null || !Number.isFinite(c.priceImpactPct)) reasons.push("price_impact_unresolved");
-  else if (c.priceImpactPct >= policy.thresholds.maxPriceImpactPctExclusive) reasons.push("price_impact_high");
+  else if (c.priceImpactPct >= priceImpactCeilingPct(input.isExit === true, policy.thresholds)) reasons.push("price_impact_high");
 
   // Liquidity verified + ≥ minimum (assessRouteLiquidity already applied the per-leg minimum).
   const liq = c.liquidityAssessment.status;
@@ -78,7 +83,7 @@ export function evaluateCandidateEligibility(input: EligibilityInput): Eligibili
   if (cost.costUnresolved || cost.estimatedTotalCostPct == null) {
     reasons.push("total_cost_unresolved");
   } else {
-    const limit = input.pairClass === "major" ? policy.thresholds.majorMaxTotalCostPct : policy.thresholds.minorMaxTotalCostPct;
+    const limit = totalCostCapPct(input.isExit === true, input.pairClass, policy.thresholds);
     if (input.pairClass !== "unresolved" && cost.estimatedTotalCostPct > limit) reasons.push("estimated_cost_high");
   }
 

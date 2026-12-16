@@ -120,6 +120,9 @@ export async function fetchSwapExecutionPlan(
     takerPublicKey,
     // Which provider to build with: the one whose route won. Omitted → the server's default (Jupiter).
     ...(typeof request.providerId === "string" && request.providerId.length > 0 ? { providerId: request.providerId } : {}),
+    // The swap's category (AMENDED 2026-12-16): lets the server hold an LST exit to the exit price-impact ceiling
+    // (SWAP_EXIT_COST_POLICY). The server decides the exit from the mints and its own pair class, not from this alone.
+    category: action.suggestionCategory,
   };
 
   let res: Response;

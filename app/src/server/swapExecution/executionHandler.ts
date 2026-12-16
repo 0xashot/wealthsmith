@@ -21,7 +21,8 @@ import { sanitizeExecutionPlan } from "./executionSanitizer";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
 import { isSanctumLstExecutionEnabled, sanctumListCandidate } from "../../suggestions/swapQuote/sanctumListSwapRule";
 import type { SanctumListResolver } from "../swapQuote/sanctumListAllowance";
-import { SWAP_COST_THRESHOLDS } from "../../suggestions/swapQuote/swapQuotePolicy";
+import { isExitLiquidityExempt, priceImpactCeilingPct } from "../../suggestions/swapQuote/swapQuotePolicy";
+import type { SwapPairClass } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { verifyPlanBeforeOffering, type VerifyPlanDeps } from "./planVerification";
 import { priceTerms } from "./termsPricing";
 import type { PriceSource } from "../swapQuote/priceSnapshot";
@@ -72,6 +73,13 @@ interface ExecuteBody {
   takerPublicKey?: unknown;
   /** Which provider to build with — the one whose route won the comparison. Absent → Jupiter. */
   providerId?: unknown;
+  /**
+   * The swap's category (AMENDED 2026-12-16, SWAP_EXIT_COST_POLICY). Used for one thing: an LST exit (`lst_convert`,
+   * a non-SOL input, output SOL, a pair THIS server classifies minor — isExitLiquidityExempt) is held to the exit
+   * price-impact ceiling (< 1.0%) instead of 0.5%. A label alone exempts nothing: the mints and the pair class are
+   * the server's own. Absent → not an exit.
+   */
+  category?: unknown;
 }
 
 const isExecutionProvider = (v: unknown): v is ExecutionProviderId =>
@@ -113,6 +121,7 @@ function validate(req: SwapExecuteHttpRequest): string | null {
   // A provider we cannot build AND verify for is refused by name — never silently swapped for
   // another, which would hand back terms from a route the user was not shown.
   if (b.providerId !== undefined && !isExecutionProvider(b.providerId)) return "provider_not_supported";
+  if (b.category !== undefined && typeof b.category !== "string") return "invalid_category";
   return null;
 }
 
@@ -163,12 +172,14 @@ export function createSwapExecuteHandler(deps: {
 
     // SANCTUM-LIST TOKEN (sanctumListSwapRule): its own switch, then the server's reading of the token — on the list,
     // a healthy pool and already held, for Add. The switch comes first so an off lane does no read at all.
-    if (classifySwapPair(b.inputMint as string, b.outputMint as string) === "unresolved") {
+    let pairClass: SwapPairClass = classifySwapPair(b.inputMint as string, b.outputMint as string);
+    if (pairClass === "unresolved") {
       if (!isSanctumLstExecutionEnabled(deps.env)) return { status: 503, body: { error: "execution_disabled" } };
       const candidate = sanctumListCandidate(b.inputMint as string, b.outputMint as string);
       if (candidate == null || deps.sanctumList == null) return { status: 400, body: { error: "pair_not_approved" } };
       const allowance = await deps.sanctumList(candidate.mint, candidate.direction, b.takerPublicKey as string);
-      if (classifySwapPair(b.inputMint as string, b.outputMint as string, allowance) === "unresolved") {
+      pairClass = classifySwapPair(b.inputMint as string, b.outputMint as string, allowance);
+      if (pairClass === "unresolved") {
         return { status: 400, body: { error: "pair_not_approved" } };
       }
     }
@@ -219,7 +230,17 @@ export function createSwapExecuteHandler(deps: {
     // built the same sale. The review never asks for a refused route, so this is not a path the
     // product takes; it is the ceiling being true of what is signed, not only of what was
     // compared. An impact we cannot read is refused the same way — unknown is not "low".
-    if (!Number.isFinite(built.terms.priceImpactPct) || built.terms.priceImpactPct >= SWAP_COST_THRESHOLDS.maxPriceImpactPctExclusive) {
+    //
+    // AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): for an LST exit the ceiling is 1.0%, as in the comparison. The exit
+    // is decided from the server's own facts — the request's mints and the pair class classified above — so a caller
+    // that labels a buy-in or a USDC sale `lst_convert` still gets 0.5%.
+    const isExit = isExitLiquidityExempt({
+      suggestionCategory: typeof b.category === "string" ? b.category : undefined,
+      inputMint: b.inputMint as string,
+      outputMint: b.outputMint as string,
+      pairClass,
+    });
+    if (!Number.isFinite(built.terms.priceImpactPct) || built.terms.priceImpactPct >= priceImpactCeilingPct(isExit)) {
       return { status: 422, body: { error: "price_impact_high" } };
     }
 

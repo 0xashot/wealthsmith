@@ -6,6 +6,10 @@
  *         execution server applies no liquidity rule of its own.
  *   D16-2 HIDE THE NOTE: a PRICED Sanctum-list token row shows no completeness note; unpriced keeps it; mSOL unchanged.
  *   D16-3 BANNER: covered by the amended LSW-5 (lstSwap.fixtures) — the LST dialog's banner sits under the description.
+ *   D16-4 EXIT COST ("A", AMENDED 2026-12-16): an exit may cost up to 1.0% (total cost ≤ 1.0%, impact < 1.0%); a buy-in
+ *         keeps 0.5%; the review states the exit's total cost before Approve; a Convert refused for its market says so
+ *         (not "too small"); the exit card's review shows its banner under the description. The execution server's
+ *         own ceiling is covered by SWXS-19j (swapExecutionServer.fixtures).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +25,11 @@ import { SWAP_COST_THRESHOLDS, SWAP_EXIT_LIQUIDITY_POLICY, SWAP_QUOTE_POLICY_VER
 import { deriveExecutionEligibility } from "../swapExecution/executionEligibility";
 import { SINGLE_ROUTE_EXECUTION_CATEGORIES } from "../swapExecution/executionOffer";
 import { computePortfolioCompleteness } from "../../wallet/portfolioCompleteness";
+import { SWAP_EXIT_COST_POLICY, priceImpactCeilingPct, totalCostCapPct } from "../swapQuote/swapQuotePolicy";
+import { formatRefusalPct, lstSwapRefusal } from "../swapExecution/lstSwapEntry";
+import type { SwapQuoteComparisonAssessment } from "../swapQuote/swapQuoteContracts";
+import { LST_TOO_COSTLY_HEADING, LST_TOO_SMALL_HEADING, SWAP_CONFIRM_TOTAL_COST_LABEL, lstTooCostlyBody } from "../../state/approvedCopy";
+import { showsExitTotalCost, termsTotalCostPct } from "../../components/swapExecution/swapConfirmPresentation";
 import { positionCompletenessNote } from "../../components/portfolioCompletenessUi";
 import type { WalletPosition } from "../../wallet/walletPosition";
 
@@ -34,11 +43,15 @@ const FIXED = Date.parse("2026-12-16T00:00:00.000Z");
 const THIN_POOL = "hsol_sol_clmm";
 const THIN_LEG: ProviderRouteLeg = { poolId: THIN_POOL, venue: "Raydium CLMM", legKind: "clmm_pool" };
 const UNKNOWN_LEG: ProviderRouteLeg = { poolId: "unreadable", venue: "Raydium CLMM", legKind: "clmm_pool" };
+/** AMENDED 2026-12-16 (D16-4): a deep pool, so a buy-in can be judged on its cost alone. */
+const DEEP_POOL = "deep_sol_hsol";
+const DEEP_LEG: ProviderRouteLeg = { poolId: DEEP_POOL, venue: "Raydium CLMM", legKind: "clmm_pool" };
 
 const prices: Record<string, number> = { [SOL]: 150, [HSOL]: 180.2, [USDC]: 1 };
 const priceSource: PriceSource = { sourceId: "d16_price", async getUsdPrice(mint): Promise<MintUsdPrice | null> { const usd = prices[mint]; return usd == null ? null : { usd, observedAtMs: FIXED, sourceId: "d16_price" }; } };
 const liquiditySource: PoolLiquiditySource = { sourceId: "d16_liq", async getPoolLiquidity(poolId): Promise<PoolLiquidityReading | null> {
-  return poolId === THIN_POOL ? { poolId, liquidityUsd: 32_814, observedAtMs: FIXED } : null;
+  // AMENDED 2026-12-16 (D16-4): DEEP_POOL added ($5M); THIN_POOL unchanged.
+  return poolId === THIN_POOL ? { poolId, liquidityUsd: 32_814, observedAtMs: FIXED } : poolId === DEEP_POOL ? { poolId, liquidityUsd: 5_000_000, observedAtMs: FIXED } : null;
 } };
 
 interface Side { mint: string; symbol: string; decimals: number; raw: string }
@@ -104,14 +117,17 @@ export async function runDecisions20261216FixtureChecks(): Promise<FixtureCheck[
     buyIn.selectedProviderId === null && reasonsOf(buyIn).includes("liquidity_low") && buyIn.blockingReasons.includes("liquidity_low"),
     `status=${buyIn.status} reasons=${reasonsOf(buyIn).join(",")}`);
 
-  const costly = await compare("lst_convert", HSOL_IN, { ...SOL_OUT, raw: "992000000" });
-  add("D16-1: a Convert whose cost breaks the minor pair's 0.5% cap → still refused (estimated_cost_high), liquidity not the reason",
+  // AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY, "A"): an exit's cost cap is now 1.0%, so 0.992 SOL out (~0.88%) passes —
+  // the case is now 0.985 SOL out (~1.58%), over the exit's cap. Was: 0.992 SOL against the minor pair's 0.5% cap.
+  const costly = await compare("lst_convert", HSOL_IN, { ...SOL_OUT, raw: "985000000" });
+  add("D16-1: a Convert whose cost breaks the exit's 1.0% cap → still refused (estimated_cost_high), liquidity not the reason",
     costly.selectedProviderId === null && reasonsOf(costly).includes("estimated_cost_high") && !reasonsOf(costly).includes("liquidity_low") && (costly.estimatedTotalCostPct == null),
     `reasons=${reasonsOf(costly).join(",")}`);
 
-  const impact = await compare("lst_convert", HSOL_IN, SOL_OUT, { over: { priceImpactPct: 0.5 } });
+  // AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): an exit's impact ceiling is now 1.0% (exclusive) — was 0.5.
+  const impact = await compare("lst_convert", HSOL_IN, SOL_OUT, { over: { priceImpactPct: 1.0 } });
   const unreadable = await compare("lst_convert", HSOL_IN, SOL_OUT, { legs: [UNKNOWN_LEG] });
-  add("D16-1: every other limit stays on an exit — impact at the 0.50% ceiling is refused; an unreadable pool is still liquidity_unresolved (the minimum is waived, the reading is not)",
+  add("D16-1: every other limit stays on an exit — impact at the exit's 1.00% ceiling is refused; an unreadable pool is still liquidity_unresolved (the minimum is waived, the reading is not)",
     impact.selectedProviderId === null && reasonsOf(impact).includes("price_impact_high")
       && unreadable.selectedProviderId === null && reasonsOf(unreadable).includes("liquidity_unresolved") && !reasonsOf(unreadable).includes("liquidity_low"),
     `impact=${reasonsOf(impact).join(",")} unreadable=${reasonsOf(unreadable).join(",")}`);
@@ -149,14 +165,92 @@ export async function runDecisions20261216FixtureChecks(): Promise<FixtureCheck[
   const execCode = ["server/swapExecution/executionHandler.ts", "server/swapExecution/planVerification.ts"].map((f) => strip(readFileSync(join(root, f), "utf8"))).join("\n");
   add("D16-1: the execution side agrees — the waived exit passes the Execution Boundary (no liquidity_unverified), and the execution server re-applies no liquidity rule (only the impact ceiling on its own quote)",
     elig.executable === true && !elig.blockReasons.includes("liquidity_unverified")
-      && !/minRouteLegLiquidityUsd|liquidity_low|assessRouteLiquidity|resolveRouteLiquidity/.test(execCode) && /maxPriceImpactPctExclusive/.test(execCode),
+      // AMENDED 2026-12-16: the handler's ceiling is priceImpactCeilingPct (0.5%, or 1.0% for an exit) — was maxPriceImpactPctExclusive.
+      && !/minRouteLegLiquidityUsd|liquidity_low|assessRouteLiquidity|resolveRouteLiquidity/.test(execCode) && /priceImpactCeilingPct\(isExit\)/.test(execCode),
     `executable=${elig.executable} reasons=${elig.blockReasons.join(",")}`);
 
   const policySrc = readFileSync(join(root, "suggestions/swapQuote/swapQuotePolicy.ts"), "utf8");
-  add("D16-1: recorded as a dated amendment quoting the owner; the $100k rule itself is unchanged; the policy version moved (1.3.0)",
+  // AMENDED 2026-12-16: the version moved again (1.4.0, SWAP_EXIT_COST_POLICY) — was 1.3.0.
+  add("D16-1: recorded as a dated amendment quoting the owner; the $100k rule itself is unchanged; the policy version moved (1.4.0)",
     /AMENDED 2026-12-16/.test(policySrc) && policySrc.includes("\"A for convert\"") && SWAP_EXIT_LIQUIDITY_POLICY.exemptCategory === "lst_convert"
       && SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint === SOL && SWAP_COST_THRESHOLDS.minRouteLegLiquidityUsd === 100_000 && SWAP_COST_THRESHOLDS.minorMaxTotalCostPct === 0.5
-      && SWAP_QUOTE_POLICY_VERSION === "swap_quote_policy_1.3.0",
+      && SWAP_QUOTE_POLICY_VERSION === "swap_quote_policy_1.4.0",
+    SWAP_QUOTE_POLICY_VERSION);
+
+  /* ---- D16-4 EXIT COST ("A") ---- */
+  // The real test: 0.878 hSOL → SOL refused at ~0.83–0.89% impact at any size. Here: 0.833 hSOL at 0.89% impact and ~0.89% cost.
+  const exit89 = await compare("lst_convert", HSOL_IN, { ...SOL_OUT, raw: "991871008" }, { over: { priceImpactPct: 0.89 } });
+  const exit89Elig = deriveExecutionEligibility({ assessment: exit89, handoffType: "in_app_confirm", totalLegs: 1, nowMs: FIXED, allowSingleRoute: SINGLE_ROUTE_EXECUTION_CATEGORIES.includes("lst_convert") });
+  add("D16-4: an exit at 0.89% price impact and ~0.89% total cost → SELECTED and executable (the Execution Boundary agrees)",
+    exit89.selectedProviderId === "raydium" && reasonsOf(exit89).length === 0 && exit89.estimatedTotalCostPct != null
+      && exit89.estimatedTotalCostPct > 0.85 && exit89.estimatedTotalCostPct <= 1.0 && exit89Elig.executable === true,
+    `status=${exit89.status} cost=${exit89.estimatedTotalCostPct} reasons=${reasonsOf(exit89).join(",")} exec=${exit89Elig.blockReasons.join(",")}`);
+
+  const solIn89: Side = { mint: SOL, symbol: "SOL", decimals: 9, raw: "999800000" };
+  const add89 = await compare("lst_add", solIn89, { mint: HSOL, symbol: "hSOL", decimals: 9, raw: "824890493" }, { over: { priceImpactPct: 0.89 }, legs: [DEEP_LEG] });
+  const add89Elig = deriveExecutionEligibility({ assessment: add89, handoffType: "in_app_confirm", totalLegs: 1, nowMs: FIXED, allowSingleRoute: true });
+  add("D16-4: Add (lst_add) at the same 0.89% through a $5M pool → refused (price_impact_high + estimated_cost_high) and not executable — buying in keeps 0.5%",
+    add89.selectedProviderId === null && reasonsOf(add89).includes("price_impact_high") && reasonsOf(add89).includes("estimated_cost_high")
+      && !reasonsOf(add89).includes("liquidity_low") && add89Elig.executable === false,
+    `reasons=${reasonsOf(add89).join(",")}`);
+
+  const exit12 = await compare("lst_convert", HSOL_IN, { ...SOL_OUT, raw: "988768805" }, { over: { priceImpactPct: 1.2 } });
+  const exit12Leg = { ...action("lst_convert", HSOL_IN, SOL_OUT), inputAmountUsd: 0.833 * 180.2 };
+  const r12 = lstSwapRefusal(exit12Leg, exit12);
+  const body12 = r12?.kind === "too_costly" ? lstTooCostlyBody("hSOL", formatRefusalPct(r12.costPct), formatRefusalPct(r12.capPct)) : "";
+  add("D16-4: an exit at 1.2% → refused, and says why honestly: “Converting now would cost too much” with the real figures (about 1.2%, above our 1% limit) — not “too small”",
+    exit12.selectedProviderId === null && reasonsOf(exit12).includes("price_impact_high") && reasonsOf(exit12).includes("estimated_cost_high")
+      && r12?.kind === "too_costly" && body12 === "Selling hSOL right now would cost about 1.2% of its value, above our 1% limit. Its market is trading below its value; try again later. No transaction was submitted."
+      && LST_TOO_COSTLY_HEADING === "Converting now would cost too much"
+      && lstTooCostlyBody("hSOL", null, null) === "Selling hSOL right now would cost more than our limit allows. Its market is trading below its value; try again later. No transaction was submitted.",
+    `kind=${r12?.kind} body=${body12}`);
+
+  // A $3.50 Convert refused on total cost alone, with a negligible price impact: the network fee drove it → still too small.
+  const smallAssessment = { ...exit12, pairClass: "minor", blockingReasons: ["estimated_cost_high"],
+    candidates: exit12.candidates.map((c) => ({ ...c, priceImpactPct: 0.02 })) } as SwapQuoteComparisonAssessment;
+  const rSmall = lstSwapRefusal({ ...exit12Leg, inputAmountUsd: 3.5 }, smallAssessment);
+  const rSmallImpact = lstSwapRefusal({ ...exit12Leg, inputAmountUsd: 3.5 }, { ...smallAssessment, blockingReasons: ["price_impact_high"] } as SwapQuoteComparisonAssessment);
+  const rLarge = lstSwapRefusal({ ...exit12Leg, inputAmountUsd: 150 }, smallAssessment);
+  const rAdd = lstSwapRefusal({ ...action("lst_add", solIn89, HSOL_IN), inputAmountUsd: 150 }, add89);
+  add("D16-4: a $3.50 Convert refused mainly for the network fee → still “This amount is too small to swap”; refused on impact, or at a larger amount → the honest message; Add keeps too-small; no cost refusal → none",
+    rSmall?.kind === "too_small" && LST_TOO_SMALL_HEADING === "This amount is too small to swap"
+      && rSmallImpact?.kind === "too_costly" && rLarge?.kind === "too_costly" && rAdd?.kind === "too_small"
+      && lstSwapRefusal(exit12Leg, exit89) === null && lstSwapRefusal(exit12Leg, null) === null,
+    `small=${rSmall?.kind} impact=${rSmallImpact?.kind} large=${rLarge?.kind} add=${rAdd?.kind}`);
+
+  const modalSrc = readFileSync(join(root, "components/lst/LstSwapModal.tsx"), "utf8");
+  const footerSrc = readFileSync(join(root, "components/lst/LstExitFooter.tsx"), "utf8");
+  add("D16-4: both places a Convert can be refused use it — the row's dialog and the exit card's review run the same LstLegRunner, which asks lstSwapRefusal",
+    /const refusal = lstSwapRefusal\(leg, assessment\);/.test(modalSrc) && /LST_TOO_COSTLY_HEADING/.test(modalSrc) && /<LstLegRunner/.test(footerSrc),
+    "one rule, two doors");
+
+  const T = { inputAmountUsd: 150.1066, expectedOutputUsd: 148.79, estimatedNetworkFeeUsd: 0.01 };
+  const sheetSrc = readFileSync(join(root, "components/swapExecution/SwapConfirmSheet.tsx"), "utf8");
+  const sectionSrc = readFileSync(join(root, "components/swapExecution/SwapExecutionSection.tsx"), "utf8");
+  const iImpact = sheetSrc.indexOf("{SWAP_CONFIRM_PRICE_IMPACT_LABEL}");
+  const iCost = sheetSrc.indexOf("{SWAP_CONFIRM_TOTAL_COST_LABEL}");
+  const iApprove = sheetSrc.indexOf("{SWAP_CONFIRM_APPROVE_LABEL}");
+  add("D16-4: the exit's review states its total cost before Approve — a “Total cost” row right after Price impact, for an exit only, from the plan's own terms (else the comparison's)",
+    SWAP_CONFIRM_TOTAL_COST_LABEL === "Total cost" && iImpact > 0 && iCost > iImpact && iApprove > iCost
+      && Math.abs((termsTotalCostPct(T, null) ?? 0) - 0.8838) < 0.001 && termsTotalCostPct({ ...T, expectedOutputUsd: null }, 0.88) === 0.88 && termsTotalCostPct(null, null) === null
+      && showsExitTotalCost(action("lst_convert", HSOL_IN, SOL_OUT)) && !showsExitTotalCost(action("lst_add", solIn89, HSOL_IN)) && !showsExitTotalCost(action("trim", HSOL_IN, { mint: USDC, symbol: "USDC", decimals: 6, raw: "1" }))
+      && (sectionSrc.match(/showsExitTotalCost\(action\) \? \{ totalCostPct: termsTotalCostPct\(/g) ?? []).length === 2,
+    `cost=${termsTotalCostPct(T, null)}`);
+
+  const reviewSrc = readFileSync(join(root, "components/SuggestionReviewModal.tsx"), "utf8");
+  const iReason = reviewSrc.indexOf("{summary.reason}");
+  const iBanner = reviewSrc.indexOf("{details.lstExit && lstExitNotice && !swapStepActive && (");
+  const iProtocol = reviewSrc.indexOf("{details.protocolSelectionDisplay && !details.focusedLayout && (");
+  add("D16-4: the exit card's review (lstExit) shows its banner directly under the description, above the figures — the footer reports it, no longer draws it",
+    iReason > 0 && iBanner > iReason && iProtocol > iBanner && /onNotice=\{setLstExitNotice\}/.test(reviewSrc)
+      && /\{shownNotice && !onNotice && <InfoBanner/.test(footerSrc) && /onNotice\?\.\(shownNotice\)/.test(footerSrc),
+    `reason=${iReason} banner=${iBanner} protocol=${iProtocol}`);
+
+  add("D16-4: recorded — a dated AMENDED block quoting “A” and the hSOL evidence; exit caps 1.0% (cost inclusive, impact exclusive); everyone else 0.5%; version 1.4.0",
+    policySrc.includes("AMENDED 2026-12-16 — EXIT COST (owner decision, option \"A\": \"A\")") && /0\.878 hSOL → SOL/.test(policySrc) && /0\.83–0\.89%/.test(policySrc)
+      && SWAP_EXIT_COST_POLICY.maxTotalCostPctInclusive === 1.0 && SWAP_EXIT_COST_POLICY.maxPriceImpactPctExclusive === 1.0
+      && priceImpactCeilingPct(true) === 1.0 && priceImpactCeilingPct(false) === 0.5 && totalCostCapPct(true, "minor") === 1.0
+      && totalCostCapPct(false, "minor") === 0.5 && totalCostCapPct(false, "major") === 0.3 && SWAP_QUOTE_POLICY_VERSION === "swap_quote_policy_1.4.0",
     SWAP_QUOTE_POLICY_VERSION);
 
   /* ---- D16-2 HIDE THE NOTE ---- */

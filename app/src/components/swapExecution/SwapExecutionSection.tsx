@@ -39,7 +39,7 @@ import {
   SWAP_ENTRY_RECONNECTING,
   SWAP_ENTRY_WALLET_TOOLTIP,
 } from "../../state/approvedCopy";
-import { failureCopy, rawToTokenString } from "./swapConfirmPresentation";
+import { failureCopy, rawToTokenString, showsExitTotalCost, termsTotalCostPct } from "./swapConfirmPresentation";
 import { demoConfirmTerms } from "../../suggestions/swapExecution/demoConfirmTerms";
 import type { SwapExecutionEmitter } from "../../suggestions/swapExecution/swapExecutionEvents";
 import type { DemoExecutionOutcome } from "../../suggestions/swapExecution/demoOutcomes";
@@ -541,6 +541,8 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
         demo
         phase={activeOutcome?.phase ?? "ready"}
         terms={demoTerms}
+        // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY).
+        {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(demoTerms, assessment?.estimatedTotalCostPct) } : {})}
         failure={activeOutcome?.failure ?? null}
         // Null unless the chosen ending is one the live path would have reached WITH a
         // signature. The sheet reads it to decide the explorer link and which `submit_failed`
@@ -593,6 +595,9 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
       demo={props.demo}
       phase={execution.phase}
       terms={execution.plan?.terms ?? null}
+      // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY): from the plan's own terms,
+      // else the comparison's estimate.
+      {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(execution.plan?.terms ?? null, assessment?.estimatedTotalCostPct) } : {})}
       failure={execution.failure}
       signature={execution.signature}
       // What the chain says arrived, converted with the plan's OWN output decimals — the same

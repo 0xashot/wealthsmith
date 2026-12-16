@@ -36,11 +36,20 @@ interface Props {
   onConnectWallet?: () => void;
   onStepChange: (s: Step | null) => void;
   onSwapProgress?: (progress: SwapProgress) => void;
+  /**
+   * The review shows the reason itself, directly under its description and above the figures (AMENDED 2026-12-16:
+   * "move the banner below the description", as the row's Add / Convert dialog, Orca and Meteora do). Called with the
+   * reason while one stands and with null when it clears. Absent → the reason shows above this footer, as before.
+   */
+  onNotice?: (notice: Notice | null) => void;
 }
 
-export default function LstExitFooter({ actionId, exit, onDismiss, fetcher, demo = false, onClose, onConnectWallet, onStepChange, onSwapProgress }: Props) {
+export default function LstExitFooter({ actionId, exit, onDismiss, fetcher, demo = false, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice }: Props) {
   const [started, setStarted] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // The reason, while one stands, for a review that shows it under its description.
+  const shownNotice = notice && !started ? notice : null;
+  useEffect(() => { onNotice?.(shownNotice); }, [onNotice, shownNotice]);
   const reachedStepRef = useRef(false);
   const leg = useMemo(() => {
     const amountRaw = BigInt(exit.amountRaw);
@@ -87,7 +96,7 @@ export default function LstExitFooter({ actionId, exit, onDismiss, fetcher, demo
   const preparing = started && !runnerShown;
   return (
     <>
-      {notice && !started && <InfoBanner title={notice.heading} description={notice.body} />}
+      {shownNotice && !onNotice && <InfoBanner title={shownNotice.heading} description={shownNotice.body} />}
       {started && (
         <div style={runnerShown ? undefined : { display: "none" }}>
           <LstLegRunner

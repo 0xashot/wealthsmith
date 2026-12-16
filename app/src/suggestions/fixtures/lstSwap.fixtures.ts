@@ -130,8 +130,10 @@ export function runLstSwapFixtureChecks(): FixtureCheck[] {
     /review-modal__primary-action review-modal__primary-action--disabled" aria-disabled="true"/.test(modal) && /\{usable \? \(/.test(modal), "disabled");
   /* AMENDED 2026-12-16 (the owner, as Orca and Meteora): was "says why above the footer" (the banner sat under the amount
      field). Every banner now sits directly under the description, and there is exactly one. */
+  /* AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): the cost refusal is read through lstSwapRefusal (too small only when the
+     network fee drove it; D16-4) — was blockingReasons.includes("estimated_cost_high") in the modal itself. */
   add("LSW-5: a refused route says why directly under the description — too costly for the amount in its own words — and the field opens again",
-    /blockingReasons\.includes\("estimated_cost_high"\)/.test(modal) && /\{notice && <InfoBanner title=\{notice\.heading\} description=\{notice\.body\} \/>\}/.test(modal) &&
+    /const refusal = lstSwapRefusal\(leg, assessment\);/.test(modal) && /refusal\?\.kind === "too_small" \? \{ heading: LST_TOO_SMALL_HEADING/.test(modal) && /\{notice && <InfoBanner title=\{notice\.heading\} description=\{notice\.body\} \/>\}/.test(modal) &&
     /lstSwapDescription\(entry\.kind, symbol\)\}<\/p>[\s\S]{0,400}\{notice && <InfoBanner/.test(modal) && (modal.match(/<InfoBanner/g) ?? []).length === 1 &&
     modal.indexOf("<InfoBanner") < modal.indexOf("lend-amount__control") &&
     /const locked = leg != null && notice == null;/.test(modal) && /setLeg\(null\); setNotice\(null\);/.test(modal), "notice");

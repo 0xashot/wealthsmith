@@ -203,7 +203,7 @@ export function runOrcaExitFixtureChecks(): FixtureCheck[] {
   /* AMENDED 2026-12-16: the policy version moved again (1.3.0, the LST-exit liquidity amendment); 1.2.0 was this change's. */
   add("OXC-8: the decision's “swapComparison: removed” is what the comparison does — the approved set and the order are Jupiter, Raydium; the policy version moved; no banner names Orca",
     ORCA_EXECUTION_DECISION.swapComparison === "removed" && APPROVED_SWAP_PROVIDER_IDS.join(",") === "jupiter,raydium" && SWAP_PROVIDER_PRIORITY_ORDER.join(",") === "jupiter,raydium"
-      && SWAP_QUOTE_POLICY_VERSION === "swap_quote_policy_1.3.0" && presentSwapQuote(noRoute, { nowMs: FIXTURE_GENERATED_AT }).body === "Unavailable: Jupiter, Raydium", String(presentSwapQuote(noRoute, { nowMs: FIXTURE_GENERATED_AT }).body));
+      && SWAP_QUOTE_POLICY_VERSION === "swap_quote_policy_1.4.0" /* AMENDED 2026-12-16: 1.4.0 (SWAP_EXIT_COST_POLICY) — was 1.3.0 */ && presentSwapQuote(noRoute, { nowMs: FIXTURE_GENERATED_AT }).body === "Unavailable: Jupiter, Raydium", String(presentSwapQuote(noRoute, { nowMs: FIXTURE_GENERATED_AT }).body));
   const selectedState = read("components/swapQuote/SwapQuoteSelectedState.tsx");
   add("OXC-8: the compact Swap Route section shows no body sentence — the “equivalent” and “only route” wording, reachable now that Orca no longer forces “partial”, stays unshown until reviewed",
     !/\{view\.body/.test(selectedState) && selectedState.includes("Suggested Route"), "no body");
