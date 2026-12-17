@@ -127,8 +127,8 @@ export function getSafetyBufferTestingFixtures(): SafetyBufferTestingFixture[] {
 
     // ---- Plan-backed ----
     fx("plan_full", "15. Plan-backed: next contribution fully covers the confirmed gap", cov({ target: 3000, verified: 2000, state: "incomplete" }), 1000, 3, { planIsReady: true, planIsRange: false, plannedContributionUsd: 1000 }),
-    fx("plan_partial", "16. Plan-backed partial: primary amount stays the confirmed gap, remaining shown separately", cov({ target: 3000, verified: 2000, state: "incomplete" }), 1000, 3, { planIsReady: true, planIsRange: false, plannedContributionUsd: 400 }),
-    fx("plan_range", "17. Plan-backed contribution range", cov({ target: 3000, verified: 2000, state: "incomplete" }), 1000, 3, { planIsReady: true, planIsRange: true, plannedContributionMinUsd: 200, plannedContributionMaxUsd: 600 }),
+    fx("plan_partial", "16. Plan-backed partial: the review asks for this contribution ($400), says what is still needed ($600)", cov({ target: 3000, verified: 2000, state: "incomplete" }), 1000, 3, { planIsReady: true, planIsRange: false, plannedContributionUsd: 400 }),
+    fx("plan_range", "17. Plan-backed contribution range: the review asks for its top ($600), capped at the gap", cov({ target: 3000, verified: 2000, state: "incomplete" }), 1000, 3, { planIsReady: true, planIsRange: true, plannedContributionMinUsd: 200, plannedContributionMaxUsd: 600 }),
 
     // ---- Unresolved ----
     fx("unresolved_closes", "18. Known unresolved value could exactly close target → no definite amount", cov({ target: 3000, verified: 2000, unresolved: 1000, state: "unresolved" }), 1000, 3),

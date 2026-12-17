@@ -2614,6 +2614,9 @@ export const BUFFER_WITHDRAW_AFTER_LABEL = "After Withdrawal";
 /** The owner's own format (2026-12-17): "0.4/6 months", under the buffer's dollars. */
 export const bufferCoverageOfTarget = (months: string, targetMonths: string): string =>
   `${months}/${targetMonths} ${targetMonths === "1" ? "month" : "months"}`;
+/** NEW WORDING — for Ashot's review (2026-12-17; owner chose option A). At or above the target the fraction ("6/3 months")
+ * gives way to the answer, with the months the buffer really covers: "Target reached · 6 months". */
+export const bufferCoverageReached = (months: string): string => `Target reached · ${months} ${months === "1" ? "month" : "months"}`;
 /** NEW WORDING — for Ashot's review (2026-12-17). The withdraw-only card's button (opens the review; it moves nothing). */
 export const BUFFER_WITHDRAW_CARD_CTA = "Review Withdrawal";
 /** NEW WORDING — for Ashot's review (2026-12-17). The button when the app cannot make the withdrawal itself. */
@@ -2638,8 +2641,6 @@ export const BUFFER_ADD_AMOUNT_LABEL = "You Add";
 export const BUFFER_AFTER_ADDING_LABEL = "After Adding";
 /** NEW WORDING — for Ashot's review (2026-12-17). The top-up's source when it is bought: MoonPay, with its logo. */
 export const BUFFER_MOONPAY_VALUE = "MoonPay";
-/** NEW WORDING — for Ashot's review (2026-12-17). Replaces "From" when the next planned contribution pays for it. */
-export const BUFFER_NEXT_CONTRIBUTION_LABEL = "Next Contribution";
 /** NEW WORDING — for Ashot's review (2026-12-17). The sentence every top-up review ends on. */
 export const BUFFER_ADD_COUNTS_SENTENCE = "Once the USDC is in your wallet, it will count toward your buffer.";
 /** NEW WORDING — for Ashot's review (2026-12-17). Top-up review bodies, by case. */
@@ -2647,8 +2648,17 @@ export const bufferAddIntro = (months: string): string =>
   `Your Safety Buffer is below your ${months}-month target. ${BUFFER_ADD_COUNTS_SENTENCE}`;
 export const bufferAddRangeIntro = (beingVerified: string, additional: string): string =>
   `Another ${beingVerified} of your stablecoins is still being verified. ${BUFFER_ADD_COUNTS_SENTENCE} You may need up to ${additional} more after verification.`;
-export const BUFFER_ADD_PLAN_INTRO = `Put your next planned contribution into USDC. ${BUFFER_ADD_COUNTS_SENTENCE}`;
-export const BUFFER_ADD_PLAN_PARTIAL_INTRO = `Put your next planned contribution into USDC, then add the rest. ${BUFFER_ADD_COUNTS_SENTENCE}`;
+/* The plan-backed reviews are about THIS contribution (owner, 2026-12-17, option 1): the button buys the contribution
+ * (capped at the gap), not the whole gap; what is still needed afterward is said in the body. They were "Put your next
+ * planned contribution into USDC[, then add the rest]. Once the USDC …" — over a button that bought the whole gap. */
+/** NEW WORDING — for Ashot's review (2026-12-17). */
+export const BUFFER_ADD_PLAN_INTRO = `Put this contribution into USDC. ${BUFFER_ADD_COUNTS_SENTENCE}`;
+/** NEW WORDING — for Ashot's review (2026-12-17). The owner's option 1 text. `remaining`: "$200". */
+export const bufferAddPlanPartialIntro = (remaining: string): string =>
+  `Put this contribution into USDC. You'll still need ${remaining} more to reach your target.`;
+/** NEW WORDING — for Ashot's review (2026-12-17). Owner's option 1: under After Adding when some value is still being
+ * verified, after the coverage — "2.5/3 months +$500 being verified" (owner, 2026-12-17: no "·"). Never counted, only named. */
+export const bufferBeingVerifiedNote = (coverage: string, beingVerified: string): string => `${coverage} +${beingVerified} being verified`;
 export const bufferAddFrozenIntro = (frozenClause: string): string => `${frozenClause} ${BUFFER_ADD_COUNTS_SENTENCE}`;
 /** NEW WORDING — for Ashot's review (2026-12-17). The two-step move's review. */
 export const bufferMoveTitle = (detected: string): string => `Move ${detected}`;

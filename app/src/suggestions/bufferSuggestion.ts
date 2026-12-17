@@ -23,8 +23,8 @@ import type { ReviewExcludedAsset } from "./engineTypes";
 import { KAMINO_APP_URL } from "./lendExecution/lendReviewModels";
 import { bufferCoverageText } from "./lendExecution/bufferMove";
 import {
-  BUFFER_MOVE_CARD_CTA, BUFFER_MOVE_CARD_TITLE, BUFFER_ADD_AMOUNT_LABEL, BUFFER_AFTER_ADDING_LABEL, BUFFER_MOONPAY_VALUE, BUFFER_NEXT_CONTRIBUTION_LABEL,
-  BUFFER_ADD_PLAN_INTRO, BUFFER_ADD_PLAN_PARTIAL_INTRO, bufferAddFrozenIntro, bufferAddIntro, bufferAddRangeIntro, bufferAddTitle,
+  BUFFER_MOVE_CARD_CTA, BUFFER_MOVE_CARD_TITLE, BUFFER_ADD_AMOUNT_LABEL, BUFFER_AFTER_ADDING_LABEL, BUFFER_MOONPAY_VALUE,
+  BUFFER_ADD_PLAN_INTRO, bufferAddPlanPartialIntro, bufferAddFrozenIntro, bufferBeingVerifiedNote, bufferAddIntro, bufferAddRangeIntro, bufferAddTitle,
   bufferMoveTitle, BUFFER_DEPOSIT_AMOUNT_LABEL, BUFFER_INTO_LABEL, BUFFER_KAMINO_SOL_BTC_VALUE, BUFFER_AFTER_MOVE_LABEL,
   BUFFER_WITHDRAW_AFTER_LABEL, BUFFER_WITHDRAW_AMOUNT_LABEL, BUFFER_WITHDRAW_CARD_CTA, BUFFER_WITHDRAW_CURRENT_LABEL, BUFFER_WITHDRAW_FROM_LABEL, kaminoVaultVenueValue, bufferWithdrawModalIntro, bufferWithdrawModalTitle, bufferWithdrawOpenLabel,
   bufferWithdrawUnreadIntro,
@@ -284,15 +284,22 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
         focusedMetrics = [usdMetric("Current", verified), ...coverageCard, usdMetric("Being verified", beingVerified), usdMetric("Target", target), amountToAdd];
       }
     }
+    // A PLAN-BACKED REVIEW IS ABOUT THIS CONTRIBUTION (owner, 2026-12-17, option 1): what it asks for — heading, You Add,
+    // After Adding, the button, the rail's line — is the next planned contribution (a range: its top), capped at the gap;
+    // whatever the gap still needs after it is said in the body. Next period the card comes back for the rest.
+    const gapWhole = wholeUp(proven);
+    const planAsk = planReady && a.contribution.plannedContributionUsd != null ? Math.min(gapWhole, wholeUp(a.contribution.plannedContributionUsd)) : null;
+    const askUsd = planAsk ?? gapWhole;
+    const planRemainingUsd = planAsk != null ? gapWhole - planAsk : 0;
     // The card's action line. The modal has no separate action line, so when the
     // body carries no instruction of its own the reason appends this — same two
     // facts (where you are, what to do) in both surfaces, stated once each.
-    const bufferActionLine = isRange
-      ? `Add at least ${usd0(wholeUp(proven))} to your Safety Buffer.`
-      : `Add ${usd0(wholeUp(proven))} to your Safety Buffer.`;
+    const bufferActionLine = isRange && planAsk == null
+      ? `Add at least ${usd0(askUsd)} to your Safety Buffer.`
+      : `Add ${usd0(askUsd)} to your Safety Buffer.`;
     // Name the amount on the primary button too, so the modal's answer and its
     // action agree without the user re-reading the metric cards.
-    const bufferBuyCtaLabel = isRange ? `Buy at least ${usd0(wholeUp(proven))} in USDC` : `Buy ${usd0(wholeUp(proven))} in USDC`;
+    const bufferBuyCtaLabel = isRange && planAsk == null ? `Buy at least ${usd0(askUsd)} in USDC` : `Buy ${usd0(askUsd)} in USDC`;
     const bufferModalReason = detailedBody
       ? (bodyOmitsAction ? `${detailedBody} ${bufferActionLine}` : detailedBody)
       : undefined;
@@ -314,20 +321,25 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
     const aligned = detailedBody != null && verified != null && target != null && hasMonths;
     // Whole dollars, rounded UP, everywhere the amount appears (heading, You Add, the button, the rail's line), so they
     // agree and never ask for less than the gap (review, 2026-12-17: "Add 99.75 USDC" sat over "Buy $100 in USDC").
-    const addAmount = usdcAmount(wholeUp(proven));
-    const planUsd = planReady ? a.contribution.plannedContributionUsd : null;
+    const addAmount = usdcAmount(askUsd);
     const alignedReason = !aligned ? null
-      : planReady && planUsd != null ? (planFullyCovers ? BUFFER_ADD_PLAN_INTRO : BUFFER_ADD_PLAN_PARTIAL_INTRO)
+      : planAsk != null ? (planRemainingUsd > 0 ? bufferAddPlanPartialIntro(usd0(planRemainingUsd)) : BUFFER_ADD_PLAN_INTRO)
       : isRange && a.maximumPossibleCoverageUsd != null ? bufferAddRangeIntro(usd0(a.maximumPossibleCoverageUsd - (verified as number)), usd0(worst - proven))
       : frozenHoldings.length > 0 ? bufferAddFrozenIntro(frozenHoldings.length === 1 ? SUGGESTION_BUFFER_FROZEN_ONE : SUGGESTION_BUFFER_FROZEN_MANY.replace("{n}", String(frozenHoldings.length)))
       : bufferAddIntro(months2(a.targetMonths as number));
-    const alignedMetrics: ReviewMetric[] | null = aligned ? [
+    // STILL BEING VERIFIED (owner, 2026-12-17, option 1): After Adding counts only confirmed money, so its line names the
+    // value still being verified — "2.5/3 months +$500 being verified". Named, never counted or promised.
+    const afterAddingBase = aligned ? bufferCard(BUFFER_AFTER_ADDING_LABEL, (verified as number) + askUsd) : null;
+    const beingVerifiedUsd = isRange && planAsk == null && a.maximumPossibleCoverageUsd != null && verified != null ? a.maximumPossibleCoverageUsd - verified : 0;
+    const afterAddingCard: ReviewMetric | null = afterAddingBase && beingVerifiedUsd > 0 && afterAddingBase.subValue
+      ? { ...afterAddingBase, subValue: bufferBeingVerifiedNote(afterAddingBase.subValue, usd0(beingVerifiedUsd)) }
+      : afterAddingBase;
+    const alignedMetrics: ReviewMetric[] | null = aligned && afterAddingCard ? [
       metric(BUFFER_ADD_AMOUNT_LABEL, addAmount, "count"),
-      planUsd != null
-        // A plan given as a range shows its top, "Up to $600" (the old card said "Next planned contribution (max)").
-        ? (a.contribution.planIsRange ? metric(BUFFER_NEXT_CONTRIBUTION_LABEL, `Up to ${usd0(planUsd)}`, "count") : usdMetric(BUFFER_NEXT_CONTRIBUTION_LABEL, planUsd)) : { ...metric(BUFFER_WITHDRAW_FROM_LABEL, BUFFER_MOONPAY_VALUE, "count"), protocolIcon: "Moonpay.svg" },
+      // The contribution is bought like any top-up (option 1, 2026-12-17: the "Next Contribution" card is gone).
+      { ...metric(BUFFER_WITHDRAW_FROM_LABEL, BUFFER_MOONPAY_VALUE, "count"), protocolIcon: "Moonpay.svg" },
       bufferCard(BUFFER_WITHDRAW_CURRENT_LABEL, verified as number),
-      bufferCard(BUFFER_AFTER_ADDING_LABEL, (verified as number) + wholeUp(proven)),
+      afterAddingCard,
     ] : null;
     const reason_codes: SuggestionReasonCode[] = ["buffer_low", "buffer_shortfall_confirmed"];
     return {
@@ -347,7 +359,7 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
       guardrails,
       reviewDetails: buildReviewDetails({
         category: "buffer", actionKind: "review_only",
-        ...(aligned && alignedReason ? { title: bufferAddTitle(addAmount, isRange), reason: alignedReason, hideMetricsHeading: true, hideGuardrails: true }
+        ...(aligned && alignedReason ? { title: bufferAddTitle(addAmount, isRange && planAsk == null), reason: alignedReason, hideMetricsHeading: true, hideGuardrails: true }
           : detailedBody ? { reason: bufferModalReason as string, hideMetricsHeading: true, hideGuardrails: true } : {}),
         ...(!aligned && excludedReviewAssets ? { excludedAssets: excludedReviewAssets } : {}),
         guardrails, protocolSelection: base.protocolSelection, metrics: alignedMetrics ?? metrics, externalLink: { ...BUFFER_MOONPAY_LINK, ctaLabel: bufferBuyCtaLabel },

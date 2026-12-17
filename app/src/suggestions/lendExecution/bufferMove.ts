@@ -15,7 +15,7 @@ import type { BufferPositionReview } from "../bufferPositionVetting";
 import { capacityCoversAmount, toRuntimeMarketInput, type KlendDirectUsdcMarketSnapshot } from "../klendDirectUsdcMarketData";
 import { mayLendingFillBufferGap } from "../directUsdcLendingBufferFullAmendment";
 import { kaminoVaultRow, lendApyText, type BufferWithdrawSheet, type KaminoVaultRef, type RailLendReview } from "./lendReviewModels";
-import { BUFFER_MOVE_CONTINUE_LABEL, BUFFER_MOVE_MODAL_TITLE, bufferCoverageOfTarget, kaminoVaultWithdrawDescription, kaminoVaultWithdrawTitle } from "../../state/approvedCopy";
+import { BUFFER_MOVE_CONTINUE_LABEL, BUFFER_MOVE_MODAL_TITLE, bufferCoverageOfTarget, bufferCoverageReached, kaminoVaultWithdrawDescription, kaminoVaultWithdrawTitle } from "../../state/approvedCopy";
 
 /** What the card, its review and the two steps need. All amounts raw USDC (6 decimals). */
 export interface BufferMoveAction {
@@ -156,12 +156,18 @@ export function buildBufferWithdrawLendReview(id: string, w: BufferWithdrawActio
 /** "1.5" from 1.5, "1" from 1.0, "0.4" from 0.4 — up to two decimals, none trailing. */
 const months2 = (n: number): string => String(Number(n.toFixed(2)));
 
-/** "0.4/6 months" for a buffer of `bufferUsd` against its target — the owner's format (2026-12-17). null: no target. */
+/**
+ * "0.4/6 months" for a buffer of `bufferUsd` against its target — the owner's format (2026-12-17). null: no target.
+ * AMENDED 2026-12-17 (owner, option A): at or above the target it reads "Target reached · 6 months" — "6/3 months" read
+ * like a mistake.
+ */
 export function bufferCoverageText(bufferUsd: number, targetUsd: number | null, targetMonths: number | null): string | null {
   if (targetMonths == null || targetUsd == null || !(targetUsd > 0) || !Number.isFinite(bufferUsd)) return null;
   const months = (bufferUsd * targetMonths) / targetUsd;
+  // Reached: the months it really covers, rounded DOWN (never more than it holds) and never under the target's own.
+  if (bufferUsd >= targetUsd) return bufferCoverageReached(months2(Math.max(Math.floor(months * 100) / 100, targetMonths)));
   // A buffer still short of its target never reads as funded: rounded DOWN, so $59,950 of $60,000 is "5.99/6", not "6/6".
-  const shown = bufferUsd < targetUsd ? Math.min(Math.floor(months * 100) / 100, targetMonths - 0.01) : months;
+  const shown = Math.min(Math.floor(months * 100) / 100, targetMonths - 0.01);
   return bufferCoverageOfTarget(months2(shown), months2(targetMonths));
 }
 

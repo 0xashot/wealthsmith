@@ -191,7 +191,7 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
   const block = copySrc.slice(copySrc.indexOf("SAFETY BUFFER MOVE (product decision 2026-12-16"));
   const names = ["BUFFER_MOVE_CARD_TITLE", "BUFFER_MOVE_CARD_CTA", "BUFFER_MOVE_CONTINUE_LABEL", "BUFFER_MOVE_STEP2_CTA", "bufferMoveStepPrefix", "bufferMoveCardDescription",
     "bufferMoveModalIntro", "BUFFER_WITHDRAW_CARD_CTA", "bufferWithdrawOpenLabel", "bufferMoveStep2Note", "BUFFER_MOVE_STEP2_ENDING_NOTE",
-    "bufferAddTitle", "BUFFER_ADD_AMOUNT_LABEL", "BUFFER_AFTER_ADDING_LABEL", "BUFFER_MOONPAY_VALUE", "BUFFER_NEXT_CONTRIBUTION_LABEL", "BUFFER_ADD_COUNTS_SENTENCE", "bufferAddIntro", "bufferMoveTitle"];
+    "bufferAddTitle", "BUFFER_ADD_AMOUNT_LABEL", "BUFFER_AFTER_ADDING_LABEL", "BUFFER_MOONPAY_VALUE", "BUFFER_ADD_COUNTS_SENTENCE", "bufferAddPlanPartialIntro", "bufferBeingVerifiedNote", "bufferAddIntro", "bufferMoveTitle"];
   const marked = names.every((n) => {
     const at = block.indexOf(`export const ${n}`);
     const before = block.slice(Math.max(0, block.lastIndexOf("/**", at)), at);
@@ -214,7 +214,7 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     ex.card?.reviewDetails?.summary.title === "Move 5,000 USDC" && ex.card.reviewDetails.summary.reason === intro && exCard?.description === desc &&
     ex.card.reviewDetails.excludedAssets === undefined && ex.card.reviewDetails.metrics.every((m) => m.emphasis === undefined) &&
     (ex.card.reviewDetails.metrics ?? []).map((m) => `${m.label}=${m.value}${m.subValue ? ` (${m.subValue})` : ""}`).join("|") ===
-      "You Withdraw=5,000 USDC|From=Allez USDC (Kamino vault)|You Deposit=2,000 USDC|Into=Kamino SOL/BTC lending|Current Buffer=1000 (1/3 months)|After Move=6000 (6/3 months)",
+      "You Withdraw=5,000 USDC|From=Allez USDC (Kamino vault)|You Deposit=2,000 USDC|Into=Kamino SOL/BTC lending|Current Buffer=1000 (1/3 months)|After Move=6000 (Target reached · 6 months)", // AMENDED 2026-12-17 (owner, option A): was "6/3 months"
     JSON.stringify(ex.card?.reviewDetails?.metrics));
 
   /* ---------------- BM-11: wiring ---------------- */
@@ -289,7 +289,7 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
         lend.bufferSheet?.nowUsd === 400 && lend.bufferSheet.approxRaw === "5000000000" && lend.bufferSheet.targetMonths === (card === veryHigh ? 1 : 6) &&
         d.metrics.find((m) => m.label === "From")?.protocolIcon === "kamino.svg" &&
         d.excludedAssets === undefined && d.metrics.every((m) => m.emphasis === undefined) /* default colour — owner, 2026-12-17 */ && cardsOf(d) === (card === veryHigh
-          ? "You Withdraw=5,000 USDC|From=Allez USDC (Kamino vault)|Current Buffer=400 (0.4/1 month)|After Withdrawal=5400 (5.4/1 month)"
+          ? "You Withdraw=5,000 USDC|From=Allez USDC (Kamino vault)|Current Buffer=400 (0.4/1 month)|After Withdrawal=5400 (Target reached · 5.4 months)"
           : "You Withdraw=5,000 USDC|From=Allez USDC (Kamino vault)|Current Buffer=400 (0.4/6 months)|After Withdrawal=5400 (5.4/6 months)") && !/SOL\/BTC/.test(JSON.stringify([card, d, lend]));
     }), "withdraw only");
   const wo = (profile: string | null, row: WalletPosition, dataMode = "real_wallet") => {
@@ -311,7 +311,7 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
   add("BM-13: the withdrawal goes straight from the review to the wallet (\"Preparing Transaction\"); any sheet it ends on keeps the review's cards — You Withdraw, From with Kamino's logo, Current Buffer, After Withdrawal with coverage — only for the Safety Buffer withdrawal",
     /const buffer = kind === "withdraw" \? bufferSheet \?\? null : null;/.test(sheetSrc) && /buffer \? BUFFER_WITHDRAW_AMOUNT_LABEL : lendAmountLabel\(kind\)/.test(sheetSrc) &&
     /label: BUFFER_WITHDRAW_CURRENT_LABEL/.test(sheetSrc) && /label: BUFFER_WITHDRAW_AFTER_LABEL, usd: buffer\.nowUsd \+ withdrawnUsd/.test(sheetSrc) &&
-    /bufferCoverageText\(c\.usd, buffer\.targetUsd, buffer\.targetMonths\)/.test(sheetSrc) && bufferCoverageText(5400, 6000, 6) === "5.4/6 months" && bufferCoverageText(1000, 1000, 1) === "1/1 month" &&
+    /bufferCoverageText\(c\.usd, buffer\.targetUsd, buffer\.targetMonths\)/.test(sheetSrc) && bufferCoverageText(5400, 6000, 6) === "5.4/6 months" && bufferCoverageText(1000, 1000, 1) === "Target reached · 1 month" && bufferCoverageText(6000, 3000, 3) === "Target reached · 6 months" &&
     // One step, no Review Withdrawal (owner, 2026-12-17): the review's button prepares in place and goes to the wallet.
     /direct=\{lendAction\.bufferSheet != null\}/.test(src("components/SuggestionReviewModal.tsx")) &&
     /bufferSheet \? LEND_PREPARING : lendPreparingLabel\(kind\)/.test(src("components/lend/LendFlowSection.tsx")) && copy.LEND_PREPARING === "Preparing Transaction", "sheet");
@@ -344,12 +344,14 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     return { title: c?.reviewDetails?.summary.title, cards: cardsOf(c?.reviewDetails), cta: c?.reviewDetails?.externalLink?.ctaLabel, line: c ? toSuggestionCard(c).impact_text : null };
   };
   const nearly = topUp(59950, 60000, 6), cents = topUp(2900.25, 3000, 3), forty = topUp(1999.6, 3000, 3), ranged = topUp(2000, 3000, 3, { max: 600, range: true });
-  add("BM-15: a buffer short of its target never reads as funded; the heading, You Add, the button and the rail's line name the same whole dollars, never less than the gap; a plan range shows its top",
-    bufferCoverageText(59950, 60000, 6) === "5.99/6 months" && bufferCoverageText(2999.5, 3000, 3) === "2.99/3 months" && bufferCoverageText(3000, 3000, 3) === "3/3 months" &&
+  add("BM-15: a buffer short of its target never reads as funded; the heading, You Add, the button and the rail's line name the same whole dollars, never less than the gap; a plan range asks for its top",
+    bufferCoverageText(59950, 60000, 6) === "5.99/6 months" && bufferCoverageText(2999.5, 3000, 3) === "2.99/3 months" && bufferCoverageText(3000, 3000, 3) === "Target reached · 3 months" && bufferCoverageText(3000.6, 3000, 3) === "Target reached · 3 months" &&
     /Current Buffer=59950 \(5\.99\/6 months\)/.test(nearly.cards) &&
     cents.title === "Add 100 USDC" && /You Add=100 USDC/.test(cents.cards) && cents.cta === "Buy $100 in USDC" && cents.line === "Add $100 to your Safety Buffer." &&
     forty.title === "Add 1,001 USDC" && forty.cta === "Buy $1,001 in USDC" &&
-    /Next Contribution=Up to \$600/.test(ranged.cards),
+    // AMENDED 2026-12-17 (owner, option 1): a plan-backed review asks for THIS contribution — a range: its top ($600), capped at the gap.
+    ranged.title === "Add 600 USDC" && ranged.cards === "You Add=600 USDC|From=MoonPay|Current Buffer=2000 (2/3 months)|After Adding=2600 (2.6/3 months)" &&
+    ranged.cta === "Buy $600 in USDC" && ranged.line === "Add $600 to your Safety Buffer.",
     JSON.stringify({ nearly, cents, forty, ranged }));
 
   /* ---------------- BM-14: Earn leaves out what Rebalance swaps ---------------- */
