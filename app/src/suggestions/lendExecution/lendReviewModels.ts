@@ -48,6 +48,28 @@ export interface LendReviewModelData {
    * placeholder — the request carries what the field says (lendAmountEntry.assessLendAmount).
    */
   amountEntry?: LendAmountEntry;
+  /** The review's primary button, when it is not the plain Deposit / Withdraw (the Safety Buffer move: "Start Step 1"). */
+  continueLabel?: string;
+  /**
+   * THE SAFETY BUFFER MOVE (2026-12-16): after this withdrawal has LANDED, a second step deposits into Kamino SOL/BTC
+   * lending the buffer gap measured when the card was built (`gapRaw`), capped at what the withdrawal returned.
+   */
+  thenDeposit?: { gapRaw: string; apyText: string | null };
+  /** THE SAFETY BUFFER WITHDRAWAL (owner, 2026-12-17): its confirm step shows the review's own cards. */
+  bufferSheet?: BufferWithdrawSheet;
+}
+
+/**
+ * The Safety Buffer withdrawal's confirm step, made to look like its review (owner, 2026-12-17): You Withdraw, From (the
+ * step's own card, with Kamino's logo), Current Buffer and After Withdrawal (each with its coverage), then the network
+ * fee and any rent. The buffer figures are null when the read has none: those cards are then left out.
+ */
+export interface BufferWithdrawSheet {
+  /** The position's value as last read, raw USDC — the After card's figure until the plan states the exact one. */
+  approxRaw: string;
+  nowUsd: number | null;
+  targetUsd: number | null;
+  targetMonths: number | null;
 }
 
 /** "~6.42%" — the approved fresh measured APY, prefixed "~". The row's label says it is variable. */

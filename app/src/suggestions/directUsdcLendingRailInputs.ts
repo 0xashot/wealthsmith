@@ -10,7 +10,7 @@ import { buildYieldStrategyEligibleCapitalSnapshot } from "./yieldStrategyEligib
 import { buildYieldStrategyPositionSet } from "./yieldStrategyPositionEngine";
 import { RECOGNIZED_PROFILE_RISK_IDS } from "./contributionTargetSuitability";
 import { getEffectiveCompatibleRiskProfileIds, isRiskProfileCompatible } from "./directUsdcLendingHumanReviewAmendment";
-import { getEffectiveBufferSharePct } from "./directUsdcLendingBufferShareAmendment";
+import { getEffectiveKaminoDirectBufferSharePct, isBufferFullProfile } from "./directUsdcLendingBufferFullAmendment";
 
 const PROD_OWNER = "wealthsmith_real_wallet";
 
@@ -27,6 +27,12 @@ interface DirectLendingCapitalArgs {
    * produced for any wallet (only the owner test card ever showed it).
    */
   userRiskProfileId?: string | null;
+  /**
+   * Buffer money ALREADY in Kamino SOL/BTC lending (Kamino Direct, verified withdrawable — it counts toward the buffer).
+   * Under the 2026-12-16 amendment it is subtracted from the share of the buffer a new deposit may take, so the buffer is
+   * never counted twice. Absent = 0.
+   */
+  kaminoDirectBufferUsd?: number;
 }
 
 /** The EXISTING 16F eligible-capital snapshot for this wallet — or null when nothing can be sized. */
@@ -80,19 +86,29 @@ export interface DirectLendingDepositCapital {
 const cents = (x: number): number => Math.round(Math.max(0, x) * 100) / 100;
 
 /**
- * What a Kamino deposit may include (product-decision amendment of 2026-12-01,
- * directUsdcLendingBufferShareAmendment): the USDC above the Safety Buffer AND the share of the required
- * buffer the capital policy lets earn yield for this risk profile — both read from the SAME 16F snapshot
- * (its excess lane and its buffer lane), never a new formula. The buffer must already be complete; the
- * rest of the buffer stays in the wallet; never more than the wallet's USDC. Null when nothing is eligible.
+ * What a Kamino deposit may include. Two product-decision amendments, read through ONE accessor
+ * (getEffectiveKaminoDirectBufferSharePct):
+ *   - 2026-12-01 (directUsdcLendingBufferShareAmendment): the USDC above the Safety Buffer AND the share of the
+ *     required buffer the capital policy lets earn yield — both read from the SAME 16F snapshot (its excess lane and
+ *     its buffer lane). Still the rule for any profile the newer amendment does not cover.
+ *   - 2026-12-16 (directUsdcLendingBufferFullAmendment), Medium and High: up to 100% of the required buffer. The 16F
+ *     buffer lane is capped by the capital policy (which is NOT changed — other yield logic reads it), so for these
+ *     profiles the buffer part is the wallet's USDC that is buffer money (all of it but the part above the buffer),
+ *     up to the required buffer less what already sits in Kamino SOL/BTC (counted once, never twice).
+ * Either way the buffer must already be complete on verified liquid coverage (the Earn card never fills a shortfall —
+ * only the Move card may, see the 2026-12-16 record), and never more than the wallet's USDC. Null when nothing is eligible.
  */
 export function deriveDirectLendingDepositCapital(args: DirectLendingCapitalArgs): DirectLendingDepositCapital | null {
   const snapshot = eligibleCapitalSnapshot(args);
   if (snapshot == null || args.buffer == null) return null;
   const above = Math.max(0, snapshot.excessYieldEligibleCapitalUsd);
-  // The buffer lane, capped by the amendment's share — 0 when the amendment is not in force or the profile is not compatible.
-  const shareCapUsd = args.buffer.targetUsd * getEffectiveBufferSharePct(args.userRiskProfileId);
-  const fromBuffer = Math.max(0, Math.min(snapshot.bufferYieldEligibleCapitalUsd, shareCapUsd));
+  const shareCapUsd = args.buffer.targetUsd * getEffectiveKaminoDirectBufferSharePct(args.userRiskProfileId);
+  // The buffer lane: 0 when no amendment covers the profile. Full-buffer profiles: the complete-first gate is explicit here.
+  const fromBuffer = isBufferFullProfile(args.userRiskProfileId)
+    ? (args.buffer.fullyFunded === true
+      ? Math.max(0, Math.min(args.canonicalUsdcUsd - above, shareCapUsd - Math.max(0, args.kaminoDirectBufferUsd ?? 0)))
+      : 0)
+    : Math.max(0, Math.min(snapshot.bufferYieldEligibleCapitalUsd, shareCapUsd));
   const totalUsd = cents(Math.min(args.canonicalUsdcUsd, above + fromBuffer));
   if (!(totalUsd > 0)) return null;
   const aboveBufferUsd = cents(Math.min(above, totalUsd));

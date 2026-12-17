@@ -51,6 +51,7 @@ import { computeSafetyBufferCoverage } from "../wallet/safetyBufferCoverage";
 import { deriveSafetyBufferAssessment, type SafetyBufferContributionPlanInput } from "./safetyBufferAssessment";
 import { deriveBufferPositionReview } from "./bufferPositionVetting";
 import { buildSafetyBufferCardFromAssessment, BUFFER_SUGGESTION_ID } from "./bufferSuggestion";
+import { buildBufferMoveLendReview, buildBufferWithdrawLendReview, bufferMoveUsd, deriveBufferMoveAction, deriveBufferWithdrawAction } from "./lendExecution/bufferMove";
 import { deriveRailSwapActions } from "./swapQuote/railSwapActions";
 import type { SwapActionReadiness } from "./swapQuote/swapQuoteContracts";
 import type { SwapQuoteFetcher } from "./swapQuote/swapQuoteClient";
@@ -537,8 +538,36 @@ export function deriveRailSuggestions(args: {
     bufferPositionReview: pricedAsOf != null ? deriveBufferPositionReview(bufferCoverage, positions) : null,
     generatedAt: pricedAsOf ?? Date.now(),
   });
+  // THE IN-APP SAFETY BUFFER MOVE (product decision 2026-12-16): Medium/High, an unvetted Kamino vault named by the
+  // review, a trusted Kamino SOL/BTC rate. The GAP is measured HERE, when the card is built: target − verified liquid.
+  // Null → the review-only card, as before.
+  const bufferMove = pricedAsOf != null
+    ? deriveBufferMoveAction({
+        dataMode,
+        review: safetyBufferAssessment.bufferPositionReview,
+        positions,
+        gapUsd: safetyBufferAssessment.verifiedOnlyShortfallUsd,
+        userRiskProfileId: deriveDirectLendingSuitability(goal).userRiskProfileId,
+        market: klendMarketSnapshot,
+        generatedAt: new Date(pricedAsOf).toISOString(),
+      })
+    : null;
+  // A PROFILE THAT MAY NOT LEND (Low, Very Low, Very High, none recognized) IS NEVER SENT TO KAMINO SOL/BTC (owner
+  // decision 2026-12-17): its card withdraws to the wallet, in the app where the app can reach the vault. So does
+  // Medium/High whenever the two-step move cannot run (aligned reviews, 2026-12-17).
+  const bufferProfileId = deriveDirectLendingSuitability(goal).userRiskProfileId;
+  const bufferWithdraw = pricedAsOf != null
+    ? deriveBufferWithdrawAction({
+        dataMode, review: safetyBufferAssessment.bufferPositionReview, positions,
+        userRiskProfileId: bufferProfileId, generatedAt: new Date(pricedAsOf).toISOString(),
+        buffer: { nowUsd: bufferCoverage.verifiedLiquidStableValueUsd, targetUsd: safetyBufferAssessment.targetUsd, targetMonths: safetyBufferAssessment.targetMonths },
+      })
+    : null;
   const bufferOverride = {
-    candidate: buildSafetyBufferCardFromAssessment(safetyBufferAssessment, pricedAsOf ?? 0),
+    candidate: buildSafetyBufferCardFromAssessment(safetyBufferAssessment, pricedAsOf ?? 0, {
+      move: bufferMove ? bufferMoveUsd(bufferMove) : null,
+      withdrawOnly: bufferMove ? null : { inApp: bufferWithdraw != null, nowUsd: bufferCoverage.verifiedLiquidStableValueUsd },
+    }),
     bufferSatisfied: safetyBufferAssessment.presentationState === "complete",
     blocksDownstream: safetyBufferAssessment.presentationState !== "complete",
   };
@@ -824,10 +853,10 @@ export function deriveRailSuggestions(args: {
   // The plan could not use the wallet's USDC, and Rebalance is taking some of it (wallet USDC only — never what it
   // draws from Kamino): those dollars are Rebalance's now. The plan's figures leave them out — "You need 1,000 USDC",
   // not "you already have 700" — on its card, in its review and in Add USDC for Your Plan alike.
-  if (splitApplies && dcaFunding && !dcaCanAct && dcaFundingLess && rebalanceCard != null && rebalanceAssessment.direction === "stables_to_crypto" && usdcSource.sourceType === "direct_wallet_usdc") {
-    const takenUsd = Math.min(rebalanceCard.amount?.valueUsd ?? 0, usdcSource.verifiedExcessValueUsd);
-    if (takenUsd > 0) dcaFunding = dcaFundingLess(takenUsd);
-  }
+  const rebalanceTakesWalletUsd = rebalanceCard != null && rebalanceAssessment.direction === "stables_to_crypto" && usdcSource.sourceType === "direct_wallet_usdc"
+    ? Math.max(0, Math.min(rebalanceCard.amount?.valueUsd ?? 0, usdcSource.verifiedExcessValueUsd))
+    : 0;
+  if (splitApplies && dcaFunding && !dcaCanAct && dcaFundingLess && rebalanceTakesWalletUsd > 0) dcaFunding = dcaFundingLess(rebalanceTakesWalletUsd);
   // Step 18E — a PROVEN material crypto_to_stables need (calculation allowed) suppresses new staking.
   const rebalanceOverride = {
     card: rebalanceCard,
@@ -943,19 +972,37 @@ export function deriveRailSuggestions(args: {
     const derivedSuitability = deriveDirectLendingSuitability(goal);
     const suitability = directLendingSuitability ?? derivedSuitability;
     // Deterministic amount via the EXISTING 16F builder (component override wins if supplied): the USDC
-    // above the Safety Buffer plus the share of the buffer the capital policy lets earn yield (product
-    // decision amendment, 2026-12-01). The name `excessUsd` is historical — it is the whole eligible amount.
+    // above the Safety Buffer plus the share of the buffer that may sit in Kamino SOL/BTC (product-decision
+    // amendments of 2026-12-01 and 2026-12-16 — up to 100% of the buffer for Medium/High). Buffer money already
+    // in Kamino SOL/BTC is passed in so it is not counted twice. The name `excessUsd` is historical — it is the
+    // whole eligible amount.
+    const kaminoDirectBufferUsd = bufferCoverage.sources
+      .filter((s) => s.positionClass === "kamino_direct")
+      .reduce((sum, s) => sum + (Number.isFinite(s.verifiedLiquidValueUsd) ? s.verifiedLiquidValueUsd : 0), 0);
     const capital = directLendingExcessUsd !== undefined
       ? null
-      : deriveDirectLendingDepositCapital({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId });
+      : deriveDirectLendingDepositCapital({ buffer, canonicalUsdcUsd, bufferCountedUsdcUsd: buffer?.stableUsd ?? 0, pricesFresh: pricedAsOf != null, checkedAt, userRiskProfileId: derivedSuitability.userRiskProfileId, kaminoDirectBufferUsd });
     // THE DCA COMES FIRST (Ashot, 2026-12-07): the USDC it has spoken for is not offered to Kamino as well — it comes
     // out of the part above the Safety Buffer, never out of the buffer share. (All of it, as always: where the plan
     // cannot use it yet, it is Rebalance that may — see above — not a deposit.)
-    const dcaReservedUsd = capital ? Math.min(dcaReservedUsdAll, capital.aboveBufferUsd) : 0;
-    const capitalAfterDca = capital && dcaReservedUsd > 0
-      ? { totalUsd: Math.round((capital.totalUsd - dcaReservedUsd) * 100) / 100, aboveBufferUsd: Math.round((capital.aboveBufferUsd - dcaReservedUsd) * 100) / 100, fromBufferUsd: capital.fromBufferUsd }
+    // AND SO DOES REBALANCE (owner decision 2026-12-17, from his 2026-12-16 words "We don't want them all to go to Kamino SOL/BTC"): the wallet USDC
+    // its card swaps into SOL is left out the same way. The two never overlap (Rebalance draws on what the DCA leaves),
+    // except where the plan cannot use its USDC yet — then the cap below holds the sum to what is above the buffer.
+    // WHAT IS ABOVE THE BUFFER IS MEASURED WITHOUT THE POLICY'S $250 MINIMUM (found in review, 2026-12-17): under $250 the
+    // policy's own "above" is 0, and those dollars were then offered to Kamino as buffer money while the DCA held them.
+    const aboveBufferNowUsd = Math.max(capital?.aboveBufferUsd ?? 0, usdcAboveBufferNow ?? 0);
+    const planReservedUsd = capital ? Math.min(dcaReservedUsdAll + rebalanceTakesWalletUsd, aboveBufferNowUsd) : 0;
+    const capitalAfterPlan = capital && planReservedUsd > 0
+      ? (() => {
+          // Out of the part above the buffer first; and never more than the wallet's USDC less what is spoken for.
+          const aboveUsd = Math.max(0, capital.aboveBufferUsd - planReservedUsd);
+          const totalUsd = Math.max(0, Math.min(aboveUsd + capital.fromBufferUsd, canonicalUsdcUsd - planReservedUsd));
+          const round = (n: number) => Math.round(n * 100) / 100;
+          const aboveBufferUsd = round(Math.min(aboveUsd, totalUsd));
+          return { totalUsd: round(totalUsd), aboveBufferUsd, fromBufferUsd: round(totalUsd - aboveBufferUsd) };
+        })()
       : capital;
-    const excessUsd = directLendingExcessUsd !== undefined ? directLendingExcessUsd : capitalAfterDca && capitalAfterDca.totalUsd > 0 ? capitalAfterDca.totalUsd : null;
+    const excessUsd = directLendingExcessUsd !== undefined ? directLendingExcessUsd : capitalAfterPlan && capitalAfterPlan.totalUsd > 0 ? capitalAfterPlan.totalUsd : null;
     const market: KlendDirectUsdcMarketSnapshot | undefined = klendMarketSnapshot;
     const capacityCovers = market != null && excessUsd != null ? capacityCoversAmount(market, excessUsd) : false;
     const marketInput = market ? toRuntimeMarketInput(market) : undefined;
@@ -982,8 +1029,8 @@ export function deriveRailSuggestions(args: {
       shows: dl.emit && completeness.gates.directLending === "allowed",
       depositRaw,
       // How much of the deposit is Safety Buffer money, and what is left in the wallet — shown on the review.
-      fromBufferRaw: depositRaw != null && capital != null && capital.fromBufferUsd > 0
-        ? depositAmountRawFromExcess({ excessUsd: capital.fromBufferUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd })
+      fromBufferRaw: depositRaw != null && capitalAfterPlan != null && capitalAfterPlan.fromBufferUsd > 0
+        ? depositAmountRawFromExcess({ excessUsd: capitalAfterPlan.fromBufferUsd, walletUsdcRaw: canonicalUsdcRawUnits, walletUsdcUsd: canonicalUsdcUsd })
         : null,
       staysInWalletRaw: depositRaw != null && canonicalUsdcRawUnits != null ? (canonicalUsdcRawUnits - BigInt(depositRaw)).toString() : null,
       measuredApyPct: marketInput?.apy.measuredApyPct ?? null,
@@ -1078,6 +1125,12 @@ export function deriveRailSuggestions(args: {
         generatedAt: pricedAsOf != null ? new Date(pricedAsOf).toISOString() : new Date().toISOString(),
       };
     }
+  }
+  // The Safety Buffer move's two steps run from its review's footer (step 1: the vault, everything; step 2: the gap).
+  if (bufferMove != null && cards.some((c) => c.id === BUFFER_SUGGESTION_ID)) {
+    lendReviewById[BUFFER_SUGGESTION_ID] = buildBufferMoveLendReview(BUFFER_SUGGESTION_ID, bufferMove);
+  } else if (bufferWithdraw != null && cards.some((c) => c.id === BUFFER_SUGGESTION_ID)) {
+    lendReviewById[BUFFER_SUGGESTION_ID] = buildBufferWithdrawLendReview(BUFFER_SUGGESTION_ID, bufferWithdraw);
   }
   if (directLending) {
     const { dl } = directLending;

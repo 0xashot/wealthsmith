@@ -57,10 +57,16 @@ export function runOrcaExecutionDecisionFixtureChecks(): FixtureCheck[] {
       && !(d.awaitingOwnerConfirmation as readonly string[]).includes("exit_card"), JSON.stringify(d.exitCard));
   // AMENDED 2026-12-15: "out_of_range_add_wording" left the list — the owner approved all Orca wording after reviewing every
   // screen ("everything else looks good"), except the "Other SOL returned" tooltip, which was not on screen.
-  add("OXD-3: the other choices made for the build and not stated by him are listed for his confirmation: the Manage URL, the 1% price tolerance, the APY of an in-range row (the wording is approved, 2026-12-15)",
-    ["manage_url", "price_tolerance_100_bps", "apy_column_for_in_range_positions"].every((k) => (d.awaitingOwnerConfirmation as readonly string[]).includes(k)) && ORCA_SLIPPAGE_BPS === 100
+  /* AMENDED 2026-12-16: was "every one of manage_url, price_tolerance_100_bps, apy_column_for_in_range_positions is in
+     awaitingOwnerConfirmation" and `stillForReview` === "ORCA_OTHER_SOL_TOOLTIP" — owner approved ("orca choices are good" /
+     "wording is good"): the list is empty, the choices themselves are unchanged (1% tolerance, the Manage URL), and no Orca
+     wording is still for review. */
+  add("OXD-3: the other choices made for the build and not stated by him were listed for his confirmation: the Manage URL, the 1% price tolerance, the APY of an in-range row (the wording is approved, 2026-12-15) — AMENDED 2026-12-16: all confirmed by the owner, and the last tooltip approved",
+    (d.awaitingOwnerConfirmation as readonly string[]).length === 0 && ORCA_SLIPPAGE_BPS === 100 && d.manageUrl === "https://www.orca.so/portfolio"
+      && d.choicesConfirmedAt === "2026-12-16" && d.choicesConfirmedOwnerWords === "orca choices are good"
       && !(d.awaitingOwnerConfirmation as readonly string[]).includes("out_of_range_add_wording")
-      && d.wording.approvedAt === "2026-12-15" && d.wording.stillForReview.join(",") === "ORCA_OTHER_SOL_TOOLTIP" && /ALL\s+\*\s+Orca wording is approved/.test(record), d.awaitingOwnerConfirmation.join(","));
+      && d.wording.approvedAt === "2026-12-15" && d.wording.stillForReview.length === 0 && d.wording.lastApprovedOwnerWords === "wording is good"
+      && /ALL\s+\*\s+Orca wording is approved/.test(record) && /AMENDED 2026-12-16 \(the product owner, in chat: "orca choices are good\." and "wording is good\."\)/.test(record), d.awaitingOwnerConfirmation.join(","));
   add("OXD-3: before switch-on — his real test (tiny SOL/USDC position, about 2026-12-22), not done yet; what it cannot cover (a reward, a classic-NFT close, a second pool) was simulated on mainnet only, and the record says so",
     d.realTest.plannedFor === "2026-12-22" && d.realTest.done === false && d.realTest.notCoveredByIt.join(",") === "collect_reward_v2,close_position_classic_nft,second_pool" && d.realTest.simulatedOnMainnet === "2026-12-15"
       && /SIMULATION ONLY/.test(record) && /is the owner's call/.test(record), JSON.stringify(d.realTest));

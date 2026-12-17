@@ -59,6 +59,10 @@
  *      the list awaiting him. One exception: the tooltip of "Other SOL returned" was not on screen ("other sol
  *      returned doesn't have a tooltip"), so its text stays for review until he has seen it. The Manage URL, the 1%
  *      price tolerance and the APY column are choices, not wording, and stay on the list.
+ *      AMENDED 2026-12-16 (the product owner, in chat: "orca choices are good." and "wording is good."): the three
+ *      remaining choices — the Manage URL, the 1% price tolerance and the APY column of an in-range row — are
+ *      CONFIRMED, so the list awaiting him is empty; and the "Other SOL returned" tooltip is approved, so no Orca
+ *      wording is still for review.
  *
  * REAL TEST DONE 2026-12-16 (AMENDED): a ~$2 position in the main pool Czfq3x… opened in Orca's app (Token-2022 NFT) —
  * Add, a partial Withdraw and Withdraw everything (closing it) all landed from localhost against production. The exit
@@ -120,10 +124,21 @@ export const ORCA_EXECUTION_DECISION = {
   /**
    * Chosen for the build, not stated by the owner — for his confirmation. AMENDED 2026-12-15: "exit_card" left this list (confirmed, hidden until the switch is on).
    * AMENDED 2026-12-15: "out_of_range_add_wording" left this list (all Orca wording approved by the owner after his screen-by-screen review).
+   * AMENDED 2026-12-16 (the product owner: "orca choices are good"): was ["manage_url", "price_tolerance_100_bps",
+   * "apy_column_for_in_range_positions"] — all three confirmed; nothing awaits him.
    */
-  awaitingOwnerConfirmation: ["manage_url", "price_tolerance_100_bps", "apy_column_for_in_range_positions"] as const,
-  /** AMENDED 2026-12-15: the owner approved all Orca wording, except the "Other SOL returned" tooltip, which was not on screen. */
-  wording: { approvedAt: "2026-12-15", approvedOwnerWords: "everything else looks good", stillForReview: ["ORCA_OTHER_SOL_TOOLTIP"] as const },
+  awaitingOwnerConfirmation: [] as readonly string[],
+  choicesConfirmedAt: "2026-12-16" as const,
+  choicesConfirmedOwnerWords: "orca choices are good" as const,
+  /**
+   * AMENDED 2026-12-15: the owner approved all Orca wording, except the "Other SOL returned" tooltip, which was not on screen.
+   * AMENDED 2026-12-16 (the product owner: "wording is good"): was `stillForReview: ["ORCA_OTHER_SOL_TOOLTIP"]` — the
+   * tooltip is approved too; no Orca wording is still for review.
+   */
+  wording: {
+    approvedAt: "2026-12-15", approvedOwnerWords: "everything else looks good", stillForReview: [] as readonly string[],
+    lastApprovedAt: "2026-12-16" as const, lastApprovedOwnerWords: "wording is good" as const,
+  },
   manageUrl: "https://www.orca.so/portfolio" as const,
   /** Before switch-on: the owner's real test; what it cannot cover was simulated on mainnet 2026-12-15 only. */
   realTest: {

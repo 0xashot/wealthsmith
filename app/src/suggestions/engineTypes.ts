@@ -350,6 +350,8 @@ export interface ReviewMetric {
    * it changes no number, ordering, or eligibility.
    */
   emphasis?: "primary";
+  /** A protocol logo in front of the value (a path resolveProtocolIcon knows, e.g. "kamino.svg"). Shown only when it resolves. */
+  protocolIcon?: string;
 }
 
 export type ReviewAssetRole =
@@ -602,6 +604,12 @@ export interface SuggestionReviewDetails {
    * anchor (new tab) — never auto-opened, never a transaction/signature/completion.
    */
   externalLink?: ReviewExternalLink;
+  /**
+   * THE AMOUNT COULD NOT BE READ (2026-12-17): a Safety Buffer withdrawal whose vault amount the wallet read left empty.
+   * A host that can read the wallet again gives the review a Try Again button; once that read could not get it either,
+   * `externalLink` sits beside Try Again as the way out. The body stays the same throughout (owner, 2026-12-17).
+   */
+  amountUnreadable?: true;
   /**
    * Optional read-only "Other protocols to review" (Step 14L) — approved alternative
    * candidates (e.g. mSOL) shown for review only. None is the selected protocol or

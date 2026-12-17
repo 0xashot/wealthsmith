@@ -17,6 +17,10 @@
 import { useContext, useEffect, useId, useLayoutEffect, useState } from "react";
 import ModalActionsFooter from "../ModalActionsFooter";
 import LendFlowSection, { type LendFlowPreset, type LendProgress, type LendStepHeader } from "./LendFlowSection";
+import BufferMoveSteps, { type BufferMovePreset } from "./BufferMoveSteps";
+import { LendVaultContext, LendVenueContext } from "./lendVenueContext";
+import type { LendVenueId } from "../../suggestions/lendExecution/lendExecutionContracts";
+import type { KaminoVaultRef, BufferWithdrawSheet } from "../../suggestions/lendExecution/lendReviewModels";
 import { LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useLendWallet } from "./useLendWallet";
 import { deriveLendEntry } from "../../suggestions/lendExecution/lendFlow";
@@ -56,13 +60,32 @@ interface Props {
   blockedLabel?: string | null;
   /** No review step: the press prepares and goes straight to the wallet (LendFlowSection `direct`). */
   direct?: boolean;
+  /**
+   * Where it goes, when the host does not already say so (2026-12-17: the Safety Buffer card's review, which provides no
+   * venue of its own). Given, the step is wrapped in LendVenueContext / LendVaultContext; absent, nothing is wrapped and
+   * the host's own contexts apply, exactly as before.
+   */
+  venue?: LendVenueId;
+  vault?: KaminoVaultRef | null;
+  /** The primary button's label, when it is not the plain Deposit / Withdraw. */
+  continueLabel?: string;
+  /** THE SAFETY BUFFER MOVE: after this withdrawal (everything, from `vault`) landed, a deposit of the gap (BufferMoveSteps). */
+  thenDeposit?: { gapRaw: string; apyText: string | null };
+  /** REVIEW SURFACES ONLY, with `thenDeposit`: open the two steps at a stage. */
+  movePreset?: BufferMovePreset;
+  /** The Safety Buffer withdrawal: its confirm step shows the review's cards (LendConfirmSheet `bufferSheet`). */
+  bufferSheet?: BufferWithdrawSheet;
 }
 
-export default function LendExecutionSection({ kind, actionId, amountRaw, approxAllRaw, apyText = null, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, blockedLabel = null, direct = false }: Props) {
-  const [stepOpen, setStepOpen] = useState(preset != null);
+export default function LendExecutionSection({ kind, actionId, amountRaw, approxAllRaw, apyText = null, onClose, onConnectWallet, onProgress, onStepChange, demo = false, preset, blockedLabel = null, direct = false, venue, vault, continueLabel, thenDeposit, movePreset, bufferSheet }: Props) {
+  const [stepOpen, setStepOpen] = useState(preset != null || movePreset != null);
   const [header, setHeader] = useState<LendStepHeader | null>(null);
   const demoTipId = useId();
-  const back = () => { setStepOpen(false); setHeader(null); };
+  // Back to the review — unless the step's header says where its back control goes (the Safety Buffer move's step 2).
+  const back = () => {
+    if (header?.onBack) { header.onBack(); return; }
+    setStepOpen(false); setHeader(null);
+  };
 
   // The host's header follows the step: its title, and a back control that is available, disabled or gone.
   useEffect(() => {
@@ -116,8 +139,24 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
     }
   }, [awaitingWallet, walletReady, walletLinkStatus]);
 
-  if (stepOpen) {
+  if (stepOpen && thenDeposit && vault && approxAllRaw) {
     return (
+      <BufferMoveSteps
+        actionId={actionId}
+        vault={vault}
+        approxAllRaw={approxAllRaw}
+        thenDeposit={thenDeposit}
+        onBackToReview={back}
+        onClose={onClose}
+        onProgress={onProgress}
+        onHeader={setHeader}
+        demo={demo}
+        preset={movePreset}
+      />
+    );
+  }
+  if (stepOpen) {
+    const flow = (
       <LendFlowSection
         kind={kind}
         actionId={actionId}
@@ -131,11 +170,17 @@ export default function LendExecutionSection({ kind, actionId, amountRaw, approx
         preset={preset}
         demo={demo}
         direct={direct}
+        bufferSheet={bufferSheet}
       />
+    );
+    return venue == null ? flow : (
+      <LendVenueContext.Provider value={venue}>
+        <LendVaultContext.Provider value={vault ?? null}>{flow}</LendVaultContext.Provider>
+      </LendVenueContext.Provider>
     );
   }
 
-  const label = lendContinueLabel(kind);
+  const label = continueLabel ?? lendContinueLabel(kind);
   /** A primary button holding a wait in place: its label keeps the width, a spinner shows, and the wait is announced. */
   const busyButton = (text: string) => (
     <button type="button" className="review-modal__primary-action review-modal__primary-action--busy cta-hold" aria-disabled="true" onClick={(e) => e.preventDefault()}>

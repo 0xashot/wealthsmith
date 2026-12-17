@@ -5,6 +5,9 @@
  * swap here already knows how to read this. It shows only what it is given — every figure comes
  * from a plan the app has already checked (see resolveLendPlan), and it never computes one.
  */
+import type { BufferWithdrawSheet } from "../../suggestions/lendExecution/lendReviewModels";
+import { bufferCoverageText } from "../../suggestions/lendExecution/bufferMove";
+import { BUFFER_WITHDRAW_AFTER_LABEL, BUFFER_WITHDRAW_AMOUNT_LABEL, BUFFER_WITHDRAW_CURRENT_LABEL } from "../../state/approvedCopy";
 import InfoPopover from "../InfoPopover";
 import ButtonIcon from "../ButtonIcon";
 import ModalActionsFooter from "../ModalActionsFooter";
@@ -44,6 +47,18 @@ export interface LendConfirmSheetProps {
   onDone?: () => void;
   /** Demo Mode: every state is reviewable, and Approve is visibly unavailable. */
   demo?: boolean;
+  /**
+   * A NEXT STEP after this one landed (the Safety Buffer move's step 2, 2026-12-17): its note under the completed
+   * figure, and its button as the primary action beside Done — exactly as the swap sheet offers a Trim's close step.
+   */
+  followUp?: { label: string; note: string; onClick: () => void };
+  /** An extra line under any ending that did not complete (the Safety Buffer move's step 2: where the USDC is now). */
+  endingNote?: string | null;
+  /**
+   * THE SAFETY BUFFER WITHDRAWAL (owner, 2026-12-17): the review's own cards — You Withdraw, Withdraw From (product,
+   * protocol under it), Current Buffer and After Withdrawal (coverage under each) — then the fee and any rent.
+   */
+  bufferSheet?: BufferWithdrawSheet;
 }
 
 const MARK: Partial<Record<LendFailureKey, { kind: "warning" | "clock" | "cross"; glyph: string }>> = {
@@ -53,6 +68,9 @@ const MARK: Partial<Record<LendFailureKey, { kind: "warning" | "clock" | "cross"
   declined: { kind: "cross", glyph: xCircleUrl },
 };
 const WARNING = { kind: "warning" as const, glyph: alertCircleUrl };
+
+/** "$5,400" — whole dollars, as the review's cards show them. */
+const wholeUsd = (n: number): string => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /** "2500000" → "2.5". Thousands separators on the whole part; the fraction is exact. */
 export function formatUsdcTokens(raw: string): string {
@@ -65,7 +83,7 @@ export function formatUsdcTokens(raw: string): string {
 export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   const venue = useContext(LendVenueContext);
   const vaultName = useContext(LendVaultContext)?.name ?? null;
-  const { kind, phase, amountText, availableRaw = null, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false } = props;
+  const { kind, phase, amountText, availableRaw = null, apyText = null, plan, failure, signature = null, onApprove, onCancel, onRetry, onDone, demo = false, followUp, endingNote = null, bufferSheet } = props;
   const label = lendSubpageTitle(kind);
   const explorer = signature ? solscanTransactionUrl(signature) : null;
   const usdcIcon = resolveTokenIcon("usdc.svg");
@@ -88,14 +106,25 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
           </p>
           <p className="swap-confirm__settled-swapped">{lendCompleteNote(kind, venue, vaultName)}</p>
         </div>
-        <ModalActionsFooter
+        {followUp ? (
+          <>
+            <p className="modal__intro">{followUp.note}</p>
+            {explorer && (
+              <p className="swap-confirm__transaction"><a href={explorer} target="_blank" rel="noopener noreferrer">{LEND_VIEW_TRANSACTION}</a></p>
+            )}
+            <ModalActionsFooter
+              secondary={{ kind: "button", label: LEND_DONE_LABEL, onClick: onDone ?? onCancel }}
+              primary={{ kind: "button", label: followUp.label, onClick: followUp.onClick }}
+            />
+          </>
+        ) : <ModalActionsFooter
           secondary={
             explorer
               ? { kind: "external-link", label: LEND_VIEW_TRANSACTION, href: explorer, newTab: true, ariaLabel: `${LEND_VIEW_TRANSACTION}. Opens Solscan in a new tab.` }
               : { kind: "button", label: LEND_CLOSE_LABEL, onClick: onDone ?? onCancel }
           }
           primary={{ kind: "button", label: LEND_DONE_LABEL, onClick: onDone ?? onCancel }}
-        />
+        />}
       </section>
     );
   }
@@ -114,6 +143,9 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
           <ButtonIcon src={mark.glyph} size={40} />
         </span>
         <p className="modal__intro">{copy.desc}</p>
+        {/* The caller's extra line says where the money is — never under "may still complete": a deposit that was
+            sent may already have landed, and saying the USDC is in the wallet could invite a second deposit. */}
+        {endingNote && failure !== "confirm_timeout" && <p className="modal__intro">{endingNote}</p>}
         {/* A signature that survives into a failure is the only way to find out what became of the
             money: a timeout may still land, and a revert was run by the chain. A transaction that expired
             never reached the chain: there is nothing to view, so it has no link. */}
@@ -156,12 +188,17 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
   // Only Kamino has an approved protocol icon; another destination is named in text alone.
   // Kamino's mark for its lending reserve and for its vault; Jupiter Lend shows none here.
   const kaminoIcon = venue === "kamino" || venue === "kamino_vault" ? resolveProtocolIcon("kamino.svg") : null;
+  // The Safety Buffer withdrawal (withdrawals only): what is withdrawn in dollars — the plan's exact figure once there is
+  // one, else the position's value as last read. USDC counts at $1, as the buffer counts it.
+  const buffer = kind === "withdraw" ? bufferSheet ?? null : null;
+  const withdrawnRaw = t?.amountRaw ?? buffer?.approxRaw ?? null;
+  const withdrawnUsd = withdrawnRaw != null && /^[0-9]+$/.test(withdrawnRaw) ? Number(withdrawnRaw) / 1e6 : null;
 
   return (
     <section className="review-modal__section swap-confirm" aria-label={label}>
       <dl className="review-modal__metrics swap-confirm__terms">
         <div className="review-modal__metric">
-          <dt className="review-modal__metric-label">{lendAmountLabel(kind)}</dt>
+          <dt className="review-modal__metric-label">{buffer ? BUFFER_WITHDRAW_AMOUNT_LABEL : lendAmountLabel(kind)}</dt>
           {/* Once there is a plan, its own figure — for a withdrawal of everything that is the only exact one. */}
           <dd className="review-modal__metric-value">{t ? `${formatUsdcTokens(t.amountRaw)} USDC` : amountText}</dd>
         </div>
@@ -172,6 +209,21 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
             <span>{lendVenueValue(venue, vaultName)}</span>
           </dd>
         </div>
+        {buffer && buffer.nowUsd != null && [
+          { label: BUFFER_WITHDRAW_CURRENT_LABEL, usd: buffer.nowUsd },
+          ...(withdrawnUsd != null ? [{ label: BUFFER_WITHDRAW_AFTER_LABEL, usd: buffer.nowUsd + withdrawnUsd }] : []),
+        ].map((c) => {
+          const coverage = bufferCoverageText(c.usd, buffer.targetUsd, buffer.targetMonths);
+          return (
+            <div key={c.label} className="review-modal__metric">
+              <dt className="review-modal__metric-label">{c.label}</dt>
+              <dd className="review-modal__metric-value">
+                {wholeUsd(c.usd)}
+                {coverage && <span className="review-modal__metric-subvalue">{coverage}</span>}
+              </dd>
+            </div>
+          );
+        })}
         {kind === "deposit" && apyText && (
           <div className="review-modal__metric">
             <dt className="review-modal__metric-label">{LEND_APY_LABEL}</dt>

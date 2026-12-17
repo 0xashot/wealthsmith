@@ -157,6 +157,9 @@ export function actionStampOf(swapAction: SwapActionReadiness | undefined, lendR
   return portfolioStampOf(swapAction) || (lendReview?.generatedAt ?? stakeAction?.generatedAt ?? "");
 }
 
+/** Try Again gives up after this long without a finished read on the rail (2026-12-17; a slow read takes ~30 s). */
+const READ_RETRY_GIVE_UP_MS = 60_000;
+
 export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuoteGaveUp, onConnectWallet, autoOpenId, trimPreset, demo, demoOutcome }: Props) {
   // The open review, as a snapshot (see OpenedReview). Read-only — opening the modal never
   // transacts, signs, or hands off to a protocol.
@@ -196,6 +199,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     setDcaDoneAhead([]);
     lastDcaReviewRef.current = null;
     setPositionLend(null);
+    setReadRetry(null);
+    stopReadRetryTimer();
     if (opened != null && progress != null) {
       // The swap landed: the card it came from goes at once, not when the next read arrives —
       // closing "Swap Completed" onto the same suggestion asked for the swap a second time.
@@ -208,6 +213,27 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       requestWalletPortfolioRefresh();
     }
     setOpened(null);
+  };
+  // TRY AGAIN (2026-12-17): a Safety Buffer review whose vault amount could not be read reads the wallet again. While it
+  // reads, the review stays as it is with its button spinning. The answer is the RAIL, not the read: once the rail has
+  // been rebuilt while loading ("reading") and then again from the finished read, the effect below opens the suggestion
+  // again from it — the in-app withdrawal if the amount came back, the same review marked "failed" (Kamino beside Try
+  // Again) if not. (The read finishing is not enough: the page lifts the rebuilt rail a render later — review 2026-12-17.)
+  const [readRetry, setReadRetry] = useState<{ id: string; phase: "checking" | "reading" | "failed" } | null>(null);
+  const readRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopReadRetryTimer = () => { if (readRetryTimer.current) { clearTimeout(readRetryTimer.current); readRetryTimer.current = null; } };
+  useEffect(() => stopReadRetryTimer, []);
+  const onRetryRead = () => {
+    if (opened == null || readRetry?.phase === "checking" || readRetry?.phase === "reading") return;
+    const id = opened.id;
+    setReadRetry({ id, phase: "checking" });
+    stopReadRetryTimer();
+    // A read that never shows on the rail (or never finishes) still ends: "failed", with Kamino beside Try Again.
+    readRetryTimer.current = setTimeout(() => {
+      readRetryTimer.current = null;
+      setReadRetry((r) => (r?.id === id && r.phase !== "failed" ? { id, phase: "failed" } : r));
+    }, READ_RETRY_GIVE_UP_MS);
+    requestWalletPortfolioRefresh();
   };
   const onSwapProgress = (progress: SwapProgress) => {
     if (swapProgressRef.current !== "landed") swapProgressRef.current = progress;
@@ -285,6 +311,22 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     if (card) onReviewSuggestion(card);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeId, rail]);
+  // Try Again: follow the rail through the new read — loading, then finished — and open the suggestion again from it.
+  useEffect(() => {
+    if (readRetry == null || readRetry.phase === "failed" || !rail) return;
+    if (opened?.id !== readRetry.id) { stopReadRetryTimer(); setReadRetry(null); return; }
+    if (rail.loading) { if (readRetry.phase === "checking") setReadRetry({ id: readRetry.id, phase: "reading" }); return; }
+    if (readRetry.phase === "checking") return; // the rail has not started showing the new read yet
+    stopReadRetryTimer();
+    // The read failed with nothing kept to show: the review stays, and says it still could not read it.
+    if (!rail.available) { setReadRetry({ id: readRetry.id, phase: "failed" }); return; }
+    const card = rail.cards.find((c) => c.id === readRetry.id);
+    if (!card) { setReadRetry(null); close(); return; } // the suggestion is gone (the buffer is full now, say)
+    const stillUnread = rail.reviewDetailsById[card.id]?.amountUnreadable === true && rail.lendReviewById?.[card.id] == null;
+    setReadRetry(stillUnread ? { id: card.id, phase: "failed" } : null);
+    onReviewSuggestion(card);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readRetry, rail]);
   // A review surface asking for one suggestion to be open on arrival — through the same path as
   // pressing Review, once.
   const autoOpenedRef = useRef(false);
@@ -525,6 +567,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       swapQuoteFetcher={opened?.swapQuoteFetcher}
       onDismiss={onDismissSelected}
       onClose={close}
+      {...(demo ? {} : { onRetryRead, readRetry: readRetry?.id === opened?.id ? (readRetry?.phase === "failed" ? "failed" as const : readRetry?.phase === "checking" || readRetry?.phase === "reading" ? "checking" as const : "idle" as const) : "idle" as const })}
       demo={demo}
       demoOutcome={demoOutcome}
       onSwapQuoteGaveUp={() => { close(); onSwapQuoteGaveUp?.(); }}

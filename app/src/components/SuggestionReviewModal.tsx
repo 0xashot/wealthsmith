@@ -20,7 +20,7 @@ import { useIsMobileViewport } from "./useIsMobileViewport";
 import SolStakingLeaderExplanation from "./SolStakingLeaderExplanation";
 import closeUrl from "../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../assets/icons/ui/chevron-left.svg";
-import { LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, SWAP_CONFIRM_SUBPAGE_TITLE, TRIM_ACTION_LABEL } from "../state/approvedCopy";
+import { BUFFER_READ_RETRY_LABEL, BUFFER_READ_RETRYING_STATUS, LEND_FROM_BUFFER_LABEL, LEND_FROM_BUFFER_TOOLTIP, LEND_STAYS_IN_WALLET_LABEL, SWAP_CONFIRM_BACK_LABEL, SWAP_CONFIRM_SUBPAGE_TITLE, TRIM_ACTION_LABEL } from "../state/approvedCopy";
 import externalLinkUrl from "../../../assets/icons/ui/external-link.svg";
 import { resolveTokenIcon, resolveProtocolIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
@@ -55,6 +55,9 @@ import MeteoraExitFooter from "./meteora/MeteoraExitFooter";
 import HubbleExitFooter from "./hubble/HubbleExitFooter";
 import OrcaExitFooter from "./orca/OrcaExitFooter";
 import type { LendActionKind } from "../suggestions/lendExecution/kaminoLendVerification";
+import type { LendVenueId } from "../suggestions/lendExecution/lendExecutionContracts";
+import type { KaminoVaultRef, BufferWithdrawSheet } from "../suggestions/lendExecution/lendReviewModels";
+import type { BufferMovePreset } from "./lend/BufferMoveSteps";
 
 interface Props {
   /** The engine review details (existing suggestion families). Optional when `contributionReview` is set. */
@@ -127,7 +130,14 @@ interface Props {
    * confirm step, for exactly this amount) INSTEAD of the link out to the protocol. The amount is the
    * suggestion's; nothing is typed.
    */
-  lendAction?: { id: string; kind: LendActionKind; amountRaw: string; approxAllRaw?: string } | null;
+  lendAction?: {
+    id: string; kind: LendActionKind; amountRaw: string; approxAllRaw?: string;
+    /** 2026-12-17 — the Safety Buffer move: where step 1 withdraws from, its button, and the deposit that follows. */
+    venue?: LendVenueId; vault?: KaminoVaultRef; continueLabel?: string; thenDeposit?: { gapRaw: string; apyText: string | null };
+    bufferSheet?: BufferWithdrawSheet;
+  } | null;
+  /** REVIEW SURFACES ONLY: open the Safety Buffer move's steps at a stage (BufferMoveSteps). */
+  lendMovePreset?: BufferMovePreset;
   /** That action left the wallet / landed on-chain. Reported like a swap's progress. */
   onLendProgress?: (progress: LendProgress) => void;
   /**
@@ -150,6 +160,14 @@ interface Props {
   demo?: boolean;
   /** Demo Mode only — the walkthrough's chosen outcome. See SwapExecutionSection. */
   demoOutcome?: DemoExecutionOutcome | null;
+  /**
+   * TRY AGAIN (2026-12-17): for a review whose amount could not be read (`details.amountUnreadable`), read the wallet
+   * again. Given, the footer is Cancel beside Try Again; without it the review keeps its link out. `readRetry` is how
+   * far that has got: "checking" spins the button, "failed" puts the link out beside Try Again. The body never changes
+   * (owner, 2026-12-17).
+   */
+  onRetryRead?: () => void;
+  readRetry?: "idle" | "checking" | "failed";
 }
 
 /** Whole-dollar USD, e.g. "$8,176". No fake precision. */
@@ -197,7 +215,7 @@ function formatCalcValue(v: number, unit?: string): string {
 /** How long a swap review opened straight on its swap step may stay hidden while it loads. */
 const SWAP_START_SHOW_ANYWAY_MS = 15_000;
 
-export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapStartsAtConfirm, onSwapStartShown, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, positionActions, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome }: Props) {
+export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapStartsAtConfirm, onSwapStartShown, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, positionActions, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, lendMovePreset, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome, onRetryRead, readRetry = "idle" }: Props) {
   useScrollLock();
   // Mobile: token amounts in the modal tables are shown whole (no decimals).
   const isMobile = useIsMobileViewport();
@@ -584,6 +602,8 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
 
   if (!details) return null;
   const { summary, metrics, involvedAssets, involvedPositions, calculations, guardrailSummary } = details;
+  // TRY AGAIN (2026-12-17): a review whose amount could not be read, with a host that can read the wallet again.
+  const retryRead = details.amountUnreadable === true && onRetryRead != null;
   // Show the "Portfolio share" column only when at least one involved asset carries a share (e.g. Trim); other
   // modals that list involved assets without a share (staking, stable yield) keep the 3-column table.
   const showInvolvedAssetShare = involvedAssets.some((a) => typeof a.portfolioSharePct === "number");
@@ -697,8 +717,9 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                           column, and a popover anchored to its card was cut off by the modal's edge in the left one. */}
                       {m.tooltip && <InfoPopover label={`${m.label} — more info`} strategy="fixed">{m.tooltip}</InfoPopover>}
                     </dt>
-                    <dd className={`review-modal__metric-value${m.emphasis === "primary" ? " review-modal__metric-value--primary" : ""}`}>
-                      {formatMetric(m)}
+                    <dd className={`review-modal__metric-value${m.emphasis === "primary" ? " review-modal__metric-value--primary" : ""}${m.protocolIcon && resolveProtocolIcon(m.protocolIcon) ? " swap-quote__route-value" : ""}`}>
+                      {m.protocolIcon && resolveProtocolIcon(m.protocolIcon) && <img className="swap-quote__provider-logo" src={resolveProtocolIcon(m.protocolIcon) as string} alt="" width={20} height={20} aria-hidden="true" />}
+                      {m.protocolIcon && resolveProtocolIcon(m.protocolIcon) ? <span>{formatMetric(m)}</span> : formatMetric(m)}
                       {m.subValue && <span className="review-modal__metric-subvalue">{m.subValue}</span>}
                     </dd>
                   </div>
@@ -1049,6 +1070,15 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             kind={lendAction.kind}
             actionId={lendAction.id}
             amountRaw={lendAction.amountRaw}
+            venue={lendAction.venue}
+            vault={lendAction.vault}
+            continueLabel={lendAction.continueLabel}
+            thenDeposit={lendAction.thenDeposit}
+            bufferSheet={lendAction.bufferSheet}
+            // ONE STEP, NO "REVIEW WITHDRAWAL" (owner, 2026-12-17): the Safety Buffer withdrawal's review already shows
+            // everything, so its button prepares the transaction in place and hands it straight to the wallet.
+            direct={lendAction.bufferSheet != null}
+            movePreset={lendMovePreset}
             approxAllRaw={lendAction.approxAllRaw}
             onClose={onClose}
             onConnectWallet={onConnectWallet}
@@ -1084,7 +1114,28 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
             demo={demo}
           />
         )}
-        {details.externalLink && !swapLeg && !lendAction && !stakeAction && (
+        {details.externalLink && !swapLeg && !lendAction && !stakeAction && (retryRead && onRetryRead ? (
+          // Try Again reads the wallet again; once that could not get the amount either, the way out (Kamino) takes
+          // Cancel's place — the close button still closes.
+          <ModalActionsFooter
+            {...(readRetry === "failed" && details.externalLink ? {
+              secondary: {
+                kind: "external-link" as const,
+                label: details.externalLink.ctaLabel ?? details.externalLink.label,
+                href: details.externalLink.url,
+                newTab: details.externalLink.opensInNewTab,
+                ariaLabel: `${details.externalLink.ctaLabel ?? details.externalLink.label}. Opens the protocol page in a new tab. No transaction is created.`,
+              },
+            } : { secondaryLabel: details.externalLink?.secondaryLabel ?? "Cancel", onSecondary: onClose })}
+            primary={{
+              kind: "button",
+              label: BUFFER_READ_RETRY_LABEL,
+              onClick: () => { if (readRetry !== "checking") onRetryRead(); },
+              busy: readRetry === "checking",
+              busyStatus: BUFFER_READ_RETRYING_STATUS,
+            }}
+          />
+        ) : (
           <ModalActionsFooter
             secondaryLabel={details.externalLink.secondaryLabel ?? "Cancel"}
             onSecondary={onClose}
@@ -1096,7 +1147,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
               ariaLabel: `${details.externalLink.ctaLabel ?? details.externalLink.label}. Opens the protocol page in a new tab. No transaction is created.`,
             }}
           />
-        )}
+        ))}
         {/* The Swap footer (Rebalance / single-token Trim; DCA uses its own branch). */}
         {closeSection ?? executionSection}
         {/* A Trim naming several tokens: Trim → choose tokens → one at a time. */}

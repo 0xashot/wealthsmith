@@ -33,6 +33,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import RealWalletSuggestionsRail from "../components/RealWalletSuggestionsRail";
+import SuggestionReviewModal from "../components/SuggestionReviewModal";
+import { BUFFER_MOVE_CARD_ID, BUFFER_MOVE_STATES, buildBufferMoveRail, bufferMoveWalkthroughSeam } from "./bufferMoveWalkthroughFixtures";
 import ToastHost, { type ToastData } from "../components/ToastHost";
 import { DcaSandboxPanel, useDcaSandbox } from "./dcaWalkthroughSandbox";
 import { DcaClockOffsetContext } from "../components/DcaCountdown";
@@ -417,6 +419,18 @@ export default function SwapWalkthroughPage() {
   }, [stakeState, lendState, stakeCardInRail, kaminoCardInRail]);
   const [stakeOpen, setStakeOpen] = useState(true);
   const [stakeHostLog, setStakeHostLog] = useState<string[]>([]);
+
+  // THE SAFETY BUFFER MOVE (2026-12-17): the card and every step, on a pretend server and wallet — never a real one.
+  const bufferMoveKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("bufferMove");
+  const bufferMoveState = BUFFER_MOVE_STATES.find((x) => x.key === bufferMoveKey) ?? null;
+  const bufferMoveRail = useMemo(
+    () => (bufferMoveState ? buildBufferMoveRail(bufferMoveState.wallet ?? { walletUsd: 400, vaultUsd: 5000 }, Date.now()) : null),
+    [bufferMoveState],
+  );
+  const bufferMoveSeam = useMemo(() => (bufferMoveState ? bufferMoveWalkthroughSeam(bufferMoveState) : null), [bufferMoveState]);
+  const bufferMovePreset = useMemo(() => bufferMoveState?.preset?.(Date.now()), [bufferMoveState]);
+  const [bufferMoveOpen, setBufferMoveOpen] = useState(true);
+  const [bufferMoveHostLog, setBufferMoveHostLog] = useState<string[]>([]);
 
   // The scenario already carries the offline demo fetcher; the live client is never used here.
   const isTrimSim = trimState != null || (simulation != null && simulation.key.startsWith("trim"));
@@ -857,6 +871,25 @@ export default function SwapWalkthroughPage() {
             ))}
           </nav>
           <p className="modal__intro">
+            <strong>Safety Buffer move (Kamino vault → Kamino SOL/BTC)</strong> — the card, its review and every step, each opened
+            directly. NEW WORDING for review (2026-12-17). The pretend wallet never signs and nothing is sent anywhere.
+          </p>
+          {[...new Set(BUFFER_MOVE_STATES.map((x) => x.group))].map((group) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Safety Buffer move: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {BUFFER_MOVE_STATES.filter((x) => x.group === group).map((x) => (
+                <a
+                  key={x.key}
+                  href={`?bufferMove=${x.key}`}
+                  className={`swap-walkthrough__outcome${x.key === bufferMoveState?.key ? " swap-walkthrough__outcome--current" : ""}`}
+                  aria-current={x.key === bufferMoveState?.key ? "page" : undefined}
+                >
+                  {x.label}
+                </a>
+              ))}
+            </nav>
+          ))}
+          <p className="modal__intro">
             <strong>Kamino deposit and withdraw states</strong> — every state, each opened directly.
             The pretend wallet never signs and nothing is sent anywhere.
           </p>
@@ -906,7 +939,11 @@ export default function SwapWalkthroughPage() {
               ))}
             </nav>
           ))}
-          {stakeState
+          {bufferMoveState
+            ? <p id="walkthrough-note" className="modal__intro"><strong>{bufferMoveState.label}.</strong> {bufferMoveState.note}{" "}
+                {!bufferMoveOpen && !bufferMoveState.rail && <button type="button" className="review-modal__tertiary-action" onClick={() => setBufferMoveOpen(true)}>Open again</button>}
+                {bufferMoveHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {bufferMoveHostLog.join(" → ")}.</>}</p>
+            : stakeState
             ? <p id="walkthrough-note" className="modal__intro"><strong>{stakeState.label}.</strong> {stakeState.note}{" "}
                 {!stakeOpen && <button type="button" className="review-modal__tertiary-action" onClick={() => setStakeOpen(true)}>Open again</button>}
                 {stakeHostLog.length > 0 && <><br /><em>Reported to the page — shown here only; the app shows no message for these:</em> {stakeHostLog.join(" → ")}.</>}</p>
@@ -1004,7 +1041,21 @@ export default function SwapWalkthroughPage() {
         </header>}
       </main>
       <aside className="dashboard-page__rail">
-        {stakeState?.rail && stakeRail && stakeSeam ? (
+        {bufferMoveState?.rail && bufferMoveRail && bufferMoveSeam ? (
+          // The Safety Buffer card's review, opened on the rail. The LIVE branch (no `demo`): the seam keeps it away
+          // from a real wallet and a real route.
+          <LendExecutionSeamContext.Provider value={bufferMoveSeam}>
+           <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+            <RealWalletSuggestionsRail
+              rail={bufferMoveRail}
+              railLabel="Suggestions"
+              autoOpenId={BUFFER_MOVE_CARD_ID}
+              onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            />
+            {eventsPanel}
+           </SwapFlowEventsContext.Provider>
+          </LendExecutionSeamContext.Provider>
+        ) : stakeState?.rail && stakeRail && stakeSeam ? (
           // The staking card's own review, opened by itself, with the stake as its footer. The LIVE
           // branch (no `demo`): the stake seam is what keeps it away from a real wallet and a real route.
           <StakeExecutionSeamContext.Provider value={stakeSeam}>
@@ -1094,6 +1145,20 @@ export default function SwapWalkthroughPage() {
             onClose={() => setLendOpen(false)}
             onProgress={(progress) => setLendHostLog((log) => [...log, progress === "landed" ? "the deposit or withdrawal landed (on close: hide the card, re-read the wallet)" : "a transaction was sent"])}
             preset={lendPreset}
+          />
+         </SwapFlowEventsContext.Provider>
+        </LendExecutionSeamContext.Provider>
+      )}
+      {bufferMoveState && !bufferMoveState.rail && bufferMoveRail && bufferMoveSeam && bufferMoveOpen && bufferMoveRail.reviewDetailsById[BUFFER_MOVE_CARD_ID] && (
+        <LendExecutionSeamContext.Provider value={bufferMoveSeam}>
+         <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+          <SuggestionReviewModal
+            details={bufferMoveRail.reviewDetailsById[BUFFER_MOVE_CARD_ID]}
+            lendAction={bufferMoveRail.lendReviewById?.[BUFFER_MOVE_CARD_ID]}
+            lendMovePreset={bufferMovePreset}
+            onLendProgress={(progress) => setBufferMoveHostLog((log) => [...log, progress === "landed" ? "a step landed (on close: hide the card, re-read the wallet)" : "a transaction was sent"])}
+            onConnectWallet={() => pushToast("The Connect Wallet dialog opens here.")}
+            onClose={() => setBufferMoveOpen(false)}
           />
          </SwapFlowEventsContext.Provider>
         </LendExecutionSeamContext.Provider>

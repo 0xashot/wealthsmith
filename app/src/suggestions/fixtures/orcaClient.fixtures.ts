@@ -424,8 +424,10 @@ export async function runOrcaClientFixtureChecks(): Promise<FixtureCheck[]> {
         && ORCA_OTHER_SOL_LABEL === "Other SOL returned" && /wrapped SOL you already held/.test(ORCA_OTHER_SOL_TOOLTIP) && /new token account/.test(ORCA_OTHER_SOL_TOOLTIP)
         /* AMENDED 2026-12-15: was the "NEW WORDING — for review (2026-12-15)." marker on both. The label is approved (the owner's
            screen-by-screen review); the tooltip was not on screen then, so it alone stays for review. */
-        && /Label: APPROVED by the owner 2026-12-15 \(reviewed screen by screen\)\.\s*\*\/\s*export const ORCA_OTHER_SOL_LABEL/.test(read("state/approvedCopy.ts"))
-        && /\/\*\* NEW WORDING — for review \(2026-12-15\): not yet seen by the owner \(see above\)\. \*\/\s*export const ORCA_OTHER_SOL_TOOLTIP/.test(read("state/approvedCopy.ts")), ORCA_OTHER_SOL_LABEL);
+        /* AMENDED 2026-12-16: was the label line directly followed by the comment's end — owner approved ("wording is good"): the tooltip's approval line now sits between them */
+        && /Label: APPROVED by the owner 2026-12-15 \(reviewed screen by screen\)\.\s*\* AMENDED 2026-12-16: the tooltip is now approved too \(the owner, 2026-12-16: "wording is good"\)\.\s*\*\/\s*export const ORCA_OTHER_SOL_LABEL/.test(read("state/approvedCopy.ts"))
+        /* AMENDED 2026-12-16: was the "NEW WORDING — for review (2026-12-15): not yet seen by the owner" marker on the tooltip — owner approved ("wording is good") */
+        && /\/\*\* APPROVED by the owner 2026-12-16 \("wording is good"\)\. AMENDED 2026-12-16: was "NEW WORDING — for review \(2026-12-15\): not yet seen by the owner \(see above\)\." \*\/\s*export const ORCA_OTHER_SOL_TOOLTIP/.test(read("state/approvedCopy.ts")), ORCA_OTHER_SOL_LABEL);
     add("ORC-5: no reviewer names in the user-facing Orca components", !/Ashot/.test(flow + wModal + aModal + seam), "names");
   }
 

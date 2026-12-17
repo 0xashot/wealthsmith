@@ -20,6 +20,16 @@ import { buildReviewDetails, usdMetric, metric } from "./suggestionReviewDetails
 import type { SafetyBufferAssessment } from "./safetyBufferAssessment";
 import { SUGGESTION_BUFFER_SHORTFALL_DETAIL, SUGGESTION_BUFFER_RANGE_DETAIL, SUGGESTION_BUFFER_NEARTARGET_DETAIL, SUGGESTION_BUFFER_NEARLY_FUNDED_DETAIL, SUGGESTION_BUFFER_PLAN_DETAIL, SUGGESTION_BUFFER_PLAN_PARTIAL_DETAIL, SUGGESTION_BUFFER_FROZEN_DETAIL, SUGGESTION_BUFFER_FROZEN_ONE, SUGGESTION_BUFFER_FROZEN_MANY } from "../state/approvedCopy";
 import type { ReviewExcludedAsset } from "./engineTypes";
+import { KAMINO_APP_URL } from "./lendExecution/lendReviewModels";
+import { bufferCoverageText } from "./lendExecution/bufferMove";
+import {
+  BUFFER_MOVE_CARD_CTA, BUFFER_MOVE_CARD_TITLE, BUFFER_ADD_AMOUNT_LABEL, BUFFER_AFTER_ADDING_LABEL, BUFFER_MOONPAY_VALUE, BUFFER_NEXT_CONTRIBUTION_LABEL,
+  BUFFER_ADD_PLAN_INTRO, BUFFER_ADD_PLAN_PARTIAL_INTRO, bufferAddFrozenIntro, bufferAddIntro, bufferAddRangeIntro, bufferAddTitle,
+  bufferMoveTitle, BUFFER_DEPOSIT_AMOUNT_LABEL, BUFFER_INTO_LABEL, BUFFER_KAMINO_SOL_BTC_VALUE, BUFFER_AFTER_MOVE_LABEL,
+  BUFFER_WITHDRAW_AFTER_LABEL, BUFFER_WITHDRAW_AMOUNT_LABEL, BUFFER_WITHDRAW_CARD_CTA, BUFFER_WITHDRAW_CURRENT_LABEL, BUFFER_WITHDRAW_FROM_LABEL, kaminoVaultVenueValue, bufferWithdrawModalIntro, bufferWithdrawModalTitle, bufferWithdrawOpenLabel,
+  bufferWithdrawUnreadIntro,
+  bufferMoveCardDescription, bufferMoveModalIntro,
+} from "../state/approvedCopy";
 
 /** Approved token icon for a known stablecoin symbol (excluded-holding table); undefined → neutral fallback. */
 const STABLE_ICON: Record<string, string> = { USDC: "assets/icons/token/usdc.svg", USDT: "assets/icons/token/usdt.svg" };
@@ -36,6 +46,10 @@ const usd2 = (n: number): string => Number.isInteger(n) ? usd0(n) : `$${n.toLoca
 const monthsPhrase = (n: number): string => { const v = round1(n); return `${v} month${v === 1 ? "" : "s"}`; };
 /** Precise months for the "Current coverage" card (up to 2dp, trailing zeros dropped; e.g. 2.95 → "2.95", 4 → "4"). */
 const months2 = (n: number): string => String(Number(n.toFixed(2)));
+/** Whole dollars, rounded up (a cent's float noise is not a dollar): 99.75 → 100, 1,000.40 → 1,001, 1,000 → 1,000. */
+const wholeUp = (n: number): number => Math.ceil(Math.round(n * 100) / 100 - 1e-9);
+/** "1,000 USDC", "99.75 USDC" — the amount a review's heading and first card name. */
+const usdcAmount = (n: number): string => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`;
 /**
  * READ-ONLY external handoff for topping up the Safety Buffer: a fiat on-ramp to buy USDC. Rendered as the modal's
  * sticky-footer primary button (opens MoonPay's own page in a new tab). WealthSmith never auto-opens it, buys, moves
@@ -48,7 +62,22 @@ const BUFFER_MOONPAY_LINK = { label: "Buy USDC on Moonpay", ctaLabel: "Buy USDC 
  * (no card; downstream may be evaluated). Every other state produces exactly one buffer-category card. NEVER
  * falls back to the legacy direct rule.
  */
-export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, generatedAt: number): EngineSuggestion | null {
+/**
+ * THE IN-APP MOVE (product decision 2026-12-16, directUsdcLendingBufferFullAmendment), when the rail found one it can run
+ * (bufferMove.deriveBufferMoveAction): the vault position's value, what step 2 will deposit (the buffer gap, capped at the
+ * vault), and what stays in the wallet — USD, display only. Absent → the review-only card, exactly as before.
+ */
+export interface BufferMoveCardFigures { vaultUsd: number; depositUsd: number; staysUsd: number }
+
+/**
+ * WITHDRAW ONLY (owner decision 2026-12-17): the profile may not lend, so the card never points to Kamino SOL/BTC. It
+ * withdraws to the wallet. `inApp`: the review's footer runs it (bufferMove.deriveBufferWithdrawAction). Otherwise the
+ * review opens the protocol's own app. `nowUsd`: the buffer's verified value from the coverage read — the assessment has
+ * none when there is no target (no risk profile, no expenses), and the two buffer cards still have its dollars to show.
+ */
+export interface BufferWithdrawOnly { inApp: boolean; nowUsd?: number }
+
+export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, generatedAt: number, opts?: { move?: BufferMoveCardFigures | null; withdrawOnly?: BufferWithdrawOnly | null }): EngineSuggestion | null {
   if (a.presentationState === "complete") return null;
 
   const base = {
@@ -65,6 +94,11 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
   const proven = a.provenMinimumShortfallUsd ?? 0;
   const worst = a.verifiedOnlyShortfallUsd ?? proven;
   const isRange = worst > proven; // some unresolved value exists but is insufficient to prove full funding
+  /** A buffer card: its dollars, and under them its coverage of the target ("0.4/6 months") when there is one. */
+  const bufferCard = (label: string, bufferUsd: number): ReviewMetric => {
+    const coverage = bufferCoverageText(bufferUsd, target, a.targetMonths);
+    return { ...usdMetric(label, bufferUsd), ...(coverage ? { subValue: coverage } : {}) };
+  };
 
   // ---- Detected unvetted USDC lending position → the SPECIFIC "Review Your Safety Buffer USDC" card + move modal. ----
   // Present ONLY when the engine confidently identified the position + an approved destination (else null → the generic
@@ -76,10 +110,20 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
     const cardDescription =
       `We found ${detected} in ${r.product} on ${r.protocol}. This lending position has not yet passed ` +
       `WealthSmith's vetting for Safety Buffer use, so we do not currently count it toward your buffer.`;
-    const modalIntro =
-      `Your ${detected} is currently deposited in ${r.product} on ${r.protocol}. This position has not yet ` +
-      `passed WealthSmith's vetting for Safety Buffer use and is not currently included in your available buffer. ` +
-      `Move the funds to ${r.token} lending in ${r.approvedDestination}, which is currently approved for your Safety Buffer.`;
+    // AMENDED 2026-12-17: the last sentence was "Move the funds to {token} lending in {destination}, which is currently
+    // approved for your Safety Buffer." — owner decision 2026-12-16 (Kamino SOL/BTC is for Medium/High only).
+    const move = opts?.move ?? null;
+    // ANY REVIEW THAT CANNOT MOVE IS A WITHDRAWAL (2026-12-17): the USDC counts once it is in the wallet. The older
+    // "Move to SOL/BTC Market" link is gone — a profile that may lend puts it into Kamino SOL/BTC from Earn Yield later.
+    const withdrawOnly = move ? null : opts?.withdrawOnly ?? { inApp: false };
+    const moveCopy = move ? { detected, product: r.product, protocol: r.protocol, deposit: usd2(Math.floor(move.depositUsd * 100) / 100), stays: move.staysUsd >= 0.01 ? usd2(Math.floor(move.staysUsd * 100) / 100) : null } : null;
+    // THE AMOUNT COULD NOT BE READ (owner, 2026-12-17): the wallet read found the vault but not how much is in it — a
+    // failed network read, which reading again normally fixes. The review says so and offers Try Again (where the
+    // host can read the wallet again); Kamino stays as the way out once a second read could not get it either.
+    const amountUnread = !move && withdrawOnly?.inApp !== true && r.amountDisplay == null;
+    const modalIntro = move
+      ? bufferMoveModalIntro(move.staysUsd >= 0.01 ? usdcAmount(Math.floor(move.staysUsd * 100) / 100) : null)
+      : amountUnread ? bufferWithdrawUnreadIntro(r.token) : bufferWithdrawModalIntro(r.token);
     const guardrails: SuggestionGuardrail[] = [
       { code: "pricing_available", status: "passed" },
       { code: "buffer_protection", status: "passed" },
@@ -90,42 +134,33 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
       { code: "liquidity_available", status: GUARDRAIL_STATUS_NOT_EVALUATED },
       { code: "slippage_available", status: GUARDRAIL_STATUS_NOT_EVALUATED },
     ];
-    // Focused 4-card set (no "Key metrics" heading, no Guardrails), in the same
-    // order as every other buffer modal: where you are (Current, Current coverage),
-    // where you're aiming (Target), then the gap.
-    //
-    // "Amount to move" is the UNVETTED POSITION'S OWN VALUE — not the buffer gap.
-    // This card's action is to move funds that already exist ("Move to SOL/BTC
-    // Market"), and the two are NOT the same number: with a $6,000 target, $1,000
-    // verified and $2,000 sitting unvetted, the gap is $5,000 but only $2,000 can
-    // be moved. Labelling the gap "Amount to move" would state an amount the user
-    // cannot actually move. Omitted entirely when the position has no sourced
-    // value, rather than falling back to the gap.
-    const hasMonths = a.targetMonths != null && a.monthsCoveredVerified != null;
-    const coverageCard = hasMonths ? [metric("Current coverage", `${months2(a.monthsCoveredVerified as number)} of ${months2(a.targetMonths as number)} months`, "count")] : [];
+    // THE APPROVED LAYOUT (owner, 2026-12-17): what is withdrawn, from where (Kamino's logo), the buffer now and after,
+    // in the default colour, no "Excluded" table. The move adds what is deposited and where. The value is the position's
+    // own; USDC with no price counts its amount. A figure that is not known has no card: nothing is invented.
+    // USDC counts by its amount, as the withdrawal step does (review, 2026-12-17: a $0.9995 price made the two differ).
+    const withdrawUsd = r.token === "USDC" && r.uiAmount != null ? r.uiAmount : r.valueUsd;
+    const nowUsd = verified ?? withdrawOnly?.nowUsd ?? null;
+    const fromCard: ReviewMetric = { ...metric(BUFFER_WITHDRAW_FROM_LABEL, kaminoVaultVenueValue(r.product), "count"), protocolIcon: "kamino.svg" };
     const metrics: ReviewMetric[] = [
-      usdMetric("Current", verified ?? 0),
-      ...coverageCard,
-      ...(target != null ? [usdMetric("Target", target)] : []),
-      ...(typeof r.valueUsd === "number"
-        ? [{ ...usdMetric("Amount to move", r.valueUsd), emphasis: "primary" as const }]
-        : []),
+      ...(r.amountDisplay != null ? [metric(BUFFER_WITHDRAW_AMOUNT_LABEL, r.amountDisplay, "count")] : []),
+      fromCard,
+      ...(move ? [
+        metric(BUFFER_DEPOSIT_AMOUNT_LABEL, usdcAmount(Math.floor(move.depositUsd * 100) / 100), "count"),
+        { ...metric(BUFFER_INTO_LABEL, BUFFER_KAMINO_SOL_BTC_VALUE, "count"), protocolIcon: "kamino.svg" },
+      ] : []),
+      ...(nowUsd != null ? [bufferCard(BUFFER_WITHDRAW_CURRENT_LABEL, nowUsd)] : []),
+      ...(nowUsd != null && withdrawUsd != null ? [bufferCard(move ? BUFFER_AFTER_MOVE_LABEL : BUFFER_WITHDRAW_AFTER_LABEL, nowUsd + withdrawUsd)] : []),
     ];
-    // "Excluded from Safety Buffer" table — the detected-but-not-counted position (Asset / Amount / Value / Reason).
-    const excludedReviewAssets: ReviewExcludedAsset[] = [{
-      symbol: r.token,
-      ...(r.uiAmount != null ? { amount: r.uiAmount } : {}),
-      ...(r.valueUsd != null ? { valueUsd: r.valueUsd } : {}),
-      reason: "Unvetted",
-      ...(STABLE_ICON[r.token] ? { icon: STABLE_ICON[r.token] } : {}),
-    }];
     return {
       ...base,
       reason_codes: ["buffer_low", "buffer_position_not_vetted"],
       title_key: "suggestion.buffer.title",
       description_key: "suggestion.buffer.description",
-      titleOverride: "Review Your Safety Buffer USDC",
-      descriptionOverride: cardDescription,
+      titleOverride: moveCopy ? BUFFER_MOVE_CARD_TITLE : "Review Your Safety Buffer USDC",
+      descriptionOverride: moveCopy ? bufferMoveCardDescription(moveCopy) : cardDescription,
+      // In-app (two wallet approvals) — said by the button's label; the card itself still executes nothing (the safety
+      // booleans stay false: the review's footer runs the steps, from the rail's lendReviewById entry).
+      ...(moveCopy ? { ctaLabelOverride: BUFFER_MOVE_CARD_CTA } : withdrawOnly?.inApp ? { ctaLabelOverride: BUFFER_WITHDRAW_CARD_CTA } : {}),
       action_kind: "review_only",
       is_actionable: true,
       to: { bucket: "stables" },
@@ -137,19 +172,20 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
         actionKind: "review_only",
         guardrails,
         protocolSelection: base.protocolSelection,
-        title: "Move Your Safety Buffer USDC",
+        title: move ? bufferMoveTitle(detected) : bufferWithdrawModalTitle(detected),
         reason: modalIntro,
         metrics,
         hideMetricsHeading: true,
         hideGuardrails: true,
-        excludedAssets: excludedReviewAssets,
+        // Where the app cannot make the withdrawal itself, the button opens Kamino. (An in-app one replaces this footer.)
         externalLink: {
-          label: r.approvedDestination,
-          ctaLabel: `Move to ${r.approvedDestination}`,
-          url: r.destinationUrl,
+          label: r.protocol,
+          ctaLabel: bufferWithdrawOpenLabel(r.protocol),
+          url: KAMINO_APP_URL, // a review is only ever made for a Kamino position (bufferPositionVetting)
           opensInNewTab: true,
           secondaryLabel: "Cancel",
         },
+        ...(amountUnread ? { amountUnreadable: true as const } : {}),
       }),
     };
   }
@@ -252,11 +288,11 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
     // body carries no instruction of its own the reason appends this — same two
     // facts (where you are, what to do) in both surfaces, stated once each.
     const bufferActionLine = isRange
-      ? `Add at least ${usd0(proven)} to your Safety Buffer.`
-      : `Add ${usd0(proven)} to your Safety Buffer.`;
+      ? `Add at least ${usd0(wholeUp(proven))} to your Safety Buffer.`
+      : `Add ${usd0(wholeUp(proven))} to your Safety Buffer.`;
     // Name the amount on the primary button too, so the modal's answer and its
     // action agree without the user re-reading the metric cards.
-    const bufferBuyCtaLabel = isRange ? `Buy at least ${usd0(proven)} in USDC` : `Buy ${usd0(proven)} in USDC`;
+    const bufferBuyCtaLabel = isRange ? `Buy at least ${usd0(wholeUp(proven))} in USDC` : `Buy ${usd0(wholeUp(proven))} in USDC`;
     const bufferModalReason = detailedBody
       ? (bodyOmitsAction ? `${detailedBody} ${bufferActionLine}` : detailedBody)
       : undefined;
@@ -272,6 +308,27 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
           ...(planReady && a.contribution.remainingProvenShortfallAfterPlanUsd != null ? [usdMetric("Confirmed gap after contribution", a.contribution.remainingProvenShortfallAfterPlanUsd)] : []),
           ...(planReady && isRange && a.contribution.remainingVerifiedOnlyShortfallAfterPlanUsd != null ? [usdMetric("Maximum remaining gap after plan", a.contribution.remainingVerifiedOnlyShortfallAfterPlanUsd)] : []),
         ];
+    // THE APPROVED LAYOUT (owner, 2026-12-17), for every top-up with a target: "Add 1,000 USDC", one or two short
+    // sentences, then You Add, From MoonPay (its logo) — or Next Contribution when the plan pays for it — and the buffer
+    // now and after. The card on the rail keeps its own text. No "Excluded" table: the sentence names a frozen holding.
+    const aligned = detailedBody != null && verified != null && target != null && hasMonths;
+    // Whole dollars, rounded UP, everywhere the amount appears (heading, You Add, the button, the rail's line), so they
+    // agree and never ask for less than the gap (review, 2026-12-17: "Add 99.75 USDC" sat over "Buy $100 in USDC").
+    const addAmount = usdcAmount(wholeUp(proven));
+    const planUsd = planReady ? a.contribution.plannedContributionUsd : null;
+    const alignedReason = !aligned ? null
+      : planReady && planUsd != null ? (planFullyCovers ? BUFFER_ADD_PLAN_INTRO : BUFFER_ADD_PLAN_PARTIAL_INTRO)
+      : isRange && a.maximumPossibleCoverageUsd != null ? bufferAddRangeIntro(usd0(a.maximumPossibleCoverageUsd - (verified as number)), usd0(worst - proven))
+      : frozenHoldings.length > 0 ? bufferAddFrozenIntro(frozenHoldings.length === 1 ? SUGGESTION_BUFFER_FROZEN_ONE : SUGGESTION_BUFFER_FROZEN_MANY.replace("{n}", String(frozenHoldings.length)))
+      : bufferAddIntro(months2(a.targetMonths as number));
+    const alignedMetrics: ReviewMetric[] | null = aligned ? [
+      metric(BUFFER_ADD_AMOUNT_LABEL, addAmount, "count"),
+      planUsd != null
+        // A plan given as a range shows its top, "Up to $600" (the old card said "Next planned contribution (max)").
+        ? (a.contribution.planIsRange ? metric(BUFFER_NEXT_CONTRIBUTION_LABEL, `Up to ${usd0(planUsd)}`, "count") : usdMetric(BUFFER_NEXT_CONTRIBUTION_LABEL, planUsd)) : { ...metric(BUFFER_WITHDRAW_FROM_LABEL, BUFFER_MOONPAY_VALUE, "count"), protocolIcon: "Moonpay.svg" },
+      bufferCard(BUFFER_WITHDRAW_CURRENT_LABEL, verified as number),
+      bufferCard(BUFFER_AFTER_ADDING_LABEL, (verified as number) + wholeUp(proven)),
+    ] : null;
     const reason_codes: SuggestionReasonCode[] = ["buffer_low", "buffer_shortfall_confirmed"];
     return {
       ...base,
@@ -288,7 +345,13 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
       post_buffer_months: a.targetMonths ?? undefined,
       scores: { impact: score, urgency: score, efficiency: null },
       guardrails,
-      reviewDetails: buildReviewDetails({ category: "buffer", actionKind: "review_only", ...(detailedBody ? { reason: bufferModalReason as string, hideMetricsHeading: true, hideGuardrails: true } : {}), ...(excludedReviewAssets ? { excludedAssets: excludedReviewAssets } : {}), guardrails, protocolSelection: base.protocolSelection, metrics, externalLink: { ...BUFFER_MOONPAY_LINK, ctaLabel: bufferBuyCtaLabel } }),
+      reviewDetails: buildReviewDetails({
+        category: "buffer", actionKind: "review_only",
+        ...(aligned && alignedReason ? { title: bufferAddTitle(addAmount, isRange), reason: alignedReason, hideMetricsHeading: true, hideGuardrails: true }
+          : detailedBody ? { reason: bufferModalReason as string, hideMetricsHeading: true, hideGuardrails: true } : {}),
+        ...(!aligned && excludedReviewAssets ? { excludedAssets: excludedReviewAssets } : {}),
+        guardrails, protocolSelection: base.protocolSelection, metrics: alignedMetrics ?? metrics, externalLink: { ...BUFFER_MOONPAY_LINK, ctaLabel: bufferBuyCtaLabel },
+      }),
     };
   }
 

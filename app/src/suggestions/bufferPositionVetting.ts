@@ -38,6 +38,8 @@ export interface BufferPositionReview {
   valueUsd: number | null;
   /** The canonical vault / market / reserve address the position was identified by (never a display name). */
   positionAddress: string | null;
+  /** The wallet position's own id (2026-12-17: the in-app Move reads the Kamino vault row by it). */
+  positionId: string;
   approvalStatus: BufferPositionApprovalStatus;
   approvedDestination: string;
   destinationUrl: string;
@@ -98,6 +100,10 @@ export function deriveBufferPositionReview(
   positions: readonly WalletPosition[] | null | undefined,
 ): BufferPositionReview | null {
   if (!coverage || !positions || positions.length === 0) return null;
+  // THE LARGEST ONE (2026-12-17; it was the first in wallet order, so a few cents could hide thousands behind them).
+  // A position known to be worth under 1 USDC is not worth a transaction: no review for it. One with no known value
+  // comes after every valued one.
+  let best: BufferPositionReview | null = null;
 
   for (const source of coverage.sources) {
     if (source.inclusionState !== "excluded_unresolved") continue; // only detected-but-not-counted lending capital
@@ -129,7 +135,7 @@ export function deriveBufferPositionReview(
       num(source.recognizedValueUsd) ??
       (source.unresolvedValueUsd > 0 ? source.unresolvedValueUsd : null);
 
-    return {
+    const review: BufferPositionReview = {
       type: "buffer_position_review",
       reason: "buffer_position_not_vetted",
       protocol: id.protocol,
@@ -143,11 +149,15 @@ export function deriveBufferPositionReview(
         (source.unresolvedValueUsd > 0 ? source.unresolvedValueUsd : null) ??
         num(source.recognizedValueUsd),
       positionAddress,
+      positionId: position.id,
       approvalStatus: "not_vetted",
       approvedDestination: destination.name,
       destinationUrl: destination.url,
       detectionConfidence: confidence,
     };
+    const worth = review.valueUsd ?? review.uiAmount;
+    if (worth != null && worth < 1) continue;
+    if (best == null || (worth ?? 0) > (best.valueUsd ?? best.uiAmount ?? 0)) best = review;
   }
-  return null;
+  return best;
 }

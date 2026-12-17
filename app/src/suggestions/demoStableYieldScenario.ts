@@ -19,6 +19,7 @@ import type { YieldStrategyComparisonSet } from "./yieldStrategyComparisonTypes"
 import type { YieldStrategyEligibleCapitalSnapshot } from "./yieldStrategyPositionTypes";
 import type { StableYieldSuggestionApyProvenance } from "./yieldStrategyPlanSuggestionTypes";
 import { deriveDirectLendingDepositCapital } from "./directUsdcLendingRailInputs";
+import { getYieldStrategyBufferAllocation } from "./yieldStrategyCapitalPolicy";
 
 /** Fixed deterministic demo clock so the demo plan/suggestion id is stable across rerenders. */
 export const DEMO_STABLE_YIELD_PRICED_AS_OF = Date.UTC(2026, 6, 15, 0, 0, 0);
@@ -69,14 +70,26 @@ const demoNoLeaderPos = { lane: "buffer", held: false, matchedPositionIds: [] as
  * toward a $3,000 Safety Buffer, Medium risk — is sized by the SAME function a real wallet's Kamino card
  * uses: the USDC above the buffer plus the share of the buffer the capital policy lets earn yield.
  * $500 + 70% of $3,000 = $2,600; $900 of the buffer stays in the wallet.
+ *
+ * AMENDED 2026-12-17: was "sized by the SAME function a real wallet's Kamino card uses" with no cap — owner decision
+ * 2026-12-16. Under the new amendment (directUsdcLendingBufferFullAmendment) a real Medium wallet's card may take up to
+ * 100% of the buffer ($3,500 here). The demo's card is NOT the Kamino card: it is a 16G yield-strategy PLAN, and the 16G
+ * planner enforces the capital policy's wallet floor (30% of the buffer for Medium), which the decision deliberately did
+ * not change. At $3,500 the plan is refused ("projection_violates_buffer_or_floor") and the demo shows no card at all.
+ * So the demo's amount is capped at the capital policy's share, as before: still $2,600, $900 stays. FOR THE OWNER:
+ * keep the demo at $2,600, or change the demo's story — see the 2026-12-17 report.
  */
 const DEMO_BUFFER_USD = 3000;
 const DEMO_COUNTED_USDC_USD = 3500;
-const DEMO_DEPOSIT = deriveDirectLendingDepositCapital({
+const DEMO_RULE = deriveDirectLendingDepositCapital({
   buffer: { stableUsd: DEMO_COUNTED_USDC_USD, targetUsd: DEMO_BUFFER_USD, targetMonths: 3, coveragePct: 100, monthsCovered: 3.5, fullyFunded: true },
   canonicalUsdcUsd: DEMO_COUNTED_USDC_USD, bufferCountedUsdcUsd: DEMO_COUNTED_USDC_USD, pricesFresh: true,
   checkedAt: DEMO_STABLE_YIELD_CHECKED_AT, userRiskProfileId: "medium",
 }) ?? { totalUsd: 500, aboveBufferUsd: 500, fromBufferUsd: 0 };
+/** The 16G planner's own cap on the buffer part: the capital policy's share for the demo's (Medium) profile. */
+const DEMO_PLAN_BUFFER_CAP_USD = DEMO_BUFFER_USD * (getYieldStrategyBufferAllocation("medium")?.vaultAllocationPct ?? 0);
+const DEMO_FROM_BUFFER_USD = Math.min(DEMO_RULE.fromBufferUsd, DEMO_PLAN_BUFFER_CAP_USD);
+const DEMO_DEPOSIT = { totalUsd: DEMO_RULE.aboveBufferUsd + DEMO_FROM_BUFFER_USD, aboveBufferUsd: DEMO_RULE.aboveBufferUsd, fromBufferUsd: DEMO_FROM_BUFFER_USD };
 /** What the demo card and its review say about where the money comes from. */
 export const DEMO_STABLE_YIELD_BUFFER_SHARE = {
   fromBufferUsd: DEMO_DEPOSIT.fromBufferUsd,

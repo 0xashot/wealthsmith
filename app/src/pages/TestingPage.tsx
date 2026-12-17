@@ -18,7 +18,7 @@
  * are retained ONLY as automated-suite fixtures (the Node fixtures runner still imports them). Nothing about
  * the automated fixture/regression coverage depends on what this page renders.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SuggestionCard from "../components/SuggestionCard";
 import SuggestionReviewModal from "../components/SuggestionReviewModal";
 import { runAllContributionSplitTestingCases } from "./contributionSplitTestingFixtures";
@@ -36,6 +36,8 @@ import { getRebalanceTestingFixtures } from "./rebalanceTestingFixtures";
 import { getTrimTestingFixtures } from "./trimTestingFixtures";
 import { getPositionOptimizationTestingFixtures } from "./positionOptimizationTestingFixtures";
 import { getSafetyBufferTestingFixtures } from "./safetyBufferTestingFixtures";
+import { BUFFER_MOVE_STATES, bufferMoveWalkthroughSeam } from "./bufferMoveWalkthroughFixtures";
+import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { getOnTrackTestingFixtures } from "./onTrackTestingFixtures";
 import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixtures";
 import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
@@ -118,6 +120,7 @@ function dedupeByCardFace(entries: GalleryEntry[]): GalleryEntry[] {
 export default function TestingPage() {
   // ---- Production-derived gallery sources (each runs the canonical assessment/rule + card mapper). ----
   const safetyBufferFixtures = useMemo(() => getSafetyBufferTestingFixtures(), []);
+  const bufferMoveGallerySeam = useMemo(() => bufferMoveWalkthroughSeam(BUFFER_MOVE_STATES[0]), []);
   const rebalanceFixtures = useMemo(() => getRebalanceTestingFixtures(), []);
   const trimFixtures = useMemo(() => getTrimTestingFixtures(), []);
   const stakingFixtures = useMemo(() => getStakingTestingFixtures(), []);
@@ -136,7 +139,23 @@ export default function TestingPage() {
   });
 
   // Per-category Review selection. Switching tabs closes any open modal (see selectTab).
-  const [selectedSafetyBufferId, setSelectedSafetyBufferId] = useState<string | null>(null);
+  // A Safety Buffer review can be opened directly: /testing?open=<state id> (e.g. position_no_amount) — for review links.
+  const askedOpen = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null;
+  const askedBuffer = askedOpen != null && active === "safety_buffer" ? safetyBufferFixtures.find((f) => f.id === askedOpen && f.card?.action_kind === "review_only") : undefined;
+  const [selectedSafetyBufferId, setSelectedSafetyBufferId] = useState<string | null>(askedBuffer?.id ?? null);
+  // Try Again in the gallery: no wallet to read, so it spins for a moment and then fails (state 33; 33b opens failed).
+  const [galleryReadRetry, setGalleryReadRetry] = useState<"idle" | "checking" | "failed">(askedBuffer?.readRetryPreset === "failed" ? "failed" : "idle");
+  const galleryRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (galleryRetryTimer.current) clearTimeout(galleryRetryTimer.current); }, []);
+  const openSafetyBuffer = (id: string | null) => {
+    if (galleryRetryTimer.current) { clearTimeout(galleryRetryTimer.current); galleryRetryTimer.current = null; }
+    setGalleryReadRetry(id != null && safetyBufferFixtures.find((f) => f.id === id)?.readRetryPreset === "failed" ? "failed" : "idle");
+    setSelectedSafetyBufferId(id);
+  };
+  const onGalleryRetryRead = () => {
+    setGalleryReadRetry("checking");
+    galleryRetryTimer.current = setTimeout(() => { galleryRetryTimer.current = null; setGalleryReadRetry("failed"); }, 1500);
+  };
   const [selectedRebalanceId, setSelectedRebalanceId] = useState<string | null>(null);
   const [selectedTrimId, setSelectedTrimId] = useState<string | null>(null);
   const [selectedStakingId, setSelectedStakingId] = useState<string | null>(null);
@@ -173,10 +192,14 @@ export default function TestingPage() {
           key: f.id,
           stateLabel: f.label,
           card: toSuggestionCard(f.card!),
-          onReview: isDefinite ? () => setSelectedSafetyBufferId(f.id) : undefined,
+          onReview: isDefinite ? () => openSafetyBuffer(f.id) : undefined,
         };
       });
-    const deduped = dedupeByCardFace(base);
+    // 33b differs from 33 only in its review (opened after a failed Try Again), so its card face is the same: kept.
+    const retryKeys = new Set(safetyBufferFixtures.filter((f) => f.readRetryPreset != null).map((f) => f.id));
+    const deduped = dedupeByCardFace(base.filter((e) => !retryKeys.has(e.key)));
+    const retryOf = (key: string) => base.filter((e) => retryKeys.has(e.key) && e.key.startsWith(`${key}_`));
+    const withRetry = deduped.flatMap((e) => [e, ...retryOf(e.key)]);
     // ONE explicit Top Pick variant — the SAME production definite card with the engine's is_top_pick flag
     // set (exactly what selectTopPick does), so the gallery shows the Top Pick visual treatment once.
     const definite = safetyBufferFixtures.find((f) => f.card && f.card.action_kind === "review_only");
@@ -185,10 +208,10 @@ export default function TestingPage() {
           key: `${definite.id}__top_pick`,
           stateLabel: "Selected suggestion (Top Pick treatment)",
           card: toSuggestionCard({ ...definite.card!, is_top_pick: true }),
-          onReview: () => setSelectedSafetyBufferId(definite.id),
+          onReview: () => openSafetyBuffer(definite.id),
         }]
       : [];
-    return [...topPick, ...deduped];
+    return [...topPick, ...withRetry];
   }, [safetyBufferFixtures]);
 
   const rebalanceEntries = useMemo<GalleryEntry[]>(
@@ -422,11 +445,18 @@ export default function TestingPage() {
       {/* Shared PRODUCTION review modals — one per category, fed by production reviewDetails / presentation.
           Only the active tab's cards can open one, and switching tabs closes it (selectTab resets selection). */}
       {selectedSafetyBuffer?.card?.reviewDetails && (
-        <SuggestionReviewModal
-          details={selectedSafetyBuffer.card.reviewDetails}
-          showGuardrails
-          onClose={() => setSelectedSafetyBufferId(null)}
-        />
+        // The Move card's two steps run on the walkthrough's pretend seam — never a real wallet or route here
+        // (every step screen: /swap-walkthrough?bufferMove=…).
+        <LendExecutionSeamContext.Provider value={bufferMoveGallerySeam}>
+          <SuggestionReviewModal
+            details={selectedSafetyBuffer.card.reviewDetails}
+            lendAction={selectedSafetyBuffer.lendReview}
+            showGuardrails
+            onRetryRead={onGalleryRetryRead}
+            readRetry={galleryReadRetry}
+            onClose={() => openSafetyBuffer(null)}
+          />
+        </LendExecutionSeamContext.Provider>
       )}
 
       {selectedRebalance?.card?.reviewDetails && (

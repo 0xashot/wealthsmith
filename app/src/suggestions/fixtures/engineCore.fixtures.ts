@@ -623,9 +623,10 @@ export function runMapperFixtureChecks(): FixtureCheck[] {
     const body = "You have $4,000 in your Safety Buffer, covering 4 of your 6-month target.";
     const action = "Add $2,000 to your Safety Buffer.";
     add(
-      "Ma-detail: definite shortfall body on the card; modal reason = body + the SAME action line",
-      card?.description === body && card?.impact_text === action
-        && s?.reviewDetails?.summary.reason === `${body} ${action}`,
+      // AMENDED 2026-12-17 (aligned reviews): the modal's reason was the card's body + the action line.
+      "Ma-detail: definite shortfall body on the card; the review reads like the approved withdrawal (\"Add 2,000 USDC\")",
+      card?.description === body && card?.impact_text === action && s?.reviewDetails?.summary.title === "Add 2,000 USDC"
+        && s?.reviewDetails?.summary.reason === "Your Safety Buffer is below your 6-month target. Once the USDC is in your wallet, it will count toward your buffer.",
       `desc="${card?.description}" | reason="${s?.reviewDetails?.summary.reason}"`
     );
   }
@@ -637,10 +638,11 @@ export function runMapperFixtureChecks(): FixtureCheck[] {
     const s = r.suggestions[0];
     const card = s ? toSuggestionCard(s) : undefined;
     const expected = "You’re $50 short of your 3-month Safety Buffer target. Add $50 in USDC to fully fund it before investing further.";
-    const coverage = (s?.reviewDetails?.metrics ?? []).find((m) => m.label === "Current coverage")?.value;
+    // AMENDED 2026-12-17 (aligned reviews): coverage sits under Current Buffer now ("2.95/3 months"); the review has its own body.
+    const coverage = (s?.reviewDetails?.metrics ?? []).find((m) => m.label === "Current Buffer")?.subValue;
     add(
-      "Ma-neartarget: covered≈target months → direct gap body; Current coverage keeps 2dp (2.95 of 3 months)",
-      card?.description === expected && s?.reviewDetails?.summary.reason === expected && coverage === "2.95 of 3 months" && card?.impact_text === "Add $50 to your Safety Buffer.",
+      "Ma-neartarget: covered≈target months → direct gap body on the card; coverage keeps 2dp (2.95/3 months)",
+      card?.description === expected && s?.reviewDetails?.summary.title === "Add 50 USDC" && coverage === "2.95/3 months" && card?.impact_text === "Add $50 to your Safety Buffer.",
       `desc="${card?.description}" cov="${coverage}"`
     );
   }
@@ -1203,14 +1205,13 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
   {
     const labels = metricLabels("buffer");
     const d = rd("buffer");
-    const coverage = (d?.metrics ?? []).find((m) => m.label === "Current coverage")?.value;
-    // ORDER is asserted, not just membership: the cards read where-you-are →
-    // where-you're-aiming → what-to-do, and the action figure is emphasized.
-    const amountCard = (d?.metrics ?? []).find((m) => m.label === "Amount to add");
-    const ok = labels.join("|") === "Current|Current coverage|Target|Amount to add"
-      && amountCard?.emphasis === "primary"
-      && d?.hideMetricsHeading === true && d?.hideGuardrails === true && coverage === "0.8 of 3 months";
-    add("10A-C: buffer modal → ordered 4-card set (Current/Current coverage/Target/Amount to add), amount emphasized, no heading/guardrails", ok, `labels=${labels.join(" | ")}`);
+    // AMENDED 2026-12-17 (aligned reviews, owner): was Current / Current coverage / Target / Amount to add (emphasized).
+    // ORDER is asserted: what to do, where from, then the buffer now and after — all in the default colour.
+    const coverage = (d?.metrics ?? []).find((m) => m.label === "Current Buffer")?.subValue;
+    const ok = labels.join("|") === "You Add|From|Current Buffer|After Adding"
+      && (d?.metrics ?? []).every((m) => m.emphasis === undefined) && (d?.metrics ?? []).find((m) => m.label === "From")?.protocolIcon === "Moonpay.svg"
+      && d?.hideMetricsHeading === true && d?.hideGuardrails === true && coverage === "0.8/3 months";
+    add("10A-C: buffer modal → ordered 4-card set (You Add / From MoonPay / Current Buffer / After Adding), default colour, no heading/guardrails", ok, `labels=${labels.join(" | ")}`);
   }
   // 10A-D. Staking details: focused modal card set (Stake/Receive with USD sub-values, APY, yearly rewards, unstake
   // timing + fee note) under focusedLayout; the full protocol-selection data is preserved (guardrail still checked).

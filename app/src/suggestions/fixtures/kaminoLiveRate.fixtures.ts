@@ -38,6 +38,7 @@ import { WALKTHROUGH_LEND_DEPOSIT_CARD } from "../../pages/lendWalkthroughTransa
 import { WALKTHROUGH_KAMINO_MARKET_READ, WALKTHROUGH_KAMINO_MARKET_READ_SLOT } from "../../pages/kaminoWalkthroughMarketRead";
 import { deriveDirectLendingDepositCapital, deriveDirectLendingExcessUsd } from "../directUsdcLendingRailInputs";
 import { BUFFER_SHARE_AMENDMENT_RECORD, BUFFER_SHARE_AMENDMENT_VALIDATION, getEffectiveBufferSharePct } from "../directUsdcLendingBufferShareAmendment";
+import { BUFFER_FULL_AMENDMENT_RECORD, BUFFER_FULL_AMENDMENT_VALIDATION, getEffectiveKaminoDirectBufferSharePct } from "../directUsdcLendingBufferFullAmendment";
 import { DIRECT_USDC_LENDING_PRODUCT_DECISION, DIRECT_USDC_LENDING_PRODUCT_DECISION_MANIFEST_HASH } from "../directUsdcLendingProductDecision";
 import { DIRECT_USDC_LENDING_REQUIREMENTS } from "../directUsdcLendingEligibilityPolicy";
 import { buildLendDepositReview } from "../lendExecution/lendReviewModels";
@@ -367,7 +368,10 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
     return card != null && card.title === "Earn Yield on USDC" && card.apy?.display === "~4.17% variable APY" && card.cta.label === "Review Deposit" &&
       // $3,500 USDC over a $3,000 buffer, Medium risk: $500 above the buffer + 70% of the buffer ($2,100) = $2,600. The review
       // says how much of that is buffer money and that $900 stays in the wallet; the gallery's real transaction is for exactly $2,600.
-      review?.kind === "deposit" && review.amountRaw === "2600000000" && review.fromBufferRaw === "2100000000" && review.staysInWalletRaw === "900000000" &&
+      /* AMENDED 2026-12-17: was a 3,500 USDC wallet with staysInWalletRaw "900000000" — owner decision 2026-12-16 (Medium may
+         keep up to 100% of the buffer in Kamino SOL/BTC). The walkthrough wallet is now 2,600 USDC + 900 USDT, so the card is
+         still $2,600 ($500 above + all $2,100 of USDC that is buffer money) and no USDC stays in the wallet. */
+      review?.kind === "deposit" && review.amountRaw === "2600000000" && review.fromBufferRaw === "2100000000" && review.staysInWalletRaw === "0" &&
       review.apyText === "~4.17%" && WALKTHROUGH_LEND_DEPOSIT_CARD.amountRaw === review.amountRaw &&
       // No measurement yet, measured and published disagree, or the read is too old: the card WITHOUT a figure.
       noRate(rail("no_measurement")) && noRate(rail("disagree")) && noRate(rail("stale")) && review.handoff === undefined &&
@@ -381,7 +385,9 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       JSON.stringify(WALKTHROUGH_KAMINO_MARKET_READ) === JSON.stringify(RAW) && WALKTHROUGH_KAMINO_MARKET_READ_SLOT === S.slot;
   })(), "the card, from the real pipeline");
 
-  add("KLR-10: a deposit may include the allowed share of a COMPLETE Safety Buffer — by a recorded product decision, never to fill a shortfall, never the whole buffer", (() => {
+  /* AMENDED 2026-12-17: was "… never to fill a shortfall, never the whole buffer" — owner decision 2026-12-16
+     (directUsdcLendingBufferFullAmendment: Medium/High may keep up to 100% of the buffer in Kamino SOL/BTC). */
+  add("KLR-10: a deposit may include the allowed share of a COMPLETE Safety Buffer — by recorded product decisions, never to fill a shortfall; up to the whole buffer for Medium/High since 2026-12-16", (() => {
     const at = "2026-12-01T09:00:00.000Z";
     const cap = (usdc: number, counted: number, fullyFunded: boolean, userRiskProfileId: string | null) => deriveDirectLendingDepositCapital({
       buffer: { targetUsd: 3000, stableUsd: counted, fullyFunded } as Parameters<typeof deriveDirectLendingDepositCapital>[0]["buffer"],
@@ -394,10 +400,14 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
     const modal = readFileSync(join(root, "components/lend/LendReviewModal.tsx"), "utf8");
     return BUFFER_SHARE_AMENDMENT_VALIDATION.valid && BUFFER_SHARE_AMENDMENT_VALIDATION.errors.length === 0 &&
       // Medium keeps 30% of the required buffer in the wallet, High keeps 50% — the capital policy's own shares.
+      /* AMENDED 2026-12-17: the Dec 1 function still answers 0.7 / 0.5 (its record is unchanged), but the EFFECTIVE share
+         is now 100% for Medium and High (was: 2600/500/2100 and 2000/500/1500 for $3,500; 2100/0/2100 for $3,000 and $3,100)
+         — owner decision 2026-12-16. */
       getEffectiveBufferSharePct("medium") === 0.7 && getEffectiveBufferSharePct("high") === 0.5 &&
-      same(cap(3500, 3500, true, "medium"), 2600, 500, 2100) && same(cap(3500, 3500, true, "high"), 2000, 500, 1500) &&
-      // Exactly the buffer and nothing above it: the share alone. A sliver above it (under the $250 minimum) adds nothing.
-      same(cap(3000, 3000, true, "medium"), 2100, 0, 2100) && same(cap(3100, 3100, true, "medium"), 2100, 0, 2100) &&
+      getEffectiveKaminoDirectBufferSharePct("medium") === 1 && getEffectiveKaminoDirectBufferSharePct("high") === 1 && BUFFER_FULL_AMENDMENT_VALIDATION.valid &&
+      same(cap(3500, 3500, true, "medium"), 3500, 500, 3000) && same(cap(3500, 3500, true, "high"), 3500, 500, 3000) &&
+      // Exactly the buffer and nothing above it: the whole buffer. A sliver above it (under the $250 minimum) adds nothing.
+      same(cap(3000, 3000, true, "medium"), 3000, 0, 3000) && same(cap(3100, 3100, true, "medium"), 3000, 0, 3000) &&
       // Other stablecoins cover the wallet floor: all the USDC may go, but never more than the wallet's USDC.
       same(cap(2000, 4000, true, "medium"), 2000, 1000, 1000) &&
       // AN INCOMPLETE BUFFER IS NEVER LENT: no amount at all, whatever the balance.
@@ -408,6 +418,8 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       rec.amendsDecisionManifest === DIRECT_USDC_LENDING_PRODUCT_DECISION_MANIFEST_HASH && rec.amendedClauses.safetyBufferExclusion === DIRECT_USDC_LENDING_PRODUCT_DECISION.safetyBufferExclusion &&
       rec.approverId === "ws_product_owner" && rec.approverActorKind === "human" && rec.authoredByAutomatedAgent === false && rec.optionChosen === "Part of the buffer" &&
       rec.bufferMustBeCompleteFirst === true && rec.lendingMayFillABufferShortfall === false && DIRECT_USDC_LENDING_REQUIREMENTS.safetyBufferFundingEligible === false &&
+      // The 2026-12-16 record allows a shortfall to be filled ONLY by the Move card — never by this deposit (still null above).
+      BUFFER_FULL_AMENDMENT_RECORD.shortfallFillScope === "move_from_unvetted_kamino_vault_only" &&
       // The review shows the two extra lines only when buffer money is in the deposit — both or neither.
       withBuffer.fromBufferRaw === "2100000000" && withBuffer.staysInWalletRaw === "900000000" && !("fromBufferRaw" in aboveOnly) && !("staysInWalletRaw" in aboveOnly) &&
       /review\.fromBufferRaw != null && review\.staysInWalletRaw != null && \(/.test(modal) && /LEND_FROM_BUFFER_LABEL/.test(modal) && /LEND_STAYS_IN_WALLET_LABEL/.test(modal);

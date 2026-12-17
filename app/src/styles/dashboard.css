@@ -6269,8 +6269,13 @@ td.vetting-scores-table__date {
 }
 .swap-quote__route-value {
   display: inline-flex;
-  align-items: center;
+  /* Logo sits on the FIRST line of a name that wraps (owner 2026-12-17), not centred on the whole block. */
+  align-items: flex-start;
   gap: var(--spacing-inline-gap-sm);
+}
+.swap-quote__route-value > .swap-quote__provider-logo {
+  /* Centred within the first 24px line: (24 − 20) / 2. Single-line values look exactly as before. */
+  margin-top: 2px;
 }
 .swap-quote__alternatives > summary {
   cursor: pointer;

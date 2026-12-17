@@ -278,6 +278,8 @@ export function buildReviewDetails(args: {
   routeEvaluationDisplay?: SuggestionReviewDetails["routeEvaluation"];
   /** Optional read-only external handoff link (Step 13J), e.g. "Open Jito staking page". */
   externalLink?: SuggestionReviewDetails["externalLink"];
+  /** A Safety Buffer withdrawal whose amount could not be read: the review offers Try Again (2026-12-17). */
+  amountUnreadable?: SuggestionReviewDetails["amountUnreadable"];
   /** Optional read-only "Other protocols to review" alternatives (Step 14L). */
   otherProtocolsToReview?: SuggestionReviewDetails["otherProtocolsToReview"];
   /** Step 19C — extra review-only limitations appended after the standard ones (e.g. Trim transferability). */
@@ -328,6 +330,7 @@ export function buildReviewDetails(args: {
     ...(args.protocolSelectionDisplay ? { protocolSelectionDisplay: args.protocolSelectionDisplay } : {}),
     ...(args.routeEvaluationDisplay ? { routeEvaluation: args.routeEvaluationDisplay } : {}),
     ...(args.externalLink ? { externalLink: args.externalLink } : {}),
+    ...(args.amountUnreadable ? { amountUnreadable: args.amountUnreadable } : {}),
     ...(args.otherProtocolsToReview ? { otherProtocolsToReview: args.otherProtocolsToReview } : {}),
   };
 }

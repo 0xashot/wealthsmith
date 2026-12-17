@@ -2389,15 +2389,15 @@ export const LST_TOO_SMALL_BODY = "Network fees would be more than 0.5% of it. T
  * the hSOL test, 2026-12-16: ~0.85% price impact at any size, its only pool trading below fair value) — the too-small
  * words above would be untrue there: a larger amount costs the same share. Numbers from the comparison when it has
  * them (the cheapest route's estimated total cost, and the limit that applied); otherwise the same words without them.
- * NEW WORDING — for review (2026-12-16).
+ * APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-16)."
  */
 export const LST_TOO_COSTLY_HEADING = "Converting now would cost too much";
-/** NEW WORDING — for review (2026-12-16). */
+/** APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-16)." */
 export const lstTooCostlyBody = (symbol: string, costPct: string | null, capPct: string | null): string =>
   costPct != null && capPct != null
     ? `Selling ${symbol} right now would cost about ${costPct}% of its value, above our ${capPct}% limit. Its market is trading below its value; try again later. No transaction was submitted.`
     : `Selling ${symbol} right now would cost more than our limit allows. Its market is trading below its value; try again later. No transaction was submitted.`;
-/** The swap review's total-cost row (an LST exit's confirm, 2026-12-16). NEW WORDING — for review (2026-12-16). */
+/** The swap review's total-cost row (an LST exit's confirm, 2026-12-16). APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-16)." */
 export const SWAP_CONFIRM_TOTAL_COST_LABEL = "Total cost";
 
 /*
@@ -2434,7 +2434,8 @@ export const withdrawUsdRangeText = (min: string, max: string): string => `Enter
 export const orcaWithdrawUsdRangeText = withdrawUsdRangeText;
 /**
  * Meteora's dollar field, an amount between the largest partial withdrawal and Max: only Max collects the unclaimed
- * fees, so nothing in between can be paid. NEW WORDING — for review (2026-12-15).
+ * fees, so nothing in between can be paid.
+ * APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-15)."
  */
 export const meteoraWithdrawUsdGapText = (partialMax: string, max: string): string =>
   `Enter up to ${partialMax}, or use Max to withdraw everything with its unclaimed fees (${max}).`;
@@ -2453,9 +2454,10 @@ export const ORCA_FEES_INCLUDED_LABEL = "Unclaimed fees included";
  * not — the owner's review found the line had no tooltip on screen ("other sol returned doesn't have a tooltip"), so
  * he has not seen its text. It stays for review until he has seen it in the info icon.
  * Label: APPROVED by the owner 2026-12-15 (reviewed screen by screen).
+ * AMENDED 2026-12-16: the tooltip is now approved too (the owner, 2026-12-16: "wording is good").
  */
 export const ORCA_OTHER_SOL_LABEL = "Other SOL returned";
-/** NEW WORDING — for review (2026-12-15): not yet seen by the owner (see above). */
+/** APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-15): not yet seen by the owner (see above)." */
 export const ORCA_OTHER_SOL_TOOLTIP =
   "The position’s deposit comes back when it closes. This figure also counts any wrapped SOL you already held, less the deposit for any new token account.";
 /** The review: a reward collected with a full withdrawal ("JUP reward you receive"). */
@@ -2546,3 +2548,111 @@ export const orcaExitKeepAccessibleName = (pair: string): string =>
   `Keep your ${pair} position on Orca: choose for how long. The suggestion returns earlier if the position changes a lot.`;
 export const orcaExitKeepItemName = (pair: string, label: string, forever: boolean): string =>
   forever ? `Keep ${pair} on Orca until the position changes` : `Keep ${pair} on Orca for ${label}`;
+
+/* ------------------------------------------------------------------------------------------------------------------ *
+ * SAFETY BUFFER MOVE (product decision 2026-12-16, directUsdcLendingBufferFullAmendment). For Medium/High, the Safety
+ * Buffer card that finds USDC in an unvetted Kamino vault becomes an in-app move in two steps (two wallet approvals):
+ * withdraw everything from the vault, then deposit only the buffer gap into Kamino SOL/BTC lending. The rest stays in
+ * the wallet as USDC above the buffer. Every string in this block: NEW WORDING — for Ashot's review (2026-12-17).
+ * ------------------------------------------------------------------------------------------------------------------ */
+/** NEW WORDING — for Ashot's review (2026-12-17). The card's title. */
+export const BUFFER_MOVE_CARD_TITLE = "Move Your Safety Buffer USDC to Kamino SOL/BTC";
+/** NEW WORDING — for Ashot's review (2026-12-17). The card's button (opens the review; it moves nothing). */
+export const BUFFER_MOVE_CARD_CTA = "Review Move";
+/** The review's title — UNCHANGED: the existing (approved) title of this review, kept for both variants. */
+export const BUFFER_MOVE_MODAL_TITLE = "Move Your Safety Buffer USDC";
+/** NEW WORDING — for Ashot's review (2026-12-17). The review's primary button: opens step 1. */
+export const BUFFER_MOVE_CONTINUE_LABEL = "Start Step 1";
+/** NEW WORDING — for Ashot's review (2026-12-17). After step 1 landed: opens step 2. */
+export const BUFFER_MOVE_STEP2_CTA = "Continue to Step 2";
+/** NEW WORDING — for Ashot's review (2026-12-17). Put in front of each step's own title ("Step 1 of 2 · Review Withdrawal"). */
+export const bufferMoveStepPrefix = (step: 1 | 2): string => `Step ${step} of 2 · `;
+/**
+ * NEW WORDING — for Ashot's review (2026-12-17). The card's description. `deposit` and `stays` are formatted amounts
+ * ("$2,000"); `stays` null when nothing is left over (the vault holds no more than the gap).
+ */
+export const bufferMoveCardDescription = (o: { detected: string; product: string; protocol: string; deposit: string; stays: string | null }): string =>
+  `We found ${o.detected} in ${o.product} on ${o.protocol}, which has not yet passed WealthSmith's vetting for Safety Buffer use. ` +
+  (o.stays
+    ? `Move it out, put ${o.deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer, and keep the other ${o.stays} in your wallet.`
+    : `Move it out and put all of it into Kamino SOL/BTC lending, where it counts toward your Safety Buffer.`);
+/**
+ * NEW WORDING — for Ashot's review (2026-12-17), aligned to the approved withdrawal. AMENDED 2026-12-17: was the owner's
+ * approved "Your {detected} in {product} on {protocol} hasn't passed our vetting for Safety Buffer use, so it doesn't count
+ * toward your buffer. Move it in two steps, each approved in your wallet." — replaced on his request to align every
+ * Safety Buffer review to the withdrawal's. `stays`: "3,000 USDC", or null when nothing stays.
+ */
+export const bufferMoveModalIntro = (stays: string | null): string =>
+  `This position is excluded from your Safety Buffer. Move it in two steps, each approved in your wallet.` +
+  (stays ? ` The other ${stays} stays in your wallet.` : "");
+/** NEW WORDING — for Ashot's review (2026-12-17). Under "Withdrawal Complete" after step 1, above "Continue to Step 2". */
+export const bufferMoveStep2Note = (deposit: string, stays: string | null): string =>
+  stays
+    ? `Next, deposit ${deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer. The other ${stays} stays in your wallet.`
+    : `Next, deposit ${deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer.`;
+/**
+ * NEW WORDING — for Ashot's review (2026-12-17). The honest line under any step-2 ending that did not deposit (declined,
+ * expired, failed, not enough USDC/SOL). (The "skipped" ending it was also the body of is gone — owner, 2026-12-17.) After step 1 the USDC is in the wallet,
+ * where it already counts toward the buffer — so it is the Earn Yield card, not the buffer card, that offers the deposit.
+ */
+export const BUFFER_MOVE_STEP2_ENDING_NOTE =
+  "Your USDC is in your wallet and counts toward your Safety Buffer. You can put it into Kamino later from the Earn Yield on USDC suggestion.";
+/* WITHDRAW ONLY (owner decision 2026-12-17: "yes, make all three changes"): a profile that may not lend (Low, Very Low,
+ * Very High, or none recognized) is never sent to Kamino SOL/BTC. Its card withdraws to the wallet: in the app, with one
+ * approval, or on Kamino where the app cannot reach the position. */
+/** The owner's own wording (2026-12-17, second version). The withdraw-only review's heading. `detected`: "5,000 USDC", or "USDC" when the amount is not known. */
+export const bufferWithdrawModalTitle = (detected: string): string => `Withdraw ${detected}`;
+/** The owner's own wording (2026-12-17, second version). The withdraw-only review's body. */
+export const bufferWithdrawModalIntro = (token: string): string =>
+  `This position is excluded from your Safety Buffer. Once the ${token} is in your wallet, it will count toward your buffer.`;
+/** The owner's own labels (2026-12-17). The withdraw-only review's four cards, in this order. */
+export const BUFFER_WITHDRAW_AMOUNT_LABEL = "You Withdraw";
+/** AMENDED 2026-12-17: was "Withdraw From" — the owner: "Withdraw From can become From", as on the withdrawal step. */
+export const BUFFER_WITHDRAW_FROM_LABEL = "From";
+export const BUFFER_WITHDRAW_CURRENT_LABEL = "Current Buffer";
+export const BUFFER_WITHDRAW_AFTER_LABEL = "After Withdrawal";
+/** The owner's own format (2026-12-17): "0.4/6 months", under the buffer's dollars. */
+export const bufferCoverageOfTarget = (months: string, targetMonths: string): string =>
+  `${months}/${targetMonths} ${targetMonths === "1" ? "month" : "months"}`;
+/** NEW WORDING — for Ashot's review (2026-12-17). The withdraw-only card's button (opens the review; it moves nothing). */
+export const BUFFER_WITHDRAW_CARD_CTA = "Review Withdrawal";
+/** NEW WORDING — for Ashot's review (2026-12-17). The button when the app cannot make the withdrawal itself. */
+export const bufferWithdrawOpenLabel = (protocol: string): string => `Open ${protocol}`;
+/** NEW WORDING — for Ashot's review (2026-12-17). The withdraw review when the vault's USDC amount could not be read —
+ * the same sentence before and after Try Again (owner, 2026-12-17: "always keep the description the same"). */
+export const bufferWithdrawUnreadIntro = (token: string): string =>
+  `This position is excluded from your Safety Buffer. We couldn't read how much ${token} is in it right now. Try again in a moment.`;
+/** NEW WORDING — for Ashot's review (2026-12-17). Reads the wallet again; "Checking…" while it does. */
+export const BUFFER_READ_RETRY_LABEL = "Try Again";
+export const BUFFER_READ_RETRYING_STATUS = "Checking…";
+
+/* ALIGNED SAFETY BUFFER REVIEWS (owner, 2026-12-17: "align all other safety buffer modals to the one we just approved").
+ * Every Safety Buffer review reads like the approved withdrawal: a heading that names the action and the amount, one or
+ * two short sentences, then four cards — what moves, from where, Current Buffer, and the buffer after — in the default
+ * colour, with no "Excluded" table. Every string in this block: NEW WORDING — for Ashot's review (2026-12-17). */
+/** NEW WORDING — for Ashot's review (2026-12-17). Top-up review heading: "Add 1,000 USDC" / "Add at least 500 USDC". */
+export const bufferAddTitle = (amount: string, atLeast: boolean): string => (atLeast ? `Add at least ${amount}` : `Add ${amount}`);
+/** NEW WORDING — for Ashot's review (2026-12-17). */
+export const BUFFER_ADD_AMOUNT_LABEL = "You Add";
+/** NEW WORDING — for Ashot's review (2026-12-17). */
+export const BUFFER_AFTER_ADDING_LABEL = "After Adding";
+/** NEW WORDING — for Ashot's review (2026-12-17). The top-up's source when it is bought: MoonPay, with its logo. */
+export const BUFFER_MOONPAY_VALUE = "MoonPay";
+/** NEW WORDING — for Ashot's review (2026-12-17). Replaces "From" when the next planned contribution pays for it. */
+export const BUFFER_NEXT_CONTRIBUTION_LABEL = "Next Contribution";
+/** NEW WORDING — for Ashot's review (2026-12-17). The sentence every top-up review ends on. */
+export const BUFFER_ADD_COUNTS_SENTENCE = "Once the USDC is in your wallet, it will count toward your buffer.";
+/** NEW WORDING — for Ashot's review (2026-12-17). Top-up review bodies, by case. */
+export const bufferAddIntro = (months: string): string =>
+  `Your Safety Buffer is below your ${months}-month target. ${BUFFER_ADD_COUNTS_SENTENCE}`;
+export const bufferAddRangeIntro = (beingVerified: string, additional: string): string =>
+  `Another ${beingVerified} of your stablecoins is still being verified. ${BUFFER_ADD_COUNTS_SENTENCE} You may need up to ${additional} more after verification.`;
+export const BUFFER_ADD_PLAN_INTRO = `Put your next planned contribution into USDC. ${BUFFER_ADD_COUNTS_SENTENCE}`;
+export const BUFFER_ADD_PLAN_PARTIAL_INTRO = `Put your next planned contribution into USDC, then add the rest. ${BUFFER_ADD_COUNTS_SENTENCE}`;
+export const bufferAddFrozenIntro = (frozenClause: string): string => `${frozenClause} ${BUFFER_ADD_COUNTS_SENTENCE}`;
+/** NEW WORDING — for Ashot's review (2026-12-17). The two-step move's review. */
+export const bufferMoveTitle = (detected: string): string => `Move ${detected}`;
+export const BUFFER_DEPOSIT_AMOUNT_LABEL = "You Deposit";
+export const BUFFER_INTO_LABEL = "Into";
+export const BUFFER_KAMINO_SOL_BTC_VALUE = "Kamino SOL/BTC lending";
+export const BUFFER_AFTER_MOVE_LABEL = "After Move";

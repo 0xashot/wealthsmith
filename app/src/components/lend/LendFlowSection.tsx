@@ -11,6 +11,7 @@
  * one shown, or one prepared at the press that states the same figures (a transaction lives about half a
  * minute, and a hardware-wallet approval can take that long).
  */
+import type { BufferWithdrawSheet } from "../../suggestions/lendExecution/lendReviewModels";
 import { demoLendPlan } from "../../suggestions/lendExecution/demoKaminoDeposit";
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
@@ -22,10 +23,10 @@ import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
 import { lendEventForTransition } from "../../suggestions/lendExecution/lendEvents";
 import { fetchLendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionClient";
 import { CONFIRMATION_DEADLINE_MS, CONFIRMATION_POLL_INTERVAL_MS, fetchConfirmationState } from "../../suggestions/swapExecution/confirmationPolling";
-import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, sameShownLendTerms, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
+import { LEND_FLOW_INITIAL, lendReachedChain, reduceLendFlow, resolveLendPlan, sameShownLendTerms, type LendFailureKey, type LendFlowState , type LendPhase } from "../../suggestions/lendExecution/lendFlow";
 import type { LendExecutionPlan } from "../../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_WITHDRAW_ALL, type LendActionKind } from "../../suggestions/lendExecution/kaminoLendVerification";
-import { LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CONFIRMING, lendCompleteTitle, lendFailureCopy, lendPreparingLabel, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
+import { LEND_AWAITING_WALLET, LEND_CANCEL_LABEL, LEND_CONFIRMING, lendCompleteTitle, lendFailureCopy, lendPreparingLabel, LEND_PREPARING, lendSubpageTitle, lendWithdrawAllText } from "../../state/approvedCopy";
 
 /** REVIEW SURFACES ONLY: open the step frozen at a given state. Nothing runs, nothing is fetched. */
 export type LendFlowPreset = LendFlowState;
@@ -37,7 +38,11 @@ export type LendProgress = "sent" | "landed";
  * `inline`: DIRECT mode only — nothing to show as a step yet (preparing, waiting for the wallet, confirming): the
  * host keeps its own screen, locked, and this section is only its footer.
  */
-export interface LendStepHeader { title: string; back: "available" | "disabled" | "hidden"; inline?: boolean }
+export interface LendStepHeader {
+  title: string; back: "available" | "disabled" | "hidden"; inline?: boolean;
+  /** Where the header's back control goes, when not to the review (the Safety Buffer move's step 2: its own ending). */
+  onBack?: () => void;
+}
 
 export interface LendFlowSectionProps {
   kind: LendActionKind;
@@ -69,10 +74,27 @@ export interface LendFlowSectionProps {
    * because its one-time account setup (~0.03 SOL) would otherwise be seen first in the wallet.
    */
   direct?: boolean;
+  /** Passed to the sheet: a next step offered once this one landed (LendConfirmSheet `followUp`). */
+  followUp?: { label: string; note: string; onClick: () => void };
+  /** Passed to the sheet: an extra line under an ending that did not complete. */
+  endingNote?: string | null;
+  /**
+   * Told when the step reaches an ending — confirmed (with the plan that landed: what arrived is in it) or failed. Each
+   * time it gets there; never for a frozen review-surface state.
+   */
+  onSettled?: (r: { phase: "confirmed" | "failed"; plan: LendExecutionPlan | null; failure: LendFailureKey | null }) => void;
+  /**
+   * A deposit refused for "Not enough USDC" is asked for ONCE more after this many ms, before the ending shows. For a
+   * deposit made right after a withdrawal landed (the Safety Buffer move): the server's read of the wallet can lag the
+   * chain by a moment. Absent: no second ask, as before.
+   */
+  retryShortfallOnceAfterMs?: number;
+  /** Passed to the sheet: the Safety Buffer withdrawal's cards (LendConfirmSheet `bufferSheet`). */
+  bufferSheet?: BufferWithdrawSheet;
 }
 
 export default function LendFlowSection(props: LendFlowSectionProps) {
-  const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false, direct = false } = props;
+  const { kind, actionId, amountRaw, approxAllRaw, apyText = null, onBack, onClose, onProgress, onHeader, preset, demo = false, direct = false, followUp, endingNote = null, onSettled, retryShortfallOnceAfterMs, bufferSheet } = props;
   const seam = useContext(LendExecutionSeamContext);
   // Kamino unless the review above says Jupiter Lend. It picks the route and the rule set — nothing else changes.
   const venue = useContext(LendVenueContext);
@@ -89,6 +111,9 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   const [frozen, setFrozen] = useState(preset != null);
 
   const [state, dispatch] = useReducer(reduceLendFlow, preset ?? LEND_FLOW_INITIAL);
+  /** retryShortfallOnceAfterMs: whether the one extra ask has been made. */
+  const shortfallRetriedRef = useRef(false);
+  const [prepareAttempt, setPrepareAttempt] = useState(0);
 
   // Start as soon as the step opens.
   useEffect(() => {
@@ -116,13 +141,22 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     }
     const controller = new AbortController();
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     void planFetcher({ venue, actionId, kind, amountRaw, walletPublicKey, vault }, { signal: controller.signal }).then((result) => {
       if (cancelled) return;
-      dispatch({ type: "plan", resolution: resolveLendPlan(result, { venue, kind, amountRaw, walletPublicKey, vault, nowMs: Date.now() }) });
+      const resolution = resolveLendPlan(result, { venue, kind, amountRaw, walletPublicKey, vault, nowMs: Date.now() });
+      // retryShortfallOnceAfterMs: a shortfall may only be the server's read lagging the chain — ask once more, still
+      // "preparing", after a short wait (this effect runs again for the next attempt).
+      if (!resolution.ok && resolution.failure === "insufficient_balance" && retryShortfallOnceAfterMs != null && !shortfallRetriedRef.current) {
+        shortfallRetriedRef.current = true;
+        retryTimer = setTimeout(() => setPrepareAttempt((n) => n + 1), retryShortfallOnceAfterMs);
+        return;
+      }
+      dispatch({ type: "plan", resolution });
     });
-    return () => { cancelled = true; controller.abort(); };
+    return () => { cancelled = true; controller.abort(); if (retryTimer) clearTimeout(retryTimer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, frozen]);
+  }, [state.phase, frozen, prepareAttempt]);
 
   // READY → the plan expires on its own clock if it is not approved in time.
   useEffect(() => {
@@ -248,6 +282,14 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.signature, frozen]);
 
+  // Tell the host the step reached an ending (each time it does).
+  useEffect(() => {
+    if (frozen || !onSettled) return;
+    if (state.phase === "confirmed") onSettled({ phase: "confirmed", plan: state.plan, failure: null });
+    else if (state.phase === "failed") onSettled({ phase: "failed", plan: state.plan, failure: state.failure });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, frozen]);
+
   // The step's header: the failure's own name when it failed, "… Completed" when it landed.
   const title = state.phase === "failed" && state.failure ? lendFailureCopy(kind, state.failure).title
     : state.phase === "confirmed" ? lendCompleteTitle(kind)
@@ -263,7 +305,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
 
   if (inline) {
     // The button says what is happening; Cancel stays visible — usable only while nothing has gone to the wallet.
-    const busyText = state.phase === "awaiting_wallet" ? LEND_AWAITING_WALLET : state.phase === "confirming" ? LEND_CONFIRMING : lendPreparingLabel(kind);
+    const busyText = state.phase === "awaiting_wallet" ? LEND_AWAITING_WALLET : state.phase === "confirming" ? LEND_CONFIRMING : (bufferSheet ? LEND_PREPARING : lendPreparingLabel(kind)); // the Safety Buffer withdrawal: "Preparing Transaction" (owner, 2026-12-17)
     const canCancel = state.phase === "idle" || state.phase === "preparing";
     return (
       <div className="review-modal__footer review-modal__footer--actions">
@@ -292,6 +334,9 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
       onRetry={() => { setFrozen(false); dispatch({ type: "prepare" }); }}
       onDone={onClose}
       demo={demo}
+      followUp={followUp}
+      endingNote={endingNote}
+      bufferSheet={bufferSheet}
     />
   );
 }

@@ -39,6 +39,7 @@ import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingR
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
 import { runOrcaVettingFixtureChecks } from "./fixtures/orcaVetting.fixtures";
 import { runOrcaExecutionDecisionFixtureChecks } from "./fixtures/orcaExecutionDecision.fixtures";
+import { runBufferMoveFixtureChecks } from "./fixtures/bufferMove.fixtures";
 import { runOrcaExecutionFixtureChecks } from "./fixtures/orcaExecution.fixtures";
 import { runOrcaReaderFixtureChecks } from "./fixtures/orcaReader.fixtures";
 import { runOrcaClientFixtureChecks } from "./fixtures/orcaClient.fixtures";
@@ -165,6 +166,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runOrcaVettingFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...runOrcaExecutionDecisionFixtureChecks(),
+    ...runBufferMoveFixtureChecks(),
     ...(await runOrcaExecutionFixtureChecks()),
     ...(await runOrcaReaderFixtureChecks()),
     ...(await runOrcaClientFixtureChecks()),

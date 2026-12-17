@@ -154,11 +154,13 @@ export function runDcaUsdcFundingFixtureChecks(): FixtureCheck[] {
     // Demo's older card: below the DCA cards too, and not the Top Pick.
     const demo = rail({ positions: [sol(2200), usdc(3100)], scheduled: false });
     const demoKamino = demo.cards.find((c) => c.title === "Earn Yield on USDC");
-    return !noDca.cards.some((c) => c.type === "dca_buy") && kaminoUsd(noDca) === 4500 &&
+    /* AMENDED 2026-12-17: was 4500 / 4200 / 5700 / 6700 ($300 or $2,500 above the buffer + 70% of the $6,000 buffer) —
+       owner decision 2026-12-16: Medium may keep up to 100% of the buffer in Kamino SOL/BTC, so the buffer part is $6,000. */
+    return !noDca.cards.some((c) => c.type === "dca_buy") && kaminoUsd(noDca) === 6300 &&
       // $300 above the buffer is what the DCA will use → Kamino offers $300 less; the DCA's figures are unchanged.
-      shortDca.dcaUsdcFunding?.reservedForDcaUsd === 300 && kaminoUsd(shortDca) === 4200 && shortDca.dcaUsdcFunding?.shortfallUsd === 700 && order(shortDca) &&
-      // $2,500 above the buffer, $1,000 spoken for → $1,000 less than the $6,700 it would otherwise offer.
-      fundedDca.dcaUsdcFunding?.reservedForDcaUsd === 1000 && kaminoUsd(fundedDca) === 5700 && kaminoUsd(real(8500, null)) === 6700 && order(fundedDca) &&
+      shortDca.dcaUsdcFunding?.reservedForDcaUsd === 300 && kaminoUsd(shortDca) === 6000 && shortDca.dcaUsdcFunding?.shortfallUsd === 700 && order(shortDca) &&
+      // $2,500 above the buffer, $1,000 spoken for → $1,000 less than the $8,500 it would otherwise offer.
+      fundedDca.dcaUsdcFunding?.reservedForDcaUsd === 1000 && kaminoUsd(fundedDca) === 7500 && kaminoUsd(real(8500, null)) === 8500 && order(fundedDca) &&
       !!demoKamino && order(demo) && demoKamino.is_top_pick !== true;
   })(), "kamino below");
 

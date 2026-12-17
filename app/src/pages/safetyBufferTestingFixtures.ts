@@ -19,6 +19,9 @@ import {
 import { buildSafetyBufferCardFromAssessment } from "../suggestions/bufferSuggestion";
 import { deriveBufferPositionReview } from "../suggestions/bufferPositionVetting";
 import type { EngineSuggestion } from "../suggestions/engineTypes";
+import { buildBufferMoveLendReview, buildBufferWithdrawLendReview, bufferMoveUsd, deriveBufferMoveAction, deriveBufferWithdrawAction } from "../suggestions/lendExecution/bufferMove";
+import type { RailLendReview } from "../suggestions/lendExecution/lendReviewModels";
+import { bufferMoveMarketSnapshot, bufferMoveVaultRow } from "./bufferMoveWalkthroughFixtures";
 
 const GEN = 1_700_000_000_000;
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -40,8 +43,6 @@ const curatedVault = (opts: { product: string; curator: string; vault: string; a
     recognizedValueUsd: opts.amount ?? null, uiAmount: opts.amount ?? undefined, valueUsd: opts.amount ?? null, mint: USDC,
     curatedLending: { protocol: "Kamino", productName: opts.product, curator: opts.curator, vaultAddress: opts.vault, detectionConfidence: "high" },
   });
-const steakhouseUnresolved = (v: number) => curatedVault({ product: "Steakhouse USDC Vault", curator: "Steakhouse Financial", vault: "HDsayqAsDWy3QvANGqh2yNraqcD8Fnjgh73Mhb3WRS5E", amount: v });
-const allezUnresolved = (v: number) => curatedVault({ product: "Allez USDC", curator: "Allez Labs", vault: "A11ezVau1t1111111111111111111111111111111111", amount: v });
 const sentoraUnresolved = (v: number) => curatedVault({ product: "Sentora USDC", curator: "Sentora", vault: "Sentora1Vau1t111111111111111111111111111111", amount: v });
 // Same curated-vault identity but the USDC amount cannot be attributed (no recognized value / uiAmount) → amount unknown.
 const steakhouseNoAmount = () => curatedVault({ product: "Steakhouse USDC Vault", curator: "Steakhouse Financial", vault: "HDsayqAsDWy3QvANGqh2yNraqcD8Fnjgh73Mhb3WRS5E", amount: null });
@@ -60,6 +61,10 @@ export interface SafetyBufferTestingFixture {
   label: string;
   assessment: SafetyBufferAssessment;
   card: EngineSuggestion | null;
+  /** THE IN-APP MOVE (2026-12-17): the two steps its review's footer runs, when the card is the executable variant. */
+  lendReview?: RailLendReview;
+  /** TRY AGAIN (2026-12-17): open the review as it is after a Try Again that still could not read the amount. */
+  readRetryPreset?: "failed";
 }
 
 function fx(id: string, label: string, coverage: SafetyBufferCoverage | null, expenses: number | null, months: number | null, plan?: SafetyBufferContributionPlanInput | null): SafetyBufferTestingFixture {
@@ -72,6 +77,31 @@ function fxReal(id: string, label: string, positions: WalletPosition[], expenses
   const assessment = deriveSafetyBufferAssessment({ coverage, monthlyExpensesUsd: expenses, targetMonths: months, bufferPositionReview: deriveBufferPositionReview(coverage, positions), generatedAt: GEN });
   return { id, label, assessment, card: buildSafetyBufferCardFromAssessment(assessment, GEN) };
 }
+
+/**
+ * THE SAFETY BUFFER MOVE (product decision 2026-12-16): the production chain — coverage → review → assessment → the
+ * move (deriveBufferMoveAction, on the Kamino SOL/BTC read the tests captured) → the card. A REAL vault row
+ * ("kamino-vault-<address>", source kamino) — the older "cv" rows above are not vault rows, so they stay review-only.
+ */
+function fxMove(id: string, label: string, positions: WalletPosition[], expenses: number, months: number, profile: string, market: "fresh" | "stale" = "fresh"): SafetyBufferTestingFixture {
+  const coverage = computeSafetyBufferCoverage(positions, expenses * months);
+  const review = deriveBufferPositionReview(coverage, positions);
+  const assessment = deriveSafetyBufferAssessment({ coverage, monthlyExpensesUsd: expenses, targetMonths: months, bufferPositionReview: review, generatedAt: GEN });
+  const move = deriveBufferMoveAction({
+    dataMode: "real_wallet", review: assessment.bufferPositionReview, positions, gapUsd: assessment.verifiedOnlyShortfallUsd,
+    userRiskProfileId: profile, market: bufferMoveMarketSnapshot(GEN, market), generatedAt: new Date(GEN).toISOString(),
+  });
+  const withdraw = deriveBufferWithdrawAction({ dataMode: "real_wallet", review: assessment.bufferPositionReview, positions, userRiskProfileId: profile, generatedAt: new Date(GEN).toISOString(), buffer: { nowUsd: coverage.verifiedLiquidStableValueUsd, targetUsd: assessment.targetUsd, targetMonths: assessment.targetMonths } });
+  const card = buildSafetyBufferCardFromAssessment(assessment, GEN, {
+    move: move ? bufferMoveUsd(move) : null, withdrawOnly: move ? null : { inApp: withdraw != null, nowUsd: coverage.verifiedLiquidStableValueUsd },
+  });
+  const lendReview = card == null ? null : move ? buildBufferMoveLendReview(card.id, move) : withdraw ? buildBufferWithdrawLendReview(card.id, withdraw) : null;
+  return { id, label, assessment, card, ...(lendReview ? { lendReview } : {}) };
+}
+/** An Allez vault row as the wallet read makes one, with a sourced value — or none (`valueUsd` null, amount still known). */
+const allezVault = (v: number) => bufferMoveVaultRow(v);
+const steakhouseVault = (v: number) => bufferMoveVaultRow(v, "HDsayqAsDWy3QvANGqh2yNraqcD8Fnjgh73Mhb3WRS5E", "Steakhouse USDC Vault", "Steakhouse Financial");
+const genericVaultNullValue = (v: number) => ({ ...bufferMoveVaultRow(v, "GenericVau1tNoVa1ue111111111111111111111111", "Kamino Private Credit USDC", "Kamino"), valueUsd: null, recognizedValueUsd: null } as unknown as WalletPosition);
 
 export function getSafetyBufferTestingFixtures(): SafetyBufferTestingFixture[] {
   return [
@@ -119,12 +149,21 @@ export function getSafetyBufferTestingFixtures(): SafetyBufferTestingFixture[] {
     // ---- Unvetted Kamino lending / curated-vault USDC (ANY curator) → specific "Review Your Safety Buffer USDC" ----
     // The detected USDC is already EXCLUDED from coverage; product/curator/address resolve dynamically (no curator is
     // special-cased — Allez/Sentora/Steakhouse all flow through the same path).
-    fxReal("position_allez", "30. Unvetted Allez USDC (Allez Labs) → specific card + Move modal, dynamic product/curator", [usdc(1000), allezUnresolved(2000)], 1000, 3),
+    // AMENDED 2026-12-17 (owner): 30, 32 and 36 use real vault rows on a Low profile, so they show the in-app withdrawal a real wallet gets.
+    fxMove("position_allez", "30. Unvetted Allez USDC (Allez Labs) → withdraw in the app (Low profile, one approval)", [usdc(1000), allezVault(2000)], 1000, 3, "low"),
     fxReal("position_sentora", "31. Unvetted Sentora USDC (Sentora) → specific card, curator resolved dynamically", [usdc(1000), sentoraUnresolved(2000)], 1000, 3),
-    fxReal("position_steakhouse", "32. Unvetted Steakhouse USDC Vault (Steakhouse Financial) → specific card (test example, not special-cased)", [usdc(1000), steakhouseUnresolved(2000)], 1000, 3),
-    fxReal("position_no_amount", "33. Unvetted curated vault without an attributable amount → specific card, no invented amount", [usdc(1000), steakhouseNoAmount()], 1000, 3),
+    fxMove("position_steakhouse", "32. Unvetted Steakhouse USDC Vault (Steakhouse Financial) → withdraw in the app (Low profile; not special-cased)", [usdc(1000), steakhouseVault(2000)], 1000, 3, "low"),
+    fxReal("position_no_amount", "33. Vault amount couldn't be read → Try Again (reads the wallet again; here it fails after a moment)", [usdc(1000), steakhouseNoAmount()], 1000, 3),
+    { ...fxReal("position_no_amount_retry_failed", "33b. Vault amount still couldn't be read after Try Again → same text, Open Kamino beside Try Again", [usdc(1000), steakhouseNoAmount()], 1000, 3), readRetryPreset: "failed" },
     fxReal("position_low_confidence", "34. Unresolvable position (no canonical identity) → generic 'Verify Your Safety Buffer' fallback", [usdc(1000), unmappedVaultUnresolved(2000)], 1000, 3),
     fxReal("position_approved_kamino", "35. Approved Kamino SOL/BTC Market position → normal rules (no review/move), definite shortfall", [usdc(500), kaminoLiquid(2000)], 1000, 3),
-    fxReal("position_plus_shortfall", "36. Unvetted position PLUS an additional shortfall → distinguish detected (not counted) vs additional needed", [usdc(1000), allezUnresolved(2000)], 2000, 3),
+    fxMove("position_plus_shortfall", "36. Unvetted position PLUS an additional shortfall → withdraw in the app; still short after (Low profile)", [usdc(1000), allezVault(2000)], 2000, 3, "low"),
+    // ---- The in-app Safety Buffer move (product decision 2026-12-16) — NEW WORDING for review (2026-12-17) ----
+    fxMove("position_move_medium", "37. Move (Medium) — the owner's example: $1,000 wallet, $5,000 Allez, $3,000 target → withdraw all, deposit the $2,000 gap into Kamino SOL/BTC, $3,000 stays", [usdc(1000), allezVault(5000)], 1000, 3, "medium"),
+    fxMove("position_move_high", "38. Move (High) — the same move for a High profile ($6,000 target: deposit $5,000, nothing stays)", [usdc(1000), allezVault(5000)], 1000, 6, "high"),
+    fxMove("position_move_vault_smaller", "39. Move — vault smaller than the gap ($1,500 vs $2,000): step 2 deposits all of it, nothing stays", [usdc(1000), allezVault(1500)], 1000, 3, "medium"),
+    fxMove("position_move_low", "40. Low profile — withdraw only (no Kamino lending for Low): everything to the wallet, in the app, one approval", [usdc(1000), allezVault(5000)], 1000, 3, "low"),
+    fxMove("position_move_no_rate", "41. Medium, no trusted Kamino SOL/BTC rate (read too old) — no move, so withdraw only (in the app, one approval)", [usdc(1000), allezVault(5000)], 1000, 3, "medium", "stale"),
+    fxMove("position_move_generic_null_value", "42. Move — a vault row with no USD value but a known USDC amount: figures from the amount", [usdc(1000), genericVaultNullValue(5000)], 1000, 3, "medium"),
   ];
 }
