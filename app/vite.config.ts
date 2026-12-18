@@ -52,6 +52,7 @@ export default defineConfig({
       "/api/meteora-add": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
       "/api/hubble-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
       "/api/orca-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
+      "/api/jup-stake-execute": { target: process.env.SWAP_EXECUTE_DEV_TARGET ?? "http://localhost:8788", changeOrigin: true },
     },
   },
 });

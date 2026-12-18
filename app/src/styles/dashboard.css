@@ -6927,6 +6927,18 @@ td.vetting-scores-table__date {
 .swap-confirm__transaction a {
   color: var(--color-action-primary-background-default);
 }
+/* Staked JUP's dialogs (2026-12-17): a sentence, or a banner's action, with a link in it; and the banner above the review's
+   figures when they are not the ones shown before. */
+.jup-stake__line a {
+  color: var(--color-action-link-default);
+}
+.jup-stake__line + .jup-stake__line,
+.review-modal__metrics + .jup-stake__line {
+  margin-top: var(--spacing-stack-gap-sm);
+}
+.jup-stake__changed {
+  margin-bottom: var(--spacing-stack-gap-sm);
+}
 
 /* ---------- Trim: choose tokens, then one at a time (components/trim/TrimFlowSection) ----------
    A list of token rows used three ways: the selector (a checkbox per row), the run (a status

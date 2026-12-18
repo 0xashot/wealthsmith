@@ -116,14 +116,14 @@ export function getLiquidPositions(positions: WalletPosition[]): WalletPosition[
   return positions.filter((p) => (p.type === "native" || p.type === "token") && !isLikelyNft(p));
 }
 
-/** Staked assets: recognized LSTs + native stake accounts. */
+/** Staked assets: recognized LSTs + native stake accounts + staked JUP (2026-12-17). */
 export function getStakedPositions(positions: WalletPosition[]): WalletPosition[] {
-  return positions.filter((p) => p.type === "lst" || p.type === "stake");
+  return positions.filter((p) => p.type === "lst" || p.type === "stake" || p.jupStake != null);
 }
 
-/** Protocol positions (Kamino/Jito/Hubble/Meteora/Orca/Raydium/Ondo, etc.). */
+/** Protocol positions (Kamino/Jito/Hubble/Meteora/Orca/Raydium/Ondo, etc.). Staked JUP is listed with Staked Assets, never twice. */
 export function getProtocolPositions(positions: WalletPosition[]): WalletPosition[] {
-  return positions.filter((p) => p.type === "protocol");
+  return positions.filter((p) => p.type === "protocol" && p.jupStake == null);
 }
 
 export interface PositionCategories {

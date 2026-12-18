@@ -19,6 +19,7 @@ import { SUGGESTION_ENGINE_VERSION, MIN_POSITION_REVIEW_USD, POSITION_CONCENTRAT
 import { notApplicableProtocolSelection } from "./protocolSelection";
 import { getProtocolCandidateById } from "./protocolRegistry";
 import { lookupMint } from "../wallet/walletPosition";
+import { jupStakeApyEstimateDisplay } from "../wallet/jupStake";
 import { buildDismissalSignature } from "../state/dismissedSuggestions";
 import { buildReviewDetails, usdMetric, metric } from "./suggestionReviewDetails";
 import type { PositionOptimizationAssessment, PositionOptimizationPosition, PoApyState, PoLifecycle } from "./positionOptimizationAssessment";
@@ -126,7 +127,10 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
     const registryEntry = protocolLookupId ? getProtocolCandidateById(protocolLookupId) : undefined;
     // Manage → the approved protocol page (registry) or, for a native stake position, its detection-time validator
     // page (public vote account). Never a token/mint page (that's the Asset link) and never a user stake account.
-    const reviewLink = registryEntry?.manageUrl
+    // A position with a page of its own (staked JUP → vote.jup.ag) goes there, never to the protocol's front page.
+    const reviewLink = p.positionPageUrl
+      ? { label: registryEntry?.name ?? p.protocolId ?? "the protocol", url: p.positionPageUrl, opensInNewTab: true }
+      : registryEntry?.manageUrl
       ? { label: registryEntry.name, url: registryEntry.manageUrl, opensInNewTab: true }
       : p.manageUrl
         ? { label: p.protocolId ?? "your validator", url: p.manageUrl, opensInNewTab: true }
@@ -157,6 +161,8 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
       ...(p.recognizedValueUsd !== null ? { valueUsd: p.recognizedValueUsd } : {}),
       // Only expose a numeric APY when it is genuinely sourced; unverified/unsupported states carry a label, not a number.
       apy: p.apy.apyState === "sourced_fresh" || p.apy.apyState === "sourced_freshness_unverified" || p.apy.apyState === "sourced_stale" ? p.apy.apyValuePct : null,
+      // Staked JUP: the Portfolio row's estimate and its icon, for the APY cell only — `apy` above stays null (2026-12-17).
+      ...(p.apyEstimatePct != null ? { apyEstimate: jupStakeApyEstimateDisplay(p.apyEstimatePct)! } : {}),
       role: hasConcentration && reasons.includes(SUGGESTION_PO_POS_CONCENTRATION) ? "concentrated_position"
         : reasons.includes(SUGGESTION_PO_POS_SHARED) ? "duplicate_exposure_position"
         : reasons.includes(SUGGESTION_PO_POS_LOW_YIELD) ? "low_yield_position"
@@ -179,6 +185,8 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
   const singleName = singlePosition
     ? (singlePosition.protocolId ? getProtocolCandidateById(singlePosition.protocolId)?.name : undefined)
       ?? (singlePosition.positionType === "native_stake" ? "SOL staking" : undefined)
+      // Staked JUP (2026-12-17): its protocol is the display name "Jupiter", which the id lookup above does not match.
+      ?? (singlePosition.positionPageUrl ? singlePosition.protocolId ?? undefined : undefined)
     : undefined;
 
   let titleOverride: string | undefined;

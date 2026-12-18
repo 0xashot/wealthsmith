@@ -24,6 +24,7 @@ import { computeSafetyBufferCoverage, type SafetyBufferCoverage } from "../walle
 import { derivePortfolioAssetAccounting, type PortfolioAssetAccounting } from "../wallet/portfolioAssetAccounting";
 import { isSupportedLstMint } from "../wallet/lstUnderlyingNormalization";
 import { isStablecoin } from "../wallet/walletSummary";
+import { jupStakeEstimatedApyPct } from "../wallet/jupStake";
 import {
   MIN_POSITION_REVIEW_USD,
   MIN_REVIEW_APY,
@@ -177,6 +178,17 @@ export interface PositionOptimizationPosition {
    * (those resolve Manage from the approved protocol registry). Safe display only; never a transaction/signature.
    */
   manageUrl: string | null;
+  /**
+   * The position's OWN page when the protocol's registered one is the wrong place for it; it wins over the registry.
+   * Staked JUP only (owner, 2026-12-17): Jupiter's registered page is jup.ag, JUP staking is at vote.jup.ag. Else null.
+   */
+  positionPageUrl: string | null;
+  /**
+   * Staked JUP's ESTIMATED rate, in percent — DISPLAY ONLY, beside the review's APY column, as on the Portfolio row (owner
+   * decision 2, 2026-12-17: "We can show 17% with info icon", "NOT —"). Never `apy`: no yield reason, comparison or
+   * earnings figure reads it. Null for every other position, and for staked JUP that isn't staking.
+   */
+  apyEstimatePct: number | null;
   /**
    * Read-only venue/product display name for a DEPLOYED lending/vault position (e.g. "Steakhouse USDC",
    * "USDC on Kamino") — resolved from the curated-lending product name or position name, so two same-token
@@ -533,6 +545,8 @@ export function derivePositionOptimizationAssessment(input: PositionOptimization
       missingDataEligible, lowYieldEligible, concentrationEligible, sharedExposureEligible,
       // Native stake only: carry the detection-time validator page (public vote account); other types use the registry.
       manageUrl: positionType === "native_stake" ? (p.manageUrl ?? null) : null,
+      positionPageUrl: p.jupStake ? (p.manageUrl ?? null) : null,
+      apyEstimatePct: p.jupStake ? jupStakeEstimatedApyPct(p.jupStake) : null,
       // Deployed lending/vault only: a safe venue/product name so two same-token positions are distinguishable.
       // Plain direct lending is the exception: its venue IS the protocol ("Kamino") —
       // the canonical row's name ("Kamino Direct USDC") restates the asset and read

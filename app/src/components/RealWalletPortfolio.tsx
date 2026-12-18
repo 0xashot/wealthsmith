@@ -30,6 +30,7 @@ import LiquidAssetsCard from "./LiquidAssetsCard";
 import PortfolioYieldStrategies from "./PortfolioYieldStrategies";
 import { walletSolLamportsOf } from "../suggestions/stakeExecution/stakeAmountEntry";
 import { aboveBufferRawFromUsd, walletUsdcOf } from "../suggestions/lendExecution/lendAmountEntry";
+import { walletJupOf } from "../suggestions/jupStakeExecution/jupStakeApi";
 import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
 import PortfolioStakedAssets from "./PortfolioStakedAssets";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
@@ -154,6 +155,8 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, on
               onClosedAfterSend={requestWalletPortfolioRefresh}
               // Stake More's Max: the wallet's own SOL (2026-12-05).
               walletSol={walletSolLamportsOf(liquid)}
+              // Staked JUP's Add: the JUP in the wallet (2026-12-17).
+              walletJup={walletJupOf(liquid)}
             />
 
             {/* Yield Strategies — live protocol positions (vaults/lending); the asset cell shows the underlying

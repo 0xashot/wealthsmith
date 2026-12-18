@@ -85,6 +85,11 @@ import { DEMO_GOAL, DEMO_PRICED_AS_OF } from "../suggestions/demoContributionSce
 import { demoWalletPositions, DEMO_NET_CONTRIBUTIONS_USD } from "../state/demoWalletPositions";
 import LiquidAssetsCard from "../components/LiquidAssetsCard";
 import { TokenCleanupSeamContext } from "../components/tokenCleanup/tokenCleanupSeam";
+import { JupStakeSeamContext } from "../components/jupStake/jupStakeSeam";
+import {
+  JUP_STAKE_FLOW_STATES, JUP_STAKE_STATES, JUP_STAKE_WALKTHROUGH_NOW, jupStakeWalkthroughSeam, jupStakeWalkthroughState, jupStakeWalkthroughWalletJup,
+  type JupStakeFlowWalkthroughState,
+} from "./jupStakeWalkthroughFixtures";
 import { CLEANUP_STATES, buildCleanupWalkthroughRail, cleanupWalkthroughQuoteFetcher, cleanupWalkthroughSeam } from "./cleanupWalkthroughFixtures";
 import { DEMO_TOKEN_CHECK_LEFT_OUT } from "../suggestions/tokenCheck/demoTokenCheckPositions";
 import { getLiquidPositions } from "../wallet/walletSummary";
@@ -322,6 +327,85 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
        </SwapFlowEventsContext.Provider>
        </LidoBackingOverrideContext.Provider>
       </SwapExecutionSeamContext.Provider>
+      <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+    </div>
+  );
+}
+
+/** The staked-JUP walkthrough's links, by group: the row's states, its stake drawer (2026-12-18), then the dialogs and the endings (2026-12-17). */
+const JUP_STAKE_WALKTHROUGH_GROUPS: Array<{ group: string; items: Array<{ key: string; label: string }> }> = [
+  { group: "Staked JUP: the row", items: [...JUP_STAKE_STATES, ...JUP_STAKE_FLOW_STATES.filter((x) => x.group === "Staked JUP: the row")] },
+  { group: "Staked JUP: the drawer", items: JUP_STAKE_FLOW_STATES.filter((x) => x.group === "Staked JUP: the drawer") },
+  { group: "Staked JUP: the dialogs", items: JUP_STAKE_FLOW_STATES.filter((x) => x.group === "Staked JUP: the dialogs") },
+  { group: "Staked JUP: endings", items: JUP_STAKE_FLOW_STATES.filter((x) => x.group === "Staked JUP: endings") },
+];
+
+/**
+ * STAKED JUP (`?jupStake=<key>`, 2026-12-17): the Portfolio row of a wallet that already has some, in every state, and every
+ * dialog and ending of its Add / Unstake / Cancel Unstaking / Withdraw — the real Staked Assets table on a Portfolio page,
+ * for a made-up wallet, with the clock held still, on the PRETEND server and wallet (JupStakeSeamContext). Nothing here
+ * reaches a real wallet or our server.
+ */
+function JupStakeWalkthrough({ state }: { state: JupStakeFlowWalkthroughState }) {
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+  // One pretend seam for the life of the state (the component is keyed by it): it counts the plans it was asked for.
+  const [seam] = useState(() => jupStakeWalkthroughSeam(state));
+  // What the table tells its host — as the staked-SOL Portfolio states show it (2026-12-18).
+  const [hostLog, setHostLog] = useState<string[]>([]);
+  const s = dashboardState;
+  return (
+    <div className="app-shell">
+      <div className="swap-walkthrough__testbar" role="region" aria-label="Testing environment">
+        {JUP_STAKE_WALKTHROUGH_GROUPS.map(({ group, items }) => (
+          <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Staked JUP states: ${group}`}>
+            <span className="swap-walkthrough__group">Testing · {group}</span>
+            {items.map((x) => (
+              <a key={x.key} href={`?jupStake=${x.key}`} className={`swap-walkthrough__outcome${x.key === state.key ? " swap-walkthrough__outcome--current" : ""}`}
+                aria-current={x.key === state.key ? "page" : undefined}>{x.label}</a>
+            ))}
+            {/* The way back sits in the open state's own group, as on the staked-SOL Portfolio states. */}
+            {group === state.group && <a href="?" className="swap-walkthrough__outcome">All states</a>}
+          </nav>
+        ))}
+        <p className="modal__intro">
+          <strong>{state.label}.</strong> {state.note} A made-up wallet and a pretend server; sample prices.
+          {hostLog.length > 0 && <>{" "}<em>Reported to the page — shown here only; the app shows no message for these:</em> {hostLog.join(" → ")}.</>}
+        </p>
+      </div>
+      <GlobalNav
+        mode="connected"
+        nav={s.global_nav}
+        wallet={s.wallet}
+        navLabel={s.accessibility.global_nav_label}
+        walletPillLabel={s.accessibility.wallet_pill_label}
+        askSmithAiLabel={s.global_nav.right_actions.ask_smith_ai.accessibility_label}
+        askAvailable
+        activePage="portfolio"
+        onRefreshPortfolio={() => {}}
+      />
+      <div className="dashboard">
+        <main className="dashboard__main">
+          <PageHeader header={portfolioState.page_header} />
+          <section className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE}>
+            <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
+            <JupStakeSeamContext.Provider value={seam}>
+              <PortfolioStakedAssets
+                positions={[state.row]}
+                onManageOpen={() => setToasts((t) => [...t, { id: Date.now(), message: PROTOCOL_OPENED_TOAST, variant: "info" }])}
+                onConnectWallet={() => setToasts((t) => [...t, { id: Date.now(), message: "The Connect Wallet dialog opens here.", variant: "info" }])}
+                onClosedAfterSend={() => setHostLog((log) => [...log, "a dialog was closed after a transaction was sent (the app re-reads the wallet here)"])}
+                epochSeconds={DEMO_LIVE_MARKET_FIGURES.network?.epochSeconds ?? null}
+                epochEndsInSeconds={DEMO_LIVE_MARKET_FIGURES.epochEndsInSeconds ?? null}
+                nowSeconds={JUP_STAKE_WALKTHROUGH_NOW}
+                walletJup={jupStakeWalkthroughWalletJup(state)}
+                initialJupStake={state.action}
+                initialJupStakeDrawer={state.drawer === true}
+                demo={state.demo === true}
+              />
+            </JupStakeSeamContext.Provider>
+          </section>
+        </main>
+      </div>
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>
   );
@@ -589,6 +673,11 @@ export default function SwapWalkthroughPage() {
   const sanctumState = SANCTUM_STATES.find((x) => x.key === sanctumKey) ?? null;
   if (sanctumState) return <SanctumWalkthrough key={sanctumState.key} state={sanctumState} />;
 
+  // Every state of the staked-JUP row — its own component (2026-12-17).
+  const jupStakeKey = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("jupStake");
+  const jupStakeState = jupStakeWalkthroughState(jupStakeKey);
+  if (jupStakeState) return <JupStakeWalkthrough key={jupStakeState.key} state={jupStakeState} />;
+
   // Every DCA flow on one page — its own component, with its own pretend wallet and clock.
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("dca")) return <DcaFlowsWalkthrough />;
 
@@ -771,6 +860,15 @@ export default function SwapWalkthroughPage() {
               <span className="swap-walkthrough__group">{group}</span>
               {SANCTUM_STATES.filter((x) => x.group === group).map((x) => (
                 <a key={x.key} href={`?sanctum=${x.key}`} className="swap-walkthrough__outcome">{x.label}</a>
+              ))}
+            </nav>
+          ))}
+          {/* The staked-JUP row in every state, and every dialog and ending of its actions (2026-12-17). */}
+          {JUP_STAKE_WALKTHROUGH_GROUPS.map(({ group, items }) => (
+            <nav key={group} className="swap-walkthrough__outcomes" aria-label={`Staked JUP states: ${group}`}>
+              <span className="swap-walkthrough__group">{group}</span>
+              {items.map((x) => (
+                <a key={x.key} href={`?jupStake=${x.key}`} className="swap-walkthrough__outcome">{x.label}</a>
               ))}
             </nav>
           ))}

@@ -39,6 +39,9 @@ import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingR
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
 import { runJupStakingVettingFixtureChecks } from "./fixtures/jupStakingVetting.fixtures";
 import { runStsolExitFixtureChecks } from "./fixtures/stsolExit.fixtures";
+import { runJupStakeFixtureChecks } from "./fixtures/jupStake.fixtures";
+import { runJupStakeExecutionFixtureChecks } from "./fixtures/jupStakeExecution.fixtures";
+import { runJupStakeFlowFixtureChecks } from "./fixtures/jupStakeFlow.fixtures";
 import { runOrcaVettingFixtureChecks } from "./fixtures/orcaVetting.fixtures";
 import { runOrcaExecutionDecisionFixtureChecks } from "./fixtures/orcaExecutionDecision.fixtures";
 import { runBufferMoveFixtureChecks } from "./fixtures/bufferMove.fixtures";
@@ -167,6 +170,9 @@ export async function printFixtureResults(): Promise<void> {
     ...runHubbleVettingFixtureChecks(),
     ...runJupStakingVettingFixtureChecks(),
     ...(await runStsolExitFixtureChecks()),
+    ...(await runJupStakeFixtureChecks()),
+    ...(await runJupStakeExecutionFixtureChecks()),
+    ...(await runJupStakeFlowFixtureChecks()),
     ...runOrcaVettingFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...runOrcaExecutionDecisionFixtureChecks(),

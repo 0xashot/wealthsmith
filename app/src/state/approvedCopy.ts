@@ -2320,6 +2320,174 @@ export const stakeRowUpdatesAccessibleName = (keys: readonly StakeRowUpdateKey[]
     .filter(([k]) => n(k) > 0).map(([k, words]) => `${n(k)} ${words}`);
   return `${stakeRowUpdatesLabel(kinds.length)}: ${parts.join(", ")}. View stakes`;
 };
+/*
+ * STAKED JUP — the Portfolio row of a wallet that already has some (jupStake.ts, 2026-12-17). Its "Unstaking ~5d" and
+ * "Ready to withdraw" chips are the staked-SOL row's words.
+ */
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The chip in the last two minutes of an unstake. */
+export const JUP_STAKE_ALMOST_READY_LABEL = "Almost ready to withdraw";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The grey line under the amount. `amount`: "300". */
+export const jupStakePartialNote = (amount: string): string => `Includes ${amount} JUP in a separate unstake`;
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The same line when nothing else is left in the stake. */
+export const JUP_STAKE_ALL_IN_PARTIAL_NOTE = "All of it is in separate unstakes";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). What a screen reader calls the info icon beside the estimated APY. */
+export const JUP_STAKE_APY_INFO_ARIA = "About this estimated APY";
+/** The estimated APY's tooltip — the owner's own words (2026-12-18), wherever the estimate is shown (the row, the drawer,
+ * Stake More, the position review). AMENDED 2026-12-18: was "Estimated. Jupiter pays 50 million JUP to stakers every
+ * quarter. We divide a year of that by all the JUP staked now. The rate changes as more or less JUP is staked, and Jupiter
+ * hasn't confirmed rewards after 2026. Rewards are paid in JUP, and you have to claim them on Jupiter each quarter."
+ * "2026" is JUP_STAKING_REWARDS.confirmedThrough. */
+export const JUP_STAKE_APY_INFO =
+  "Estimated annual rate. It varies with the total JUP staked. Claim JUP rewards on Jupiter each quarter. Rewards after 2026 are unconfirmed.";
+/*
+ * STAKED JUP: ADD, UNSTAKE, CANCEL UNSTAKING, WITHDRAW — the row's menu and its dialogs (2026-12-17; "Unstake all sounds
+ * good to me"). Keys: the action's own name (jupStakeContracts). Where a step has the same words on every flow ("Waiting
+ * for Wallet", the declined sentence, "View on Solscan"…), those are used. `jup`: "6,410.03"; `wait`: jupStakeWaitText.
+ * APPROVED by Ashot (2026-12-17; approved 2026-12-18): every string from here to the end of JUP_STAKE_PLAN_NOTICE.
+ * AMENDED 2026-12-18 (aligned with SOL staking): where the staked-SOL row, drawer and dialogs already have the words, those
+ * are used (each place below says which); the strings added that day are marked APPROVED by Ashot (2026-12-18; approved 2026-12-18).
+ */
+type JupStakeCopyAction = "add" | "unstake" | "cancel_unstake" | "withdraw";
+/**
+ * Each dialog's main button — the staked-SOL dialogs' words (stakeContinueLabel); Cancel Unstaking is JUP's own.
+ * AMENDED 2026-12-18 (aligned with SOL staking): Add's button is "Stake", as on Stake More SOL. In the row's menu the
+ * item is STAKE_ROW_STAKE_LABEL ("Stake More"), and the menu items' screen-reader names are built as the SOL row's are
+ * ("Unstake JUP staked with Jupiter"), so the separate JUP_STAKE_ACTION_ACCESSIBLE_NAME is retired.
+ */
+export const JUP_STAKE_ACTION_LABEL: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: stakeContinueLabel("stake"), unstake: stakeContinueLabel("unstake"), cancel_unstake: "Cancel Unstaking", withdraw: stakeContinueLabel("withdraw"),
+};
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). Greyed menu items: why, on hover and focus. Withdraw while it waits
+ * says the staked-SOL row's "Ready in ~5 days"; under two minutes Cancel and Withdraw say JUP_STAKE_ALMOST_READY_LABEL. */
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18): "to stake more", not "to add", now that the item is "Stake More" (SOL's
+ * greyed Stake More says "…in your wallet to stake more."). */
+export const JUP_STAKE_ADD_NEEDS_JUP = "You need at least 1 JUP in your wallet to stake more.";
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18): as above. */
+export const JUP_STAKE_ADD_UNSTAKING = "Cancel unstaking to stake more.";
+export const JUP_STAKE_ADD_NOT_STAKED = "This JUP is no longer staked.";
+export const JUP_STAKE_NOTHING_TO_UNSTAKE = "Nothing left to unstake.";
+export const JUP_STAKE_PARTIAL_FIRST = "Finish your separate unstake on Jupiter first.";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The row's grey chip once the wait is over but a separate unstake is
+ * still open — not the blue "Ready to withdraw": Withdraw stays greyed until it is finished (screens review). Its
+ * tooltip is JUP_STAKE_PARTIAL_FIRST. */
+export const JUP_STAKE_WAITING_ON_PARTIAL_LABEL = "Waiting on separate unstake";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The Withdraw dialog's banner: claimed rewards go into the stake, and
+ * Jupiter's claim can turn the lock back on. AMENDED 2026-12-18 (aligned with SOL staking): the "Ready to withdraw" chip
+ * now opens the stake drawer, as SOL's does, and has no tooltip (SOL's chips have none, 2026-12-02); the same banner sits
+ * in that drawer while the JUP is ready to withdraw. */
+export const JUP_STAKE_WITHDRAW_FIRST_HEADING = "Withdraw before claiming rewards.";
+export const JUP_STAKE_WITHDRAW_FIRST_BODY = "Claiming first may lock this JUP again.";
+/** How long unstaking takes, in whole days (hours under a day), rounded up: "7 days"; and before a noun: "7-day". */
+const jupStakeWait = (seconds: number): [number, string] => (seconds >= 86_400 ? [Math.ceil(seconds / 86_400), "day"] : [Math.max(1, Math.ceil(seconds / 3_600)), "hour"]);
+export const jupStakeWaitText = (seconds: number): string => { const [n, unit] = jupStakeWait(seconds); return `${n} ${unit}${n === 1 ? "" : "s"}`; };
+const jupStakeWaitAdjective = (seconds: number): string => jupStakeWait(seconds).join("-");
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The dialogs' titles. The pattern of "Unstake SOL" / "Withdraw SOL".
+ * APPROVED by Ashot (2026-12-18; approved 2026-12-18): Add's is "Stake More JUP", as Stake More SOL's (STAKE_ROW_STAKE_TITLE). */
+export const JUP_STAKE_ACTION_TITLE: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: "Stake More JUP", unstake: "Unstake JUP", cancel_unstake: "Cancel Unstaking", withdraw: "Withdraw JUP",
+};
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18). The main button while a plan is prepared: SOL's stakePreparingLabel
+ * ("Preparing Stake", "Preparing Unstake", "Preparing Withdrawal"), and Cancel Unstaking's own. */
+export const JUP_STAKE_PREPARING_CANCEL = "Preparing Cancellation";
+export const jupStakePreparingLabel = (action: JupStakeCopyAction): string =>
+  action === "cancel_unstake" ? JUP_STAKE_PREPARING_CANCEL : stakePreparingLabel(action === "add" ? "stake" : action);
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The dialogs' first lines. */
+export const jupStakeAddDescription = (waitSeconds: number): string =>
+  `The JUP you add is locked with the rest. To take it out, you unstake, wait ${jupStakeWaitText(waitSeconds)}, then withdraw.`;
+export const jupStakeUnstakeDescription = (jup: string, waitSeconds: number): string =>
+  `All ${jup} of your staked JUP will start unstaking. In about ${jupStakeWaitText(waitSeconds)} you can withdraw it here.`;
+/** With a separate unstake open, "withdraw it here" would not be true yet: jupStakeAlsoPartial says what comes first. */
+export const jupStakeUnstakeDescriptionWithPartial = (jup: string, waitSeconds: number): string =>
+  `All ${jup} of your staked JUP will start unstaking. It takes about ${jupStakeWaitText(waitSeconds)}.`;
+export const jupStakeCancelDescription = (waitSeconds: number): string =>
+  `Your JUP goes back to being staked. The time you've already waited is lost: unstaking again starts a new ${jupStakeWaitAdjective(waitSeconds)} wait.`;
+export const JUP_STAKE_WITHDRAW_DESCRIPTION = "Your JUP has finished unstaking. All of it returns to your wallet.";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). Lines with a link: `phrase` is the part of `text` that is the link. */
+export const jupStakeAlsoPartial = (jup: string): { text: string; phrase: string } => ({
+  text: `You also have ${jup} JUP in a separate unstake. Withdraw that on Jupiter first, then withdraw the rest here.`, phrase: "Withdraw that on Jupiter",
+});
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The Unstake dialog's banner, and its link. */
+export const JUP_STAKE_CLAIM_FIRST_HEADING = "Claim your rewards first.";
+export const JUP_STAKE_CLAIM_FIRST_BODY = "You can't claim while unstaking.";
+export const JUP_STAKE_CLAIM_LINK = "Claim on Jupiter";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). The link in a notice that sends the user to Jupiter's staking page. */
+export const JUP_STAKE_SITE_LINK = "Open Jupiter's site";
+export const jupStakeNewTabName = (label: string): string => `${label} (opens in a new tab)`;
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18). Stake More's Max button, for a screen reader — SOL's pattern
+ * (STAKE_MAX_ACCESSIBLE_NAME, "Stake all the SOL available"). Was "Add all the JUP in your wallet" (2026-12-17). */
+export const JUP_STAKE_MAX_ACCESSIBLE_NAME = "Stake all the JUP available";
+/** The review: its title, and its lines. AMENDED 2026-12-18 (aligned with SOL staking): the staked-SOL review's own words
+ * (stakeSubpageTitle, stakeAmountLabel) — "Review Stake", "You stake". Cancel Unstaking's are JUP's own (NEW WORDING —
+ * for Ashot's review, 2026-12-17). */
+export const JUP_STAKE_REVIEW_TITLE: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: stakeSubpageTitle("stake"), unstake: stakeSubpageTitle("unstake"), cancel_unstake: "Review Cancellation", withdraw: stakeSubpageTitle("withdraw"),
+};
+export const JUP_STAKE_AMOUNT_LABEL: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: stakeAmountLabel("stake"), unstake: stakeAmountLabel("unstake"), cancel_unstake: "You stake again", withdraw: stakeAmountLabel("withdraw"),
+};
+export const JUP_STAKE_AFTER_LABEL = "Staked after";
+export const JUP_STAKE_READY_LABEL = "Ready to withdraw";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). JUP_STAKE_READY_LABEL's place while a separate unstake is open: when the
+ * wait ends the JUP is still not ready to withdraw here — the separate unstake comes first (screens review). */
+export const JUP_STAKE_WAIT_ENDS_LABEL = "Unstaking ends";
+export const jupStakeAround = (day: string): string => `Around ${day}`;
+export const JUP_STAKE_SOL_RETURNED_LABEL = "SOL returned";
+export const JUP_STAKE_SOL_DEPOSIT_LABEL = "SOL deposit";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). On the review when its figures are not the ones shown before. */
+export const JUP_STAKE_CHANGED_NOTICE = { heading: "The figures have changed", body: "Your staked JUP changed since we last showed it. Check the new figures before you approve." } as const;
+/** It landed: the title and the line above the amount. AMENDED 2026-12-18 (aligned with SOL staking): the staked-SOL
+ * endings' own words (stakeCompleteTitle, stakeCompleteLabel) — "Staking Confirmed", "You staked", "Withdrawal Complete".
+ * Cancel Unstaking's are JUP's own (approved by Ashot, 2026-12-18). */
+export const JUP_STAKE_DONE_TITLE: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: stakeCompleteTitle("stake"), unstake: stakeCompleteTitle("unstake"), cancel_unstake: "Unstaking Canceled", withdraw: stakeCompleteTitle("withdraw"),
+};
+export const JUP_STAKE_DONE_LABEL: Readonly<Record<JupStakeCopyAction, string>> = {
+  add: stakeCompleteLabel("stake"), unstake: stakeCompleteLabel("unstake"), cancel_unstake: "Staked again", withdraw: stakeCompleteLabel("withdraw"),
+};
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18). Under the amount once it landed — one sentence each, the pattern of SOL's
+ * stakeCompleteNote. Stake More: what is staked in all now (Stake More JUP has no review step, so "Staked after" moves
+ * here). `total`: "6,660.03". `about`: "about 7 days" (epochEndsInText of the time left), or null. */
+export const jupStakeAddDoneBody = (total: string): string => `It's staked with the rest of your JUP: ${total} JUP in all.`;
+export const jupStakeUnstakeDoneBody = (about: string | null): string => `Your JUP will be ready to withdraw ${about ? `in ${about}` : "when unstaking ends"}.`;
+/** With a separate unstake open the JUP is not ready to withdraw here when the wait ends: what comes first. */
+export const jupStakeUnstakeDoneBodyWithPartial = (about: string | null): string =>
+  `Your unstaking ends ${about ? `in ${about}` : "soon"}. Withdraw your separate unstake on Jupiter first, then the rest here.`;
+export const JUP_STAKE_CANCEL_DONE_BODY = "Your JUP is no longer unstaking.";
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18): SOL's "The SOL is back in your wallet." */
+export const JUP_STAKE_WITHDRAW_DONE_BODY = "The JUP is back in your wallet.";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). Cancel Unstaking's title on every ending where nothing was done: declined,
+ * not sent, refused by the chain, expired. AMENDED 2026-12-18 (aligned with SOL staking): Stake More, Unstake and
+ * Withdraw take SOL's own titles for these (stakeFailureCopy: "Unstake Canceled", "Your Unstake Wasn’t Sent", …). */
+export const JUP_STAKE_CANCEL_NOT_DONE_TITLE = "Unstaking Not Canceled";
+/** APPROVED by Ashot (2026-12-18; approved 2026-12-18). The stake drawer (aligned with SOL staking): the chip of the row for JUP in
+ * separate unstakes (started on Jupiter; their end dates are not read, so no time and no "Unstaking"), and that row's More
+ * button. `amount`: "300.00". */
+export const JUP_STAKE_SEPARATE_UNSTAKE_LABEL = "Separate unstake";
+export const jupStakeSeparateMoreLabel = (amount: string): string => `More actions for the ${amount} JUP in a separate unstake`;
+/** "Your JUP", not "your staked JUP": after a failed Withdraw it is unstaked, after a failed Cancel it is unstaking (screens review). */
+export const JUP_STAKE_CHAIN_FAILED = "It didn't go through. Your JUP is unchanged; the network fee was charged.";
+/** APPROVED by Ashot (2026-12-17; approved 2026-12-18). Why there is nothing to approve. `site`: with a link to vote.jup.ag.
+ * Keys: the server's refusals (JupStakeRefusal) and our own. */
+export type JupStakeNoticeKey =
+  | "disabled" | "no_position" | "nothing_to_unstake" | "already_unstaking" | "not_unstaking" | "almost_ready" | "wait_over" | "cooling_down" | "partial_unstake_open"
+  | "not_enough_jup" | "not_enough_sol" | "jup_account_unusable" | "simulation_failed" | "unavailable" | "check_failed";
+export const JUP_STAKE_PLAN_NOTICE: Readonly<Record<JupStakeNoticeKey, { heading: string; body: string; site?: boolean }>> = {
+  disabled: { heading: "Not available right now", body: "You can do this on Jupiter's site.", site: true },
+  no_position: { heading: "No staked JUP found", body: "We couldn't find staked JUP in your wallet. Refresh the dashboard and try again." },
+  nothing_to_unstake: { heading: "Nothing left to unstake", body: "What's left is in separate unstakes. You can finish them on Jupiter's site.", site: true },
+  already_unstaking: { heading: "Already unstaking", body: "This JUP has already started unstaking. Refresh the dashboard to see when it's ready." },
+  not_unstaking: { heading: "Not unstaking", body: "This JUP is staked, not unstaking. Refresh the dashboard and try again." },
+  almost_ready: { heading: "Almost ready to withdraw", body: "It's too late to cancel: your JUP will be free in a moment, and canceling now could start the whole wait again." },
+  wait_over: { heading: "Finished unstaking", body: "This JUP has finished unstaking. Refresh the dashboard, then withdraw it." },
+  cooling_down: { heading: "Not ready yet", body: "This JUP is still unstaking. Refresh the dashboard to see when it's ready." },
+  partial_unstake_open: { heading: "Finish your separate unstake first", body: "Some of your JUP is in a separate unstake. Withdraw that on Jupiter's site first, then withdraw the rest here.", site: true },
+  not_enough_jup: { heading: "Not enough JUP", body: "Only the JUP in your wallet's main JUP account can be added, and it holds less than this. Try a smaller amount." },
+  not_enough_sol: { heading: "Not enough SOL", body: "Your wallet doesn't have enough SOL to cover this. Add a little SOL and try again." },
+  jup_account_unusable: { heading: "Can't withdraw to this wallet", body: "Your wallet's main JUP account now belongs to another wallet, so the JUP would go there. Nothing moved." },
+  simulation_failed: { heading: "Jupiter can't do this right now", body: "We tried it out first and Jupiter's program refused it. Nothing moved." },
+  unavailable: { heading: "Couldn't prepare it", body: "We couldn't prepare this right now. Nothing moved. Try again in a moment." },
+  check_failed: { heading: "Not sent", body: "We couldn't verify the transaction, so we didn't send it to your wallet." },
+};
 export const stakeCoolingInfo = (readyIn: string | null, within: string | null): string =>
   readyIn ? `Estimated ready in ${readyIn}` : within ? `Estimated ready within ${within}` : "Ready when the current epoch ends";
 /** What follows the label on the row's chip: "Unstaking ~14 hours". Unknown time left → "up to ~1 day"; neither → no detail. */

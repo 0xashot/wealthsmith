@@ -2688,3 +2688,27 @@ Verified token
 
 A token left out of the totals never shows it. (It was first a check badge on the table row with this on hover; Ashot
 moved it into the drawer the same day.) The drawer shows no "No red flags" chip — the sentence under it says so.
+
+## Staked JUP: one row, with an estimated APY (2026-12-17)
+
+Ashot, 2026-12-17: actions for "someone already staking", "We can show 17% with info icon, and tell why it's 17%", and "do not hide" the position review card.
+
+- **One row in Staked Assets** (JUP, Jupiter) for a wallet that **already** has staked JUP. A wallet without any sees nothing: JUP staking is never offered, and JUP is never suggested for sale.
+- **APY is an estimate, and looks like one:** a whole percent ("17%") with an info icon that always says why. It is four quarters of 50 million JUP divided by all the JUP staked now, read live. It shows only while the JUP is staked; while it is unstaking, ready to withdraw, or the total can't be read, the cell is "—".
+- **The estimate is used nowhere else.** Est. Earnings stays "—", and no projection, yield review or Smith AI text may use it as an APY.
+- **The chip** uses the staked-SOL words: grey "Unstaking ~5d", blue "Ready to withdraw", and in the last two minutes grey "Almost ready to withdraw". No chip while it is simply staked.
+- ~~**Phones** hide the chip's column, so the same words sit on the grey line under the amount.~~ Superseded 2026-12-18, below.
+
+### Aligned with SOL staking (2026-12-18)
+
+Ashot, 2026-12-18: "can you make all this flows consistent with Solana staking? e.g. the drawer, chips etc". Staked JUP moves toward staked SOL; SOL itself does not change.
+
+- **The row and its chip open a stake drawer**, as staked SOL's do: the SOL drawer's Total (whole JUP, cut) / Value / APY cards, then the stake with its amount, value, stake-account address (Solscan), its chip and its own More button. The chip has no tooltip (SOL's chips have none); its screen-reader name ends "View stakes". On a phone a tap on the row opens the drawer, so there is no phone line.
+- **The asset links to the JUP token page**, as staked SOL's links to SOL's; the stake account links from the drawer.
+- **JUP's own, because the facts differ:** the APY card is the estimate with its info icon (never two decimals); grey "Almost ready to withdraw" (the 60 s ready margin and the 2-minute Cancel cutoff) and grey "Waiting on separate unstake"; JUP in separate unstakes started on Jupiter is a row of its own with a grey "Separate unstake" chip (no time: their dates are not read) and Manage alone. While the JUP is ready to withdraw, the drawer says "Withdraw before claiming rewards." (the warning the chip used to carry on hover).
+- **The menu** says "Stake More" (dialog "Stake More JUP"), and hides Withdraw while the JUP simply waits, as SOL's row does; Withdraw stays greyed, with its reason, while a separate unstake is open. A row with only separate unstakes left has Manage alone.
+- **The dialogs** use the staked-SOL words: "Review Unstake", "You unstake", "From — Jupiter", "Ready to withdraw — In about 7 days", "Unstaking Started", "Withdrawal Complete", SOL's failure titles and texts; Stake More is direct (no review step) as Stake More SOL. Cancel Unstaking keeps its own words.
+- **A separate unstake** started on Jupiter's site is named on the grey line: "Includes 300 JUP in a separate unstake".
+- **Manage**, and the position review card's link, open `https://vote.jup.ag` — never jup.ag, which stakes SOL.
+- **After review (2026-12-18):** Stake More JUP shows Stake More SOL's figure cards under the field, always ("—" until they apply): "Estimated APY" (the estimate with its info icon), "Est. earnings" always "—" (the estimate is never turned into dollars), "Staked after", "Stays in your wallet". No Min chip (SOL's Stake More has none); the 1 JUP minimum is said under the field. Max reads, for a screen reader, "Stake all the JUP available". Cancel while it prepares goes back to the amount screen. The drawer's stake offers only what is done to it (Unstake, Cancel Unstaking, Withdraw — no Stake More), and its More button is disabled when all of it is greyed.
+- The tooltip and the new strings are for Ashot's review.

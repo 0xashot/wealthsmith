@@ -853,7 +853,15 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                             <span className="portfolio-table__value">{typeof p.portfolioSharePct === "number" ? `${num1(p.portfolioSharePct)}%` : "—"}</span>
                           </td>
                           <td className="portfolio-table__cell portfolio-table__cell--right">
-                            <span className="portfolio-table__value">{typeof p.apy === "number" ? `${num1(p.apy)}%` : "—"}</span>
+                            {typeof p.apy !== "number" && p.apyEstimate ? (
+                              // Staked JUP's estimate, as on its Portfolio row: the figure and, always, the icon that says why (2026-12-17).
+                              <span className="portfolio-table__value portfolio-table__fees">
+                                {p.apyEstimate.text}
+                                <InfoPopover label={p.apyEstimate.infoLabel} strategy="fixed">{p.apyEstimate.info}</InfoPopover>
+                              </span>
+                            ) : (
+                              <span className="portfolio-table__value">{typeof p.apy === "number" ? `${num1(p.apy)}%` : "—"}</span>
+                            )}
                           </td>
                           <td className="portfolio-table__cell portfolio-table__cell--right">
                             {/* The row's More menu (2026-12-07), as on the Portfolio: the in-app actions (Kamino USDC

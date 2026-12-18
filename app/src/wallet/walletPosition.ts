@@ -68,6 +68,27 @@ export interface OrcaPositionIdentity {
   locked: boolean;
 }
 
+/**
+ * A wallet's staked JUP, as read from its escrow and the program's locker (jupStake.ts, 2026-12-17). Amounts are base
+ * units (6 decimals) as decimal strings. Kept apart from every other identity: only the staked-JUP row carries it.
+ */
+export interface JupStakeIdentity {
+  /** The wallet's escrow account — where the stake sits. */
+  escrow: string;
+  /** Staked, or leaving in a full unstake. */
+  amountRaw: string;
+  /** In separate (partial) unstakes started on Jupiter. Their dates are not read. */
+  partialRaw: string;
+  /** True: staked. False: a full unstake is running or finished (`unlockAt`). */
+  maxLock: boolean;
+  /** When a full unstake ends, unix seconds. Null while staked — the program leaves an old date there. */
+  unlockAt: number | null;
+  /** How long an unstake started now takes (the locker's setting). */
+  waitSeconds: number;
+  /** All the JUP staked with the program — behind the row's ESTIMATED rate only (jupStakeEstimatedApyPct). Null: not known. */
+  totalStakedRaw: string | null;
+}
+
 /** Normalized read-only position (per the approved data model). */
 export interface WalletPosition {
   id: string;
@@ -181,6 +202,11 @@ export interface WalletPosition {
    * NEVER carries `lpPosition`.
    */
   orcaPosition?: OrcaPositionIdentity;
+  /**
+   * The wallet's staked JUP (jupStake.ts, 2026-12-17). Its row is `type: "protocol"` with the JUP mint and no legs: it is
+   * priced by its own mint and listed with Staked Assets. Its `apy` is always null — the row's estimate is separate.
+   */
+  jupStake?: JupStakeIdentity;
   /**
    * APY as a PERCENT (e.g. 5.24 = 5.24%), from an authoritative source only
    * (protocol SDK, on-chain rewards, approved APY API) — never invented. Null/

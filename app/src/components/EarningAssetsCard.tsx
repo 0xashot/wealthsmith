@@ -125,6 +125,13 @@ interface Props {
    * Withdraw in the app, and Manage for anything else on Hubble's own site). Without it, in-app actions replace Manage.
    */
   keepExternalLink?: (p: WalletPosition) => boolean;
+  /**
+   * An ESTIMATED rate for a row whose position carries no dependable APY (2026-12-17: staked JUP) — its text ("17%"),
+   * always with an info icon that says how it was worked out. AMENDED 2026-12-18 (the owner: Est. earnings like SOL's):
+   * `earningsEstimate` gives that row's Est. Earnings in dollars a year, shown with the same icon.
+   */
+  apyEstimate?: (p: WalletPosition) => { text: string; infoLabel: string; info: string } | null;
+  earningsEstimate?: (p: WalletPosition) => number | null;
 }
 
 export default function EarningAssetsCard({
@@ -142,6 +149,8 @@ export default function EarningAssetsCard({
   rowDetail,
   rowGroup,
   keepExternalLink,
+  apyEstimate,
+  earningsEstimate,
 }: Props) {
   const headingId = useId();
   // On mobile (<1280px) this table is simplified: Value/APY/Manage columns are
@@ -236,6 +245,8 @@ export default function EarningAssetsCard({
                 // available: the in-app actions, or "Manage" when there is nothing else.
                 const inAppActions = rowActions?.(p) ?? [];
                 const status = rowStatus?.(p) ?? null;
+                const estimate = p.apy == null ? apyEstimate?.(p) ?? null : null;
+                const estimatedYr = estimate ? earningsEstimate?.(p) ?? null : null;
                 // A row that is only waiting (unstaking) and has nothing to do in the app offers nothing —
                 // not even Manage: its More button is shown, DISABLED, so the row keeps its shape.
                 const nothingWhileInState = status?.blocksMenu === true && inAppActions.length === 0;
@@ -336,6 +347,12 @@ export default function EarningAssetsCard({
                         ) : (
                           <span className="portfolio-table__value">—</span>
                         )
+                      ) : estimate ? (
+                        // An estimate, never a sourced APY: the figure and, always, the icon that says why (2026-12-17).
+                        <span className="portfolio-table__value portfolio-table__fees">
+                          {estimate.text}
+                          <InfoPopover label={estimate.infoLabel} strategy="fixed">{estimate.info}</InfoPopover>
+                        </span>
                       ) : (
                         <span className="portfolio-table__value">{formatApy(p.apy)}</span>
                       )}
@@ -343,6 +360,12 @@ export default function EarningAssetsCard({
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {estYr != null ? (
                         <span className="deploy-table__earnings">+{usd0(estYr)}/yr</span>
+                      ) : estimate && estimatedYr != null ? (
+                        // The estimate in dollars, with the same icon as its rate (2026-12-18).
+                        <span className="portfolio-table__value portfolio-table__fees">
+                          <span className="deploy-table__earnings">+{usd0(estimatedYr)}/yr</span>
+                          <InfoPopover label={estimate.infoLabel} strategy="fixed">{estimate.info}</InfoPopover>
+                        </span>
                       ) : (
                         <span className="portfolio-table__value">—</span>
                       )}

@@ -58,6 +58,7 @@ import { applyToken2022Assessment, type Token2022PositionResult } from "./token2
 import { isSupportedLstMint, normalizeLstBacking, applyLstNormalization, type LstPoolFacts } from "./lstUnderlyingNormalization";
 import type { VrtInfo } from "./jitoRestaking";
 import type { SanctumLstInfo } from "./sanctumLsts";
+import { fetchJupStakePositions } from "./jupStakeRead";
 import { applyPrice, buildPositions, sortPositions, accountsOf, priceMintFor } from "./portfolioPositionDerivation";
 import { withTokenListings } from "./tokenListings";
 import { splitCountedPositions } from "./verifiedTokenIdentity";
@@ -89,6 +90,7 @@ type ReadName =
   | "spl_token"
   | "token_2022"
   | "native_stake"
+  | "jup_stake"
   | "kamino"
   | "kamino_vault"
   | "klend_direct_reserve"
@@ -423,7 +425,7 @@ export function useWalletPortfolio(): WalletPortfolio {
       // independent + time-boxed, so one slow/failed read never blocks the others
       // or the already-rendered SOL. Protocol positions are best-effort: if they
       // fail they simply don't appear (logged in DEV), no user-facing error.
-      const [splRes, tok22Res, stakeRes, kaminoRes, kaminoVaultRes, jitoRes, sanctumRes] =
+      const [splRes, tok22Res, stakeRes, kaminoRes, kaminoVaultRes, jitoRes, sanctumRes, jupStakeRes] =
         await Promise.allSettled([
           withTimeout(
             connection.getParsedTokenAccountsByOwner(owner, {
@@ -448,6 +450,10 @@ export function useWalletPortfolio(): WalletPortfolio {
           ),
           withTimeout(loadJitoVrtMap(connection), PROTOCOL_TIMEOUT_MS, "jito_vault"),
           withTimeout(loadSanctumLstMap(), PROTOCOL_TIMEOUT_MS, "sanctum_lst"),
+          // Staked JUP (2026-12-17). An EMPTY list is an answer — no stake. Null is a read that failed twice (logged by
+          // the retry, in production too): it counts as a failed read, so a real stake never just goes missing unsaid.
+          readWithOneRetry("Staked JUP", () => fetchJupStakePositions(connection, owner), { firstMs: 5_000, pauseMs: 1_000, secondMs: 5_000, cancelled: () => cancelled || myReq !== reqId.current })
+            .then((rows) => { if (rows == null) throw new Error("jup_stake read failed twice"); return rows; }),
         ]);
       if (cancelled || myReq !== reqId.current) return;
 
@@ -462,6 +468,7 @@ export function useWalletPortfolio(): WalletPortfolio {
         ...(stakeRes.status === "fulfilled" ? stakeRes.value : []),
         ...(kamino ? kamino.positions : []),
         ...(kaminoVaultRes.status === "fulfilled" ? kaminoVaultRes.value : []),
+        ...(jupStakeRes.status === "fulfilled" ? jupStakeRes.value : []),
       ];
       // Supplied cToken units per reserve, for the Step 17A adapter below.
       const kaminoCollateralRaw = kamino?.collateralRawByReserve ?? {};
@@ -490,6 +497,7 @@ export function useWalletPortfolio(): WalletPortfolio {
           ...(kaminoVaultRes.status !== "fulfilled" ? (["kamino_vault"] as const) : []),
           ...(jitoRes.status !== "fulfilled" ? (["jito_vault"] as const) : []),
           ...(sanctumRes.status !== "fulfilled" ? (["sanctum_lst"] as const) : []),
+          ...(jupStakeRes.status !== "fulfilled" ? (["jup_stake"] as const) : []),
         ];
         // eslint-disable-next-line no-console
         console.info("[wallet-read]", {
@@ -504,6 +512,7 @@ export function useWalletPortfolio(): WalletPortfolio {
             kamino_vault: kaminoVaultRes.status === "fulfilled" ? "ok" : "failed",
             jito_vault: jitoRes.status === "fulfilled" ? "ok" : "failed",
             sanctum_lst: sanctumRes.status === "fulfilled" ? "ok" : "failed",
+            jup_stake: jupStakeRes.status === "fulfilled" ? "ok" : "failed",
           },
           failed,
           errors: {
@@ -515,6 +524,7 @@ export function useWalletPortfolio(): WalletPortfolio {
             kamino_vault: reason(kaminoVaultRes),
             jito_vault: reason(jitoRes),
             sanctum_lst: reason(sanctumRes),
+            jup_stake: reason(jupStakeRes),
           },
           positions: positions.length,
           partial: failed.length > 0 && (nativeOk || splOk || tok22Ok),

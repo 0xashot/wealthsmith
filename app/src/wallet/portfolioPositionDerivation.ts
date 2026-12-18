@@ -38,10 +38,12 @@ export const SOL_MINT = "So11111111111111111111111111111111111111112";
  * The mint to price a position by (scope A): native SOL + native stake price via
  * the SOL mint; plain tokens + LSTs price by their own mint. Protocol/LP composite
  * positions are not priced here (that's scope B). Returns undefined = don't price.
+ * Staked JUP (2026-12-17) is a protocol row of one token: it prices by the JUP mint, like the JUP in the wallet.
  */
 export function priceMintFor(p: WalletPosition): string | undefined {
   if (p.type === "native" || p.type === "stake") return SOL_MINT;
   if (p.type === "token" || p.type === "lst") return p.mint;
+  if (p.jupStake) return p.mint;
   return undefined;
 }
 

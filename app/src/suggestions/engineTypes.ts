@@ -409,6 +409,11 @@ export interface ReviewPosition {
   valueUsd?: number;
   /** Sourced APY only; null means "not reported" — never an invented number. */
   apy?: number | null;
+  /**
+   * Staked JUP only (2026-12-17): the ESTIMATED rate the Portfolio row shows, with its info icon's words. Shown in the APY
+   * cell when `apy` is null; DISPLAY ONLY — never a yield, never multiplied by anything.
+   */
+  apyEstimate?: { text: string; infoLabel: string; info: string };
   role: ReviewPositionRole;
   reason?: string;
   /**
