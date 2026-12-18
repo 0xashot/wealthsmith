@@ -21,7 +21,6 @@ import type {
   EngineSuggestion,
 } from "./engineTypes";
 import { deriveStakingSuggestion } from "./stakingSuggestion";
-import { deriveJupStakingSuggestion } from "./jupStakingSuggestion";
 import { deriveStableYieldSuggestion } from "./stableYieldSuggestion";
 import { buildOnTrackCardsFromAssessment } from "./onTrackSuggestion";
 import { deriveOnTrackAssessment, type OnTrackMaterialSignal } from "./onTrackAssessment";
@@ -195,12 +194,7 @@ export function runSuggestionEngine(
     // only — never enables staking. Keyed on the material NEED, independent of Rebalance-card presence.
     const staking = deriveStakingSuggestion(inputs, generatedAt);
     if (staking && allows("staking") && rebalanceOverride?.materialCryptoToStables !== true) candidates.push(staking);
-    // Step 24A — the dedicated JUP Staking card (Staking category, SEPARATE card from SOL — never
-    // aggregated). One card per eligible asset; it may select a different protocol/product (Jupiter). It
-    // shares the Staking category's global gates (completeness + crypto→stables suppression) but never
-    // enters the SOL candidate selector; JUP and JupSOL stay distinct identities.
-    const jupStaking = deriveJupStakingSuggestion(inputs, generatedAt);
-    if (jupStaking && allows("staking") && rebalanceOverride?.materialCryptoToStables !== true) candidates.push(jupStaking);
+    // Step 24A's JUP Staking card was REMOVED 2026-12-17: JUP staking scored 5.62, not passed (jupStakingRubricV1Assessment).
     // Stable Yield and DCA only when Rebalance does not apply. 18C: keyed on MATERIAL Rebalance NEED
     // (rebalanceApplies), not card presence — so crypto_to_stables (or insufficient-USDC) material drift
     // still suppresses conflicting deployment even when no Rebalance card can safely be shown.

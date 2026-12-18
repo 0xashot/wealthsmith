@@ -774,16 +774,6 @@ export const stakingLstExitTooltip = (symbol: string): string => `Swap ${symbol}
 export const STAKING_LST_EXIT_TOOLTIP = stakingLstExitTooltip("JitoSOL");
 export const STAKING_LST_WALLET_NOTE = "You approve the swap in your own wallet.";
 export const STAKING_LST_CONTINUE_LABEL = "Stake";
-/* Step 24A — dedicated JUP Staking suggestion (Staking category, separate card from SOL staking). Read-only
- * review; no fixed-return promise, no external execution CTA. `{amount}` is the formatted transferable JUP. */
-export const SUGGESTION_JUP_STAKING_TITLE = "Stake JUP on Jupiter";
-export const SUGGESTION_JUP_STAKING_DESCRIPTION =
-  "Stake {amount} JUP with Jupiter to become eligible for variable quarterly rewards. Your JUP will be locked and requires a 7-day unstaking period.";
-export const SUGGESTION_JUP_STAKING_ACTION = "Stake {amount} JUP";
-export const SUGGESTION_JUP_STAKING_REWARDS_VARIABLE =
-  "Rewards are variable and depend on the current Jupiter staking program.";
-export const SUGGESTION_JUP_STAKING_WHY_JUPITER =
-  "Jupiter is the only approved JUP staking product currently supported by WealthSmith.";
 export const SUGGESTION_STABLE_YIELD_TITLE = "Put Stablecoins to Work";
 export const SUGGESTION_STABLE_YIELD_DESCRIPTION =
   "You have liquid stablecoins that may be eligible for conservative yield options while still supporting your Safety Buffer.";
@@ -921,9 +911,6 @@ export const SUGGESTION_COPY: Record<string, string> = {
   "suggestion.capital_efficiency.description": SUGGESTION_CAPITAL_EFFICIENCY_DESCRIPTION,
   "suggestion.staking.title": SUGGESTION_STAKING_TITLE,
   "suggestion.staking.description": SUGGESTION_STAKING_DESCRIPTION,
-  // Step 24A — dedicated JUP staking card (Staking category).
-  "suggestion.jup_staking.title": SUGGESTION_JUP_STAKING_TITLE,
-  "suggestion.jup_staking.description": SUGGESTION_JUP_STAKING_DESCRIPTION,
   "suggestion.stable_yield.title": SUGGESTION_STABLE_YIELD_TITLE,
   "suggestion.stable_yield.description": SUGGESTION_STABLE_YIELD_DESCRIPTION,
   "suggestion.position_optimization.title": SUGGESTION_POSITION_OPTIMIZATION_TITLE,
@@ -2553,22 +2540,22 @@ export const orcaExitKeepItemName = (pair: string, label: string, forever: boole
  * SAFETY BUFFER MOVE (product decision 2026-12-16, directUsdcLendingBufferFullAmendment). For Medium/High, the Safety
  * Buffer card that finds USDC in an unvetted Kamino vault becomes an in-app move in two steps (two wallet approvals):
  * withdraw everything from the vault, then deposit only the buffer gap into Kamino SOL/BTC lending. The rest stays in
- * the wallet as USDC above the buffer. Every string in this block: NEW WORDING — for Ashot's review (2026-12-17).
+ * the wallet as USDC above the buffer. Every string in this block: APPROVED by Ashot (2026-12-17).
  * ------------------------------------------------------------------------------------------------------------------ */
-/** NEW WORDING — for Ashot's review (2026-12-17). The card's title. */
+/** APPROVED by Ashot (2026-12-17). The card's title. */
 export const BUFFER_MOVE_CARD_TITLE = "Move Your Safety Buffer USDC to Kamino SOL/BTC";
-/** NEW WORDING — for Ashot's review (2026-12-17). The card's button (opens the review; it moves nothing). */
+/** APPROVED by Ashot (2026-12-17). The card's button (opens the review; it moves nothing). */
 export const BUFFER_MOVE_CARD_CTA = "Review Move";
 /** The review's title — UNCHANGED: the existing (approved) title of this review, kept for both variants. */
 export const BUFFER_MOVE_MODAL_TITLE = "Move Your Safety Buffer USDC";
-/** NEW WORDING — for Ashot's review (2026-12-17). The review's primary button: opens step 1. */
+/** APPROVED by Ashot (2026-12-17). The review's primary button: opens step 1. */
 export const BUFFER_MOVE_CONTINUE_LABEL = "Start Step 1";
-/** NEW WORDING — for Ashot's review (2026-12-17). After step 1 landed: opens step 2. */
+/** APPROVED by Ashot (2026-12-17). After step 1 landed: opens step 2. */
 export const BUFFER_MOVE_STEP2_CTA = "Continue to Step 2";
-/** NEW WORDING — for Ashot's review (2026-12-17). Put in front of each step's own title ("Step 1 of 2 · Review Withdrawal"). */
+/** APPROVED by Ashot (2026-12-17). Put in front of each step's own title ("Step 1 of 2 · Review Withdrawal"). */
 export const bufferMoveStepPrefix = (step: 1 | 2): string => `Step ${step} of 2 · `;
 /**
- * NEW WORDING — for Ashot's review (2026-12-17). The card's description. `deposit` and `stays` are formatted amounts
+ * APPROVED by Ashot (2026-12-17). The card's description. `deposit` and `stays` are formatted amounts
  * ("$2,000"); `stays` null when nothing is left over (the vault holds no more than the gap).
  */
 export const bufferMoveCardDescription = (o: { detected: string; product: string; protocol: string; deposit: string; stays: string | null }): string =>
@@ -2577,7 +2564,7 @@ export const bufferMoveCardDescription = (o: { detected: string; product: string
     ? `Move it out, put ${o.deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer, and keep the other ${o.stays} in your wallet.`
     : `Move it out and put all of it into Kamino SOL/BTC lending, where it counts toward your Safety Buffer.`);
 /**
- * NEW WORDING — for Ashot's review (2026-12-17), aligned to the approved withdrawal. AMENDED 2026-12-17: was the owner's
+ * APPROVED by Ashot (2026-12-17), aligned to the approved withdrawal. AMENDED 2026-12-17: was the owner's
  * approved "Your {detected} in {product} on {protocol} hasn't passed our vetting for Safety Buffer use, so it doesn't count
  * toward your buffer. Move it in two steps, each approved in your wallet." — replaced on his request to align every
  * Safety Buffer review to the withdrawal's. `stays`: "3,000 USDC", or null when nothing stays.
@@ -2585,13 +2572,13 @@ export const bufferMoveCardDescription = (o: { detected: string; product: string
 export const bufferMoveModalIntro = (stays: string | null): string =>
   `This position is excluded from your Safety Buffer. Move it in two steps, each approved in your wallet.` +
   (stays ? ` The other ${stays} stays in your wallet.` : "");
-/** NEW WORDING — for Ashot's review (2026-12-17). Under "Withdrawal Complete" after step 1, above "Continue to Step 2". */
+/** APPROVED by Ashot (2026-12-17). Under "Withdrawal Complete" after step 1, above "Continue to Step 2". */
 export const bufferMoveStep2Note = (deposit: string, stays: string | null): string =>
   stays
     ? `Next, deposit ${deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer. The other ${stays} stays in your wallet.`
     : `Next, deposit ${deposit} into Kamino SOL/BTC lending, where it counts toward your Safety Buffer.`;
 /**
- * NEW WORDING — for Ashot's review (2026-12-17). The honest line under any step-2 ending that did not deposit (declined,
+ * APPROVED by Ashot (2026-12-17). The honest line under any step-2 ending that did not deposit (declined,
  * expired, failed, not enough USDC/SOL). (The "skipped" ending it was also the body of is gone — owner, 2026-12-17.) After step 1 the USDC is in the wallet,
  * where it already counts toward the buffer — so it is the Earn Yield card, not the buffer card, that offers the deposit.
  */
@@ -2614,36 +2601,36 @@ export const BUFFER_WITHDRAW_AFTER_LABEL = "After Withdrawal";
 /** The owner's own format (2026-12-17): "0.4/6 months", under the buffer's dollars. */
 export const bufferCoverageOfTarget = (months: string, targetMonths: string): string =>
   `${months}/${targetMonths} ${targetMonths === "1" ? "month" : "months"}`;
-/** NEW WORDING — for Ashot's review (2026-12-17; owner chose option A). At or above the target the fraction ("6/3 months")
+/** APPROVED by Ashot (2026-12-17; he chose option A). At or above the target the fraction ("6/3 months")
  * gives way to the answer, with the months the buffer really covers: "Target reached · 6 months". */
 export const bufferCoverageReached = (months: string): string => `Target reached · ${months} ${months === "1" ? "month" : "months"}`;
-/** NEW WORDING — for Ashot's review (2026-12-17). The withdraw-only card's button (opens the review; it moves nothing). */
+/** APPROVED by Ashot (2026-12-17). The withdraw-only card's button (opens the review; it moves nothing). */
 export const BUFFER_WITHDRAW_CARD_CTA = "Review Withdrawal";
-/** NEW WORDING — for Ashot's review (2026-12-17). The button when the app cannot make the withdrawal itself. */
+/** APPROVED by Ashot (2026-12-17). The button when the app cannot make the withdrawal itself. */
 export const bufferWithdrawOpenLabel = (protocol: string): string => `Open ${protocol}`;
-/** NEW WORDING — for Ashot's review (2026-12-17). The withdraw review when the vault's USDC amount could not be read —
+/** APPROVED by Ashot (2026-12-17). The withdraw review when the vault's USDC amount could not be read —
  * the same sentence before and after Try Again (owner, 2026-12-17: "always keep the description the same"). */
 export const bufferWithdrawUnreadIntro = (token: string): string =>
   `This position is excluded from your Safety Buffer. We couldn't read how much ${token} is in it right now. Try again in a moment.`;
-/** NEW WORDING — for Ashot's review (2026-12-17). Reads the wallet again; "Checking…" while it does. */
+/** APPROVED by Ashot (2026-12-17). Reads the wallet again; "Checking…" while it does. */
 export const BUFFER_READ_RETRY_LABEL = "Try Again";
 export const BUFFER_READ_RETRYING_STATUS = "Checking…";
 
 /* ALIGNED SAFETY BUFFER REVIEWS (owner, 2026-12-17: "align all other safety buffer modals to the one we just approved").
  * Every Safety Buffer review reads like the approved withdrawal: a heading that names the action and the amount, one or
  * two short sentences, then four cards — what moves, from where, Current Buffer, and the buffer after — in the default
- * colour, with no "Excluded" table. Every string in this block: NEW WORDING — for Ashot's review (2026-12-17). */
-/** NEW WORDING — for Ashot's review (2026-12-17). Top-up review heading: "Add 1,000 USDC" / "Add at least 500 USDC". */
+ * colour, with no "Excluded" table. Every string in this block: APPROVED by Ashot (2026-12-17). */
+/** APPROVED by Ashot (2026-12-17). Top-up review heading: "Add 1,000 USDC" / "Add at least 500 USDC". */
 export const bufferAddTitle = (amount: string, atLeast: boolean): string => (atLeast ? `Add at least ${amount}` : `Add ${amount}`);
-/** NEW WORDING — for Ashot's review (2026-12-17). */
+/** APPROVED by Ashot (2026-12-17). */
 export const BUFFER_ADD_AMOUNT_LABEL = "You Add";
-/** NEW WORDING — for Ashot's review (2026-12-17). */
+/** APPROVED by Ashot (2026-12-17). */
 export const BUFFER_AFTER_ADDING_LABEL = "After Adding";
-/** NEW WORDING — for Ashot's review (2026-12-17). The top-up's source when it is bought: MoonPay, with its logo. */
+/** APPROVED by Ashot (2026-12-17). The top-up's source when it is bought: MoonPay, with its logo. */
 export const BUFFER_MOONPAY_VALUE = "MoonPay";
-/** NEW WORDING — for Ashot's review (2026-12-17). The sentence every top-up review ends on. */
+/** APPROVED by Ashot (2026-12-17). The sentence every top-up review ends on. */
 export const BUFFER_ADD_COUNTS_SENTENCE = "Once the USDC is in your wallet, it will count toward your buffer.";
-/** NEW WORDING — for Ashot's review (2026-12-17). Top-up review bodies, by case. */
+/** APPROVED by Ashot (2026-12-17). Top-up review bodies, by case. */
 export const bufferAddIntro = (months: string): string =>
   `Your Safety Buffer is below your ${months}-month target. ${BUFFER_ADD_COUNTS_SENTENCE}`;
 export const bufferAddRangeIntro = (beingVerified: string, additional: string): string =>
@@ -2651,16 +2638,16 @@ export const bufferAddRangeIntro = (beingVerified: string, additional: string): 
 /* The plan-backed reviews are about THIS contribution (owner, 2026-12-17, option 1): the button buys the contribution
  * (capped at the gap), not the whole gap; what is still needed afterward is said in the body. They were "Put your next
  * planned contribution into USDC[, then add the rest]. Once the USDC …" — over a button that bought the whole gap. */
-/** NEW WORDING — for Ashot's review (2026-12-17). */
+/** APPROVED by Ashot (2026-12-17). */
 export const BUFFER_ADD_PLAN_INTRO = `Put this contribution into USDC. ${BUFFER_ADD_COUNTS_SENTENCE}`;
-/** NEW WORDING — for Ashot's review (2026-12-17). The owner's option 1 text. `remaining`: "$200". */
+/** APPROVED by Ashot (2026-12-17). The owner's option 1 text. `remaining`: "$200". */
 export const bufferAddPlanPartialIntro = (remaining: string): string =>
   `Put this contribution into USDC. You'll still need ${remaining} more to reach your target.`;
-/** NEW WORDING — for Ashot's review (2026-12-17). Owner's option 1: under After Adding when some value is still being
+/** APPROVED by Ashot (2026-12-17). Owner's option 1: under After Adding when some value is still being
  * verified, after the coverage — "2.5/3 months +$500 being verified" (owner, 2026-12-17: no "·"). Never counted, only named. */
 export const bufferBeingVerifiedNote = (coverage: string, beingVerified: string): string => `${coverage} +${beingVerified} being verified`;
 export const bufferAddFrozenIntro = (frozenClause: string): string => `${frozenClause} ${BUFFER_ADD_COUNTS_SENTENCE}`;
-/** NEW WORDING — for Ashot's review (2026-12-17). The two-step move's review. */
+/** APPROVED by Ashot (2026-12-17). The two-step move's review. */
 export const bufferMoveTitle = (detected: string): string => `Move ${detected}`;
 export const BUFFER_DEPOSIT_AMOUNT_LABEL = "You Deposit";
 export const BUFFER_INTO_LABEL = "Into";

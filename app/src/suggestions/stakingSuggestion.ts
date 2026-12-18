@@ -415,7 +415,7 @@ export function deriveStakingSuggestion(
       valueUsd: eligibleValueUsd,
       label: "Eligible SOL value",
     },
-    // Card action line: the token amount to stake (e.g. "Stake 12.4 SOL"), matching the JUP staking card.
+    // Card action line: the token amount to stake (e.g. "Stake 12.4 SOL").
     // The `amount`/USD value still drive the Review modal's Key metrics.
     impactTextOverride: `Stake ${stakeSolText} SOL`,
     ...(stakeExecution ? { stakeExecution } : {}),

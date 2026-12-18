@@ -154,7 +154,7 @@ export function runOrcaVettingFixtureChecks(): FixtureCheck[] {
       && ORCA_HUMAN_REVIEW_DECISION.reopenOn[0] === "a documented / proven upgrade-authority multisig"
       && triggers.some((x) => /457,152,296/.test(x)) && triggers.some((x) => /verified build/.test(x)) && triggers.some((x) => /withdraw test/.test(x)) && !triggers.some((x) => /documented \/ proven/.test(x))
       && ORCA_ASSESSMENT_OUTCOME.mandatoryBlockerResult === "not_applied_by_precedent" && ORCA_ASSESSMENT_AMENDMENT_2026_12_15.blockerReading.applied === false
-      && ORCA_ASSESSMENT_AMENDMENT_2026_12_15.blockerReading.confirmedByOwner === false && ORCA_ASSESSMENT_AMENDMENT_2026_12_15.stillOpenWithOwner.length === 6,
+      && ORCA_ASSESSMENT_AMENDMENT_2026_12_15.blockerReading.confirmedByOwner === true /* AMENDED 2026-12-17: confirmed */ && ORCA_ASSESSMENT_AMENDMENT_2026_12_15.stillOpenWithOwner.length === 5,
     reopen.join(" | "));
 
   const userFacing = ["components/SuggestionCard.tsx", "components/SuggestionReviewModal.tsx", "pages/DashboardPage.tsx", "suggestions/toSuggestionCard.ts", "pages/VettingPage.tsx"];

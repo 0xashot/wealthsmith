@@ -11,7 +11,7 @@
  *   BM-7   the cap after step 1: min(gap, arrived), cents down; the remainder is never in the request
  *   BM-8   executable vs review-only (profiles, rows, rate, deposits, emergency, capacity, demo)
  *   BM-9   what the review's footer runs (vault "all", then the gap)
- *   BM-10  wording: NEW WORDING markers, no approval claim, title case, what the copy says
+ *   BM-10  wording: approved markers (Ashot approved it 2026-12-17), title case, what the copy says
  *   BM-11  wiring (source): contexts only when given, the review modal's lend footer, step 2 only after step 1 landed
  *   BM-13  withdraw only: a profile that may not lend never sees Kamino SOL/BTC (owner decision 2026-12-17)
  *   BM-14  the Earn Yield deposit leaves out the wallet USDC Rebalance swaps (owner decision 2026-12-17)
@@ -195,13 +195,13 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
   const marked = names.every((n) => {
     const at = block.indexOf(`export const ${n}`);
     const before = block.slice(Math.max(0, block.lastIndexOf("/**", at)), at);
-    return at > 0 && /NEW WORDING — for Ashot's review \(2026-12-17\)/.test(before);
+    return at > 0 && /APPROVED by Ashot \(2026-12-17\)/.test(before);
   });
   // Title case as the app writes it: every word capitalized except short connecting words ("Continue to Step 2").
   const titleCase = (t: string) => t.split(" ").every((w, i) => /^[A-Z0-9]/.test(w) || (i > 0 && ["to", "in", "into", "of", "on", "and", "the", "a"].includes(w)));
   const ec = { detected: "5,000 USDC", product: "Allez USDC", protocol: "Kamino", deposit: "$2,000", stays: "$3,000" };
   const desc = copy.bufferMoveCardDescription(ec), intro = copy.bufferMoveModalIntro("3,000 USDC");
-  add("BM-10: every new string sits in approvedCopy marked NEW WORDING for review (2026-12-17); buttons are title case; the replaced approved body is quoted",
+  add("BM-10: every new string sits in approvedCopy marked APPROVED by Ashot (2026-12-17); buttons are title case; the replaced approved body is quoted",
     marked && /AMENDED 2026-12-17: was the owner's\s+\* approved "Your \{detected\} in \{product\} on \{protocol\} hasn't passed our vetting/.test(block) &&
     titleCase(copy.BUFFER_MOVE_CARD_CTA) && titleCase(copy.BUFFER_MOVE_CONTINUE_LABEL) && titleCase(copy.BUFFER_MOVE_STEP2_CTA) && titleCase(copy.BUFFER_MOVE_CARD_TITLE),
     "markers"); // AMENDED 2026-12-17 (owner): BUFFER_MOVE_SKIPPED_TITLE is gone with its ending.

@@ -1171,7 +1171,8 @@ pictured by its listing in the Trim card, review and selector.
 
   - Not candidates: verified tokens that are not tagged meme (utility and DeFi
     tokens, tokenized stocks, stablecoins such as PYUSD, staking tokens);
-    anything unverified; JUP, which belongs to JUP staking.
+    anything unverified; JUP (decided 2026-12-17: "let's not tell to sell JUP",
+    until tokens get their own vetting).
   - "Almost all" meme coins, not all: a meme coin Jupiter has not tagged is not
     listed.
   - Plus PUMP, by name (decided 2026-11-27: "all meme tokens + PUMP"). Jupiter

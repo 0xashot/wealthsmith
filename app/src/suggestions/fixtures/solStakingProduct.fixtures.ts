@@ -33,10 +33,7 @@
 import type { WalletPosition } from "../../wallet/walletPosition";
 // Step 24A — asset-ownership registry + dedicated JUP staking modules (fixtures below).
 import { resolveAssetOwner, resolveAssetOwnerForPosition, JUP_MINT, SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID as OWN_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID as OWN_TOKEN_2022_PROGRAM_ID } from "../productAssetOwnership";
-import { deriveJupStakingSuggestion, JUP_STAKING_SUGGESTION_ID } from "../jupStakingSuggestion";
 import { deriveStakingSuggestion } from "../stakingSuggestion";
-import { assessJupStaking, type JupStakingCandidateContext } from "../jupStakingSelection";
-import { getApprovedJupStakingProduct, JUPITER_JUP_STAKING_PRODUCT, JUPITER_JUP_STAKING_PRODUCT_ID, type JupStakingProductRecord } from "../jupStakingProductRegistry";
 import { deriveTrimAssessment as trimAssess } from "../trimAssessment";
 import { toSuggestionCard } from "../toSuggestionCard";
 import { PROTOCOL_SELECTION_IMPLEMENTED } from "../protocolRegistry";
@@ -399,89 +396,16 @@ export function runJupStakingFixtureChecks(): FixtureCheck[] {
   add("JUP-TD-2: no engine module imports the deleted capitalEfficiencySuggestion rule", (() => { const eng = readIfSrc("src/suggestions/engine.ts"); return !/deriveCapitalEfficiencySuggestion|capitalEfficiencySuggestion/.test(eng); })(), "no import");
   add("JUP-TD-3: the retired rule FILE is gone (no compatibility wrapper / rename)", readIfSrc("src/suggestions/capitalEfficiencySuggestion.ts") === "", "deleted");
 
-  /* ---- JUP eligibility matrix (deterministic selector) ---- */
-  const baseCtx = (over: Partial<JupStakingCandidateContext> = {}): JupStakingCandidateContext => ({
-    exactMintMatch: true, tokenProgramApproved: true, directWallet: true, transferableAmount: 650,
-    locked: false, vesting: false, borrowed: false, protocolHeld: false, alreadyStaked: false,
-    priceFresh: true, valueUsd: 520, minimumUsd: 50, bufferSatisfied: true, higherPriorityConflict: false, portfolioComplete: true, ...over,
-  });
-  const st = (over: Partial<JupStakingCandidateContext>, product?: JupStakingProductRecord | null) => assessJupStaking(baseCtx(over), NOW, product === undefined ? undefined : product).status;
-  add("JUP-EL-1: exact mint + all gates pass → recommended", st({}) === "recommended", st({}));
-  add("JUP-EL-2: wrong mint → asset_ineligible", st({ exactMintMatch: false }) === "asset_ineligible", st({ exactMintMatch: false }));
-  add("JUP-EL-3: unapproved token program → asset_ineligible", st({ tokenProgramApproved: false }) === "asset_ineligible", st({ tokenProgramApproved: false }));
-  add("JUP-EL-4: not direct-wallet → asset_ineligible", st({ directWallet: false }) === "asset_ineligible", st({ directWallet: false }));
-  add("JUP-EL-5: protocol-held → asset_ineligible", st({ protocolHeld: true }) === "asset_ineligible", st({ protocolHeld: true }));
-  add("JUP-EL-6: locked → asset_ineligible", st({ locked: true }) === "asset_ineligible", st({ locked: true }));
-  add("JUP-EL-7: vesting → asset_ineligible", st({ vesting: true }) === "asset_ineligible", st({ vesting: true }));
-  add("JUP-EL-8: already-staked → asset_ineligible", st({ alreadyStaked: true }) === "asset_ineligible", st({ alreadyStaked: true }));
-  add("JUP-EL-9: stale price → asset_ineligible", st({ priceFresh: false }) === "asset_ineligible", st({ priceFresh: false }));
-  add("JUP-EL-10: missing value → asset_ineligible", st({ valueUsd: null }) === "asset_ineligible", st({ valueUsd: null }));
-  add("JUP-EL-11: below minimum → below_minimum", st({ valueUsd: 10 }) === "below_minimum", st({ valueUsd: 10 }));
-  add("JUP-EL-12: exact minimum ($50) → recommended (not below)", st({ valueUsd: 50 }) === "recommended", st({ valueUsd: 50 }));
-  add("JUP-EL-13: higher-priority same-asset conflict → conflict", st({ higherPriorityConflict: true }) === "conflict", st({ higherPriorityConflict: true }));
-  add("JUP-EL-14: incomplete portfolio → unresolved", st({ portfolioComplete: false }) === "unresolved", st({ portfolioComplete: false }));
-  add("JUP-EL-15: product unavailable (none approved) → product_unavailable", st({}, null) === "product_unavailable", st({}, null));
-  add("JUP-EL-16: product blocked → blocked", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, approvalStatus: "blocked" }) === "blocked", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, approvalStatus: "blocked" }));
-  add("JUP-EL-17: product availability unavailable → product_unavailable", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, availability: "unavailable" }) === "product_unavailable", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, availability: "unavailable" }));
-  add("JUP-EL-18: approval not yet effective → product_unavailable", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, effectiveAt: new Date(NOW + 1e10).toISOString() }) === "product_unavailable", "not effective");
-  add("JUP-EL-19: reward data stale → reward_data_stale", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, rewardDataStatus: "stale" }) === "reward_data_stale", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, rewardDataStatus: "stale" }));
-  add("JUP-EL-20: reward data unavailable → fails closed (reward_data_stale)", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, rewardDataStatus: "unavailable" }) === "reward_data_stale", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, rewardDataStatus: "unavailable" }));
-  add("JUP-EL-21: unstaking terms unresolved → terms_unresolved", st({}, { ...JUPITER_JUP_STAKING_PRODUCT, unstakingTerms: { status: "unresolved", description: null } }) === "terms_unresolved", "terms_unresolved");
-
-  /* ---- JUP selection (Jupiter, governed, no inference, no APY fabrication) ---- */
-  {
-    const a = assessJupStaking(baseCtx({}), NOW);
-    add("JUP-SEL-1: Jupiter selected deterministically", a.status === "recommended" && a.selectedProtocolId === "jupiter" && a.selectedProductId === JUPITER_JUP_STAKING_PRODUCT_ID, `${a.selectedProtocolId}/${a.selectedProductId}`);
-    add("JUP-SEL-2: selection basis is only_approved_product", a.selectionBasis === "only_approved_product", String(a.selectionBasis));
-    add("JUP-SEL-3: no execution prepared (read-only)", a.executionPrepared === false, String(a.executionPrepared));
-    add("JUP-SEL-4: no APY fabricated (variable rewards → estimatedApyPct null)", a.estimatedApyPct === null && a.rewardModel === "variable_staking_rewards", `apy=${a.estimatedApyPct} model=${a.rewardModel}`);
-    add("JUP-SEL-5: product terms sourced from the governed registry (not the card mapper)", getApprovedJupStakingProduct()?.unstakingTerms.status === "known" && JUPITER_JUP_STAKING_PRODUCT.rewardModel === "variable_staking_rewards", "governed");
-    add("JUP-SEL-6: neither the frontend nor Smith AI selects the protocol (no AI imports in the selector/derive)", (() => { const sel = readIfSrc("src/suggestions/jupStakingSelection.ts"); const der = readIfSrc("src/suggestions/jupStakingSuggestion.ts"); return !/smithAi|SmithAI|demoSmithAi|openai|llm/i.test(sel + der); })(), "no AI");
-  }
-
-  /* ---- JUP production card ---- */
-  {
-    const sug = deriveJupStakingSuggestion(inp([jupPos(650, 0.8)]), NOW);
-    const card = sug ? toSuggestionCard(sug) : undefined;
-    add("JUP-CARD-1: card title is exact 'Stake JUP on Jupiter'", card?.title === "Stake JUP on Jupiter", `title=${card?.title}`);
-    add("JUP-CARD-2: card description names amount + variable quarterly rewards + 7-day unstaking", card?.description === "Stake 650 JUP with Jupiter to become eligible for variable quarterly rewards. Your JUP will be locked and requires a 7-day unstaking period.", `desc=${card?.description}`);
-    add("JUP-CARD-3: action line is exact 'Stake 650 JUP' (token amount, not USD-only)", card?.impact_text === "Stake 650 JUP" && !/\$\d/.test(card?.impact_text ?? ""), `impact=${card?.impact_text}`);
-    add("JUP-CARD-4: CTA is Review, non-transactional", card?.cta.label === "Review" && card?.cta.executes_transaction === false && card?.cta.requires_wallet_signature === false && card?.cta.completion_on_click === false && card?.cta.action === null, `cta=${card?.cta.label}`);
-    add("JUP-CARD-5: id + staking category (never capital_efficiency)", sug?.id === JUP_STAKING_SUGGESTION_ID && sug?.category === "staking", `${sug?.id}/${sug?.category}`);
-    add("JUP-CARD-6: read-only handoff footer (Cancel + 'Stake JUP' → Jupiter, new tab; no in-app execution)", (() => { const l = sug?.reviewDetails?.externalLink; return l != null && l.ctaLabel === "Stake JUP" && l.opensInNewTab === true && /jup\.ag/.test(l.url) && (l.secondaryLabel ?? "Cancel") === "Cancel" && card?.cta.label === "Review" && card?.cta.executes_transaction === false; })(), `cta=${sug?.reviewDetails?.externalLink?.ctaLabel}`);
-  }
-
-  /* ---- JUP Review modal content ---- */
-  {
-    const sug = deriveJupStakingSuggestion(inp([jupPos(650, 0.8)]), NOW)!;
-    const d = sug.reviewDetails!;
-    const mval = (label: string) => d.metrics.find((m) => m.label === label)?.value;
-    add("JUP-REV-1: focused card set (Stake / Rewards / Direct Unstake / Direct Unstake Fee) under focusedLayout; protocol still selected", (() => { const labels = d.metrics.map((m) => m.label); return ["Stake", "Rewards", "Direct Unstake", "Direct Unstake Fee"].every((l) => labels.includes(l)) && d.focusedLayout === true && sug.protocolSelection?.selectedProtocolName === "Jupiter"; })(), d.metrics.map((m) => m.label).join(","));
-    add("JUP-REV-2: 'Stake' card shows the JUP amount with a USD sub-value ($520 at 650 × $0.80)", (() => { const m = d.metrics.find((x) => x.label === "Stake"); return m?.value === "650 JUP" && m?.subValue === "$520"; })(), `stake=${d.metrics.find((x) => x.label === "Stake")?.value}`);
-    add("JUP-REV-3: rewards are variable quarterly (no fabricated APY / no % in the reward line)", mval("Rewards") === "Variable quarterly rewards" && !/%/.test(String(mval("Rewards"))), String(mval("Rewards")));
-    add("JUP-REV-4: direct-unstake window shown as '7 days'", mval("Direct Unstake") === "7 days", String(mval("Direct Unstake")));
-    add("JUP-REV-5: direct-unstake fee is 0% with a governed tooltip", (() => { const m = d.metrics.find((x) => x.label === "Direct Unstake Fee"); return m?.value === "0%" && m?.tooltip === "Applied to the unstaked amount"; })(), `fee=${d.metrics.find((x) => x.label === "Direct Unstake Fee")?.value}`);
-    add("JUP-REV-6: involved asset is JUP ONLY (no multi-asset table)", d.involvedAssets.length === 1 && d.involvedAssets[0].symbol === "JUP", `n=${d.involvedAssets.length}`);
-    add("JUP-REV-7: relevant guardrails CHECKED", ["Exact asset identity", "Direct-wallet availability", "Transferable balance", "Minimum suggestion size", "Safety Buffer protection", "Protocol approval", "Product availability", "Current reward terms", "Unstaking terms available", "Asset-level conflicts cleared", "Protocol selection"].every((g) => d.guardrailSummary.checked.includes(g)), d.guardrailSummary.checked.join(","));
-    add("JUP-REV-8: swap-route guardrails NOT APPLICABLE (not 'not evaluated')", ["Route cost", "Liquidity depth", "Slippage"].every((g) => d.guardrailSummary.notApplicable.includes(g) && !d.guardrailSummary.notEvaluated.includes(g)), d.guardrailSummary.notApplicable.join(","));
-    add("JUP-REV-9: no internal risk score exposed in review details", !/riskScore|risk_score/i.test(JSON.stringify(d)), "no risk score");
-    add("JUP-REV-10: no fabricated APY / reward % (the only % is the governed 0% unstaking fee)", !/\bAPY\b/i.test(JSON.stringify(d.metrics)) && !/\d+(\.\d+)?%/.test(String(mval("Rewards"))) && String(mval("Direct Unstake Fee")) === "0%", "no fake apy");
-  }
-
-  /* ---- Engine integration + separate cards ---- */
-  {
-    const r = runSuggestionEngine(inp([jupPos(650)]), NOW);
-    const jup = r.suggestions.find((s) => s.id === JUP_STAKING_SUGGESTION_ID);
-    add("JUP-ENG-1: mounted engine emits the JUP staking card (staking category)", jup != null && jup.category === "staking", `present=${jup != null}`);
-  }
+  /* ---- The JUP staking card is GONE (2026-12-17: 5.62, not passed). Its selector, card and review checks
+   * (JUP-EL, JUP-SEL, JUP-CARD, JUP-REV, JUP-ENG-1/2/4) went with the code they pinned. ---- */
   {
     const r = runSuggestionEngine(inp([solPos(6), jupPos(900)]), NOW);
-    const staking = r.suggestions.filter((s) => s.category === "staking");
-    const ids = staking.map((s) => s.id).sort();
-    add("JUP-ENG-2: SOL + JUP → TWO separate staking cards (never aggregated)", staking.length === 2 && ids.includes("staking_idle_sol") && ids.includes(JUP_STAKING_SUGGESTION_ID), ids.join(","));
+    add("JUP-GONE-1: idle JUP produces no suggestion of any kind — no stake card, no sale; SOL staking is untouched",
+      r.suggestions.some((x) => x.id === "staking_idle_sol") && !r.suggestions.some((x) => x.id === "staking_jup" || x.from?.mint === JUP_MINT || /\bJUP\b/.test(JSON.stringify([x.titleOverride, x.descriptionOverride, x.impactTextOverride]))), r.suggestions.map((x) => x.id).join(","));
+    add("JUP-GONE-2: the rule, selector and placeholder product record are deleted, and no approved copy offers JUP staking",
+      ["jupStakingSuggestion", "jupStakingSelection", "jupStakingProductRegistry"].every((f) => readIfSrc(`src/suggestions/${f}.ts`) === "") && !/SUGGESTION_JUP_STAKING|Stake JUP/.test(readIfSrc("src/state/approvedCopy.ts")), "deleted");
   }
   add("JUP-ENG-3: JUP never enters the SOL staking selector", deriveStakingSuggestion(inp([jupPos(650)]), NOW) === null, "sol selector excludes JUP");
-  add("JUP-ENG-4: JupSOL never produces a JUP staking card (distinct identity)", deriveJupStakingSuggestion(inp([tok(JUPSOL, "JupSOL", 10, 200, "lst", "jupiter")]), NOW) === null, "JupSOL != JUP");
   add("JUP-ENG-5: SOL staking unchanged — still produced for liquid SOL", deriveStakingSuggestion(inp([solPos(4)]), NOW)?.id === "staking_idle_sol", "sol staking intact");
 
   /* ---- Trim / meme regressions ---- */
@@ -493,7 +417,7 @@ export function runJupStakingFixtureChecks(): FixtureCheck[] {
     const a = trimAssess({ positions: [tok(BONK, "BONK", 5_000_000, 0.00002), tok(WIF, "WIF", 100, 2)] });
     add("JUP-TRIM-2: BONK + WIF remain Trim candidates (meme ownership preserved)", a.candidateHoldings.some((h) => h.mint === BONK) && a.candidateHoldings.some((h) => h.mint === WIF), `candidates=${a.candidateHoldings.length}`);
   }
-  add("JUP-TRIM-3: BONK/WIF never produce a JUP or SOL staking card", deriveJupStakingSuggestion(inp([tok(BONK, "BONK", 5_000_000, 0.00002)]), NOW) === null && deriveStakingSuggestion(inp([tok(WIF, "WIF", 100, 2)]), NOW) === null, "no staking for meme");
+  add("JUP-TRIM-3: BONK/WIF never produce a SOL staking card", deriveStakingSuggestion(inp([tok(WIF, "WIF", 100, 2)]), NOW) === null, "no staking for meme");
 
   return checks;
 }

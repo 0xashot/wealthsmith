@@ -64,7 +64,9 @@ export const PRODUCT_ASSET_OWNERSHIP: readonly ProductAssetPolicy[] = [
   policy("usdc", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "stable_yield"),
   policy("usdt", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "stable_yield"),
   policy("usdh", "USDH1SM1ojwWUga67PGrgFWUHibbjqMvuMaDkRJTgkX", "stable_yield"),
-  // JUP → new dedicated JUP Staking branch (NOT a meme coin, NOT generic idle capital).
+  // JUP → its own owner (NOT a meme coin, NOT generic idle capital). AMENDED 2026-12-17: the JUP Staking card this owner
+  // was made for is gone (not passed, jupStakingRubricV1Assessment). The owner STAYS because it is what keeps JUP out of
+  // Trim — "let's not tell to sell JUP" (product owner, 2026-12-17) — until tokens get their own vetting.
   policy("jup", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "jup_staking"),
   // Recognized yield-bearing / already-earning positions → no idle-asset or staking suggestion.
   policy("jitosol", "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", "already_earning"),

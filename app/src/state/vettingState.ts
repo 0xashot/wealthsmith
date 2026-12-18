@@ -30,6 +30,7 @@
  *   Native staking — nativeStakingRubricV1AutomatedAssessment (8.19, passed on review)
  *   Hubble        — hubbleRubricV1Assessment (USDH borrowing, 2026-12-15: 4.05, not passed; the audit blockers apply,
  *                   the score is shown by decision, like Jupiter Lend)
+ *   JUP staking   — jupStakingRubricV1Assessment (2026-12-17: 5.62, not passed)
  * Results mirror the recorded governance conclusions (approvals, signoffs,
  * reviews). Update this file whenever a governance record changes; it is
  * display copy, not a live read — the page imports no scoring module.
@@ -164,6 +165,19 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
     total: "7.08", result: "passed", vettedOn: "Dec 14, 2026",
     resultReason:
       "JitoSOL meets our vetting standard. The pool’s fees match what Jito publishes, and a quote at the time of review put a $7.6 million sale within 1% of the value of the SOL backing it.\n\nJito can update its add-on software immediately with approval from 4 of 7 signers. If you deposit an existing stake account, there’s a 10-hour hold before you can use the JitoSOL from that deposit.",
+  },
+  {
+    // Reviewed 2026-12-17 (jupStakingRubricV1Assessment): rubric V1, 5.62, not passed; shown by the product owner's
+    // decision ("Yes show 5.62 on Vetting page"). Reason verbatim from the review's rows_final.json.
+    protocol: "Jupiter", icon: "jupiter", product: "JUP staking",
+    scores: {
+      audit_security: 4, maturity: 7, upgrade_admin_authority: 6, manager_discretion: 4,
+      strategy_complexity: 7, composability_dependency: 6, oracle_risk: 8, liquidity_withdrawal: 5,
+      asset_stablecoin_risk: 5, withdrawal_fee_transparency: 7, operational_dependency_risk: 5, incident_history: 5,
+    },
+    total: "5.62", result: "not_passed", vettedOn: "Dec 17, 2026",
+    resultReason:
+      "JUP staking scored 5.62 in our 12-part review, below the 7 pass mark. The only published audit we found dates from March 2024. A feature that moves users’ JUP was added after it, and we couldn’t confirm that the code running today matches the public source. Getting your JUP back takes 7 days with no early exit. Any 4 of 7 signers can replace the program itself with no delay. By the public code, any 3 of 6 council key holders can also make the 7-day wait longer, immediately, for anyone who hasn’t started unstaking. We couldn’t confirm who these people are. Rewards are paid in JUP, which on December 17, 2026 traded about 90% below its 2024 high, and you have to claim them each quarter. Jupiter’s pages say 50 million JUP is paid every quarter, but give no end date or total budget. On the positive side, staked JUP is not lent or traded, we found no unstaking fee, and we found no reported exploit or loss of staked JUP.",
   },
   {
     // Re-reviewed 2026-12-14 (stakingVettingReview20261214): its program is now the official v2.2.0 release and its

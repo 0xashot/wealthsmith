@@ -65,7 +65,7 @@ export const TRIM_SMALL_POSITION_COUNT_THRESHOLD = 3;
 export const TRIM_SMALL_POSITION_MAX_USD = 50;
 
 /* Step 24A — the Capital Efficiency (generic "Review Idle Assets") thresholds were REMOVED with the
- * retired rule. JUP staking reuses the approved staking-category minimum (MIN_STAKING_SUGGESTION_USD). */
+ * retired rule. (The JUP staking card that reused MIN_STAKING_SUGGESTION_USD was removed 2026-12-17.) */
 
 /* Position optimization (review of existing staked/yield/protocol positions). */
 /** A deployed position below this value is too small to flag for review. */

@@ -402,7 +402,7 @@ export const TOKEN_REGISTRY: Record<string, TokenInfo> = {
     type: "token",
     source: "wallet",
   },
-  // Jupiter (JUP) governance token — owned by the dedicated JUP Staking branch (Step 24A). NOT a meme
+  // Jupiter (JUP) governance token — its own owner in productAssetOwnership (Step 24A; never a Trim candidate). NOT a meme
   // coin, NOT generic idle capital, NOT JupSOL (a different mint/identity).
   JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: {
     symbol: "JUP",

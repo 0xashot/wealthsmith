@@ -261,7 +261,8 @@ export function deriveTrimAssessment(input: TrimInput): TrimAssessment {
     const unresolvedReasons: string[] = [];
     let reviewEligibilityState: TrimReviewEligibilityState;
     // Step 24A — an asset with a dedicated non-Trim product owner (e.g. JUP → jup_staking) is out of Trim's
-    // non-core SCOPE by exact identity, so a newly-recognized JUP holding never leaks into Trim. Meme/long-tail
+    // non-core SCOPE by exact identity, so a newly-recognized JUP holding never leaks into Trim (still the rule after its
+    // staking card was removed: "let's not tell to sell JUP", product owner 2026-12-17). Meme/long-tail
     // assets (trim_only) and unknown/unsupported assets are unaffected — Trim's existing behavior is preserved.
     const productOwner = resolveAssetOwner(mint ?? undefined, first.tokenProgram);
     if (core) { reviewEligibilityState = "excluded_core"; exclusionReasons.push(`canonical core asset (${core.assetId}) by exact mint + program`); }

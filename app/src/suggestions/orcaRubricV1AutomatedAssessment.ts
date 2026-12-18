@@ -430,17 +430,17 @@ export const ORCA_ASSESSMENT_AMENDMENT_2026_12_15 = {
     audit_security: { from: 7, to: 6 },
     upgrade_admin_authority: { from: 6, to: 7 },
   },
-  /** Recorded by precedent; the owner's confirmation of this reading is still open. */
+  /** Recorded by precedent. CONFIRMED by the owner 2026-12-17: asked on JUP staking, told his answer settles Orca too, he
+   * chose to show the score (jupStakingRubricV1Assessment). Was `confirmedByOwner: false`. */
   blockerReading: {
     blocker: "the audited version cannot be related to the deployed bytecode",
     applied: false,
     precedent: ["mSOL", "Meteora", "Raydium"] as const,
-    confirmedByOwner: false,
+    confirmedByOwner: true,
   },
   /** rows_final.json → ownerDecisions that the 2026-12-15 approval does not settle. None changes the result. */
   stillOpenWithOwner: [
     "confirm the standing rule that liquidity-pool products pass only by a rubric-policy amendment",
-    "confirm the blocker reading (not applied, priced as audit 6)",
     "merger: maturity stays 7 with the merger named, or 6 (total 6.63)",
     "audit gap: audit stays 6, or 5 for the unreviewed changes of Sep 2025 to Jan 2026 (total 6.56)",
     "the ~2026-12-22 withdraw test on the upgraded program (a block moves liquidity_withdrawal to 7, total 6.59)",
