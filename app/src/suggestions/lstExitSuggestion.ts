@@ -20,10 +20,17 @@
  * SANCTUM PART 2 (Ashot, 2026-12-14): every held Sanctum-list token gets the same card ("One card per token", largest
  * first). A list token has no review of its own; it is shown under its program's group review (the Vetting page's group
  * rows, stakingVettingReview20261214): SanctumSpl → Validator LSTs, SanctumSplMulti → Multi-validator LSTs, Spl →
- * Independent stake-pool LSTs. INF (SPool) uses its own row (6.02). stSOL (Lido) has no review and earns almost nothing:
- * its card says so and points to Lido's own full-value withdrawal site ("Convert + Nansen link"). Ids are by MINT
+ * Independent stake-pool LSTs. INF (SPool) uses its own row (6.02). stSOL (Lido) has no review and earns nothing. Ids are by MINT
  * (`lst_exit_<mint>`) — list symbols are not unique. The four app LSTs never come through here (they are not "sanctum"
  * rows), so mSOL and bSOL keep their cards and ids.
+ *
+ * stSOL EXIT (owner decision, Ashot 2026-12-18, "yes"): Lido's withdrawals fail, so selling is the only way out, below
+ * Lido's backing. The card says so and shows the gap ("Below Lido's backing: about 14%") from the live backing
+ * (liveMarket.lidoBacking, read on our server) and the wallet read's own stSOL and SOL prices (stsolBackingGap). Without
+ * a backing — or a SOL price — the figure is hidden and the text drops its percentage; never an old number. With both
+ * read but the market under 1% below the backing (or at or above it), the figure is hidden and the text drops the
+ * comparison as well (review 2026-12-18). Keep stays
+ * an offered choice through the wording only: the rank, scores and Keep signature are unchanged.
  *
  * PURE over SuggestionEngineInputs: no fetching. Nothing here builds a transaction; the review's Convert to SOL runs the
  * ordinary swap flow (the lst_convert lane), and the user approves in their own wallet.
@@ -42,8 +49,10 @@ import {
   LST_EXIT_CATEGORY_TITLE, lstExitTitle, lstExitDescription, lstExitImpact, LST_EXIT_HOLD_LABEL, LST_EXIT_SAFETY_LABEL,
   LST_EXIT_NOT_PASSED, lstExitScoreValue, LST_EXIT_APY_LABEL, LST_EXIT_SAFETY_TOOLTIP,
   LST_EXIT_WALLET_NOTE, lstExitGroupDescription, LST_EXIT_GROUP_NAME, LST_EXIT_GROUP_SAFETY_TOOLTIP,
-  LST_EXIT_STSOL_DESCRIPTION, LST_EXIT_NOT_REVIEWED, LST_EXIT_STSOL_SAFETY_TOOLTIP,
+  STSOL_BACKING_GAP_LABEL, stsolBackingGapTooltip, stsolBackingGapValue, stsolExitDescription,
 } from "../state/approvedCopy";
+import { formatBacking, formatMarket, stsolCardGap } from "./stsolBackingGap";
+import type { LidoBackingFigure } from "./marketData/marketDataContracts";
 
 /** Shown from this value held (the staking card's floor — "$50 (Recommended)", 2026-12-11). */
 export const MIN_LST_EXIT_USD = MIN_STAKING_SUGGESTION_USD;
@@ -92,7 +101,18 @@ export function lstExitListReview(program: string | undefined): LstExitListRevie
 }
 
 /** What the review's Convert to SOL swaps: the whole token balance (raw, 9 decimals) and its price. */
-export interface LstExitExecution { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number }
+export interface LstExitExecution {
+  suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number;
+  /** stSOL only (2026-12-18): the backing its gap was measured against — for the review in Demo Mode only (engineTypes). */
+  cardLidoBacking?: LidoBackingFigure | null;
+}
+
+/** The wallet's own SOL price (a priced, liquid wallet SOL row), for the stSOL card's market figure. */
+const walletSolPriceUsd = (positions: WalletPosition[]): number | null => {
+  const sol = positions.find((p) => (p.symbol === "SOL" || p.symbol === "WSOL") && (p.type === "native" || p.type === "token") && p.source === "wallet"
+    && typeof p.priceUsd === "number" && Number.isFinite(p.priceUsd) && p.priceUsd > 0);
+  return sol ? (sol.priceUsd as number) : null;
+};
 
 const isHeldInWallet = (p: WalletPosition): boolean =>
   p.type === "lst" && p.detection === "recognized_lst_mint" && typeof p.amount === "string" && /^[1-9][0-9]*$/.test(p.amount) && p.decimals === 9;
@@ -212,11 +232,18 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
     const tokensText = (Math.floor(tokens * 10_000) / 10_000).toLocaleString("en-US", { maximumFractionDigits: 4 });
     const usdText = `$${Math.round(valueUsd).toLocaleString("en-US")}`;
     const id = lstExitSuggestionId(mint);
+    // stSOL only: the gap to Lido's backing, when the backing and both prices are live (2026-12-18).
+    const gap = review.kind === "none" ? stsolCardGap(priceUsd, walletSolPriceUsd(inputs.positions), inputs.liveMarket?.lidoBacking ?? null) : null;
     const description = review.kind === "group"
       ? lstExitGroupDescription(symbol, LST_EXIT_GROUP_NAME[review.group])
-      : review.kind === "own" ? lstExitDescription(symbol) : LST_EXIT_STSOL_DESCRIPTION;
+      : review.kind === "own" ? lstExitDescription(symbol) : stsolExitDescription(gap == null ? "not_measured" : gap.pct == null ? "no_gap" : String(gap.pct));
+    const gapFact = gap?.pct != null
+      ? [{ label: STSOL_BACKING_GAP_LABEL, value: stsolBackingGapValue(String(gap.pct)), kind: "count" as const, tooltip: stsolBackingGapTooltip(formatBacking(gap.backingSolPerStSol), formatMarket(gap.marketSolPerStSol)) }]
+      : [];
+    // stSOL has no Safety review row (Ashot, 2026-12-18: "we can remove safety review from this case"; it said "Not
+    // reviewed"). The Keep signature still records "not_reviewed" below, so a card already kept stays kept.
     const safetyFact = review.kind === "none"
-      ? { label: LST_EXIT_SAFETY_LABEL, value: LST_EXIT_NOT_REVIEWED, kind: "count" as const, tooltip: LST_EXIT_STSOL_SAFETY_TOOLTIP }
+      ? null
       : {
           label: LST_EXIT_SAFETY_LABEL, value: lstExitScoreValue(review.score), kind: "count" as const, subValue: LST_EXIT_NOT_PASSED,
           tooltip: LST_EXIT_GROUP_SAFETY_TOOLTIP[review.kind === "group" ? review.group : review.product],
@@ -225,7 +252,7 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
       { code: "pricing_available", status: "passed" },
       { code: "min_trade_size", status: "passed" },
     ];
-    const lstExit: LstExitExecution = { suggestionId: id, mint, symbol, amountRaw: amountRaw.toString(), priceUsd };
+    const lstExit: LstExitExecution = { suggestionId: id, mint, symbol, amountRaw: amountRaw.toString(), priceUsd, ...(gap?.pct != null ? { cardLidoBacking: inputs.liveMarket?.lidoBacking ?? null } : {}) };
     const reviewDetails = {
       ...buildReviewDetails({
         category: "lst_exit",
@@ -241,7 +268,8 @@ function deriveListLstExits(inputs: SuggestionEngineInputs, generatedAt: number)
         ],
         metrics: [
           { label: LST_EXIT_HOLD_LABEL, value: `${tokensText} ${symbol}`, kind: "count", subValue: usdText },
-          safetyFact,
+          ...gapFact,
+          ...(safetyFact ? [safetyFact] : []),
           ...(apyPct != null ? [{ label: LST_EXIT_APY_LABEL, value: `${apyPct.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`, kind: "count" as const }] : []),
         ],
         involvedAssets: [{ symbol, valueUsd, amount: tokens, role: "source_asset", mint }],

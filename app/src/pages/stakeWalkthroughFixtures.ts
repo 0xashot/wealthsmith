@@ -30,6 +30,9 @@ import type { RailSuggestions } from "../suggestions/useRailSuggestions";
 import type { NativeStakeAccountSummary, WalletPosition } from "../wallet/walletPosition";
 import { JITOSOL_MINT, NO_LIVE_MARKET_FIGURES, type LiveMarketFigures } from "../suggestions/marketData/marketDataContracts";
 import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
+import type { SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient";
+import { demoAssessment } from "../suggestions/swapQuote/demoSwapQuote";
+import { SWAP_WSOL } from "../suggestions/swapQuote/swapActionContext";
 import {
   WALKTHROUGH_ACTIVE_STAKE_ACCOUNTS, WALKTHROUGH_STAKES, WALKTHROUGH_STAKE_WALLET, WALKTHROUGH_STAKE_WITHDRAW, WALKTHROUGH_UNSTAKES,
   WALKTHROUGH_WITHDRAWABLE_STAKE_ACCOUNTS, type WalkthroughStakeTransaction,
@@ -91,6 +94,11 @@ export interface StakeWalkthroughState {
    * the stake seam does not cover. Quotes are the live server's (read only); Approve stays disabled.
    */
   demo?: boolean;
+  /**
+   * The stSOL exit states (2026-12-18): the rail's quotes come from this pretend source, not the live server — and the
+   * review's Lido backing is the state's market figures' own (null: the read failed).
+   */
+  quotes?: SwapQuoteFetcher;
   /** More wallet positions for the rail (an LST exit card's mSOL), and the card whose review opens by itself. */
   extraPositions?: WalletPosition[];
   openId?: string;
@@ -166,7 +174,44 @@ const sanctumHeld = (id: string, symbol: string, name: string, mint: string, pro
 }) as unknown as WalletPosition;
 export const HSOL_HELD = sanctumHeld("walkthrough-hsol", "hSOL", "Helius Staked SOL", "he1iusmfkpAdwvxLNGV8Y1iSbj4rUy6yMhEA3fotn9A", "SanctumSpl", "Sanctum", 4.2, 196, true, 6.4, "https://raw.githubusercontent.com/igneous-labs/lst-offchain-metadata/master/hSOL/hSOL.png");
 export const BNSOL_HELD = sanctumHeld("walkthrough-bnsol", "BNSOL", "Binance Staked SOL", "BNso1VUJnh4zcfpZa6986Ea66P6TCp59hvtNJ8b1X85", "Spl", undefined, 2.5, 194, false, null, "https://arweave.net/LepI-hea-JrbLMb4L_HpMzaq9k0aHY2-lVSGiBtwvFM?ext=png");
-export const STSOL_HELD = sanctumHeld("walkthrough-stsol", "stSOL", "Lido Staked SOL", "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", "Lido", "Lido", 1.1, 228, false, null, "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj/logo.png");
+/**
+ * stSOL's market, in SOL per stSOL: Jupiter's quote of 1 stSOL on 2026-12-18 (1.11634 SOL), about 13.9% below Lido's
+ * backing (1.2963). AMENDED 2026-12-18: stSOL was priced at $228 against SOL at $150 or $175 — 1.52 or 1.30 SOL per
+ * stSOL — which showed a made-up "Total cost 72.806%" (?stake=exit-stsol, live quotes) or a sale at full backing
+ * (?sanctum=convert-stsol). Every stSOL sample is now priced at this market against its state's own SOL price.
+ */
+export const STSOL_MARKET_SOL_PER_TOKEN = 1.1163;
+const STSOL_LOGO = "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj/logo.png";
+/** stSOL held, priced at its market against a SOL price (150 here; the Sanctum states use their own). */
+export const stsolHeldAt = (solPriceUsd: number, tokens = 1.1, id = "walkthrough-stsol"): WalletPosition =>
+  sanctumHeld(id, "stSOL", "Lido Staked SOL", "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", "Lido", "Lido", tokens, Math.round(solPriceUsd * STSOL_MARKET_SOL_PER_TOKEN * 100) / 100, false, null, STSOL_LOGO);
+export const STSOL_HELD = stsolHeldAt(SOL_PRICE_USD);
+/** 700 stSOL: a Convert whose price impact is over the 1% ceiling (refused from about 500–600 stSOL, 2026-12-18). */
+const STSOL_LARGE = stsolHeldAt(SOL_PRICE_USD, 700, "walkthrough-stsol-large");
+/** Lido's backing could not be read: no figure on the card, no row in the review (2026-12-18). */
+const NO_BACKING: LiveMarketFigures = { ...DEMO_LIVE_MARKET_FIGURES, lidoBacking: null };
+
+/**
+ * The pretend quote source of the stSOL states (2026-12-18): priced from the state's own prices — so a sale of stSOL
+ * returns its market, 1.1163 SOL each, never a figure made from mismatched samples. "too_large": no route within our
+ * limits, Jupiter's price impact 1.22% (as quoted for 700 stSOL on 2026-12-18) over the 1% ceiling.
+ */
+export function stsolWalkthroughQuoteFetcher(solPriceUsd: number, answer: "ok" | "too_large" = "ok"): SwapQuoteFetcher {
+  return async (action) => {
+    const built = demoAssessment(action, Date.now(), { [SWAP_WSOL.mint]: solPriceUsd });
+    if (!built) return { ok: false, error: "unavailable" };
+    const assessment = { ...built, pairClass: "minor" as const };
+    if (answer === "ok") return { ok: true, assessment };
+    return {
+      ok: true,
+      assessment: {
+        ...assessment, status: "no_valid_route", selectedProviderId: null, selectionBasis: null, expiresAt: null,
+        expectedOutputTokens: null, minimumOutputTokens: null, blockingReasons: ["price_impact_high"],
+        candidates: assessment.candidates.map((c) => ({ ...c, priceImpactPct: 1.22, eligible: false, exclusionReasons: ["price_impact_high" as const] })),
+      },
+    };
+  };
+}
 const DEFIN_HELD = sanctumHeld("walkthrough-definsol", "definSOL", "definSOL", "DEF1NXSZ8Th9n28hYBayrFtx9bj1EwwTiy3mhHEB9oyA", "SanctumSplMulti", "Sanctum", 0.9, 205, true, 6.1, "");
 export const INF_HELD = sanctumHeld("walkthrough-inf", "INF", "Infinity", "5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm", "SPool", "Sanctum", 0.6, 235, false, 7.2, "https://gateway.pinata.cloud/ipfs/bafkreiflz2xxkfn33qjch2wj55bvbn33q3s4mmb6bye5pt3mpgy4t2wg4e");
 /** 1.4 bSOL held in the wallet at $205: bSOL re-reviewed at 6.86, not passed (one of the app's four LSTs). */
@@ -240,12 +285,14 @@ export const STAKE_STATES: StakeWalkthroughState[] = [
   { key: "card-other-day", group: FIGURES, label: "Other figures", note: "The same wallet on a day our server read different figures: a 5.37% rate, 7.5% commission and a 2-day epoch. Nothing on the card or in its review is written in — every number follows the reading.", tx: R, walletConnected: true, rail: true, market: OTHER_DAY },
   { key: "card-jitosol", group: FIGURES, label: "JitoSOL is the better option", note: "Our server read 4.82% for native staking and 5.9% for JitoSOL. The staking choice weighs each APY by its safety score (8.19 and 7.08): 3.95 against 4.18, so the card suggests JitoSOL, not an \u201cor\u201d. Its review ends in Stake, which runs the ordinary swap (SOL \u2192 JitoSOL) for exactly the amount the card names. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, market: JITOSOL_DAY, demo: true },
   { key: "exit-sanctum", group: SG, label: "Exit card: Validator LST (hSOL)", note: "The wallet holds 4.2 hSOL ($823), one of Sanctum's validator LSTs. It was assessed as part of Sanctum's validator token group (7.05), which did not pass (only the top two pass), so a card suggests converting the whole position to SOL. Convert to SOL runs the ordinary swap (hSOL \u2192 SOL). Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [HSOL_HELD], openId: "lst_exit_he1iusmfkpAdwvxLNGV8Y1iSbj4rUy6yMhEA3fotn9A" },
-  { key: "exit-stsol", group: SG, label: "Exit card: stSOL held", note: "The wallet holds 1.1 stSOL ($251). Lido stopped staking on Solana in 2023 and nearly all the SOL behind stSOL sits unstaked, so it earns almost nothing. The card says so, shows no score (Not reviewed), with stSOL's own logo. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [STSOL_HELD], openId: "lst_exit_7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj" },
+  { key: "exit-stsol", group: SG, label: "Exit card: stSOL held", note: "The wallet holds 1.1 stSOL ($184 — its market, 1.1163 SOL each, SOL at $150). Lido's withdrawals don't work, so selling is the only way out, about 14% below Lido's backing (1.2963 SOL, the sample reading of 2026-12-18): the card says so, with “Below Lido’s backing: about 14%” (hover it), no score (Not reviewed) and stSOL's own logo. Convert to SOL: the review shows “Below Lido’s backing — ~14% (~0.199 SOL)” after Total cost. Demo Mode: pretend quotes at that market, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [STSOL_HELD], openId: "lst_exit_7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", quotes: stsolWalkthroughQuoteFetcher(SOL_PRICE_USD) },
+  { key: "exit-stsol-no-backing", group: SG, label: "Exit card: stSOL, backing not read", note: "The same wallet on a day our server could not read Lido's backing: no figure, never an old one. The card's text drops its percentage (“…the only way out is to sell, for less SOL than backs your stSOL…”), and Convert to SOL's review has no “Below Lido’s backing” row. Demo Mode, pretend quotes.", tx: R, walletConnected: true, rail: true, demo: true, market: NO_BACKING, extraPositions: [STSOL_HELD], openId: "lst_exit_7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", quotes: stsolWalkthroughQuoteFetcher(SOL_PRICE_USD) },
+  { key: "exit-stsol-too-large", group: SG, label: "Exit card: stSOL, too large to convert", note: "The wallet holds 700 stSOL. Press Convert to SOL: the card converts the whole balance, and no route is within our limits (price impact 1.22%, over 1%). The banner under the description: “Converting now would cost too much” — “Selling this much stSOL at once would cost about 1.22% of its value, above our 1% limit.” Demo Mode, pretend quotes.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [STSOL_LARGE], openId: "lst_exit_7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", quotes: stsolWalkthroughQuoteFetcher(SOL_PRICE_USD, "too_large") },
   { key: "exit-multi", group: SG, label: "Exit card: Multi-validator LST (definSOL)", note: "0.9 definSOL ($185), one of Sanctum's multi-validator LSTs: no review of its own, shown under its group (6.83, not passed). Sanctum's logo on the card; definSOL's own logo is on an address outside the approved icon hosts, so its rows use the generic icon. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [DEFIN_HELD], openId: "lst_exit_DEF1NXSZ8Th9n28hYBayrFtx9bj1EwwTiy3mhHEB9oyA" },
   { key: "exit-bnsol", group: SG, label: "Exit card: Independent stake-pool LST (BNSOL)", note: "2.5 BNSOL ($485), on the standard stake-pool program (not Sanctum's): shown under the Independent stake-pool LSTs group (6.87, not passed), with the generic icon rather than Sanctum's. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [BNSOL_HELD], openId: "lst_exit_BNso1VUJnh4zcfpZa6986Ea66P6TCp59hvtNJ8b1X85" },
   { key: "exit-inf", group: SG, label: "Exit card: INF", note: "0.6 INF ($141): INF has its own review (6.02, Aug 11, 2026, not passed), so its card uses that score and reason, not a group's. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [INF_HELD], openId: "lst_exit_5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm" },
   { key: "exit-bsol", group: SG, label: "Exit card: bSOL (re-reviewed)", note: "1.4 bSOL ($287): bSOL's December re-review is 6.86, not passed. The Safety review tooltip is the new short reason. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [BSOL_HELD], openId: "lst_exit_bsol" },
-  { key: "exit-several", group: SG, label: "Exit cards: several tokens held", note: "The wallet holds mSOL ($2,816), hSOL ($823), BNSOL ($485), bSOL ($287) and stSOL ($251): one card each, largest first, in the rail. Keep one and the others stay.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [MSOL_HELD, HSOL_HELD, BNSOL_HELD, BSOL_HELD, STSOL_HELD] },
+  { key: "exit-several", group: SG, label: "Exit cards: several tokens held", note: "The wallet holds mSOL ($2,816), hSOL ($823), BNSOL ($485), bSOL ($287) and stSOL ($184): one card each, largest first, in the rail. Keep one and the others stay.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [MSOL_HELD, HSOL_HELD, BNSOL_HELD, BSOL_HELD, STSOL_HELD] },
   { key: "exit-all", group: SG, label: "Smith AI Suggestions: every exit card", note: "Every liquid staking token that didn't pass, held at once — mSOL, hSOL, BNSOL, bSOL, stSOL, definSOL and INF: one card each in Smith AI Suggestions, largest first, each with its own logo (definSOL falls back to Sanctum's). Nothing opens by itself; press Review on any card.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [MSOL_HELD, HSOL_HELD, BNSOL_HELD, BSOL_HELD, STSOL_HELD, DEFIN_HELD, INF_HELD] },
   { key: "card-jupsol", group: SG, label: "Staking card: JupSOL is the better option", note: "Our server read 4.82% for native staking, 5.9% for JitoSOL and 6.1% for JupSOL. Weighed by each one's safety score (8.19, 7.08, 7.07), JupSOL wins: the card says \u201cStake SOL with JupSOL\u201d, and the Safety review tooltip names native staking and JitoSOL as the options it was weighed against. Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, market: JUPSOL_DAY, demo: true },
   { key: "exit-msol", group: CARD, label: "Exit card: mSOL held", note: "The wallet also holds 15.82 mSOL ($2,816). mSOL did not pass our safety review (6.34), so a card suggests converting the whole position to SOL. Its review: Keep (1 day, 1 week, 1 month, Forever) beside Convert to SOL, which runs the ordinary swap (mSOL \u2192 SOL). Demo Mode: live quotes, Approve disabled.", tx: R, walletConnected: true, rail: true, demo: true, extraPositions: [MSOL_HELD], openId: "lst_exit_msol" },
@@ -343,8 +390,9 @@ export function stakeWalkthroughReview(state: StakeWalkthroughState): StakeRevie
  * The rail of a wallet with idle SOL and a funded Safety Buffer — built by the REAL pipeline, so the
  * staking card, its amount and the stake it carries are what the engine produces, not a mock-up.
  */
-export function buildStakeWalkthroughRail(market?: LiveMarketFigures, extra: WalletPosition[] = [], review?: { orcaExitCardEnabled?: boolean }): RailSuggestions {
-  const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: 150, valueUsd: 9000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+export function buildStakeWalkthroughRail(market?: LiveMarketFigures, extra: WalletPosition[] = [], review?: { orcaExitCardEnabled?: boolean }, solPriceUsd = SOL_PRICE_USD): RailSuggestions {
+  // `solPriceUsd`: the Sanctum states price SOL at their own $175 (2026-12-18), so their stSOL card reads its market.
+  const sol = { id: "sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(60 * 1e9), uiAmount: 60, decimals: 9, priceUsd: solPriceUsd, valueUsd: 60 * solPriceUsd, detection: "direct_wallet_balance" } as unknown as WalletPosition;
   const usdc = { id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "6000000000", uiAmount: 6000, decimals: 6, priceUsd: 1, valueUsd: 6000, detection: "direct_wallet_balance" } as unknown as WalletPosition;
   return buildDemoContributionRail(DEMO_GOAL, [sol, usdc, ...extra], undefined, market, undefined, review);
 }

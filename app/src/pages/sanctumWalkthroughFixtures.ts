@@ -19,12 +19,19 @@ import { lstExitSuggestionId } from "../suggestions/lstExitSuggestion";
 import type { RailSuggestions } from "../suggestions/useRailSuggestions";
 import type { LstSwapKind } from "../suggestions/swapExecution/lstSwapEntry";
 import type { WalletPosition } from "../wallet/walletPosition";
-import { BNSOL_HELD, HSOL_HELD, INF_HELD, STSOL_HELD, buildStakeWalkthroughRail } from "./stakeWalkthroughFixtures";
+import { BNSOL_HELD, HSOL_HELD, INF_HELD, buildStakeWalkthroughRail, stsolHeldAt, stsolWalkthroughQuoteFetcher } from "./stakeWalkthroughFixtures";
 import { SIM_PLAN_DELAY_MS, SIM_WALLET_DELAY_MS, buildLiveSimulationSeam, simWait } from "./swapLiveSimulation";
 
 /** The sample SOL price of these states: hSOL at $196 is then 1.12 SOL, about what it trades at. */
 export const SANCTUM_WALKTHROUGH_SOL_PRICE_USD = 175;
 const HSOL = HSOL_HELD.mint as string;
+/**
+ * stSOL at its market against these states' SOL: 1.1163 SOL each, $195.35 (AMENDED 2026-12-18: was $228, 1.30 SOL each —
+ * a sale at Lido's full backing, which no market pays).
+ */
+const STSOL_HELD = stsolHeldAt(SANCTUM_WALKTHROUGH_SOL_PRICE_USD);
+/** 700 stSOL: a Convert whose price impact is over the 1% ceiling (2026-12-18). */
+const STSOL_LARGE = stsolHeldAt(SANCTUM_WALKTHROUGH_SOL_PRICE_USD, 700, "walkthrough-stsol-large");
 /** USD per whole token — the pretend quote source prices both sides of every swap from these (and only these). */
 const PRICES: Readonly<Record<string, number>> = {
   [SWAP_WSOL.mint]: SANCTUM_WALKTHROUGH_SOL_PRICE_USD,
@@ -54,7 +61,12 @@ export interface SanctumWalkthroughState {
    */
   open: { rowId: string; kind: LstSwapKind; text: string } | "exit" | null;
   /** The pretend quote source: a comparison with a winner (default), none within limits, too small, or no answer. */
-  quote?: "ok" | "no_route" | "too_small" | "unavailable";
+  quote?: "ok" | "no_route" | "too_small" | "unavailable" | "too_large";
+  /**
+   * Lido's backing for the review's "Below Lido's backing" row (stSOL, 2026-12-18): the sample reading (default) or
+   * "unread" — the read failed, so there is no row.
+   */
+  lidoBacking?: "sample" | "unread";
   /** The pretend server: a plan (default), switched off (503 execution_disabled), refused (400), or a plan already expired. */
   plan?: "ok" | "disabled" | "rejected" | "expired";
   /** The pretend wallet: approves (default), declines, or cannot send it (once — Try Again goes through). */
@@ -69,7 +81,9 @@ const CONVERT_HSOL = { rowId: HSOL_HELD.id, kind: "convert" as const, text: "2" 
 export const SANCTUM_STATES: SanctumWalkthroughState[] = [
   { key: "convert-hsol", group: G1, label: "Convert hSOL → SOL (row menu)", note: "The hSOL row's More → Convert to SOL, open with 2 hSOL typed ($392). Press Convert: the route comparison runs (Jupiter wins), then the confirm opens by itself — the terms, the minimum you get in SOL. Approve: the pretend wallet signs and the pretend chain confirms — Succeeded.", rows: ROWS, walletSolLamports: FIVE_SOL, open: CONVERT_HSOL },
   { key: "convert-exit", group: G1, label: "Convert from the exit card", note: "The hSOL exit card's review in the rail (opened by itself): Keep beside Convert to SOL. Convert to SOL converts the whole 4.2 hSOL — it spins while the routes are compared, then the same confirm as the row's opens in the review. Approve → Succeeded.", rows: ROWS, walletSolLamports: FIVE_SOL, open: "exit" },
-  { key: "convert-stsol", group: G1, label: "Convert stSOL (Lido, Convert only)", note: "The stSOL row's Convert to SOL, open with 1 stSOL typed. The same comparison and confirm as hSOL. (Its More menu has Add greyed: Lido takes no deposits.)", rows: ROWS, walletSolLamports: FIVE_SOL, open: { rowId: STSOL_HELD.id, kind: "convert", text: "1" } },
+  { key: "convert-stsol", group: G1, label: "Convert stSOL (Lido, Convert only)", note: "The stSOL row's Convert to SOL, open with 1 stSOL typed ($195.35 — its market, 1.1163 SOL each). The same comparison and confirm as hSOL: you receive about 1.11 SOL, and after Total cost the review says “Below Lido’s backing — ~14% (~0.181 SOL)” against Lido's 1.2963 (the sample reading of 2026-12-18) — a fact about the market, not a second cost. (Its More menu has Add greyed: Lido takes no deposits.)", rows: ROWS, walletSolLamports: FIVE_SOL, open: { rowId: STSOL_HELD.id, kind: "convert", text: "1" } },
+  { key: "convert-stsol-no-backing", group: G1, label: "Convert stSOL: backing not read", note: "The same Convert of 1 stSOL on a day our server could not read Lido's backing: the review has no “Below Lido’s backing” row — never an old figure. Everything else is the same.", rows: ROWS, walletSolLamports: FIVE_SOL, open: { rowId: STSOL_HELD.id, kind: "convert", text: "1" }, lidoBacking: "unread" },
+  { key: "convert-stsol-too-large", group: G1, label: "Convert stSOL: too large", note: "The wallet holds 700 stSOL, all typed. Press Convert: no route is within our limits (price impact 1.22%, over 1%). The banner under the description: “Converting now would cost too much” — “Selling this much stSOL at once would cost about 1.22% of its value, above our 1% limit.” — and the field opens again.", rows: [HSOL_HELD, STSOL_LARGE], walletSolLamports: FIVE_SOL, open: { rowId: STSOL_LARGE.id, kind: "convert", text: "700" }, quote: "too_large" },
   { key: "convert-too-small", group: G1, label: "Convert: too small to swap", note: "The wallet holds 0.01 hSOL ($1.96) — under the $3 a swap needs, so Min is greyed and a typed 0.01 says so. Press Max (all of it) and Convert: the comparison refuses it as too costly — “This amount is too small to swap” — and the field opens again.", rows: [HSOL_DUST, STSOL_HELD], walletSolLamports: FIVE_SOL, open: { rowId: HSOL_DUST.id, kind: "convert", text: "" }, quote: "too_small" },
   { key: "add-hsol", group: G1, label: "Add to hSOL (healthy pool)", note: "The hSOL row's More → Add, open with 1.5 SOL typed (5 SOL in the wallet; Available leaves out the 0.1 SOL kept for fees). Press Add: SOL → hSOL is compared, the confirm opens by itself, Approve → Succeeded.", rows: ROWS, walletSolLamports: FIVE_SOL, open: { rowId: HSOL_HELD.id, kind: "add", text: "1.5" } },
   { key: "add-greyed-bnsol", group: G1, label: "Add greyed: pool not confirmed (BNSOL)", note: "The table only. Open BNSOL's More menu: Add is there, greyed — hover or focus it: “We couldn’t confirm this token’s staking pool is being kept up to date…”. Convert to SOL works.", rows: ROWS, walletSolLamports: FIVE_SOL, open: null },
@@ -94,13 +108,14 @@ export const SANCTUM_EXIT_CARD_ID = lstExitSuggestionId(HSOL);
 
 /** The rail of an "exit" state: 60 SOL, 6,000 USDC and the state's tokens, built by the real pipeline, on these quotes. */
 export function buildSanctumWalkthroughRail(state: SanctumWalkthroughState, quotes: SwapQuoteFetcher): RailSuggestions {
-  return { ...buildStakeWalkthroughRail(undefined, state.rows), swapQuoteFetcher: quotes };
+  return { ...buildStakeWalkthroughRail(undefined, state.rows, undefined, SANCTUM_WALKTHROUGH_SOL_PRICE_USD), swapQuoteFetcher: quotes };
 }
 
 /** The pretend quote source of a state. Offline: priced from the sample prices above, Jupiter winning (as in Demo). */
 export function sanctumWalkthroughQuoteFetcher(state: SanctumWalkthroughState): SwapQuoteFetcher {
   return async (action) => {
     if (state.quote === "unavailable") return { ok: false, error: "unavailable" };
+    if (state.quote === "too_large") return stsolWalkthroughQuoteFetcher(SANCTUM_WALKTHROUGH_SOL_PRICE_USD, "too_large")(action, { slippageBps: 50 });
     const built = demoAssessment(action, Date.now(), PRICES);
     if (!built) return { ok: false, error: "unavailable" };
     const assessment = { ...built, pairClass: "minor" as const };

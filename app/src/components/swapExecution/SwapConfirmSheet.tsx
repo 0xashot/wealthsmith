@@ -50,6 +50,8 @@ import {
   SWAP_CONFIRM_SELL_LABEL,
   SWAP_CONFIRM_TOTAL_COST_LABEL,
   SWAP_CONFIRM_TITLE,
+  STSOL_BACKING_GAP_LABEL,
+  stsolBackingGapReviewValue,
   SWAP_CONFIRM_VIEW_TRANSACTION,
 } from "../../state/approvedCopy";
 import type { SwapExecutionTerms } from "../../suggestions/swapExecution/executionContracts";
@@ -73,6 +75,7 @@ import {
   rawToTokenString,
 } from "./swapConfirmPresentation";
 import type { FailureMarkKind } from "./swapConfirmPresentation";
+import { formatSolLost } from "../../suggestions/stsolBackingGap";
 
 /**
  * One glyph per mark kind. A table rather than a chain of ternaries: adding a fourth kind
@@ -120,6 +123,11 @@ export interface SwapConfirmSheetProps {
    * rendered "—") a "Total cost" row follows Price impact, so the cost is stated before Approve. Absent → no row.
    */
   totalCostPct?: number | null;
+  /**
+   * An stSOL sale only (2026-12-18, stsolReviewGap): how far below Lido's backing it lands. A fact about the market, not
+   * a second cost — so it is its own row after Total cost, never added to it. Null or absent → no row.
+   */
+  backingGap?: { pct: number; solLost: number } | null;
   /** Re-quote. Offered only where new terms would help. */
   onRefresh?: () => void;
   /** Phase 5. Undefined until a signer is wired — the button is then not rendered. */
@@ -142,7 +150,7 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
   const {
     phase, terms, failure, signature, receivedTokens = null,
     onCancel, onRefresh, onApprove, onDone, fee = null, subpage = false, demo = false, followUp, outputIconUrl = null,
-    totalCostPct,
+    totalCostPct, backingGap = null,
   } = props;
   const demoTipId = useId();
 
@@ -365,6 +373,12 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
             <div className="review-modal__metric">
               <dt className="review-modal__metric-label">{SWAP_CONFIRM_TOTAL_COST_LABEL}</dt>
               <dd className="review-modal__metric-value">{formatPercent(totalCostPct)}</dd>
+            </div>
+          )}
+          {backingGap && (
+            <div className="review-modal__metric">
+              <dt className="review-modal__metric-label">{STSOL_BACKING_GAP_LABEL}</dt>
+              <dd className="review-modal__metric-value">{stsolBackingGapReviewValue(String(backingGap.pct), formatSolLost(backingGap.solLost))}</dd>
             </div>
           )}
           <div className="review-modal__metric">

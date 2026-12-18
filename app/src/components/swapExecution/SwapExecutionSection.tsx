@@ -41,6 +41,8 @@ import {
 } from "../../state/approvedCopy";
 import { failureCopy, rawToTokenString, showsExitTotalCost, termsTotalCostPct } from "./swapConfirmPresentation";
 import { demoConfirmTerms } from "../../suggestions/swapExecution/demoConfirmTerms";
+import { stsolReviewGap } from "../../suggestions/stsolBackingGap";
+import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
 import type { SwapExecutionEmitter } from "../../suggestions/swapExecution/swapExecutionEvents";
 import type { DemoExecutionOutcome } from "../../suggestions/swapExecution/demoOutcomes";
 import type { ExecutionFailureKey } from "../../suggestions/swapExecution/executionLifecycle";
@@ -133,6 +135,11 @@ export interface SwapExecutionSectionProps {
   autoStart?: boolean;
   /** The received token's own logo, for the success screen when the app's icon set has none (Sanctum-list Add). */
   outputIconUrl?: string | null;
+  /**
+   * An stSOL → SOL swap only (2026-12-18): Lido's live backing per stSOL, for the review's "Below Lido's backing" row.
+   * Absent or null → no row (never an old number).
+   */
+  lidoBacking?: LidoBackingFigure | null;
   /** One more step offered on the success screen (see SwapConfirmSheet). */
   followUp?: { label: string; note: string; onClick: () => void };
   onSettled?: (result: SwapSettled) => void;
@@ -543,6 +550,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
         terms={demoTerms}
         // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY).
         {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(demoTerms, assessment?.estimatedTotalCostPct, assessment?.candidates.find((c) => c.providerId === assessment.selectedProviderId)?.priceImpactPct) } : {})}
+        backingGap={stsolReviewGap(demoTerms, props.lidoBacking)}
         failure={activeOutcome?.failure ?? null}
         // Null unless the chosen ending is one the live path would have reached WITH a
         // signature. The sheet reads it to decide the explorer link and which `submit_failed`
@@ -598,6 +606,8 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
       // An LST exit states its total cost before Approve (2026-12-16, SWAP_EXIT_COST_POLICY): from the plan's own terms,
       // else the comparison's estimate.
       {...(showsExitTotalCost(action) ? { totalCostPct: termsTotalCostPct(execution.plan?.terms ?? null, assessment?.estimatedTotalCostPct, assessment?.candidates.find((c) => c.providerId === assessment.selectedProviderId)?.priceImpactPct) } : {})}
+      // stSOL only (2026-12-18): how far below Lido's backing this sale lands, from the plan's own terms.
+      backingGap={stsolReviewGap(execution.plan?.terms ?? null, props.lidoBacking)}
       failure={execution.failure}
       signature={execution.signature}
       // What the chain says arrived, converted with the plan's OWN output decimals — the same

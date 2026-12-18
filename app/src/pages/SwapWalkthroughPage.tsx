@@ -73,6 +73,7 @@ import StakeReviewModal from "../components/stake/StakeReviewModal";
 import { StakeExecutionSeamContext } from "../components/stake/stakeExecutionSeam";
 import { STAKE_STATES, SANCTUM_GROUP, HUBBLE_EXIT_GROUP, ORCA_EXIT_GROUP, buildStakeWalkthroughRail, stakeWalkthroughReview, stakeWalkthroughSeam, walkthroughStakePlan } from "./stakeWalkthroughFixtures";
 import { DEMO_LIVE_MARKET_FIGURES } from "../suggestions/marketData/demoMarketFigures";
+import { LidoBackingOverrideContext } from "../components/lst/lidoBackingOverride";
 import { STAKING_SUGGESTION_ID } from "../suggestions/stakingSuggestion";
 import { REBALANCE_SUGGESTION_ID } from "../suggestions/rebalanceSuggestion";
 import GlobalNav from "../components/GlobalNav";
@@ -267,6 +268,8 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
         onRefreshPortfolio={() => {}}
       />
       <SwapExecutionSeamContext.Provider value={seam}>
+       {/* stSOL's review row (2026-12-18): the sample backing, or none when the state's read failed — never the live one. */}
+       <LidoBackingOverrideContext.Provider value={state.lidoBacking === "unread" ? null : DEMO_LIVE_MARKET_FIGURES.lidoBacking ?? null}>
        <SwapFlowEventsContext.Provider value={recordFlowEvent}>
         <div className="dashboard">
           <main className="dashboard__main">
@@ -317,6 +320,7 @@ function SanctumWalkthrough({ state }: { state: SanctumWalkthroughState }) {
           )}
         </div>
        </SwapFlowEventsContext.Provider>
+       </LidoBackingOverrideContext.Provider>
       </SwapExecutionSeamContext.Provider>
       <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>
@@ -406,7 +410,12 @@ export default function SwapWalkthroughPage() {
   const stakePreset = useMemo(() => (stakeState?.preset ? stakeState.preset(walkthroughStakePlan(stakeState.tx, Date.now())) : undefined), [stakeState]);
   const stakeReview = useMemo(() => (stakeState ? stakeWalkthroughReview(stakeState) : null), [stakeState]);
   // A "from the card" state: the rail of a wallet with idle SOL, built by the real pipeline.
-  const stakeRail = useMemo(() => (stakeState?.rail ? buildStakeWalkthroughRail(stakeState.market, stakeState.extraPositions, stakeState.orcaExitCardEnabled === true ? { orcaExitCardEnabled: true } : undefined) : null), [stakeState]);
+  const stakeRail = useMemo(() => {
+    if (!stakeState?.rail) return null;
+    const built = buildStakeWalkthroughRail(stakeState.market, stakeState.extraPositions, stakeState.orcaExitCardEnabled === true ? { orcaExitCardEnabled: true } : undefined);
+    // The stSOL exit states (2026-12-18): pretend quotes at stSOL's market, not the live server's.
+    return stakeState.quotes ? { ...built, swapQuoteFetcher: stakeState.quotes } : built;
+  }, [stakeState]);
   const stakeCardInRail = stakeRail?.cards.some((c) => c.id === STAKING_SUGGESTION_ID) === true;
   // (A Portfolio state used to scroll its tables into view below the long list of states. It is now a
   // Portfolio page of its own — see the branch before the gallery's return — so nothing needs scrolling.)
@@ -1063,6 +1072,8 @@ export default function SwapWalkthroughPage() {
            <HubbleSeamContext.Provider value={railHubbleSeam}>
            <OrcaSeamContext.Provider value={railOrcaSeam}>
            <SwapFlowEventsContext.Provider value={recordFlowEvent}>
+           {/* stSOL's review row (2026-12-18): the backing the state's card was built with (none when its read failed). */}
+           <LidoBackingOverrideContext.Provider value={(stakeState.market ?? DEMO_LIVE_MARKET_FIGURES).lidoBacking ?? null}>
             <RealWalletSuggestionsRail
               rail={stakeRail}
               railLabel="Suggestions"
@@ -1073,6 +1084,7 @@ export default function SwapWalkthroughPage() {
               // from a real wallet.
               {...(stakeState.demo ? { demo: true } : {})}
             />
+           </LidoBackingOverrideContext.Provider>
             {eventsPanel}
            </SwapFlowEventsContext.Provider>
            </OrcaSeamContext.Provider>

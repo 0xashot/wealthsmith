@@ -38,6 +38,7 @@ import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
 import { runJupStakingVettingFixtureChecks } from "./fixtures/jupStakingVetting.fixtures";
+import { runStsolExitFixtureChecks } from "./fixtures/stsolExit.fixtures";
 import { runOrcaVettingFixtureChecks } from "./fixtures/orcaVetting.fixtures";
 import { runOrcaExecutionDecisionFixtureChecks } from "./fixtures/orcaExecutionDecision.fixtures";
 import { runBufferMoveFixtureChecks } from "./fixtures/bufferMove.fixtures";
@@ -165,6 +166,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runStakingVettingReviewFixtureChecks(),
     ...runHubbleVettingFixtureChecks(),
     ...runJupStakingVettingFixtureChecks(),
+    ...(await runStsolExitFixtureChecks()),
     ...runOrcaVettingFixtureChecks(),
     ...runMeteoraExecutionDecisionFixtureChecks(),
     ...runOrcaExecutionDecisionFixtureChecks(),

@@ -10,7 +10,7 @@
  *
  * Leaving the confirm step (Back) returns to the amount, as it was typed.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import InfoBanner from "../InfoBanner";
 import { isBlockedView, presentSwapQuote } from "../../suggestions/swapQuote/quotePresentation";
 import ButtonIcon from "../ButtonIcon";
@@ -25,8 +25,12 @@ import { lamportsToSolInput, sanitizeSolInput } from "../../suggestions/stakeExe
 import { assessLstAmount, buildLstSwapLeg, formatLstAmount, formatRefusalPct, lstMaxInput, lstMinRaw, lstSwapRefusal, type LstSwapEntry } from "../../suggestions/swapExecution/lstSwapEntry";
 import {
   LEND_AMOUNT_FIELD_LABEL, LEND_MAX_LABEL, LST_INVALID_AMOUNT_TEXT, LST_MIN_LABEL, lstMinAccessibleName, LST_TOO_SMALL_BODY, LST_TOO_SMALL_HEADING, LST_TOO_COSTLY_HEADING, lstTooCostlyBody, SWAP_CONFIRM_BACK_LABEL,
-  lstAvailableText, lstBelowMinText, lstContinueLabel, lstMaxAccessibleName, lstSwapDescription, lstSwapTitle, lstTooMuchText,
+  lstAvailableText, lstBelowMinText, lstContinueLabel, lstMaxAccessibleName, lstSwapDescription, lstSwapTitle, lstTooMuchText, stsolTooCostlyBody,
 } from "../../state/approvedCopy";
+import { STSOL_MINT, STSOL_SOL_MINT } from "../../suggestions/stsolBackingGap";
+import { useMarketData } from "../../suggestions/marketData/useMarketData";
+import { LidoBackingOverrideContext } from "./lidoBackingOverride";
+import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
 
 const usdCents = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -224,8 +228,15 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
  * amount screen's button was the press); the staking suggestion's review shows its own Stake button first
  * (`autoStart={false}`), the way a Rebalance review shows Swap.
  */
-export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, onOffered, continueLabel, autoStart = true, outputIconUrl = null }: {
+export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onStepChange, onSwapProgress, onNotice, onOffered, continueLabel, autoStart = true, outputIconUrl = null, place = "row", demoLidoBacking = null }: {
   leg: SwapActionContext;
+  /** Demo Mode only (2026-12-18): the backing the stSOL exit card was built with, for its review's row. Ignored live. */
+  demoLidoBacking?: LidoBackingFigure | null;
+  /**
+   * Where the swap was started (2026-12-18): the Portfolio row's Convert screen ("row", an amount field) or the exit
+   * card's review ("card", the whole balance). Only stSOL's too-costly words differ by it.
+   */
+  place?: "row" | "card";
   /** The received token's own logo for the success screen (Sanctum-list Add). */
   outputIconUrl?: string | null;
   fetcher?: SwapQuoteFetcher;
@@ -241,6 +252,17 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
   onOffered?: () => void;
 }) {
   const legs = useMemo(() => [leg], [leg]);
+  // stSOL → SOL only (2026-12-18): Lido's backing for the review's "Below Lido's backing" row — the live figure from our
+  // server (read there; the browser has no RPC), or a review surface's own. Nothing is polled for any other token.
+  // Demo Mode has no live figures: its review uses the backing the exit card was built with (`demoLidoBacking`, the
+  // Demo rail's sample), so the card and the review agree (review 2026-12-18); without one, no row.
+  const isStSolSale = leg.inputAsset.mint === STSOL_MINT && leg.outputAsset.mint === STSOL_SOL_MINT;
+  const backingOverride = useContext(LidoBackingOverrideContext);
+  const live = useMarketData({ enabled: isStSolSale && !demo && backingOverride === undefined });
+  const lidoBacking = !isStSolSale ? null
+    : backingOverride !== undefined ? backingOverride
+    : demo ? demoLidoBacking
+    : live.lidoBacking ?? null;
   const { phase, legResults, refresh, refreshing } = useSwapQuoteComparison(legs, { enabled: true, fetcher });
   const first = legResults[0];
   const assessment = first?.result.ok ? first.result.assessment : null;
@@ -257,7 +279,11 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
     // says so, with the figures (lstSwapRefusal, 2026-12-16).
     const refusal = lstSwapRefusal(leg, assessment);
     onNotice(refusal?.kind === "too_small" ? { heading: LST_TOO_SMALL_HEADING, body: LST_TOO_SMALL_BODY }
-      : refusal?.kind === "too_costly" ? { heading: LST_TOO_COSTLY_HEADING, body: lstTooCostlyBody(leg.inputAsset.symbol, formatRefusalPct(refusal.costPct), formatRefusalPct(refusal.capPct)) }
+      : refusal?.kind === "too_costly" ? { heading: LST_TOO_COSTLY_HEADING, body: isStSolSale
+        // AMENDED 2026-12-18 (owner decision item 3): stSOL's discount does not close by waiting — a smaller amount, or
+        // part of it from the Portfolio when the card converts the whole balance. Every other token keeps its words.
+        ? stsolTooCostlyBody(formatRefusalPct(refusal.costPct), formatRefusalPct(refusal.capPct), place)
+        : lstTooCostlyBody(leg.inputAsset.symbol, formatRefusalPct(refusal.costPct), formatRefusalPct(refusal.capPct)) }
       : view ? { heading: view.heading, body: view.body ?? "" } : { heading: "Swap unavailable", body: "No route could be checked right now. No transaction was submitted." });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, assessment, onNotice]);
@@ -276,6 +302,7 @@ export function LstLegRunner({ leg, fetcher, demo, onClose, onConnectWallet, onS
       perLegApproval
       autoStart={autoStart}
       outputIconUrl={outputIconUrl}
+      lidoBacking={lidoBacking}
     />
   );
 }

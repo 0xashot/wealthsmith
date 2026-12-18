@@ -27,6 +27,11 @@
  *                  empty until the next one succeeds. After a start there is no rate for the first
  *                  three minutes (one sample is not a measurement); `startBackground` keeps it warm.
  *
+ *   lidoBacking    Lido's backing per stSOL (the stSOL exit, owner decision 2026-12-18): ONE account read of
+ *                  Lido's state account (no program scan), decoded by suggestions/stsolBackingGap. Like the
+ *                  Kamino section it has NO last-known-good: a read that fails leaves it null, so the app hides
+ *                  the gap rather than show an old number.
+ *
  * WHAT IS NEVER DONE. No figure is invented, defaulted or carried from a constant. A failed read keeps
  * the previous reading WITH ITS ORIGINAL TIME, so it ages out in the app instead of looking new.
  *
@@ -45,6 +50,8 @@ import {
   KAMINO_SAMPLE_INTERVAL_MS, keepSamples, pickBaselineSample, realizedRatesBetween, withRealizedRate,
   type KaminoReserveSample, type KaminoUsdcStateRead,
 } from "./kaminoUsdcReserveRead";
+import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
+import type { LidoExchangeRate } from "../../suggestions/stsolBackingGap";
 
 /** The two reads behind the Kamino USDC section. Backed by the real chain and Kamino's API in connectionMarketDataRpc. */
 export interface KaminoUsdcSource {
@@ -62,6 +69,8 @@ export interface MarketDataRpc extends EpochTimingRpc {
   getVoteAccountReward(voteAccount: string, epoch: number): Promise<number | null>;
   /** A stake-pool token's realized APY in percent, or null. */
   getStakePoolApyPct(mint: string): Promise<number | null>;
+  /** Lido's exchange rate, decoded from its state account; null when it cannot be read or is not the expected account. Optional: a source without it serves no backing. */
+  getLidoExchangeRate?(): Promise<LidoExchangeRate | null>;
 }
 
 /** Figures are re-read at most this often. A request never waits for a re-read once a reading exists. */
@@ -132,6 +141,14 @@ export async function readLiquidStakingRate(rpc: MarketDataRpc, mint: string, no
   return { mint, apyPct, observedAt: new Date(nowMs).toISOString() };
 }
 
+/** Lido's backing per stSOL, from one read of its state account (2026-12-18) — else null. */
+export async function readLidoBacking(rpc: MarketDataRpc, nowMs: number): Promise<LidoBackingFigure | null> {
+  if (!rpc.getLidoExchangeRate) return null;
+  const rate = await rpc.getLidoExchangeRate();
+  if (!rate) return null;
+  return { solPerStSol: rate.solPerStSol, computedInEpoch: rate.computedInEpoch, observedAt: new Date(nowMs).toISOString() };
+}
+
 export async function readJitoSolStaking(rpc: MarketDataRpc, nowMs: number): Promise<LiquidStakingFigure | null> {
   return readLiquidStakingRate(rpc, JITOSOL_MINT, nowMs);
 }
@@ -152,7 +169,7 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamin
   const readTimeoutMs = deps.readTimeoutMs ?? MARKET_DATA_READ_TIMEOUT_MS;
   const rpc = deps.rpc;
   const memo: CommissionMemo = { commissionPct: null, changedInEpoch: null };
-  type StakingReadings = Pick<MarketData, "network" | "nativeStaking" | "liquidStaking">;
+  type StakingReadings = Pick<MarketData, "network" | "nativeStaking" | "liquidStaking" | "lidoBacking">;
   let snapshot: StakingReadings | null = null;
   let lastAttemptAt = Number.NEGATIVE_INFINITY;
   let inFlight: Promise<void> | null = null;
@@ -180,11 +197,12 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamin
         }
       : null;
     // A staking rate needs the measured pace. Without it nothing new is derived this round.
-    const [nativeStaking, jitosol, jupsol] = await Promise.all([
+    const [nativeStaking, jitosol, jupsol, lidoBacking] = await Promise.all([
       timing ? safely(() => readNativeStaking(activeRpc, timing, memo, now())) : Promise.resolve(null),
       safely(() => readJitoSolStaking(activeRpc, now())),
       // JupSOL passed vetting with JitoSOL (the top two liquid staking tokens, 2026-12-14): its rate is weighed too.
       safely(() => readLiquidStakingRate(activeRpc, JUPSOL_MINT, now())),
+      safely(() => readLidoBacking(activeRpc, now())),
     ]);
     // A read that failed keeps the previous reading — with the time IT was read, never restamped.
     snapshot = {
@@ -194,6 +212,8 @@ export function createMarketDataService(deps: { rpc: MarketDataRpc | null; kamin
         jitosol: jitosol ?? previous?.liquidStaking.jitosol ?? null,
         jupsol: jupsol ?? previous?.liquidStaking.jupsol ?? null,
       },
+      // NOT carried: a backing that could not be read this round is hidden, never shown from an old reading (2026-12-18).
+      lidoBacking,
     };
   };
 

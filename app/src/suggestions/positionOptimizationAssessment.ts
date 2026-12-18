@@ -184,6 +184,13 @@ export interface PositionOptimizationPosition {
    * identifies them). A display LABEL only — never a mint/account/obligation/reserve id.
    */
   venueLabel: string | null;
+  /**
+   * A token row read from Sanctum's list (stSOL, hSOL, BNSOL…): the wallet read's own symbol and list logo URL, for the
+   * "Position details" table, because our token registry does not name it (2026-12-18: the review showed "Lido" and a
+   * placeholder icon for stSOL). Display only; the logo is checked against the allow-listed hosts where it is shown.
+   * Null for every other row.
+   */
+  listToken: { symbol: string; logoUrl: string | null } | null;
   actionabilityState: PoActionability;
   reviewEligibilityState: PoReviewEligibility;
   exclusionReasons: string[];
@@ -536,6 +543,9 @@ export function derivePositionOptimizationAssessment(input: PositionOptimization
         ? (p.candidateId === "kamino_usdc_lending"
             ? p.protocol ?? p.name ?? null
             : p.curatedLending?.productName ?? p.name ?? p.protocol ?? null)
+        : null,
+      listToken: p.source === "sanctum" && typeof p.symbol === "string" && p.symbol.length > 0 && !(p.mint && lookupMint(p.mint))
+        ? { symbol: p.symbol, logoUrl: typeof p.logoUrl === "string" ? p.logoUrl : null }
         : null,
       actionabilityState: "review_only",
       reviewEligibilityState, exclusionReasons, unresolvedReasons, methodologyVersion: posMethodology,

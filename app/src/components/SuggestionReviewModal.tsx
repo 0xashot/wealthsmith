@@ -836,7 +836,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                     {involvedPositions.map((p, i) => {
                       // Asset identity: the held token's icon + symbol. Fall back to the protocol logo/name when the
                       // underlying token can't be resolved. resolveProtocolIcon returns null when the logo is missing.
-                      const assetIcon = p.assetIconPath ? resolveTokenIcon(p.assetIconPath).url : (p.iconPath ? resolveProtocolIcon(p.iconPath) : null) ?? fallbackTokenUrl;
+                      const assetIcon = p.assetIconPath ? resolveTokenIcon(p.assetIconPath).url : p.assetIconUrl ?? (p.iconPath ? resolveProtocolIcon(p.iconPath) : null) ?? fallbackTokenUrl;
                       const assetLabel = p.assetSymbol ?? p.reviewLink?.label ?? p.protocol ?? p.name ?? "Position";
                       const assetHref = p.assetUrl;
                       const manageName = p.reviewLink?.label ?? p.protocol ?? assetLabel;
@@ -844,7 +844,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                       return (
                         <tr key={`${p.protocol ?? "pos"}-${i}`}>
                           <td className="portfolio-table__cell">
-                            <AssetIdentity iconUrl={assetIcon ?? null} label={assetLabel} {...(assetHref ? { href: assetHref } : {})} {...(p.assetVenue ? { sub: p.assetVenue } : {})} />
+                            <AssetIdentity iconUrl={assetIcon ?? null} iconFallbackUrl={fallbackTokenUrl} label={assetLabel} {...(assetHref ? { href: assetHref } : {})} {...(p.assetVenue ? { sub: p.assetVenue } : {})} />
                           </td>
                           <td className="portfolio-table__cell portfolio-table__cell--right">
                             <span className="portfolio-table__value">{typeof p.valueUsd === "number" ? usd(p.valueUsd) : "—"}</span>

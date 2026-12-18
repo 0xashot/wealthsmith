@@ -17,4 +17,6 @@ export const DEMO_LIVE_MARKET_FIGURES: LiveMarketFigures = {
   jitoSol: { mint: JITOSOL_MINT, apyPct: 4.93, observedAt: DEMO_OBSERVED_AT },
   // 14 hours left in the sample epoch — the same figure the walkthrough's sample plans carry.
   epochEndsInSeconds: 50_400,
+  // Lido's backing per stSOL as read on 2026-12-18 (state account, computed in epoch 1109) — the stSOL exit's sample.
+  lidoBacking: { solPerStSol: 1.296277, computedInEpoch: 1109, observedAt: DEMO_OBSERVED_AT },
 };

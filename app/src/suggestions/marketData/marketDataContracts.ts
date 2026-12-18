@@ -19,6 +19,9 @@
  *                     and Kamino's published figure it is checked against — as the raw read the app's
  *                     own capacity / availability / rate modules consume. It is dated by those modules
  *                     (2 to 5 minute windows), not by the windows below.
+ *   lidoBacking       Lido's own SOL backing per stSOL, read from its state account (the stSOL exit, owner decision
+ *                     2026-12-18). It has NO last-known-good on the server, and a short window here: a backing that
+ *                     could not be read is hidden, never shown from an old reading.
  * Later stages add the staking comparison and the vault rate — each as one more nullable section, so an
  * old app and a new server (or the reverse) keep working.
  *
@@ -66,6 +69,17 @@ export interface LiquidStakingFigure {
   observedAt: string;
 }
 
+/**
+ * Lido's backing per stSOL (2026-12-18): the SOL Lido's records hold for each stSOL — its state account's exchange rate,
+ * `sol_balance / st_sol_supply`, as Lido last computed it (`computedInEpoch`). Read on the SERVER only (stsolBackingGap).
+ * A figure Lido's program CANNOT pay out today (withdrawals fail): shown only as what the market sells below.
+ */
+export interface LidoBackingFigure {
+  solPerStSol: number;
+  computedInEpoch: number;
+  observedAt: string;
+}
+
 export interface MarketData {
   schemaVersion: typeof MARKET_DATA_SCHEMA_VERSION;
   generatedAt: string;
@@ -75,6 +89,8 @@ export interface MarketData {
   liquidStaking: { jitosol: LiquidStakingFigure | null; jupsol?: LiquidStakingFigure | null };
   /** One raw read of the Kamino USDC reserve, or null. Judged by klendDirectUsdcMarketData, not here. */
   kaminoUsdcLending: KlendDirectUsdcRawRead | null;
+  /** Lido's backing per stSOL (2026-12-18). Absent from a server that predates it: then no gap is shown. */
+  lidoBacking?: LidoBackingFigure | null;
 }
 
 /**
@@ -89,6 +105,9 @@ export const MARKET_DATA_MAX_AGE_MS = {
   network: 6 * 60 * 60 * 1000,
   nativeStaking: 36 * 60 * 60 * 1000,
   liquidStaking: 36 * 60 * 60 * 1000,
+  // The server re-reads it every 5 minutes and keeps no old reading; 20 minutes lets a poll or two be missed and no
+  // more — the decision is "never an old number" (2026-12-18).
+  lidoBacking: 20 * 60 * 1000,
 } as const;
 /** A reading stamped further in the future than this is a broken clock, not a fresh figure. */
 export const MARKET_DATA_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -99,6 +118,8 @@ export const STAKING_APY_SANITY_RANGE_PCT = { min: 0.5, max: 20 } as const;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isoTime = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
+/** Lido's backing per stSOL outside this is a fault in the reading (it was 1.2963 on 2026-12-18). */
+export const LIDO_BACKING_SANITY_RANGE = { min: 1, max: 2 } as const;
 const saneApy = (v: unknown): v is number => finite(v) && v >= STAKING_APY_SANITY_RANGE_PCT.min && v <= STAKING_APY_SANITY_RANGE_PCT.max;
 
 function readNetwork(v: unknown): NetworkTimingFigure | null {
@@ -132,6 +153,15 @@ function readLiquidStaking(v: unknown, mint: string): LiquidStakingFigure | null
   if (!isObject(v)) return null;
   if (v.mint !== mint || !saneApy(v.apyPct) || !isoTime(v.observedAt)) return null;
   return { mint, apyPct: v.apyPct, observedAt: v.observedAt };
+}
+
+function readLidoBacking(v: unknown): LidoBackingFigure | null {
+  if (!isObject(v)) return null;
+  const { solPerStSol, computedInEpoch, observedAt } = v;
+  if (!finite(solPerStSol) || solPerStSol < LIDO_BACKING_SANITY_RANGE.min || solPerStSol > LIDO_BACKING_SANITY_RANGE.max) return null;
+  if (!finite(computedInEpoch) || computedInEpoch < 0 || !Number.isInteger(computedInEpoch)) return null;
+  if (!isoTime(observedAt)) return null;
+  return { solPerStSol, computedInEpoch, observedAt };
 }
 
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 80;
@@ -213,6 +243,7 @@ export function parseMarketData(raw: unknown): MarketData | null {
     nativeStaking: readNativeStaking(raw.nativeStaking),
     liquidStaking: { jitosol: readLiquidStaking(liquid.jitosol, JITOSOL_MINT), jupsol: readLiquidStaking(liquid.jupsol, JUPSOL_MINT) },
     kaminoUsdcLending: readKaminoUsdcRawRead(raw.kaminoUsdcLending),
+    lidoBacking: readLidoBacking(raw.lidoBacking),
   };
 }
 
@@ -241,6 +272,10 @@ export function liveJupSolStaking(data: MarketData | null | undefined, nowMs: nu
   const f = data?.liquidStaking.jupsol ?? null;
   return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.liquidStaking, nowMs) ? f : null;
 }
+export function liveLidoBacking(data: MarketData | null | undefined, nowMs: number): LidoBackingFigure | null {
+  const f = data?.lidoBacking ?? null;
+  return f && withinMarketDataWindow(f.observedAt, MARKET_DATA_MAX_AGE_MS.lidoBacking, nowMs) ? f : null;
+}
 
 /**
  * The figures that may be shown RIGHT NOW — each already checked against its age window at `checkedAt`.
@@ -255,9 +290,11 @@ export interface LiveMarketFigures {
   jupSol?: LiquidStakingFigure | null;
   /** Seconds until the current epoch ends, at `checkedAt` — null/absent when unknown or already past. */
   epochEndsInSeconds?: number | null;
+  /** Lido's backing per stSOL (2026-12-18). Absent or null → no gap is shown, on the card or in the review. */
+  lidoBacking?: LidoBackingFigure | null;
 }
 
-export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null, jupSol: null };
+export const NO_LIVE_MARKET_FIGURES: LiveMarketFigures = { network: null, nativeStaking: null, jitoSol: null, jupSol: null, lidoBacking: null };
 
 export function liveMarketFigures(data: MarketData | null | undefined, checkedAtMs: number): LiveMarketFigures {
   const network = liveNetworkTiming(data, checkedAtMs);
@@ -267,6 +304,7 @@ export function liveMarketFigures(data: MarketData | null | undefined, checkedAt
     nativeStaking: liveNativeStaking(data, checkedAtMs),
     jitoSol: liveJitoSolStaking(data, checkedAtMs),
     jupSol: liveJupSolStaking(data, checkedAtMs),
+    lidoBacking: liveLidoBacking(data, checkedAtMs),
     // Past its end (an older reading): the epoch has turned, and how long the new one has left is not known.
     ...(Number.isFinite(endsInMs) && endsInMs > 0 ? { epochEndsInSeconds: Math.round(endsInMs / 1000) } : {}),
   };

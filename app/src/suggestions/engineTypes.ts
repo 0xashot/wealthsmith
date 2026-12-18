@@ -434,6 +434,8 @@ export interface ReviewPosition {
    */
   assetSymbol?: string;
   assetIconPath?: string;
+  /** A Sanctum-list token's own logo URL (allow-listed host), when it has no registry icon (2026-12-18). */
+  assetIconUrl?: string;
   assetUrl?: string;
   /** Read-only venue/product subtitle under the asset (e.g. "Steakhouse USDC") so same-token positions differ. */
   assetVenue?: string;
@@ -548,7 +550,14 @@ export interface SuggestionReviewDetails {
    * An exit card's swap (lstExitSuggestion): the review's footer is Keep (the Dismiss menu) beside Convert to SOL,
    * which swaps this whole balance to SOL through the ordinary swap flow. Nothing here builds a transaction.
    */
-  lstExit?: { suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number };
+  lstExit?: {
+    suggestionId: string; mint: string; symbol: string; amountRaw: string; priceUsd: number;
+    /**
+     * stSOL only (2026-12-18): the Lido backing this card's gap was measured against. Read by the review in Demo Mode
+     * ONLY (it has no live figures), so the Demo card and its review agree; a real wallet's review reads the live one.
+     */
+    cardLidoBacking?: { solPerStSol: number; computedInEpoch: number; observedAt: string } | null;
+  };
   /**
    * A Meteora exit card's withdrawal (meteoraExitSuggestion): the review's footer is Keep (the Dismiss menu) beside
    * Withdraw All, which asks our server for the plan to withdraw ALL of this position and shows its review. A snapshot

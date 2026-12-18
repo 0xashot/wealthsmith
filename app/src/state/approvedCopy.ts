@@ -647,7 +647,7 @@ export const LST_EXIT_APY_LABEL = "Current APY";
 /*
  * SANCTUM PART 2 — exit cards for held Sanctum-list tokens (Ashot, 2026-12-14: "One card per token"). A list token has
  * no review of its own: it is reviewed in its program's group (Vetting page group rows). INF has its own row; stSOL has
- * none and earns almost nothing (Lido unstaked nearly all of it). NEW WORDING, for Ashot's review — the tooltips are
+ * none and no longer earns rewards (Lido unstaked nearly all of it). NEW WORDING, for Ashot's review — the tooltips are
  * shortened from his own Vetting texts.
  */
 /* AMENDED 2026-12-15 (Ashot): group description reworded — no score in the text (the card's Safety review fact shows it). */
@@ -664,11 +664,55 @@ export const LST_EXIT_GROUP_SAFETY_TOOLTIP: Readonly<Record<"sanctumValidatorGro
   stakePoolGroup: "A single Binance key manages the BNSOL pool, about 75% of its stake is with one validator, and Binance’s documentation omits the 10% commission.",
   inf: "We couldn’t reproduce INF’s deployed program from its published source, and INF carries the risks of every token it holds.",
 };
-/* AMENDED 2026-12-15 (Ashot): reworded; the withdrawal-site sentence removed. */
+/*
+ * AMENDED 2026-12-15 (Ashot): reworded; the withdrawal-site sentence removed.
+ * AMENDED 2026-12-18 (owner decision, stSOL exit item 1 "SHOW THE GAP", Ashot in chat: "yes"): was
+ *   "Lido ended Solana staking in 2023, and stSOL now earns almost no staking rewards. Once you convert to SOL, you can stake it again to earn rewards."
+ * Now one of three texts, chosen by stsolExitDescription: with the live gap to Lido's backing; or — when the backing could
+ * not be read (never an old number) — the same text without the percentage; or — when it was read and there is no gap
+ * of 1% or more — without the comparison (added in review, 2026-12-18).
+ */
+/**
+ * The owner's own words (2026-12-18, second version). `pct` is the live gap to Lido's backing, a whole number
+ * (stsolBackingGap). AMENDED 2026-12-18 (Ashot: "update the modal description … to: …"): was "Lido ended Solana staking
+ * in 2023, and stSOL no longer earns rewards. Withdrawals from Lido don’t work right now, so the only way out is to sell,
+ * which gets about {pct}% less SOL than backs your stSOL. You can keep it at no cost, but it won’t earn anything."
+ */
+export const lstExitStsolDescriptionWithGap = (pct: string): string =>
+  `stSOL no longer earns rewards, and Lido withdrawals are currently unavailable. If you convert now, you’ll receive about ${pct}% less SOL than backs your stSOL.`;
+/**
+ * APPROVED by the owner 2026-12-18 ("wording is good"; was NEW WORDING for his review). The no-figure version the decision refers to (brief.md, "If the backing
+ * read fails"): shown when Lido's backing could not be read. Referenced in the decision, not shown to him word for word.
+ */
 export const LST_EXIT_STSOL_DESCRIPTION =
-  "Lido ended Solana staking in 2023, and stSOL now earns almost no staking rewards. Once you convert to SOL, you can stake it again to earn rewards.";
+  "stSOL no longer earns rewards, and Lido withdrawals are currently unavailable. If you convert now, you’ll receive less SOL than backs your stSOL.";
+/**
+ * APPROVED by the owner 2026-12-18 ("wording is good"; was NEW WORDING for his review). The card text when Lido's backing AND the prices were read, but the
+ * market is under 1% below the backing, or at or above it: no percentage, and no "for less SOL than backs your stSOL",
+ * which would then not be true (found in review, 2026-12-18; not shown to him). It cannot happen today (about 14%).
+ */
+export const LST_EXIT_STSOL_DESCRIPTION_NO_GAP =
+  "stSOL no longer earns rewards, and Lido withdrawals are currently unavailable.";
+/**
+ * The card text: with the gap when there is one; without the comparison when the gap was measured and there is none;
+ * else (the backing or a price could not be read) without the percentage.
+ */
+export const stsolExitDescription = (gap: string | "no_gap" | "not_measured"): string =>
+  gap === "not_measured" ? LST_EXIT_STSOL_DESCRIPTION : gap === "no_gap" ? LST_EXIT_STSOL_DESCRIPTION_NO_GAP : lstExitStsolDescriptionWithGap(gap);
+/**
+ * The card's figure and the swap review's row, stSOL only (2026-12-18). APPROVED by the owner 2026-12-18 as shown:
+ * card "Below Lido's backing: about {pct}%", review "Below Lido's backing — about {pct}% ({solLost} SOL)" — a fact about
+ * the market, not a second cost beside "Total cost". Hidden when the backing could not be read.
+ * AMENDED 2026-12-18 (Ashot: "instead of about 14% show ~14%", and in the review "~14% (~0.199 SOL)"): was "about {pct}%"
+ * and "about {pct}% ({solLost} SOL)".
+ */
+export const STSOL_BACKING_GAP_LABEL = "Below Lido’s backing";
+export const stsolBackingGapValue = (pct: string): string => `~${pct}%`;
+export const stsolBackingGapReviewValue = (pct: string, solLost: string): string => `~${pct}% (~${solLost} SOL)`;
+/** APPROVED by the owner 2026-12-18 ("wording is good"; was NEW WORDING for his review). The card figure's tooltip, from brief.md (not shown to him word for word). */
+export const stsolBackingGapTooltip = (backing: string, market: string): string =>
+  `Lido’s records say each stSOL is backed by ${backing} SOL. Selling gets about ${market} SOL for each.`;
 export const LST_EXIT_NOT_REVIEWED = "Not reviewed";
-export const LST_EXIT_STSOL_SAFETY_TOOLTIP = "Lido stopped staking on Solana in 2023. Nearly all the SOL behind stSOL now sits unstaked, so it earns almost nothing.";
 export const LST_EXIT_SAFETY_TOOLTIP: Readonly<Record<"msol" | "bsol", string>> = {
   msol: "A delegation bug cost ~37,000 SOL in missed rewards, with no published postmortem. Our 50,000 mSOL exit test found no viable route. We verified the 0% rewards fee on-chain.",
   bsol: "A single key can raise the pool’s fee to 100% of staking rewards and change deposit fees immediately. The pool takes 5% of staking rewards, while its fee page lists 0%.",
@@ -2384,6 +2428,23 @@ export const lstTooCostlyBody = (symbol: string, costPct: string | null, capPct:
   costPct != null && capPct != null
     ? `Selling ${symbol} right now would cost about ${costPct}% of its value, above our ${capPct}% limit. Its market is trading below its value; try again later. No transaction was submitted.`
     : `Selling ${symbol} right now would cost more than our limit allows. Its market is trading below its value; try again later. No transaction was submitted.`;
+/*
+ * AMENDED 2026-12-18 (owner decision, stSOL exit item 3 "LARGE AMOUNTS", Ashot in chat: "yes"): for stSOL ONLY, the
+ * too-costly body above — approved 2026-12-16 — is replaced, because its discount will not close by waiting. Its old text,
+ * which every other token keeps unchanged:
+ *   "Selling stSOL right now would cost about {costPct}% of its value, above our {capPct}% limit. Its market is trading below its value; try again later. No transaction was submitted."
+ *   "Selling stSOL right now would cost more than our limit allows. Its market is trading below its value; try again later. No transaction was submitted."
+ * The endings are the owner's: "…Try a smaller amount." on the Convert screen (the Portfolio row), "…Convert part of it
+ * from your Portfolio instead." on the exit card (it converts the whole balance; there is no amount field).
+ * APPROVED by the owner 2026-12-18 ("wording is good"; was NEW WORDING for his review): the sentence, from brief.md.
+ * AMENDED 2026-12-18 (Ashot: "from the banners, remove: Try a smaller amount. No transaction was submitted. and Convert
+ * part of it from your Portfolio instead. No transaction was submitted."): the banner is the sentence alone, the same on
+ * the row and the card. `_place` is kept so the callers did not change.
+ */
+export const stsolTooCostlyBody = (costPct: string | null, capPct: string | null, _place: "row" | "card"): string =>
+  costPct != null && capPct != null
+    ? `Selling this much stSOL at once would cost about ${costPct}% of its value, above our ${capPct}% limit.`
+    : "Selling this much stSOL at once would cost more than our limit allows.";
 /** The swap review's total-cost row (an LST exit's confirm, 2026-12-16). APPROVED by the owner 2026-12-16 ("wording is good"). AMENDED 2026-12-16: was "NEW WORDING — for review (2026-12-16)." */
 export const SWAP_CONFIRM_TOTAL_COST_LABEL = "Total cost";
 

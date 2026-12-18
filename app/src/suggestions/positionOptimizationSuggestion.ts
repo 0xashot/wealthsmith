@@ -13,6 +13,7 @@
  * fallback: the engine emits a Position Optimization candidate only when the mounted rail supplies this canonical
  * card, and nothing can independently derive one from raw positions outside this mapper + assessment.
  */
+import { cleanIconUrl } from "../wallet/tokenListings";
 import type { EngineSuggestion, SuggestionGuardrail, SuggestionReasonCode, ReviewPosition, ReviewCalculation, ReviewLimitation } from "./engineTypes";
 import { SUGGESTION_ENGINE_VERSION, MIN_POSITION_REVIEW_USD, POSITION_CONCENTRATION_THRESHOLD, DUPLICATE_EXPOSURE_PORTFOLIO_SHARE_THRESHOLD, GUARDRAIL_STATUS_NOT_EVALUATED } from "./engineThresholds";
 import { notApplicableProtocolSelection } from "./protocolSelection";
@@ -130,7 +131,10 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
       : p.manageUrl
         ? { label: p.protocolId ?? "your validator", url: p.manageUrl, opensInNewTab: true }
         : undefined;
-    const assetSymbol = heldAssetSymbol(p) ?? registryEntry?.name;
+    // A Sanctum-list token (stSOL…) is named and pictured by the wallet read's own list entry, as on its Portfolio row,
+    // never by its protocol's name ("Lido") and a placeholder (2026-12-18).
+    const listLogo = !assetInfo && p.listToken?.logoUrl ? cleanIconUrl(p.listToken.logoUrl) : null;
+    const assetSymbol = heldAssetSymbol(p) ?? p.listToken?.symbol ?? registryEntry?.name;
     const assetIconPath = assetInfo?.icon ?? (p.positionType === "native_stake" ? "assets/icons/token/sol.svg" : undefined);
     // The ASSET name links to the token's read-only Solscan page (a canonical, PUBLIC token mint — never wallet /
     // account / obligation / stake-account identity), exactly like the Trim / Staking involved-asset tables. Native
@@ -144,6 +148,7 @@ export function buildPositionOptimizationCardFromAssessment(assessment: Position
       ...(reviewLink ? { reviewLink } : {}),
       ...(assetSymbol ? { assetSymbol } : {}),
       ...(assetIconPath ? { assetIconPath } : {}),
+      ...(!assetIconPath && listLogo ? { assetIconUrl: listLogo } : {}),
       ...(assetUrl ? { assetUrl } : {}),
       ...(p.venueLabel ? { assetVenue: p.venueLabel } : {}),
       // Kamino USDC lending of canonical USDC only — the same product id also names other Kamino lending (USDT…).

@@ -31,7 +31,7 @@ import { lstRowOf, lstListAddBlock } from "../swapExecution/lstSwapEntry";
 import { deriveLstExitSuggestions, lstExitListReview, lstExitSuggestionId } from "../lstExitSuggestion";
 import { STAKING_REVIEW_ROWS } from "../stakingVettingReview20261214";
 import { VETTING_SCORE_ROWS } from "../../state/vettingState";
-import { LST_ADD_BLOCKED_TOOLTIP, LST_EXIT_GROUP_SAFETY_TOOLTIP, LST_EXIT_STSOL_DESCRIPTION, LST_EXIT_STSOL_SAFETY_TOOLTIP } from "../../state/approvedCopy";
+import { LST_ADD_BLOCKED_TOOLTIP, LST_EXIT_GROUP_SAFETY_TOOLTIP, LST_EXIT_STSOL_DESCRIPTION_NO_GAP } from "../../state/approvedCopy";
 import { manageUrlFor } from "../../components/deployTable";
 import { parseSanctumLstList } from "../../wallet/sanctumLsts";
 import { SANCTUM_EXIT_CARD_ID, SANCTUM_STATES, buildSanctumWalkthroughRail, sanctumWalkthroughQuoteFetcher, sanctumWalkthroughSeam, type SanctumWalkthroughState } from "../../pages/sanctumWalkthroughFixtures";
@@ -201,9 +201,16 @@ export async function runSanctumPart2FixtureChecks(): Promise<FixtureCheck[]> {
       && /^hSOL was assessed as part of Sanctum’s validator token group, which didn’t pass our safety review\. After converting, you can stake your SOL with an option that passed its own review\.$/.test(byId.get(lstExitSuggestionId(HSOL))?.descriptionOverride ?? ""),
     String(byId.get(lstExitSuggestionId(HSOL))?.descriptionOverride));
   const st = byId.get(lstExitSuggestionId(STSOL));
-  add("SP2-6: stSOL's card says it earns almost nothing and names Lido's own full-value site; no score, \"Not reviewed\"",
-    st?.descriptionOverride === LST_EXIT_STSOL_DESCRIPTION && !/nansen/.test(LST_EXIT_STSOL_DESCRIPTION) && fact(lstExitSuggestionId(STSOL))?.value === "Not reviewed"
-      && fact(lstExitSuggestionId(STSOL))?.tooltip === LST_EXIT_STSOL_SAFETY_TOOLTIP && st?.iconProtocolId === undefined,
+  // AMENDED 2026-12-18 (stSOL exit): the card no longer points anywhere and now says selling is the only way out. Here the
+  // harness's Demo figures carry the sample backing (1.2963) and this stSOL is priced ABOVE it ($240 against SOL's
+  // price), so there is no gap: the text without any comparison (review 2026-12-18 — it first expected the no-backing
+  // text, which says "for less SOL than backs your stSOL" and was false here). The gap and the no-backing text are
+  // pinned in stsolExit.fixtures (LDO-4).
+  // AMENDED 2026-12-18 (Ashot: "we can remove safety review from this case"): stSOL's card has no Safety review row (was
+  // "Not reviewed" with LST_EXIT_STSOL_SAFETY_TOOLTIP).
+  add("SP2-6: stSOL's card — priced above Lido's backing — no percentage and no comparison; no Safety review row",
+    st?.descriptionOverride === LST_EXIT_STSOL_DESCRIPTION_NO_GAP && !/nansen/.test(LST_EXIT_STSOL_DESCRIPTION_NO_GAP) && st != null && fact(lstExitSuggestionId(STSOL)) === undefined
+      && st?.iconProtocolId === undefined,
     String(st?.descriptionOverride));
   const hs = byId.get(lstExitSuggestionId(HSOL));
   const lstExitOf = (e: typeof hs) => (e?.reviewDetails as { lstExit?: { mint: string; amountRaw: string } } | undefined)?.lstExit;
@@ -299,7 +306,9 @@ logo_uri = "https://tracker.example.com/logo.png"
       const last = events[events.length - 1];
       return `${st.key}:${last.type}${last.type === "plan_failed" ? `_${last.detail}` : last.type === "verification_failed" ? `_${last.detail}` : ""}`;
     }));
-    const expected = ["convert-hsol:verified", "convert-exit:verified", "convert-stsol:verified", "convert-too-small:no_route_estimated_cost_high", "add-hsol:verified",
+    // AMENDED 2026-12-18 (stSOL exit): two stSOL states added — the backing not read (a plan as usual) and a Convert too
+    // large for the market (no route: price impact over the ceiling).
+    const expected = ["convert-hsol:verified", "convert-exit:verified", "convert-stsol:verified", "convert-stsol-no-backing:verified", "convert-stsol-too-large:no_route_price_impact_high", "convert-too-small:no_route_estimated_cost_high", "add-hsol:verified",
       "add-greyed-bnsol:table", "add-greyed-stsol-inf:table", "add-no-sol:table", "no-route:no_route_price_impact_high", "quote-unavailable:quote_unavailable",
       "declined:verified", "not-sent:verified", "failed:verified", "quote-expired:expire", "not-landed:verified", "pending:verified",
       "disabled:plan_failed_disabled", "refused:plan_failed_rejected_request", "demo:verified"];

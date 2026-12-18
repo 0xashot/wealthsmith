@@ -18,6 +18,7 @@ import { LstLegRunner, type Notice, type Step } from "./LstSwapModal";
 import type { SwapProgress } from "../swapExecution/SwapExecutionSection";
 import type { SwapQuoteFetcher } from "../../suggestions/swapQuote/swapQuoteClient";
 import { buildLstSwapLeg, type LstSwapEntry } from "../../suggestions/swapExecution/lstSwapEntry";
+import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
 import { DISMISS_DURATION_OPTIONS, dismissUntilMs, type DismissDuration } from "../../state/dismissedSuggestions";
 import { LST_EXIT_CONVERT_LABEL, LST_EXIT_KEEP_LABEL, SWAP_CONFIRM_CHECKING, lstExitKeepAccessibleName } from "../../state/approvedCopy";
 
@@ -27,7 +28,7 @@ const REVEAL_AFTER_OFFER_MS = 2_500;
 interface Props {
   /** The suggestion's id: the swap is reported as that suggestion's. */
   actionId: string;
-  exit: { suggestionId?: string; mint: string; symbol: string; amountRaw: string; priceUsd: number };
+  exit: { suggestionId?: string; mint: string; symbol: string; amountRaw: string; priceUsd: number; cardLidoBacking?: LidoBackingFigure | null };
   /** Keep (the Dismiss menu). Absent → no Keep, only Cancel. */
   onDismiss?: (untilMs: number | null, duration: DismissDuration) => void;
   fetcher?: SwapQuoteFetcher;
@@ -110,6 +111,9 @@ export default function LstExitFooter({ actionId, exit, onDismiss, fetcher, demo
             onNotice={onRunnerNotice}
             onOffered={onOffered}
             continueLabel={LST_EXIT_CONVERT_LABEL}
+            place="card"
+            // Demo Mode: the backing this card was built with, so its review's row agrees with it (2026-12-18).
+            demoLidoBacking={exit.cardLidoBacking ?? null}
           />
         </div>
       )}

@@ -2,12 +2,14 @@
  * connectionMarketDataRpc — SERVER-ONLY. The chain reads behind marketDataService, backed by a real
  * connection. The RPC URL comes from the server's environment; a caller never supplies one.
  * READ-ONLY: getEpochInfo, getRecentPerformanceSamples, getBlockTime, getVoteAccounts,
- * getInflationReward, and the stake-pool account read in wallet/lstApy.
+ * getInflationReward, the stake-pool account read in wallet/lstApy, and one getAccountInfo of Lido's state account
+ * (its first 90 bytes: the stSOL exit's backing, 2026-12-18).
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { fetchLstApys } from "../../wallet/lstApy";
 import type { KaminoUsdcSource, MarketDataRpc } from "./marketDataService";
 import { fetchKaminoPublishedSupplyApyPct, readKaminoUsdcState } from "./kaminoUsdcReserveRead";
+import { LIDO_STATE_ACCOUNT, LIDO_STATE_READ_BYTES, STSOL_MINT, decodeLidoExchangeRate } from "../../suggestions/stsolBackingGap";
 
 export function createConnectionMarketDataRpc(connection: Connection): MarketDataRpc {
   return {
@@ -30,6 +32,11 @@ export function createConnectionMarketDataRpc(connection: Connection): MarketDat
       const apys = await fetchLstApys(connection, [mint]);
       const apy = apys.get(mint);
       return typeof apy === "number" ? apy : null;
+    },
+    async getLidoExchangeRate() {
+      const info = await connection.getAccountInfo(new PublicKey(LIDO_STATE_ACCOUNT), { commitment: "confirmed", dataSlice: { offset: 0, length: LIDO_STATE_READ_BYTES } });
+      if (!info) return null;
+      return decodeLidoExchangeRate({ owner: info.owner.toBase58(), data: new Uint8Array(info.data) }, new PublicKey(STSOL_MINT).toBytes());
     },
   };
 }
