@@ -18,6 +18,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import LegendMarker from "./LegendMarker";
 
 /** Whole-dollar USD (no cents) for the hover popover value. */
+/** A callout's share: whole percent, or "<1%" for a slice above 0 that would round to 0 or 1 (2026-12-21). */
+export const calloutPct = (percent: number): string => (percent > 0 && percent < 1 ? "<1%" : `${Math.round(percent)}%`);
 const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 export interface DonutSegment {
@@ -30,6 +32,44 @@ export interface DonutSegment {
   colorToken: string;
   /** Render a leader-line callout for this segment (desktop widths only). */
   callout?: boolean;
+}
+
+/**
+ * PURE. Where each slice is drawn, in degrees clockwise from the top (exported for the fixtures).
+ */
+export function donutArcs(segments: readonly DonutSegment[]) {
+  // Cumulative arcs, clockwise from the top. Each segment is inset by INSET_DEG on
+  // both ends so adjacent round caps leave GAP_PX between them (a real gap that no
+  // longer collapses on small slices). A slice too small to keep a drawn arc after
+  // the inset falls back to a centered minimum arc (a rounded dot), so tiny
+  // adjacent slices still don't overlap.
+  //
+  // ROOM FOR A TINY SLICE (Ashot, 2026-12-21: a $4 SOL/USDC position among $27,884 sat on its neighbours' ends with
+  // no gaps). A slice above 0% but too small for its dot plus a gap on each side is DRAWN with exactly that much
+  // room, and the other slices give it up in proportion. Only the drawing changes: every figure shown is the real one.
+  const rawSweeps = segments.map((seg) => (Math.max(0, seg.percent) / 100) * 360);
+  const isTiny = (sw: number) => sw > 0 && sw < TINY_SLICE_DEG;
+  const tinyRoom = rawSweeps.filter(isTiny).length * TINY_SLICE_DEG;
+  const largeTotal = rawSweeps.filter((sw) => !isTiny(sw)).reduce((n, sw) => n + sw, 0);
+  // The ring keeps its total: the tiny slices' own share stays, and the large ones give up only the extra room.
+  const tinyOwn = rawSweeps.filter(isTiny).reduce((n, sw) => n + sw, 0);
+  const largeScale = tinyRoom > 0 && largeTotal > tinyRoom ? (largeTotal + tinyOwn - tinyRoom) / largeTotal : 1;
+  const drawnSweeps = rawSweeps.map((sw) => (largeScale === 1 ? sw : isTiny(sw) ? TINY_SLICE_DEG : sw * largeScale));
+  let cursor = 0;
+  return segments.map((seg, i) => {
+    const sweep = drawnSweeps[i];
+    const rawStart = cursor;
+    const rawEnd = cursor + sweep;
+    cursor = rawEnd;
+    const mid = rawStart + sweep / 2;
+    let start = rawStart + INSET_DEG;
+    let end = rawEnd - INSET_DEG;
+    if (end - start < MIN_ARC_DEG) {
+      start = mid - MIN_ARC_DEG / 2;
+      end = mid + MIN_ARC_DEG / 2;
+    }
+    return { seg, sweep, start, end, mid };
+  });
 }
 
 interface Props {
@@ -62,6 +102,8 @@ const INSET_DEG = CAP_DEG + GAP_DEG / 2;
 /** Minimum drawn arc so a tiny slice still renders (as a rounded dot) without its
  *  caps overrunning the neighbours. */
 const MIN_ARC_DEG = 2;
+/** The room a tiny slice is drawn with: its dot plus a full gap to each neighbour's round end. */
+const TINY_SLICE_DEG = MIN_ARC_DEG + 2 * INSET_DEG;
 /** Anchor just under the segment's outer edge so leaders emerge from the color. */
 const ANCHOR_R = R + STROKE / 2 - 3;
 const FALLBACK_W = 640;
@@ -177,28 +219,9 @@ export default function DonutAllocationChart({
   const CX = W / 2; // donut centered in the full card width
   const showCallouts = W >= CALLOUT_MIN_W;
 
-  // Cumulative arcs, clockwise from the top. Each segment is inset by INSET_DEG on
-  // both ends so adjacent round caps leave GAP_PX between them (a real gap that no
-  // longer collapses on small slices). A slice too small to keep a drawn arc after
-  // the inset falls back to a centered minimum arc (a rounded dot), so tiny
-  // adjacent slices still don't overlap.
-  let cursor = 0;
-  const arcs = segments.map((seg) => {
-    const sweep = (Math.max(0, seg.percent) / 100) * 360;
-    const rawStart = cursor;
-    const rawEnd = cursor + sweep;
-    cursor = rawEnd;
-    const mid = rawStart + sweep / 2;
-    let start = rawStart + INSET_DEG;
-    let end = rawEnd - INSET_DEG;
-    if (end - start < MIN_ARC_DEG) {
-      start = mid - MIN_ARC_DEG / 2;
-      end = mid + MIN_ARC_DEG / 2;
-    }
-    return { seg, sweep, start, end, mid };
-  });
+  const arcs = donutArcs(segments);
 
-  const calloutSegs = showCallouts ? arcs.filter((a) => a.seg.callout && a.seg.percent >= 1) : [];
+  const calloutSegs = showCallouts ? arcs.filter((a) => a.seg.callout && a.seg.percent > 0) : [];
   // 2 segments (e.g. Crypto/Stables) use a top-fanned pair; more slices distribute
   // vertically down each side (Crypto Assets Allocation).
   const distributed = calloutSegs.length > 2;
@@ -210,7 +233,7 @@ export default function DonutAllocationChart({
   interface Callout {
     id: string;
     label: string;
-    pct: number;
+    pct: string;
     right: boolean;
     labelX: number;
     y: number;
@@ -231,7 +254,7 @@ export default function DonutAllocationChart({
       return {
         id: a.seg.id,
         label: a.seg.label,
-        pct: Math.round(a.seg.percent),
+        pct: calloutPct(a.seg.percent),
         right,
         labelX,
         y: anchor.y,
@@ -268,7 +291,7 @@ export default function DonutAllocationChart({
       return rows.map((row) => ({
         id: row.seg.id,
         label: row.seg.label,
-        pct: Math.round(row.seg.percent),
+        pct: calloutPct(row.seg.percent),
         right,
         labelX,
         y: row.y,
@@ -335,7 +358,7 @@ export default function DonutAllocationChart({
                   y={c.y + 18}
                   textAnchor={c.right ? "end" : "start"}
                 >
-                  {c.pct}%
+                  {c.pct}
                 </text>
               </g>
             ))}

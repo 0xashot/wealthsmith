@@ -28,6 +28,7 @@ import { sortPositions } from "../../wallet/portfolioPositionDerivation";
 import { deriveAssetAllocation } from "../../wallet/assetAllocation";
 import { groupPositionsByCategory, isStablecoin } from "../../wallet/walletSummary";
 import { formatAmount } from "../../components/deployTable";
+import { calloutPct, donutArcs } from "../../components/DonutAllocationChart";
 import { VERIFIED_IDENTITY_EXTRA_MINTS, VERIFIED_LISTING_IS_IDENTITY, isCountedVerifiedToken, isLeftOutToken, isVerifiedStableToken, splitCountedPositions, verifiedMemeIdentity } from "../../wallet/verifiedTokenIdentity";
 import { computeSafetyBufferCoverage } from "../../wallet/safetyBufferCoverage";
 import { deriveStableValue } from "../../wallet/walletSummary";
@@ -464,6 +465,24 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
       // The engine's own answer to an unnamed token that reaches it has not changed: no card.
       byId("unknown")?.card === null;
   })(), "icons + gallery");
+
+  add("DONUT-1: a tiny slice (a $4 position in $27,884) is drawn as a dot with a real gap to each neighbour, and its callout reads \"<1%\" (2026-12-21)", (() => {
+    const seg = (id: string, percent: number) => ({ id, label: id, valueUsd: percent, percent, colorToken: "--x", callout: true });
+    const segs = [seg("USDC", 55.75), seg("BTC", 20), seg("ETH", 15), seg("SOL", 9.24), seg("SOL/USDC", 0.01)];
+    const arcs = donutArcs(segs);
+    // Every slice keeps a drawn arc, and between any two neighbours (round caps reach 9/(2*pi*68)*360 deg each)
+    // there is at least the 4 px gap: next.start - prev.end >= 2 * cap + gap, all in degrees.
+    const circ = 2 * Math.PI * 68, capDeg = (9 / circ) * 360, gapDeg = (4 / circ) * 360;
+    const ring = [...arcs, { ...arcs[0], start: arcs[0].start + 360 }];
+    const gaps = arcs.every((a, i) => ring[i + 1].start - a.end >= 2 * capDeg + gapDeg - 1e-9);
+    const drawn = arcs.every((a) => a.end - a.start >= 2 - 1e-9);
+    const whole = Math.abs(arcs.reduce((n, a) => n + a.sweep, 0) - 360) < 1e-9;
+    // Nothing changes when no slice is tiny.
+    const plain = donutArcs([seg("A", 60), seg("B", 40)]).map((a) => a.sweep);
+    const untouched = Math.abs(plain[0] - 216) < 1e-9 && Math.abs(plain[1] - 144) < 1e-9;
+    const labels = calloutPct(0.01) === "<1%" && calloutPct(0.6) === "<1%" && calloutPct(9.24) === "9%" && calloutPct(55.75) === "56%" && calloutPct(0) === "0%";
+    return gaps && drawn && whole && untouched && labels;
+  })(), "tiny slice gaps + <1%");
 
   return checks;
 }
