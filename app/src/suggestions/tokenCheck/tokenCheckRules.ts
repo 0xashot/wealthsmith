@@ -41,7 +41,9 @@ export type TokenCheckKind = "token" | "sol" | "stable";
 export interface TokenCheckSubject { mint: string; kind: TokenCheckKind }
 
 export function tokenCheckSubject(p: WalletPosition): TokenCheckSubject | null {
-  if (p.source !== "wallet") return null;
+  // Held in the wallet itself. Not `source` alone: the registry names an issuer for a few plain tokens (USDH "hubble",
+  // USDY "ondo") that still sit directly in the wallet, and their rows were left without a check (Ashot, 2026-12-21).
+  if (p.source !== "wallet" && !(p.type === "token" && p.detection === "direct_wallet_balance")) return null;
   if (p.type === "native" && p.symbol === "SOL") return { mint: TOKEN_CHECK_WSOL_MINT, kind: "sol" };
   if (p.type !== "token") return null;
   if (typeof p.mint !== "string" || p.mint.length < 32) return null;

@@ -51,6 +51,14 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
       && stables.every((s) => s?.kind === "stable") && none.every((p) => tokenCheckSubject(p) === null);
   })(), "tokens: BONK, WIF, an unnamed token · SOL (asked as wrapped SOL) · USDC / USDY stable · never JitoSOL / an NFT / a protocol row / no mint");
 
+  add("TK-1b: a registry token tagged with its issuer but held in the wallet (USDH \"hubble\", USDY \"ondo\") is checked as a stable; the same token reported by a protocol is not (2026-12-21)", (() => {
+    const usdh = tokenCheckSubject(token({ source: "hubble", symbol: "USDH", name: "USDH Stablecoin", mint: "USDH1SM1ojwWUga67PGrgFWUHibbjqMvuMaDkRJTgkX", decimals: 6, detection: "direct_wallet_balance" }));
+    const usdy = tokenCheckSubject(token({ source: "ondo", symbol: "USDY", name: "Ondo US Dollar Yield", decimals: 6, detection: "direct_wallet_balance" }));
+    const viaProtocol = tokenCheckSubject(token({ source: "hubble", symbol: "USDH", name: "USDH Stablecoin", detection: "protocol_api" }));
+    const protocolRow = tokenCheckSubject(token({ source: "kamino", type: "protocol", detection: "protocol_api" }));
+    return usdh?.kind === "stable" && usdy?.kind === "stable" && viaProtocol === null && protocolRow === null;
+  })(), "USDH / USDY in the wallet checked; protocol-reported rows not");
+
   add("TK-2: an unnamed token whose symbol happens to be USDC is still checked — only the registry's dollar is skipped", (() =>
     isTokenCheckCandidate(token({ symbol: "USDC", name: "Unknown token" }))
   )(), "a fake 'USDC' outside the registry is exactly what the check is for");
