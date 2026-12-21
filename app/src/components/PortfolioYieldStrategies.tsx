@@ -25,7 +25,7 @@ import { useJupiterLendPositionValue } from "./lend/useJupiterLendPositionValue"
 import { JUPITER_LEND_ROW_CANDIDATE_ID } from "../suggestions/lendExecution/jupiterLendVerification";
 import { kaminoWithdrawableRaw } from "../suggestions/lendExecution/lendExecutionContracts";
 import { LEND_ENTRY_MIN_RAW } from "../suggestions/lendExecution/lendAmountEntry";
-import { METEORA_ADD_LABEL, METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
+import { LEND_DEPOSIT_MIN_WALLET_REASON, METEORA_ADD_LABEL, METEORA_WITHDRAW_LABEL, lendContinueLabel } from "../state/approvedCopy";
 import {
   HUBBLE_REPAY_LABEL, HUBBLE_WITHDRAW_HAS_DEBT_REASON, HUBBLE_WITHDRAW_LABEL, HUBBLE_WITHDRAW_NOTHING_REASON, hubbleRepayAccessibleName, hubbleWithdrawAccessibleName,
 } from "../state/approvedCopy";
@@ -238,6 +238,7 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
                 label: lendContinueLabel("deposit"),
                 accessibleName: `${lendContinueLabel("deposit")} ${name}`,
                 disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,
+                disabledReason: LEND_DEPOSIT_MIN_WALLET_REASON,
                 onClick: () => open(buildJupiterLendRowDepositReview({ id: `row-deposit:${p.id}`, walletUsdcRaw: walletUsdc.raw.toString(), aboveBufferRaw, apyPct, priceUsd })),
               },
               {
@@ -262,6 +263,7 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
                 label: lendContinueLabel("deposit"),
                 accessibleName: `${lendContinueLabel("deposit")} ${name}`,
                 disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,
+                disabledReason: LEND_DEPOSIT_MIN_WALLET_REASON,
                 onClick: () => open(buildKaminoVaultRowDepositReview({ id: `row-deposit:${p.id}`, vault: vaultRow.vault, walletUsdcRaw: walletUsdc.raw.toString(), aboveBufferRaw, apyPct, priceUsd })),
               },
               {
@@ -282,6 +284,7 @@ export default function PortfolioYieldStrategies({ title, caption, positions, wa
               label: lendContinueLabel("deposit"),
               accessibleName: `${lendContinueLabel("deposit")} ${name}`,
               disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,
+              disabledReason: LEND_DEPOSIT_MIN_WALLET_REASON,
               onClick: () => open(buildLendRowDepositReview({ id: `row-deposit:${p.id}`, walletUsdcRaw: walletUsdc.raw.toString(), aboveBufferRaw, apyPct, priceUsd })),
             },
             {

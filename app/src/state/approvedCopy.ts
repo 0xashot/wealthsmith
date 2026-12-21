@@ -501,6 +501,8 @@ export const HUBBLE_CLOSE_LABEL = "Close Loan";
 /** The row's Withdraw while the loan still has debt: shown, greyed, with this reason. */
 export const HUBBLE_WITHDRAW_HAS_DEBT_REASON = "Repay the debt first";
 export const HUBBLE_WITHDRAW_NOTHING_REASON = "Nothing to withdraw";
+/** Why a USDC lending row's Deposit is greyed: less than 1 USDC in the wallet (LEND_ENTRY_MIN_RAW). Ashot, 2026-12-21. */
+export const LEND_DEPOSIT_MIN_WALLET_REASON = "Needs at least 1 USDC in your wallet";
 export const hubbleRepayAccessibleName = (symbol: string): string => `Repay the ${symbol} loan (Hubble)`;
 export const hubbleWithdrawAccessibleName = (what: string): string => `Withdraw ${what} (Hubble)`;
 export const HUBBLE_ACTION_TITLE: Readonly<Record<"repay" | "withdraw" | "close", string>> = {

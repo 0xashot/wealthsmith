@@ -187,5 +187,13 @@ export async function runLendAmountEntryFixtureChecks(): Promise<FixtureCheck[]>
     return src.every((t) => !/className="modal-scrim" onClick=/.test(t)) && src.reduce((n, t) => n + t.split(marker).length - 1, 0) === 6;
   })(), "backdrop close");
 
+  add("LAE-10: a greyed Deposit on a USDC lending row says why — less than 1 USDC in the wallet (Ashot, 2026-12-21)", (() => {
+    const yieldCard = code("components/PortfolioYieldStrategies.tsx");
+    const items = yieldCard.split("disabled: walletUsdc.raw < LEND_ENTRY_MIN_RAW,").length - 1;
+    const reasons = (yieldCard.match(/disabled: walletUsdc\.raw < LEND_ENTRY_MIN_RAW,\s*disabledReason: LEND_DEPOSIT_MIN_WALLET_REASON,/g) ?? []).length;
+    const copy = /export const LEND_DEPOSIT_MIN_WALLET_REASON = "Needs at least 1 USDC in your wallet";/.test(code("state/approvedCopy.ts"));
+    return items === 3 && reasons === 3 && copy;
+  })(), "deposit reason");
+
   return checks;
 }
