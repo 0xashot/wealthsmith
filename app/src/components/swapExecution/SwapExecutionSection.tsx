@@ -23,7 +23,7 @@ import { deriveExecutionOffer, deriveSwapEntry, type SwapEntry } from "../../sug
 import { useSwapExecutionPlan } from "./useSwapExecutionPlan";
 import { useWalletSwapSubmitter } from "./useWalletSwapSubmitter";
 import { SwapExecutionSeamContext } from "./swapExecutionSeam";
-import { useWalletReconnect } from "./useWalletReconnect";
+import { useWalletReconnect, WALLET_RECONNECT_ATTEMPT_CAP_MS } from "./useWalletReconnect";
 import { SwapFlowEventsContext } from "./swapFlowEvents";
 import SwapConfirmSheet from "./SwapConfirmSheet";
 import {
@@ -165,7 +165,7 @@ export type SwapSettled =
 export const SETTLED_FACTS_GRACE_MS = 4_000;
 
 /** How long a reconnect may go unanswered before the button stops spinning and offers a retry. */
-export const WALLET_RECONNECT_CAP_MS = 30_000;
+export const WALLET_RECONNECT_CAP_MS = WALLET_RECONNECT_ATTEMPT_CAP_MS;
 
 export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
   const { action, assessment, onClose } = props;

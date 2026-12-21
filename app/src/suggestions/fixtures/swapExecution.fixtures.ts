@@ -2599,7 +2599,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const endsOnFailure = /if \(walletLinkStatus === "failed" \|\| walletLinkStatus === "connected"\) \{\s*setAwaitingWallet\(null\);\s*setWalletFailed\(true\);/.test(section);
     // And an unanswered wallet prompt ends it too.
     const capped = /setTimeout\(\(\) => \{ setAwaitingWallet\(null\); setWalletFailed\(true\); \}, WALLET_RECONNECT_CAP_MS\)/.test(section) &&
-      /export const WALLET_RECONNECT_CAP_MS = 30_000;/.test(section);
+      /export const WALLET_RECONNECT_CAP_MS = WALLET_RECONNECT_ATTEMPT_CAP_MS;/.test(section);
     const comp = src.slice(src.indexOf("function ReconnectFooter("), src.indexOf("function CloseFooter("));
     const holds = /cta-hold__label[^>]*>\{SWAP_ENTRY_RECONNECT_LABEL\}/.test(comp) && /aria-disabled="true"/.test(comp) && /\{SWAP_ENTRY_RECONNECTING\}/.test(comp);
     // A wallet that turns up by itself (account switched in the extension) brings Swap back.
@@ -2618,13 +2618,34 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const adapterAt = hook.indexOf("setPendingName(name)");
     const seamFirst = seamAt > 0 && seamReturn > seamAt && adapterAt > seamReturn;
     // Select, then connect once the adapter reflects the selection — one connect() per attempt.
-    const ordered = /if \(wallet\?\.adapter\.name !== pendingName\) \{\s*select\(pendingName as WalletName\);\s*return;/.test(hook) &&
-      /if \(connecting \|\| firedRef\.current\) return;\s*firedRef\.current = true;\s*connect\(\)\.catch/.test(hook);
+    const ordered = /if \(wallet\?\.adapter\.name !== pendingName\) \{\s*firedRef\.current = false;\s*select\(pendingName as WalletName\);\s*return;/.test(hook) &&
+      /if \(connecting \|\| firedRef\.current\) return;\s*firedRef\.current = true;\s*const mine = attemptRef\.current;\s*let sent = false;\s*const adapter = wallet\.adapter;[\s\S]*?const timer = setTimeout\(\(\) => \{\s*sent = true;\s*connect\(\)\.then\(\(\) => \{ if \(!adapter\.connected\) fail\(\); \}, fail\);/.test(hook);
     // The mounted flag is SET on mount: cleared-only, Strict Mode leaves it false for good and
     // every outcome is dropped — the button then spins until the cap.
     const mounted = /useEffect\(\(\) => \{\s*mountedRef\.current = true;\s*return \(\) => \{ mountedRef\.current = false; \};\s*\}, \[\]\);/.test(hook);
     return connectOnly && seamFirst && ordered && mounted;
   })(), "connect only");
+  add("SWXE-31: an UNANSWERED reconnect ends — after 30 s the attempt fails, a late answer is dropped, and a retry clears the stuck one first (2026-12-21)", (() => {
+    const hook = stripComments(readSrc("src/components/swapExecution/useWalletReconnect.ts"));
+    // One limit, in the hook every review shares (Swap, Kamino / Jupiter Lend, SOL staking, staked JUP).
+    const cap = /export const WALLET_RECONNECT_ATTEMPT_CAP_MS = 30_000;/.test(hook);
+    // While connecting, a timer reports failure and forgets the attempt; it is cleared when the status moves.
+    const timer = /useEffect\(\(\) => \{\s*if \(status !== "connecting"\) return;\s*const timer = setTimeout\(\(\) => \{\s*if \(!mountedRef\.current\) return;\s*attemptRef\.current \+= 1;\s*setPendingName\(null\);\s*setStatus\("failed"\);\s*\}, WALLET_RECONNECT_ATTEMPT_CAP_MS\);\s*return \(\) => clearTimeout\(timer\);\s*\}, \[status\]\);/.test(hook);
+    // Outcomes of an earlier attempt — a seam's promise or a connect() that rejects late — are dropped.
+    const stale = /const current = \(\) => mountedRef\.current && attemptRef\.current === mine;/.test(hook) &&
+      /\(ok\) => \{ if \(current\(\)\) setStatus\(ok \? "connected" : "failed"\); \}/.test(hook) &&
+      /if \(!mountedRef\.current \|\| attemptRef\.current !== mine\) return;/.test(hook);
+    // A retry after a hung connect() starts from disconnected — the adapter ignores connect() while "connecting".
+    const retry = /if \(connected \|\| connecting \|\| adapter\?\.connected \|\| adapter\?\.connecting\) disconnect\(\)\.then\(start, start\);/.test(hook);
+    // connect() waits one tick, so the provider listens before the wallet answers; a cancelled tick re-arms it.
+    const deferred = /return \(\) => \{\s*clearTimeout\(timer\);\s*if \(!sent\) firedRef\.current = false;\s*\};/.test(hook);
+    // A new selection gets its own connect().
+    const perSelection = /firedRef\.current = false;\s*select\(pendingName as WalletName\);/.test(hook);
+    // The three reviews without their own timer end their wait on "failed" (Swap also keeps its own cap).
+    const reviews = ["src/components/lend/LendExecutionSection.tsx", "src/components/stake/StakeExecutionSection.tsx", "src/components/jupStake/JupStakeActionModal.tsx"]
+      .every((f) => /if \(walletLinkStatus === "failed" \|\| walletLinkStatus === "connected"\) \{\s*setAwaitingWallet\(null\);\s*setWalletFailed\(true\);/.test(stripComments(readSrc(f))));
+    return cap && timer && stale && retry && deferred && perSelection && reviews;
+  })(), "never spins for ever");
   add("SWXE-29: with no wallet to reconnect to, CONNECT WALLET takes Swap's place — it leaves the review, and is never a dead button", (() => {
     const src = readSrc("src/components/swapExecution/SwapExecutionSection.tsx");
     const section = stripComments(src);
