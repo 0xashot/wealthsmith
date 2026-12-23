@@ -26,6 +26,19 @@
  * A FACT RECORDED WITH THE DECISION. Wallet USDH already did not count from 2026-12-14: the Hubble change of that day
  * excluded every position whose source is "hubble" (written for loan collateral), and a wallet USDH token carries that
  * source from the token registry. That was a side effect, not a decision. This record makes it the rule.
+ *
+ * EXTENDED 2026-12-23 (record 1.1.0 — the 2026-12-22 entry above and below is unchanged). Two things the first change
+ * left behind were put to the owner on 2026-12-23, and he answered both ("Agree", "Count USDC only"):
+ *   1. USDT or USDH lent or supplied in a protocol. It never counted, but it left the buffer "unresolved" — the wallet
+ *      read "Verify Your Safety Buffer", which says the gap is unknown. After 2026-12-22 the gap is known: that money
+ *      can never count. Such a position is now "not a Safety Buffer asset" too, so the wallet gets the existing
+ *      shortfall card. Decided by the position's own asset: every token it holds (debt aside) must be USDT or USDH.
+ *      A position with any other token in it — USDC lent, a USDT/USDC pool, a loan with USDC collateral — is read
+ *      exactly as before (isProtocolPositionRemovedFromSafetyBuffer).
+ *   2. The older "Put Stablecoins to Work" card totalled wallet USDC and USDT and says they support the Safety Buffer.
+ *      It now totals wallet USDC only (stableYieldSuggestion reads isRemovedFromSafetyBuffer).
+ * No wording was written or changed for either. USDT and USDH are still stablecoins everywhere else, in a protocol too:
+ * on the stables side of every total (walletSummary, not edited), and nothing suggests selling or swapping them.
  */
 import { authorizeReviewerAction, PRODUCT_OWNER_REVIEWER_ID, getReviewer } from "./riskReviewerRegistry";
 import { TOKEN_REGISTRY } from "../wallet/walletPosition";
@@ -50,9 +63,30 @@ const REMOVED_WALLET_STABLECOINS = [
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
+/**
+ * ADDED 2026-12-23 (record 1.1.0). The two follow-up questions put to the owner on 2026-12-23 and his answers. The
+ * answers are his words, verbatim; the questions are as they were passed on with his answers. `effect` is what the
+ * evidence preparer built from each answer — a description, not his words.
+ */
+export const SAFETY_BUFFER_ASSETS_FOLLOW_UP_WORDS = [
+  {
+    askedOn: "2026-12-23",
+    question: "USDT or USDH lent in a protocol: the wallet still sees 'Verify Your Safety Buffer', which is no longer true. Recommended: treat it as not a buffer asset so the normal top-up card shows.",
+    answer: "Agree",
+    effect: "protocol_position_held_only_in_usdt_or_usdh_is_not_a_safety_buffer_asset",
+  },
+  {
+    askedOn: "2026-12-23",
+    question: "'Put Stablecoins to Work' card: it still totals USDT and says it supports the buffer. Recommended: count USDC only.",
+    answer: "Count USDC only",
+    effect: "put_stablecoins_to_work_totals_wallet_usdc_only",
+  },
+] as const;
+
 export const SAFETY_BUFFER_ASSETS_AMENDMENT_RECORD = {
   recordId: SAFETY_BUFFER_ASSETS_AMENDMENT_ID,
-  recordVersion: "1.0.0",
+  /** 1.1.0 on 2026-12-23: the two follow-up answers were added (`followUps`). Was "1.0.0" (2026-12-22). */
+  recordVersion: "1.1.0",
   recordType: "product_decision_amendment" as const,
 
   /** The texts that named USDT / USDH as buffer assets. Quoted; neither is rewritten (each carries a dated note). */
@@ -84,6 +118,23 @@ export const SAFETY_BUFFER_ASSETS_AMENDMENT_RECORD = {
   productOwnerWords: SAFETY_BUFFER_ASSETS_PRODUCT_OWNER_WORDS,
   optionChosen: "Remove now",
 
+  /** ADDED 2026-12-23: two follow-up answers by the same owner. They extend where the decision applies; they do not change it. */
+  extendedAt: "2026-12-23T12:00:00.000Z",
+  followUps: SAFETY_BUFFER_ASSETS_FOLLOW_UP_WORDS,
+  /**
+   * How a protocol position is read (follow-up 1). The reading that changes least: only a position held in nothing but
+   * USDT / USDH changes; anything with another token in it keeps the rule it had.
+   */
+  protocolPositionRule: {
+    notABufferAsset: "every token the position holds (debt legs aside) is USDT or USDH; with no legs, the position's own mint or ticker is",
+    unchanged: [
+      "a position in USDC, or in any token other than USDT and USDH",
+      "a position holding USDT or USDH together with another token (a USDT/USDC pool, a SOL/USDT pool)",
+      "a loan whose collateral is not USDT or USDH, whatever it owes",
+      "a borrowed balance and Hubble collateral, which never counted",
+    ],
+  },
+
   /** What the brief proposed. He chose otherwise. */
   proposedToOwner: "keep until reviewed, then you rule by name",
   /** The sentence shown to him with the question (token rubric brief, 2026-12-22). Its "both count toward the buffer now"
@@ -105,6 +156,8 @@ export const SAFETY_BUFFER_ASSETS_AMENDMENT_RECORD = {
     "USDT and USDH stay on the stables side of every total (STABLE_SYMBOLS / isStablecoin are not edited)",
     "USDT and USDH stay Trim core assets and are never suggested for sale or swap",
     "the Safety Buffer target and every card's wording",
+    // Added 2026-12-23 with the follow-ups:
+    "USDT and USDH lent in a protocol stay on the stables side of every total",
   ],
   priorBehaviour: {
     usdt: "counted in full until this record",
@@ -122,13 +175,31 @@ export function isSafetyBufferAssetsAmendmentInForce(): boolean {
 }
 
 /**
- * THE ONE ACCESSOR. Was this wallet stablecoin removed from the Safety Buffer by the 2026-12-22 decision?
+ * THE ACCESSOR. Was this wallet stablecoin removed from the Safety Buffer by the 2026-12-22 decision?
  * By exact mint; and by ticker too, so a recognized stablecoin row called USDT or USDH is never counted when its mint is
  * missing (fail closed — `isStablecoin` has already required a registry-recognized token before this is asked).
  */
 export function isRemovedFromSafetyBuffer(token: { mint?: string | null; symbol?: string | null }): boolean {
   if (!isSafetyBufferAssetsAmendmentInForce()) return false;
   return REMOVED_WALLET_STABLECOINS.some((r) => r.mint === token.mint || r.symbol === token.symbol);
+}
+
+/**
+ * ADDED 2026-12-23 (follow-up 1: "Agree"). Is this PROTOCOL position — lent, supplied or deposited, in any protocol —
+ * held in nothing but USDT / USDH? Then it is not a Safety Buffer asset either, and it can never complete the buffer.
+ *   - With legs: every held leg (debt legs aside) must be one of the two tokens, by the registry's mint. One other
+ *     token among them (USDC, SOL, anything) → false, and the position keeps the rule it had before.
+ *   - Without held legs (the adapters' rows carry the underlying mint only): the row's own mint or ticker decides.
+ * Asked only of `type: "protocol"` rows; a wallet token is asked through `isRemovedFromSafetyBuffer`.
+ */
+export function isProtocolPositionRemovedFromSafetyBuffer(position: {
+  mint?: string | null;
+  symbol?: string | null;
+  legs?: ReadonlyArray<{ mint: string; side?: "long" | "debt" }> | null;
+}): boolean {
+  const held = (position.legs ?? []).filter((l) => l.side !== "debt");
+  if (held.length > 0) return held.every((l) => isRemovedFromSafetyBuffer({ mint: l.mint }));
+  return isRemovedFromSafetyBuffer({ mint: position.mint, symbol: position.symbol });
 }
 
 export function validateSafetyBufferAssetsAmendment(): { valid: boolean; errors: string[] } {
@@ -150,6 +221,17 @@ export function validateSafetyBufferAssetsAmendment(): { valid: boolean; errors:
   // USDC is untouched.
   if (TOKEN_REGISTRY[USDC_MINT]?.symbol !== "USDC" || isRemovedFromSafetyBuffer({ mint: USDC_MINT, symbol: "USDC" })) errors.push("USDC must not be removed");
   if (r.amendedTexts.length !== 3 || r.amendedTexts.some((t) => t.text.trim().length === 0)) errors.push("the amended texts must be quoted");
+  // The 2026-12-23 follow-ups: both answers in his words, dated, in the order given.
+  if (r.recordVersion !== "1.1.0" || !r.extendedAt.startsWith("2026-12-23")) errors.push("the 2026-12-23 extension must be versioned and dated");
+  if (r.followUps.length !== 2 || r.followUps[0].answer !== "Agree" || r.followUps[1].answer !== "Count USDC only" ||
+    r.followUps.some((f) => f.askedOn !== "2026-12-23" || f.question.trim().length === 0)) errors.push("the two follow-up answers must be recorded verbatim");
+  // Follow-up 1: only a position held in nothing but USDT / USDH is removed.
+  const [usdt, usdh] = r.removed;
+  if (!isProtocolPositionRemovedFromSafetyBuffer({ mint: usdt.mint, symbol: usdt.symbol, legs: [{ mint: usdt.mint, side: "long" }] }) ||
+    !isProtocolPositionRemovedFromSafetyBuffer({ mint: usdh.mint, symbol: usdh.symbol }) ||
+    isProtocolPositionRemovedFromSafetyBuffer({ mint: USDC_MINT, symbol: "USDC", legs: [{ mint: USDC_MINT, side: "long" }] }) ||
+    isProtocolPositionRemovedFromSafetyBuffer({ symbol: "USDT-USDC", legs: [{ mint: usdt.mint, side: "long" }, { mint: USDC_MINT, side: "long" }] }) ||
+    isProtocolPositionRemovedFromSafetyBuffer({})) errors.push("only a protocol position held in nothing but USDT or USDH is removed");
   return { valid: errors.length === 0, errors };
 }
 

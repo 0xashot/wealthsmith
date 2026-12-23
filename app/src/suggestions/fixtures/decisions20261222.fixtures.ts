@@ -13,6 +13,15 @@
  *         no card names USDT or USDH, and none suggests selling, swapping or converting.
  *   D22-7 OTHER STATES OF A REMOVED TOKEN: frozen, unresolved or unpriced USDT is still simply not a buffer asset — it
  *         never makes the buffer "unresolved" or lists as an excluded buffer holding.
+ *
+ * FOLLOW-UPS, 2026-12-23 (record 1.1.0 — the owner answered "Agree" and "Count USDC only"):
+ *   D22-8  THE RECORD, EXTENDED: both answers in his words, dated 2026-12-23; the 2026-12-22 entry is as it was.
+ *   D22-9  USDT / USDH IN A PROTOCOL: lent or supplied, it is "not a Safety Buffer asset" — a definite shortfall and the
+ *          existing top-up card, never "Verify Your Safety Buffer". A position with USDC or any other token in it is
+ *          read exactly as before.
+ *   D22-10 "PUT STABLECOINS TO WORK" counts wallet USDC only; a wallet with no USDC to review gets no card.
+ *   D22-11 USDC EQUAL TO THE BUFFER, PLUS USDT: the buffer is complete on the USDC alone and all of it is buffer money —
+ *          the USDT neither funds the plan nor is offered for a swap.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +38,11 @@ import { trimCoreAssetFor } from "../trimAssessment";
 import { deriveRailSuggestions } from "../useRailSuggestions";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
+import { isProtocolPositionRemovedFromSafetyBuffer } from "../safetyBufferAssetsAmendment";
+import { freshSnapshotOrNull, klendMarketHookStateFrom } from "../useKlendDirectUsdcMarketSnapshot";
+import { DEMO_LIVE_MARKET_FIGURES } from "../marketData/demoMarketFigures";
+import { WALKTHROUGH_KAMINO_MARKET_READ, WALKTHROUGH_KAMINO_MARKET_READ_SLOT } from "../../pages/kaminoWalkthroughMarketRead";
+import { STABLE_YIELD_SUGGESTION_ID } from "../stableYieldSuggestion";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
@@ -48,6 +62,30 @@ const usdt = (usd: number, extra: Partial<WalletPosition> = {}) => held(USDT, us
 const usdh = (usd: number) => held(USDH, usd);
 /** USDC lent in Kamino SOL/BTC (the vetted Direct position) as the portfolio holds it: a protocol row, verified withdrawable. */
 const kaminoUsdc = (usd: number) => ({ id: "kamino-usdc", source: "kamino", type: "protocol", symbol: "USDC", name: "Kamino Direct USDC", mint: USDC, protocol: "Kamino", amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, recognizedValueUsd: usd, liquidValueUsd: usd, detection: "protocol_api", side: "supplied", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable" }) as unknown as WalletPosition;
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+/** A balance supplied to a lending market, as protocolPositions builds the row: the token's own mint and one held leg. */
+const lent = (mint: string, usd: number) => {
+  const known = TOKEN_REGISTRY[mint];
+  return { id: `kamino:lent:${known.symbol}`, source: "kamino", type: "protocol", symbol: known.symbol, name: known.name, mint, protocol: "Kamino", amount: String(usd), uiAmount: usd, side: "supplied", detection: "protocol_api", legs: [{ mint, uiAmount: usd, side: "long" }], valueUsd: usd } as unknown as WalletPosition;
+};
+/** A position with several tokens in it (a pool, or a loan when a leg is debt). */
+const multi = (id: string, symbol: string, legs: NonNullable<WalletPosition["legs"]>, usd: number) =>
+  ({ id, source: "orca", type: "protocol", symbol, name: `${symbol} position`, protocol: "Orca", amount: "1", uiAmount: 1, detection: "protocol_api", legs, valueUsd: usd }) as unknown as WalletPosition;
+
+/**
+ * The rail while the Kamino reserve is in emergency mode — the one state where the Kamino deposit card cannot show and
+ * the older "Put Stablecoins to Work" card does (KLR-9). Built like the Kamino card gallery builds it, for any wallet.
+ */
+const railWithoutKaminoCard = (positions: WalletPosition[]) => {
+  const kaminoUsdcLending = {
+    ...WALKTHROUGH_KAMINO_MARKET_READ, availability: { ...WALKTHROUGH_KAMINO_MARKET_READ.availability, reserveEmergencyMode: 1 }, observedAt: new Date(NOW - 20_000).toISOString(),
+    realizedRate: { supplyApyPct: 4.17, publishedSupplyApyPct: 4.17, windowSeconds: 240, fromSlot: WALKTHROUGH_KAMINO_MARKET_READ_SLOT - 1100, toSlot: WALKTHROUGH_KAMINO_MARKET_READ_SLOT },
+  };
+  const snapshot = freshSnapshotOrNull(klendMarketHookStateFrom(
+    { data: { schemaVersion: 1, generatedAt: new Date(NOW).toISOString(), network: null, nativeStaking: null, liquidStaking: { jitosol: null }, kaminoUsdcLending }, serverNowMs: NOW, version: 1 }, true));
+  return deriveRailSuggestions({ positions, pricedAsOf: NOW, goal: DEMO_GOAL, dataMode: "real_wallet", ...(snapshot ? { klendMarketSnapshot: snapshot } : {}), liveMarket: DEMO_LIVE_MARKET_FIGURES });
+};
 
 const rail = (positions: WalletPosition[]) => deriveRailSuggestions({
   positions, pricedAsOf: NOW, goal: DEMO_GOAL, dataMode: "real_wallet",
@@ -83,12 +121,16 @@ export function runDecisions20261222FixtureChecks(): FixtureCheck[] {
   const layoutDoc = (() => { try { return readFileSync(join(process.cwd(), "..", "patterns", "dashboard-layout.md"), "utf8"); } catch { return null; } })();
   const summarySrc = src("wallet/walletSummary.ts");
   const coverageSrc = src("wallet/safetyBufferCoverage.ts");
-  add("D22-1: the amended texts are quoted, not rewritten — the stables list, its comment and the coverage rule's sentence are still there, each with a dated note; the coverage rule reads the record through its one accessor",
+  add("D22-1: the amended texts are quoted, not rewritten — the stables list, its comment and the coverage rule's sentence are still there, each with a dated note; the coverage rule reads the record through its accessors and names neither token itself",
     summarySrc.includes('export const STABLE_SYMBOLS = new Set(["USDC", "USDT", "USDH", "DAI"]);') && summarySrc.includes(" * Stablecoin symbols eligible for the Safety Buffer / stables category.") &&
     coverageSrc.includes("Direct wallet stablecoins (registry-recognized, priced) are verified") &&
-    (summarySrc.match(/AMENDED 2026-12-22/g) ?? []).length === 2 && (coverageSrc.match(/AMENDED 2026-12-22/g) ?? []).length === 2 &&
-    /import \{ isRemovedFromSafetyBuffer \} from "\.\.\/suggestions\/safetyBufferAssetsAmendment";/.test(coverageSrc) &&
-    (coverageSrc.match(/isRemovedFromSafetyBuffer\(/g) ?? []).length === 1 &&
+    // A dated note beside each quoted text. (Was: exactly two "AMENDED 2026-12-22" strings per file — any later dated
+    // comment broke it. Now: the note is there; how many other notes the file carries is not this check's business.)
+    summarySrc.includes("AMENDED 2026-12-22") && coverageSrc.includes("AMENDED 2026-12-22 (owner decision, safetyBufferAssetsAmendment)") &&
+    // The coverage rule names neither token in code: it asks the record, through the record's accessors only.
+    /import \{[^}]*\bisRemovedFromSafetyBuffer\b[^}]*\} from "\.\.\/suggestions\/safetyBufferAssetsAmendment";/.test(coverageSrc) &&
+    /isStablecoin\(p\) && isRemovedFromSafetyBuffer\(p\)/.test(coverageSrc) &&
+    !/(symbol|mint)\s*===\s*"(USDT|USDH|Es9vMFrz|USDH1SM1)/.test(coverageSrc) &&
     // The design system's own document (not shipped with a server copy): the old bullet stays, the note follows it.
     (layoutDoc === null || (layoutDoc.includes("- **Safety Buffer** counts ONLY recognized stablecoins (wallet USDC/USDT/USDH/DAI") && layoutDoc.includes("Amended 2026-12-22"))) &&
     [...STABLE_SYMBOLS].join(",") === "USDC,USDT,USDH,DAI",
@@ -176,6 +218,90 @@ export function runDecisions20261222FixtureChecks(): FixtureCheck[] {
     cover([usdc(1000), held(USDC, 2500, { id: "usdc2", withdrawalState: "currently_unavailable" })]).unavailableStableValueUsd === 2500 &&
     cover([usdc(1000), held(USDC, 2500, { id: "usdc2", withdrawalState: "unresolved" })]).coverageState === "unresolved",
     odd.map((c) => c.coverageState).join(","));
+
+  /* ================= FOLLOW-UPS, 2026-12-23 ================= */
+
+  /* ---- D22-8 THE RECORD, EXTENDED ---- */
+  add("D22-8: the record carries the two 2026-12-23 answers in his words — \"Agree\" and \"Count USDC only\" — as version 1.1.0, and the 2026-12-22 entry is as it was",
+    again.valid && r.recordVersion === "1.1.0" && r.extendedAt.startsWith("2026-12-23") && r.followUps.length === 2 &&
+    r.followUps[0].answer === "Agree" && /lent in a protocol/.test(r.followUps[0].question) && /Verify Your Safety Buffer/.test(r.followUps[0].question) &&
+    r.followUps[1].answer === "Count USDC only" && /Put Stablecoins to Work/.test(r.followUps[1].question) && r.followUps.every((f) => f.askedOn === "2026-12-23") &&
+    // Untouched: the first decision, its date, its one question and answer, the two tokens.
+    r.amendedAt === "2026-12-22T12:00:00.000Z" && r.decision === "usdt_usdh_removed_from_safety_buffer" && r.productOwnerWords.length === 1 && r.optionChosen === "Remove now" && r.removed.length === 2,
+    `${r.recordVersion} ${r.followUps.map((f) => f.answer).join(" | ")}`);
+
+  /* ---- D22-9 USDT / USDH IN A PROTOCOL ---- */
+  const lentUsdt = cover([usdc(1000), lent(USDT, 2500)]);
+  const lentUsdh = cover([usdc(1000), lent(USDH, 2500)]);
+  const lentRail = rail([sol(5400), usdc(1000), lent(USDT, 2500)]);
+  const lentCard = lentRail.cards.find((c) => c.id === "top_up_buffer");
+  const definite = (c: ReturnType<typeof cover>) => c.coverageState === "incomplete" && c.verifiedLiquidStableValueUsd === 1000 && c.shortfallUsd === 2000 && c.unresolvedStableValueUsd === 0 &&
+    c.hasUnknownUnresolvedMagnitude === false && c.unresolvedReasons.length === 0 &&
+    c.sources.filter((s) => s.positionClass === "protocol").every((s) => s.inclusionState === "excluded_unsupported" && s.exclusionReason === "not a Safety Buffer asset (owner decision 2026-12-22)" && s.recognizedValueUsd === null);
+  add("D22-9: USDT or USDH lent in a protocol is not a Safety Buffer asset — USDC $1,000 + $2,500 lent is a definite $2,000 shortfall, never \"unresolved\" (was: unresolved, \"Verify Your Safety Buffer\")",
+    definite(lentUsdt) && definite(lentUsdh) &&
+    // Also without legs (an adapter-style row that carries the mint only), unpriced, or with a withdrawal state: the same answer.
+    definite(cover([usdc(1000), { ...lent(USDT, 2500), legs: undefined }])) && definite(cover([usdc(1000), { ...lent(USDT, 2500), valueUsd: null }])) &&
+    definite(cover([usdc(1000), { ...lent(USDT, 2500), existingPositionOnly: true, withdrawalState: "fully_withdrawable", recognizedValueUsd: 2500, liquidValueUsd: 2500 } as WalletPosition])) &&
+    // Still a stablecoin on the stables side of the totals.
+    deriveStableValue([usdc(1000), lent(USDT, 2500)]) === 3500,
+    `${lentUsdt.coverageState} ${lentUsdt.shortfallUsd} | ${lentUsdh.coverageState}`);
+  add("D22-9: that wallet gets the existing Safety Buffer top-up card for the $2,000, and nothing else — not \"Verify Your Safety Buffer\"; no card names USDT or suggests selling it",
+    lentRail.cards.map((c) => c.id).join(",") === "top_up_buffer" && lentCard?.title === "Top Up Your Safety Buffer" && /\$2,000 below target/.test(lentCard?.description ?? "") &&
+    !/Verify Your Safety Buffer|not yet been verified/.test(JSON.stringify(lentRail.cards)) && !/\bUSDT\b|\bUSDH\b/.test(JSON.stringify(lentRail.cards)),
+    `${lentCard?.title}: ${lentCard?.description}`);
+  const asBefore = (p: WalletPosition) => { const c = cover([usdc(1000), p]); const s = c.sources[1]; return c.coverageState === "unresolved" && c.unresolvedStableValueUsd === 2500 && s.inclusionState === "excluded_unresolved" && s.exclusionReason === "no mounted immediate-withdrawal methodology for this protocol position"; };
+  const usdtUsdcPool = multi("pool-1", "USDT-USDC", [{ mint: USDT, uiAmount: 1250, side: "long" }, { mint: USDC, uiAmount: 1250, side: "long" }], 2500);
+  const solUsdtPool = multi("pool-2", "SOL-USDT", [{ mint: SOL_MINT, uiAmount: 8, side: "long" }, { mint: USDT, uiAmount: 1250, side: "long" }], 2500);
+  const usdcLoanOwingUsdt = multi("loan-1", "USDC", [{ mint: USDC, uiAmount: 3500, side: "long" }, { mint: USDT, uiAmount: 1000, side: "debt" }], 2500);
+  const usdtUsdhPool = multi("pool-3", "USDT-USDH", [{ mint: USDT, uiAmount: 1250, side: "long" }, { mint: USDH, uiAmount: 1250, side: "long" }], 2500);
+  const usdtLoanOwingSol = multi("loan-2", "USDT", [{ mint: USDT, uiAmount: 3500, side: "long" }, { mint: SOL_MINT, uiAmount: 6, side: "debt" }], 2500);
+  add("D22-9: only a position held in nothing but USDT / USDH changes — USDC lent, a USDT/USDC pool, a SOL/USDT pool and a USDC loan that owes USDT are read exactly as before; Kamino SOL/BTC still counts",
+    asBefore(lent(USDC, 2500)) && asBefore(usdtUsdcPool) && asBefore(solUsdtPool) && asBefore(usdcLoanOwingUsdt) &&
+    !isProtocolPositionRemovedFromSafetyBuffer(lent(USDC, 2500)) && !isProtocolPositionRemovedFromSafetyBuffer(usdtUsdcPool) && !isProtocolPositionRemovedFromSafetyBuffer(solUsdtPool) && !isProtocolPositionRemovedFromSafetyBuffer(usdcLoanOwingUsdt) &&
+    // Nothing but the two tokens on the held side: a USDT/USDH pool, and a loan on USDT collateral (its debt leg is not a holding).
+    definite(cover([usdc(1000), usdtUsdhPool])) && definite(cover([usdc(1000), usdtLoanOwingSol])) &&
+    cover([kaminoUsdc(3000), lent(USDT, 5000)]).coverageState === "complete" && cover([kaminoUsdc(3000), lent(USDT, 5000)]).verifiedLiquidStableValueUsd === 3000 &&
+    // A borrowed USDT balance was never coverage and is still refused as debt, not by this rule.
+    classifyPositionCoverage({ ...lent(USDT, 2500), side: "borrowed" } as WalletPosition).exclusionReason === "debt does not add buffer coverage",
+    [lent(USDC, 2500), usdtUsdcPool, solUsdtPool, usdcLoanOwingUsdt].map((p) => cover([usdc(1000), p]).coverageState).join(","));
+
+  /* ---- D22-10 "PUT STABLECOINS TO WORK" ---- */
+  const cardRail = railWithoutKaminoCard([sol(9000), usdc(3000), usdt(4000)]);
+  const card = cardRail.cards.find((c) => c.id === STABLE_YIELD_SUGGESTION_ID);
+  const review = cardRail.reviewDetailsById?.[STABLE_YIELD_SUGGESTION_ID];
+  const metricOf = (label: string) => review?.metrics.find((m) => m.label === label)?.value;
+  add("D22-10: \"Put Stablecoins to Work\" counts wallet USDC only — USDC $3,000 + USDT $4,000 reviews $3,000 of one stablecoin, USDC (was: $7,000 of two), and the reserve it shows is the same $3,000",
+    card?.title === "Put Stablecoins to Work" && card?.impact_text === "Eligible stablecoins to review: $3,000" &&
+    card?.description === "You have liquid stablecoins that may be eligible for conservative yield options while still supporting your Safety Buffer." &&
+    metricOf("Liquid stablecoins to review") === 3000 && metricOf("Stablecoin count") === 1 && metricOf("Safety Buffer reserve") === 3000 &&
+    (review?.involvedAssets ?? []).map((a) => a.symbol).join(",") === "USDC" && !/\bUSDT\b/.test(JSON.stringify([cardRail.cards, review])),
+    `${card?.impact_text} | ${(review?.involvedAssets ?? []).map((a) => a.symbol).join(",")}`);
+  const noUsdc = railWithoutKaminoCard([sol(9000), kaminoUsdc(3000), usdt(4000)]);
+  const littleUsdc = railWithoutKaminoCard([sol(9000), kaminoUsdc(3000), usdc(50), usdt(4000)]);
+  const usdtOnly = railWithoutKaminoCard([sol(9000), usdt(7000)]);
+  add("D22-10: a wallet with no USDC to review gets no such card rather than one for $0 — USDT alone (buffer short), USDT beside a buffer lent in Kamino SOL/BTC, or with only $50 of USDC (under the $100 minimum)",
+    [noUsdc, littleUsdc, usdtOnly].every((x) => !x.cards.some((c) => c.id === STABLE_YIELD_SUGGESTION_ID) && !/\bUSDT\b/.test(JSON.stringify(x.cards))) &&
+    usdtOnly.cards.map((c) => c.id).join(",") === "top_up_buffer" && noUsdc.cards.length > 0 &&
+    // USDC alone is as before.
+    railWithoutKaminoCard([sol(9000), usdc(3000)]).cards.find((c) => c.id === STABLE_YIELD_SUGGESTION_ID)?.impact_text === "Eligible stablecoins to review: $3,000",
+    [noUsdc, littleUsdc, usdtOnly].map((x) => x.cards.map((c) => c.id).join(",")).join(" | "));
+
+  /* ---- D22-11 USDC EQUAL TO THE BUFFER, PLUS USDT ---- */
+  const exact = rail([sol(5400), usdc(3000), usdt(20000)]);
+  const above = rail([sol(5400), usdc(3500), usdt(20000)]);
+  const exactCover = cover([usdc(3000), usdt(20000)]);
+  const getUsdc = exact.cards.find((c) => c.id === "contribution_get_usdc");
+  const rebalance = above.cards.find((c) => c.type === "rebalance_to_plan");
+  add("D22-11: USDC $3,000 + USDT $20,000 against a $3,000 buffer — complete on the USDC alone, and all of it is buffer money: the plan asks for USDC (\"Add USDC for Your Plan\"), no investment is drawn from the buffer, no Rebalance, no buffer card",
+    exactCover.coverageState === "complete" && exactCover.verifiedLiquidStableValueUsd === 3000 && exactCover.shortfallUsd === 0 &&
+    getUsdc?.title === "Add USDC for Your Plan" && !exact.cards.some((c) => c.id === "contribution_dca" || c.id === "top_up_buffer" || c.type === "rebalance_to_plan") &&
+    !/\bUSDT\b/.test(JSON.stringify(exact.cards)),
+    exact.cards.map((c) => c.id).join(","));
+  add("D22-11: with $500 of USDC above the buffer (USDC $3,500 + USDT $20,000), Rebalance offers that $500 of USDC only — never the USDT",
+    /\$500 of USDC above your Safety Buffer/.test(JSON.stringify(rebalance ?? null)) && !/\bUSDT\b/.test(JSON.stringify(above.cards)) &&
+    !above.cards.some((c) => c.id === "contribution_dca" || c.id === "top_up_buffer"),
+    `${rebalance?.title}: ${rebalance?.description}`);
 
   return checks;
 }

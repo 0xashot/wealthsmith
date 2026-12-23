@@ -328,6 +328,13 @@ Rules:
     Recorded in `app/src/suggestions/safetyBufferAssetsAmendment.ts`; see also
     `content/ui-copy-rules.md`, "USDT and USDH no longer count toward the Safety
     Buffer (2026-12-22)".
+  - **Amended 2026-12-23 (Ashot: "Agree", "Count USDC only").** USDT or USDH lent
+    or supplied in a protocol is not a buffer asset either: it no longer leaves
+    the buffer "unresolved" ("Verify Your Safety Buffer"); the wallet gets the
+    normal buffer card with its amount. Only a position held in nothing but USDT
+    or USDH; one with USDC or any other token in it is read as before. The older
+    "Put Stablecoins to Work" card totals wallet USDC only. No new wording. Same
+    record, version 1.1.0.
 - **Current vs Recommended Allocation**: the current mix is value-based only from
   sourced prices (Crypto = total − stablecoin value; Stables = stablecoin value);
   the recommended target mix is unavailable until plan logic exists — never invented.

@@ -20,10 +20,16 @@
  * stablecoins (registry-recognized, priced) are verified liquid" — now holds for wallet USDC only. Wallet USDT and USDH
  * are no longer Safety Buffer assets: they add nothing here (like any other stable-tagged token that is not a buffer
  * asset) and stay on the stables side of the totals (walletSummary, unchanged). Kamino SOL/BTC is unchanged.
+ *
+ * AMENDED 2026-12-23 (owner: "Agree" — safetyBufferAssetsAmendment 1.1.0): USDT or USDH lent or supplied in a protocol
+ * is not a Safety Buffer asset either. It never counted, but until now it was UNRESOLVED ("it could matter"), so the
+ * wallet read "Verify Your Safety Buffer". It cannot matter any more, so it is a plain exclusion and the wallet gets the
+ * shortfall card. Only a position held in nothing but USDT / USDH: a position with USDC or any other token in it (USDC
+ * lent, a USDT/USDC pool, a loan on USDC collateral) is classified exactly as before.
  */
 import type { WalletPosition } from "./walletPosition";
 import { isStablecoin } from "./walletSummary";
-import { isRemovedFromSafetyBuffer } from "../suggestions/safetyBufferAssetsAmendment";
+import { isProtocolPositionRemovedFromSafetyBuffer, isRemovedFromSafetyBuffer } from "../suggestions/safetyBufferAssetsAmendment";
 
 export type CoverageInclusionState =
   | "included_liquid"
@@ -101,6 +107,11 @@ export function classifyPositionCoverage(p: WalletPosition): SafetyBufferCoverag
   if (isStablecoin(p) && isRemovedFromSafetyBuffer(p)) return zero("excluded_unsupported", "not a Safety Buffer asset (owner decision 2026-12-22)", null);
   // Collateral still deposited in Hubble (a repaid loan, 2026-12-14) is locked SOL/ETH/…, never stable buffer capital.
   if (p.source === "hubble") return zero("excluded_unsupported", "Hubble collateral is not stable buffer capital", null);
+  // AMENDED 2026-12-23 (owner: "Agree"): a protocol position held in nothing but USDT / USDH — lent, supplied, any
+  // protocol — is not a Safety Buffer asset either. Asked before the adapter rule (2) and the "unresolved" rule (3): it
+  // can never complete the buffer, so it must not leave the buffer "unresolved". A position with any other token in it
+  // is not caught here and falls through unchanged.
+  if (p.type === "protocol" && isProtocolPositionRemovedFromSafetyBuffer(p)) return zero("excluded_unsupported", "not a Safety Buffer asset (owner decision 2026-12-22)", null);
 
   // 1. Direct wallet stablecoin (registry-recognized; never symbol-only via isStablecoin's name gate).
   if (isStablecoin(p)) {

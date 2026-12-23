@@ -4,25 +4,35 @@
  * SuggestionEngineInputs: no fetching, no pricing, no AI, no protocol choice,
  * no invented APY.
  *
- * PRODUCT RULE: approved conservative stablecoin-yield positions remain Safety
- * Buffer-eligible, so this suggestion does NOT require stablecoins ABOVE the
- * buffer or the target allocation — a fully funded buffer held in liquid USDC
- * can still be reviewed for yield. It reviews only LIQUID WALLET stablecoins
- * (approved symbols, wallet source, priced) — never protocol/yield/LP/unknown
- * positions, which are excluded because reviewing them would double-suggest
- * already-deployed stables.
+ * PRODUCT RULE: this suggestion does NOT require stablecoins ABOVE the buffer
+ * or the target allocation — a fully funded buffer held in liquid USDC can
+ * still be reviewed for yield. It reviews only LIQUID WALLET stablecoins that
+ * are Safety Buffer assets (wallet source, priced) — never protocol/yield/LP/
+ * unknown positions, which are excluded because reviewing them would
+ * double-suggest already-deployed stables.
  *
- * Safety Buffer accounting (walletSummary.stableValueOf): the buffer already
- * counts liquid wallet stablecoins AND all-stable, no-debt protocol positions
- * (e.g. USDC supplied to Kamino) as buffer-eligible; it never counts LP with
- * volatile legs, debt legs, or unpriced positions. So deploying liquid USDC
- * into an approved stable-yield position keeps it supporting the buffer.
+ * AMENDED 2026-12-23 (owner: "Count USDC only" — safetyBufferAssetsAmendment
+ * 1.1.0). The card says its stablecoins are "still supporting your Safety
+ * Buffer". Since 2026-12-22 wallet USDT and USDH do not, so they are no longer
+ * totalled or listed here: in practice the card counts wallet USDC only (DAI
+ * has no approved mint; USDH never counted here — its source is not "wallet").
+ * A wallet with no USDC, or under $100 of it, gets no card, whatever USDT it
+ * holds. USDT is not mentioned and nothing suggests selling or swapping it.
+ *
+ * Safety Buffer accounting (safetyBufferCoverage — this paragraph replaces an
+ * older one that described walletSummary.stableValueOf as the buffer's rule):
+ * the buffer counts wallet USDC, and USDC lent in Kamino SOL/BTC while it is
+ * verified withdrawable (owner decision 2026-12-16). Other protocol positions,
+ * LP, debt and unpriced positions do not complete it. The USDC this card
+ * totals is counted by the buffer as it stands, which is what the card's
+ * sentence says; the card is review-only and moves nothing.
  *
  * SAFETY BUFFER COMES FIRST; the engine also suppresses this when Rebalance
  * applies (allocation action takes precedence).
  */
 import type { WalletPosition } from "../wallet/walletPosition";
 import { isStablecoin } from "../wallet/walletSummary";
+import { isRemovedFromSafetyBuffer } from "./safetyBufferAssetsAmendment";
 import type { SuggestionEngineInputs } from "./engineInputs";
 import type { EngineSuggestion, SuggestionGuardrail } from "./engineTypes";
 import {
@@ -44,10 +54,13 @@ export const STABLE_YIELD_SUGGESTION_ID = "stable_yield_wallet_stables";
  * amount. `isStablecoin` already requires type "token", an approved
  * STABLE_SYMBOL, and a known (non-"Unknown token") name — so USDY/RWA/unknown
  * stable-like tokens never count.
+ * AMENDED 2026-12-23 ("Count USDC only"): and still a Safety Buffer asset — a
+ * token the 2026-12-22 record removed (USDT, USDH) is not counted.
  */
 function isLiquidWalletStable(p: WalletPosition): boolean {
   return (
     isStablecoin(p) &&
+    !isRemovedFromSafetyBuffer(p) &&
     p.source === "wallet" &&
     typeof p.priceUsd === "number" &&
     typeof p.valueUsd === "number" &&
@@ -74,7 +87,7 @@ export function deriveStableYieldSuggestion(
   const totalPricedUsd = inputs.value.totalUsd;
   if (totalPricedUsd == null || totalPricedUsd <= 0) return null;
 
-  // Eligible = full liquid wallet stable value (no buffer/allocation subtraction).
+  // Eligible = full liquid wallet stable value (no buffer/allocation subtraction). USDC only since 2026-12-23.
   const eligibleStables = inputs.positions.filter(isLiquidWalletStable);
   const liquidEligibleStableUsd = eligibleStables.reduce((s, p) => s + (p.valueUsd as number), 0);
   if (liquidEligibleStableUsd < MIN_STABLE_YIELD_SUGGESTION_USD) return null;

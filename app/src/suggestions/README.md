@@ -287,6 +287,11 @@ Mode uses `SuggestionRail` directly and is untouched.
   Rebalance → Staking → Stable Yield (Stable Yield suppressed if Rebalance
   fired). Copy: "stablecoin/conservative yield", never "stake USDC". Fixtures
   9C-A…J.
+  **Amended 2026-12-23 (owner: "Count USDC only").** The card counts wallet USDC
+  only: wallet USDT and USDH stopped being Safety Buffer assets on 2026-12-22
+  (`safetyBufferAssetsAmendment`), and the card says its stablecoins support the
+  buffer. The buffer's own rule is `safetyBufferCoverage`, not
+  `walletSummary.stableValueOf` as the sentence above says. Fixtures D22-10.
 - Step 9D (done): **position-optimization review trigger**
   (`derivePositionOptimizationSuggestion`, category `position_optimization`,
   "Review Existing Yield Positions"). Reviews only EXISTING DEPLOYED positions
