@@ -320,6 +320,14 @@ Rules:
   debt legs never count. Gated on prices loaded (so a $0 reserve is genuinely "no
   stablecoins") + a real expenses input — else the unavailable state, never the
   fixture $800/$3,000.
+  - **Amended 2026-12-22 (Ashot — the rule above is otherwise unchanged).** Asked
+    "USDT and USDH in the buffer: keep until each is reviewed, remove now, or keep regardless. Proposed: keep until reviewed, then you rule by name.", Ashot answered **"Remove now"**. Wallet USDT and USDH no longer
+    count toward the Safety Buffer; of the wallet stablecoins only USDC does (DAI
+    has no approved mint). They are still stablecoins everywhere else: counted in
+    every total on the stables side. USDC lent in Kamino SOL/BTC counts as before.
+    Recorded in `app/src/suggestions/safetyBufferAssetsAmendment.ts`; see also
+    `content/ui-copy-rules.md`, "USDT and USDH no longer count toward the Safety
+    Buffer (2026-12-22)".
 - **Current vs Recommended Allocation**: the current mix is value-based only from
   sourced prices (Crypto = total − stablecoin value; Stables = stablecoin value);
   the recommended target mix is unavailable until plan logic exists — never invented.

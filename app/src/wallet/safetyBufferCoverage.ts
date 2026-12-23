@@ -15,9 +15,15 @@
  * meets the target → complete. If it cannot but unresolved sources could close the gap → unresolved
  * (never a false "incomplete"). If even the maximum can't reach the target → incomplete. Stale price,
  * unknown withdrawal inputs, and emergency states never become positive verified liquid.
+ *
+ * AMENDED 2026-12-22 (owner decision, safetyBufferAssetsAmendment): asked "USDT and USDH in the buffer: keep until each is reviewed, remove now, or keep regardless. Proposed: keep until reviewed, then you rule by name.", the owner answered "Remove now". The sentence above — "Direct wallet
+ * stablecoins (registry-recognized, priced) are verified liquid" — now holds for wallet USDC only. Wallet USDT and USDH
+ * are no longer Safety Buffer assets: they add nothing here (like any other stable-tagged token that is not a buffer
+ * asset) and stay on the stables side of the totals (walletSummary, unchanged). Kamino SOL/BTC is unchanged.
  */
 import type { WalletPosition } from "./walletPosition";
 import { isStablecoin } from "./walletSummary";
+import { isRemovedFromSafetyBuffer } from "../suggestions/safetyBufferAssetsAmendment";
 
 export type CoverageInclusionState =
   | "included_liquid"
@@ -89,6 +95,10 @@ export function classifyPositionCoverage(p: WalletPosition): SafetyBufferCoverag
 
   // Debt never adds coverage.
   if (p.side === "borrowed") return zero("excluded_unsupported", "debt does not add buffer coverage", null);
+  // AMENDED 2026-12-22 (owner: "Remove now"): wallet USDT and USDH are not Safety Buffer assets. Asked before the Hubble
+  // line below so a wallet USDH token is refused for this reason (that line, written for collateral, has also caught it
+  // since 2026-12-14). Not recognized stable buffer value, not unresolved: it can never complete the buffer.
+  if (isStablecoin(p) && isRemovedFromSafetyBuffer(p)) return zero("excluded_unsupported", "not a Safety Buffer asset (owner decision 2026-12-22)", null);
   // Collateral still deposited in Hubble (a repaid loan, 2026-12-14) is locked SOL/ETH/…, never stable buffer capital.
   if (p.source === "hubble") return zero("excluded_unsupported", "Hubble collateral is not stable buffer capital", null);
 

@@ -9,6 +9,10 @@
  *   Staked  — mSOL $3,000 · jitoSOL $2,500 · bSOL $1,500
  *   Yield   — Kamino USDC Lend $2,000 · Kamino SOL Lend $1,500
  *
+ * AMENDED 2026-12-22 (owner decision, safetyBufferAssetsAmendment — "Remove now"): the $500 of USDT no longer counts
+ * toward the Safety Buffer. It is still part of the $9,500 of stablecoins above (the stables side of the totals); the
+ * buffer stays funded on the $7,000 of USDC, and its "covered" figure is $500 lower than before.
+ *
  * Fed to the SAME shared engine (dataMode `demo_fixture`) as the Demo Dashboard +
  * Portfolio, it yields several suggestions (Stable Yield, Contribution/DCA, and a
  * Capital-Efficiency SOL review) with a funded buffer. Every position carries its

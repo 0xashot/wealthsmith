@@ -138,7 +138,9 @@ export function getSafetyBufferTestingFixtures(): SafetyBufferTestingFixture[] {
 
     // ---- Coverage classes (REAL production coverage) ----
     fxReal("class_usdc", "22. Direct-wallet canonical USDC counts in full", [usdc(2000)], 1000, 3),
-    fxReal("class_usdt", "23. Direct-wallet canonical USDT counts in full", [usdt(2000)], 1000, 3),
+    // AMENDED 2026-12-22: was "23. Direct-wallet canonical USDT counts in full" — owner decision 2026-12-22 ("Remove now",
+    // safetyBufferAssetsAmendment): wallet USDT is no longer a Safety Buffer asset.
+    fxReal("class_usdt", "23. Direct-wallet USDT does not count (owner decision 2026-12-22) → the whole target is the gap", [usdt(2000)], 1000, 3),
     fxReal("class_frozen_t22", "24. Frozen Token-2022 stable → 0 verified (excluded), definite gap", [usdc(1000), frozenT22(2000)], 1000, 3),
     fxReal("class_hook_unresolved", "25. Transfer-hook unresolved stable → coverage unresolved (no definite gap)", [usdc(1000), hookUnresolvedT22(2500)], 1000, 3),
     fxReal("class_kamino_liquid", "26. Kamino verified-withdrawable principal counts", [usdc(1000), kaminoLiquid(2500)], 1000, 3),

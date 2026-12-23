@@ -37,7 +37,6 @@ import { dcaCountdownText } from "../suggestions/contributionSplitSuggestion";
 export const DCA_WALKTHROUGH_SCOPE = "dca-walkthrough";
 const STORAGE_KEY = "wealthsmith.dcaWalkthrough.v1";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 /** The pretend swap server prices SOL at $250 (demoSwapQuote), so the wallet does too — one SOL figure everywhere. */
 const SOL_PRICE_USD = 250;
 const BTC_PRICE_USD = 90_000;
@@ -52,8 +51,12 @@ export type DcaSwapOutcome = "lands" | "declined" | "unavailable";
 export interface DcaSandboxState {
   /** USDC in the pretend wallet. The Safety Buffer target is $3,000 (three months of the sample goal's expenses). */
   usdcUsd: number;
-  /** Another stablecoin in the wallet — it can cover the Safety Buffer, and is never "available USDC". */
-  usdtUsd: number;
+  /**
+   * USDC lent in Kamino SOL/BTC — it counts toward the Safety Buffer, and is never "available USDC" in the wallet.
+   * AMENDED 2026-12-22: was `usdtUsd` ("Another stablecoin in the wallet — it can cover the Safety Buffer") — owner
+   * decision 2026-12-22 ("Remove now", safetyBufferAssetsAmendment): wallet USDT no longer counts toward the buffer.
+   */
+  kaminoUsd: number;
   solUsd: number;
   btcPriceUsd: number;
   ethPriceUsd: number;
@@ -69,7 +72,7 @@ export interface DcaSandboxState {
 export interface DcaSandboxManual { btc: string | null; eth: string | null }
 
 const BASE: DcaSandboxState = {
-  usdcUsd: 4200, usdtUsd: 0, solUsd: 5400, btcPriceUsd: BTC_PRICE_USD, ethPriceUsd: ETH_PRICE_USD,
+  usdcUsd: 4200, kaminoUsd: 0, solUsd: 5400, btcPriceUsd: BTC_PRICE_USD, ethPriceUsd: ETH_PRICE_USD,
   monthlyUsd: 1000, frequency: "monthly", clockOffsetMs: 0, swapOutcome: "lands", flowKey: null,
 };
 
@@ -84,7 +87,12 @@ function positionsOf(s: DcaSandboxState): WalletPosition[] {
   return [
     { id: "sandbox-sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", amount: String(Math.round(solAmount * 1e9)), uiAmount: solAmount, decimals: 9, priceUsd: SOL_PRICE_USD, valueUsd: s.solUsd, detection: "direct_wallet_balance" } as unknown as WalletPosition,
     ...(s.usdcUsd > 0 ? [token("sandbox-usdc", "USDC", "USD Coin", USDC_MINT, s.usdcUsd)] : []),
-    ...(s.usdtUsd > 0 ? [token("sandbox-usdt", "USDT", "Tether USD", USDT_MINT, s.usdtUsd)] : []),
+    // The vetted Kamino SOL/BTC lending position as the portfolio holds it (a protocol row), verified withdrawable.
+    ...(s.kaminoUsd > 0 ? [{
+      id: "sandbox-kamino-usdc", source: "kamino", type: "protocol", symbol: "USDC", name: "Kamino Direct USDC", mint: USDC_MINT, protocol: "Kamino",
+      amount: usdcRaw(s.kaminoUsd), uiAmount: s.kaminoUsd, decimals: 6, priceUsd: 1, valueUsd: s.kaminoUsd, recognizedValueUsd: s.kaminoUsd, liquidValueUsd: s.kaminoUsd,
+      detection: "protocol_api", side: "supplied", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable",
+    } as unknown as WalletPosition] : []),
   ];
 }
 
@@ -122,7 +130,7 @@ export const DCA_WALKTHROUGH_FLOWS: DcaWalkthroughFlow[] = [
   { key: "assets-both", group: "Eligible assets", label: "BTC and ETH", note: "All four assets, each with its own action." },
   { key: "buffer-short", group: "Safety Buffer", label: "Buffer insufficient", note: "The Safety Buffer is $500 short: funding it is the only suggestion. No DCA, no Add USDC for Your Plan." },
   { key: "buffer-drops", group: "Safety Buffer", label: "Buffer drops mid-period", note: "BTC was already done when the wallet fell below the buffer. The DCA is withheld; add USDC back and it resumes with its progress." },
-  { key: "usdc-none", group: "USDC", label: "No available USDC", note: "The wallet holds no USDC at all (the buffer is in USDT). Add USDC for Your Plan asks for the whole Solana part; BTC can still be done." },
+  { key: "usdc-none", group: "USDC", label: "No available USDC", note: "The wallet holds no USDC at all (the buffer is USDC lent in Kamino SOL/BTC). Add USDC for Your Plan asks for the whole Solana part; BTC can still be done." },
   { key: "usdc-buffer", group: "USDC", label: "All USDC is buffer", note: "Exactly $3,000 of USDC: every dollar is Safety Buffer, so none of it is counted for the DCA." },
   { key: "usdc-only-get", group: "USDC", label: "Only Add USDC for Your Plan", note: "SOL and USDC only, and not enough USDC for SOL: nothing in the DCA can be done yet, so only Add USDC for Your Plan shows. Press “Receive $500” twice and the DCA card comes back." },
   { key: "usdc-short", group: "USDC", label: "Insufficient USDC", note: "$100 above the buffer: Add USDC for Your Plan shows first (Top Pick). Swap USDC for SOL is disabled and says what is missing." },
@@ -168,7 +176,7 @@ export function buildDcaWalkthroughFlow(key: string, realNowMs: number): { state
     case "assets-both": return { state: at({ usdcUsd: 3100 }), manual: { btc: BTC_START, eth: ETH_START }, record: null };
     case "buffer-short": return { state: at({ usdcUsd: 2500 }), manual: onlyBtc, record: null };
     case "buffer-drops": return { state: at({ usdcUsd: 2500 }), manual: btcRaised, record: partial };
-    case "usdc-none": return { state: at({ usdcUsd: 0, usdtUsd: 3100 }), manual: onlyBtc, record: null };
+    case "usdc-none": return { state: at({ usdcUsd: 0, kaminoUsd: 3000 }), manual: onlyBtc, record: null };
     case "usdc-buffer": return { state: at({ usdcUsd: 3000 }), manual: onlyBtc, record: null };
     case "usdc-short": return { state: at({ usdcUsd: 3100 }), manual: onlyBtc, record: null };
     case "usdc-partial": {

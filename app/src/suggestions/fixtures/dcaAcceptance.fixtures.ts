@@ -44,6 +44,8 @@ const sol = (usd: number) => ({ id: "sol", source: "wallet", type: "native", sym
 const usdc = (usd: number) => ({ id: "usdc", source: "wallet", type: "token", symbol: "USDC", name: "USD Coin", mint: USDC, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, detection: "direct_wallet_balance" }) as unknown as WalletPosition;
 /** USDC lent on Kamino (the vetted Direct position): counts toward the Safety Buffer first, and can fund a Rebalance after a withdrawal. */
 const kaminoUsdc = (usd: number) => ({ id: "kamino-usdc", source: "wallet", type: "token", symbol: "USDC", name: "Kamino USDC", mint: USDC, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, liquidValueUsd: usd, detection: "protocol_position", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable" }) as unknown as WalletPosition;
+/** The same position as the portfolio holds it (a protocol row, as lendWalkthroughFixtures' WALKTHROUGH_KAMINO_ROW) — added 2026-12-22 for DAC-9. */
+const kaminoLent = (usd: number) => ({ id: "kamino-usdc", source: "kamino", type: "protocol", symbol: "USDC", name: "Kamino Direct USDC", mint: USDC, protocol: "Kamino", amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, recognizedValueUsd: usd, liquidValueUsd: usd, detection: "protocol_api", side: "supplied", candidateId: "kamino_usdc_lending", existingPositionOnly: true, withdrawalState: "fully_withdrawable" }) as unknown as WalletPosition;
 const usdt = (usd: number) => ({ id: "usdt", source: "wallet", type: "token", symbol: "USDT", name: "Tether USD", mint: USDT, amount: String(Math.round(usd * 1e6)), uiAmount: usd, decimals: 6, priceUsd: 1, valueUsd: usd, detection: "direct_wallet_balance" }) as unknown as WalletPosition;
 const manual = (sym: string, amount: number, price: number) => ({ id: `manual-${sym}`, source: "wallet", type: "token", symbol: sym, name: sym, amount: String(amount), uiAmount: amount, decimals: 8, priceUsd: price, valueUsd: amount * price, detection: "manual_entry" }) as unknown as WalletPosition;
 
@@ -176,7 +178,7 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
   })(), "others untouched");
 
   add("DPR-9: the Top Pick is always the first card in the feed — whichever card holds it; no other card changes place for it", (() => {
-    const all = [short, funded, partial, done, january, bufferShort, noDca(4200), noDca(3100), rail({ positions: wallet(3000), external: [btc()] }), rail({ positions: [sol(5400), usdt(3100)], external: [btc()] })];
+    const all = [short, funded, partial, done, january, bufferShort, noDca(4200), noDca(3100), rail({ positions: wallet(3000), external: [btc()] }), rail({ positions: [sol(5400), usdt(3100)], external: [btc()] }), rail({ positions: [sol(5400), kaminoLent(3000)], external: [btc()] })];
     const firstIsTop = (r: Rail) => r.cards.filter((c) => c.is_top_pick).length <= 1 && (!r.cards.some((c) => c.is_top_pick) || r.cards[0].is_top_pick === true);
     // Get USDC took the Top Pick from the staking card: it is first, and the staking card is next — where it was among the rest.
     const rest = (r: Rail) => ids(r).filter((id) => id !== GET_USDC_CARD_ID).join(",");
@@ -358,8 +360,12 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       row(some, "usdc")?.state === "needs_usdc" && row(some, "usdc")?.action?.kind === "buy_usdc";
   })(), "some USDC");
 
-  add("DAC-9: no available USDC (the wallet holds none; the buffer is another stablecoin) → Get USDC for the whole Solana part; BTC still usable", (() => {
-    const none = rail({ positions: [sol(5400), usdt(3100)], external: [btc()] });
+  /* AMENDED 2026-12-22: was "(the wallet holds none; the buffer is another stablecoin)" with a wallet of SOL + 3,100 USDT —
+     owner decision 2026-12-22 ("Remove now", safetyBufferAssetsAmendment): wallet USDT no longer counts toward the Safety
+     Buffer. The buffer is now USDC lent in Kamino SOL/BTC, which still counts and is not USDC in the wallet. What the
+     USDT wallet gets now is asserted in D22-6 (decisions20261222.fixtures). */
+  add("DAC-9: no available USDC (the wallet holds none; the buffer is USDC lent in Kamino SOL/BTC) → Get USDC for the whole Solana part; BTC still usable", (() => {
+    const none = rail({ positions: [sol(5400), kaminoLent(3000)], external: [btc()] });
     const f = none.dcaUsdcFunding;
     return !!f && f.availableEligibleUsd === 0 && f.shortfallUsd === f.requiredUsd && f.requiredUsd === f.solUsd + f.usdcUsd && getUsdc(none)?.is_top_pick === true &&
       row(none, "sol")?.action?.disabledReason === `Add $${f.solUsd} of USDC to your wallet to buy SOL.` && none.swapActionById?.[DCA_SOL_ACTION_ID] === undefined &&

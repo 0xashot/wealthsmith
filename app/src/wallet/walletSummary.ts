@@ -60,6 +60,10 @@ export function deriveWalletSummary(positions: WalletPosition[]): WalletSummary 
  * Stablecoin symbols eligible for the Safety Buffer / stables category. A
  * position only counts as a stablecoin when it is a RECOGNIZED registry token
  * with one of these symbols — an unknown mint is never treated as a stablecoin.
+ *
+ * AMENDED 2026-12-22 (owner decision, safetyBufferAssetsAmendment — "Remove now"): this is the STABLES-SIDE list
+ * (totals, allocation, donut, Portfolio grouping, Trim core). It is unchanged. The Safety Buffer no longer takes every
+ * symbol here: wallet USDT and USDH are refused in safetyBufferCoverage, which is the only place a position is counted.
  */
 export const STABLE_SYMBOLS = new Set(["USDC", "USDT", "USDH", "DAI"]);
 
@@ -281,6 +285,10 @@ export function derivePortfolioDayChangePct(positions: WalletPosition[]): number
  * protocol positions (e.g. USDC supplied to a Kamino vault). Volatile
  * assets are never counted. Requires sourced prices + a monthly-expenses
  * input; otherwise it stays unavailable (never fixture $800/$3,000).
+ *
+ * AMENDED 2026-12-22 (owner decision, safetyBufferAssetsAmendment): "recognized stablecoins the wallet holds" is wallet
+ * USDC only for the BUFFER (safetyBufferCoverage). The stable VALUE below (stableValueOf / deriveStableValue) still
+ * includes USDT and USDH: they stay on the stables side of every total.
  * ------------------------------------------------------------------ */
 
 /** True when a mint is a recognized stablecoin (registry symbol in STABLE_SYMBOLS). */

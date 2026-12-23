@@ -375,15 +375,19 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     none.swapUsd === 0 && none.depositUsd === 6000 &&
     dcaToo.reservedUsd === 1000 && dcaToo.swapUsd === 2000 && dcaToo.depositUsd === 3000, JSON.stringify({ all, part, none, dcaToo }));
   // Under $250 above the buffer (USDT covers part of it): the DCA's $200 is not offered to Kamino as "buffer money".
-  const usdtRow = { id: "usdt", source: "wallet", type: "token", symbol: "USDT", name: "Tether USD", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", amount: "2800000000", uiAmount: 2800, decimals: 6, priceUsd: 1, valueUsd: 2800, detection: "direct_wallet_balance" } as unknown as WalletPosition;
+  /* AMENDED 2026-12-22: was a wallet of 400 USDC + 2,800 USDT (deposit $200, $200 stays) — owner decision 2026-12-22
+     ("Remove now", safetyBufferAssetsAmendment): wallet USDT no longer counts toward the Safety Buffer, so that wallet's
+     buffer is short and it gets no deposit card at all. The wallet is now 3,400 USDC alone: $400 above the $3,000 buffer,
+     of which the DCA has reserved $200. The $200 left is under the $250 minimum, so the deposit is the buffer's $3,000 and
+     all $400 stays in the wallet. Were the reservation ignored, $400 would be above the buffer and all $3,400 would go. */
   const thin = deriveRailSuggestions({
-    positions: [solRow(20), bufferMoveWalletUsdc(400), usdtRow], pricedAsOf: now, dataMode: "real_wallet", goal: { ...DEMO_GOAL, risk_tolerance: "medium", monthly_saving_goal: 200 },
+    positions: [solRow(20), bufferMoveWalletUsdc(3400)], pricedAsOf: now, dataMode: "real_wallet", goal: { ...DEMO_GOAL, risk_tolerance: "medium", monthly_saving_goal: 200 },
     ...(market ? { klendMarketSnapshot: market } : {}),
     marketConditionsCacheInput: buildDemoMarketCacheInput(now), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: now, contributionSchedule: { nowMs: now, record: null },
   });
   const thinDeposit = Object.values(thin.lendReviewById ?? {}).find((x) => x.kind === "deposit");
   add("BM-14: less than $250 above the buffer — what the DCA has reserved still stays out of the deposit",
-    thin.dcaUsdcFunding?.reservedForDcaUsd === 200 && thinDeposit?.amountRaw === "200000000" && thinDeposit.staysInWalletRaw === "200000000", JSON.stringify(thinDeposit ?? null));
+    thin.dcaUsdcFunding?.reservedForDcaUsd === 200 && thinDeposit?.amountRaw === "3000000000" && thinDeposit.fromBufferRaw === "3000000000" && thinDeposit.staysInWalletRaw === "400000000", JSON.stringify(thinDeposit ?? null));
 
   /* ---------------- BM-16: the amount could not be read → Try Again (owner, 2026-12-17) ---------------- */
   const unread = g("position_no_amount")?.card?.reviewDetails;

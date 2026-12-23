@@ -371,6 +371,9 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       /* AMENDED 2026-12-17: was a 3,500 USDC wallet with staysInWalletRaw "900000000" — owner decision 2026-12-16 (Medium may
          keep up to 100% of the buffer in Kamino SOL/BTC). The walkthrough wallet is now 2,600 USDC + 900 USDT, so the card is
          still $2,600 ($500 above + all $2,100 of USDC that is buffer money) and no USDC stays in the wallet. */
+      /* AMENDED 2026-12-22: owner decision 2026-12-22 ("Remove now", safetyBufferAssetsAmendment) — wallet USDT no longer
+         counts toward the Safety Buffer. The walkthrough wallet is now 2,600 USDC alone against a $2,100 buffer; the
+         three figures below are unchanged. */
       review?.kind === "deposit" && review.amountRaw === "2600000000" && review.fromBufferRaw === "2100000000" && review.staysInWalletRaw === "0" &&
       review.apyText === "~4.17%" && WALKTHROUGH_LEND_DEPOSIT_CARD.amountRaw === review.amountRaw &&
       // No measurement yet, measured and published disagree, or the read is too old: the card WITHOUT a figure.
@@ -409,6 +412,8 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       // Exactly the buffer and nothing above it: the whole buffer. A sliver above it (under the $250 minimum) adds nothing.
       same(cap(3000, 3000, true, "medium"), 3000, 0, 3000) && same(cap(3100, 3100, true, "medium"), 3000, 0, 3000) &&
       // Other stablecoins cover the wallet floor: all the USDC may go, but never more than the wallet's USDC.
+      // (2026-12-22: wallet USDT/USDH no longer count toward the buffer — safetyBufferAssetsAmendment. The function's rule
+      //  for "more counted than wallet USDC" is unchanged and still pinned here.)
       same(cap(2000, 4000, true, "medium"), 2000, 1000, 1000) &&
       // AN INCOMPLETE BUFFER IS NEVER LENT: no amount at all, whatever the balance.
       cap(2500, 2500, false, "medium") === null && cap(3500, 3500, false, "high") === null &&
