@@ -13,7 +13,7 @@
  * exists (the Dashboard's Safety Buffer card); it never executes, signs, or
  * completes anything.
  */
-import { useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 import SuggestionRail from "./SuggestionRail";
 import EmptyStateCard from "./EmptyStateCard";
 import SuggestionReviewModal from "./SuggestionReviewModal";
@@ -29,7 +29,7 @@ import { prefetchSwapQuoteComparison } from "./swapQuote/useSwapQuoteComparison"
 import type { RightRailState, SuggestionCardState } from "../types/dashboard";
 import { railOnTrackUnavailableMessage } from "./portfolioCompletenessUi";
 import { useDismissedSuggestions } from "../state/dismissedSuggestions";
-import type { SwapProgress } from "./swapExecution/SwapExecutionSection";
+import type { AroundWallet, SwapProgress } from "./swapExecution/SwapExecutionSection";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import { useKeptReadShown } from "../wallet/walletReadFailure";
@@ -38,7 +38,7 @@ import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
 import AddManualAssetModal from "./AddManualAssetModal";
 import { DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
-import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, requestOccasionalCancel, requestOccasionalContribution } from "../suggestions/contributionPeriodStore";
+import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, requestOccasionalCancel, requestOccasionalContribution, solAlreadyBought, useSolSwapFollowUp } from "../suggestions/contributionPeriodStore";
 import type { ContributionLegTargetId } from "../suggestions/contributionAllocationSplit";
 import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
 import { isClearingAmount, type ManualAssetChain } from "../state/manualAssets";
@@ -360,6 +360,32 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
     : undefined;
 
+  // This rail's own reviews stay up through a wallet read; a dialog of another card on the page may not, so that one is waited for.
+  const ownReviewOpenRef = useRef(false);
+  ownReviewOpenRef.current = opened != null;
+  const mayReadWallet = useCallback(() => ownReviewOpenRef.current || document.querySelector('[aria-modal="true"]') == null, []);
+  useSolSwapFollowUp(rail?.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet);
+  // The step on screen NOW, for an answer that arrives after the user has moved on. null once this rail is gone.
+  const dcaStepRef = useRef<DcaStep | null>(null);
+  dcaStepRef.current = dcaStep;
+  useEffect(() => () => { dcaStepRef.current = null; }, []);
+  /**
+   * APPROVE ON THE SOL PURCHASE. What the wallet sent is kept here too, so closing the review before signing loses nothing. And
+   * a review opened before that purchase was signed does not buy SOL again: it closes, and the row says how the first one stands.
+   * A review whose OWN purchase ended without moving anything may try again, as before.
+   */
+  const solSentRef = useRef<DcaStep | null>(null);
+  const aroundSolWallet = (step: Extract<DcaStep, { kind: "sol" }>): AroundWallet => async (_plan, ask) => {
+    if (solSentRef.current !== step && solAlreadyBought(step.periodScope)) { closeDcaStep(); return { kind: "failed", detail: "already_bought" }; }
+    const outcome = await ask();
+    if (outcome.kind === "submitted") solSentRef.current = step;
+    if (outcome.kind === "submitted" && dcaStepRef.current !== step) {
+      if (step.walletUsdcRaw != null) recordSolSwapSent(step.periodScope, step.walletUsdcRaw, step.swapAction.status === "ready" ? step.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined);
+      if (mayReadWallet()) requestWalletPortfolioRefresh();
+    }
+    return outcome;
+  };
+
   /**
    * ONE ASSET'S ACTION, from the consolidated DCA review. Every one reads the rail AS IT IS NOW, not as it was when
    * Review was pressed — so the SOL purchase is only ever opened from a read on which the Safety Buffer is still
@@ -511,6 +537,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
           onSwapQuoteGaveUp={() => { closeDcaStep(); onSwapQuoteGaveUp?.(); }}
           onConnectWallet={leaveToConnectWallet}
           onSwapProgress={onDcaSwapProgress}
+          swapAroundWallet={aroundSolWallet(dcaStep)}
         />
       )}
       {dcaStep?.kind === "manual" && (

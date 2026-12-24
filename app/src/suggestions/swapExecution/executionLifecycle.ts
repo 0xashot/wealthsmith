@@ -19,6 +19,7 @@
  *     anywhere else, so no amount of UI haste can ask for one early.
  *   • `expire` is accepted from every pre-submission state and from none after. Once a transaction
  *     is submitted it is on-chain business; a local timer must not claim it failed.
+ *   • What the wallet SENT is kept whenever its answer arrives, after an expiry too (2026-12-24): see `submitted`.
  *   • Terminal states are terminal. Retrying means preparing a NEW plan with a fresh quote, never
  *     reusing one the user has already looked at.
  *   • Cancelling is always available before submission and always free.
@@ -77,6 +78,8 @@ export interface ExecutionState {
    */
   feeLamports: string | null;
   feeUsd: number | null;
+  /** A SECOND transaction the wallet sent while the first is still being confirmed. Followed only if the first moved nothing. */
+  alsoSent: { signature: string; plan: SwapExecutionPlan } | null;
 }
 
 export const initialExecutionState: ExecutionState = {
@@ -88,6 +91,7 @@ export const initialExecutionState: ExecutionState = {
   deliveredRaw: null,
   feeLamports: null,
   feeUsd: null,
+  alsoSent: null,
 };
 
 export type ExecutionEvent =
@@ -99,7 +103,12 @@ export type ExecutionEvent =
   | { type: "sign" }
   | { type: "signed" }
   | { type: "declined" }
-  | { type: "submitted"; signature: string }
+  /**
+   * `plan`: the one the wallet was asked to sign. With it the answer is taken however late it comes. A quote lives 25 s and
+   * its transaction about 32 s, so someone who signs in between really swaps; dropping that signature offered the same swap
+   * a second time (found 2026-12-24).
+   */
+  | { type: "submitted"; signature: string; plan?: SwapExecutionPlan }
   | { type: "submit_failed"; detail?: string; feeLamports?: string | null; feeUsd?: number | null }
   | { type: "confirmed"; deliveredRaw?: string | null; feeLamports?: string | null; feeUsd?: number | null }
   /**
@@ -155,6 +164,9 @@ const fail = (
   feeUsd: fee.feeUsd ?? null,
 });
 
+/** Waiting for the chain on what the wallet sent. */
+const follow = (signature: string, plan: SwapExecutionPlan): ExecutionState => ({ ...initialExecutionState, phase: "confirming", plan, signature });
+
 /**
  * The transition function. Unknown transitions return the state unchanged rather than throwing —
  * a late reply from an abandoned attempt must not resurrect a finished flow.
@@ -165,6 +177,18 @@ export function executionReducer(state: ExecutionState, event: ExecutionEvent): 
   // claiming otherwise would be reporting a failure we did not observe.
   if (event.type === "expire") {
     return PRE_SUBMISSION.has(state.phase) ? fail(state, "expired") : state;
+  }
+  // THE WALLET SENT IT, whatever this flow has said since: expired, put away, or on to a new quote. From here the chain
+  // decides, and the terms shown are the ones that were signed. A signature already held is replaced only once the chain has
+  // said that one moved nothing: two requests can be open in the wallet, and a dead first one must not hide the second.
+  if (event.type === "submitted" && event.plan != null) {
+    const movedNothing = state.phase === "failed" && (state.failure === "not_landed" || state.failure === "submit_failed");
+    if (state.signature == null || movedNothing) return follow(event.signature, event.plan);
+    if (state.phase === "confirming" && state.alsoSent == null && event.signature !== state.signature) return { ...state, alsoSent: { signature: event.signature, plan: event.plan } };
+    return state;
+  }
+  if (state.phase === "confirming" && state.alsoSent != null && (event.type === "not_landed" || event.type === "submit_failed")) {
+    return follow(state.alsoSent.signature, state.alsoSent.plan);
   }
   if (event.type === "cancel") {
     return PRE_SUBMISSION.has(state.phase) ? fail(state, "cancelled") : state;

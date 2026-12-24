@@ -20,7 +20,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, use
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { SwapActionContext, SwapQuoteComparisonAssessment } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { deriveExecutionOffer, deriveSwapEntry, type SwapEntry } from "../../suggestions/swapExecution/executionOffer";
-import { useSwapExecutionPlan } from "./useSwapExecutionPlan";
+import { useSwapExecutionPlan, type SwapPlanSubmitter } from "./useSwapExecutionPlan";
 import { useWalletSwapSubmitter } from "./useWalletSwapSubmitter";
 import { SwapExecutionSeamContext } from "./swapExecutionSeam";
 import { useWalletReconnect, WALLET_RECONNECT_ATTEMPT_CAP_MS } from "./useWalletReconnect";
@@ -44,6 +44,8 @@ import { demoConfirmTerms } from "../../suggestions/swapExecution/demoConfirmTer
 import { stsolReviewGap } from "../../suggestions/stsolBackingGap";
 import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
 import type { SwapExecutionEmitter } from "../../suggestions/swapExecution/swapExecutionEvents";
+import type { SwapExecutionPlan } from "../../suggestions/swapExecution/executionContracts";
+import type { SubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
 import type { DemoExecutionOutcome } from "../../suggestions/swapExecution/demoOutcomes";
 import type { ExecutionFailureKey } from "../../suggestions/swapExecution/executionLifecycle";
 
@@ -150,9 +152,16 @@ export interface SwapExecutionSectionProps {
    * closes. It never changes anything in this section.
    */
   onSwapProgress?: (progress: SwapProgress) => void;
+  /**
+   * The host stands between Approve and the wallet: it may refuse without calling `ask`, and it hears what the wallet
+   * answered even if this review was closed meanwhile. The monthly plan's SOL purchase only.
+   */
+  aroundWallet?: AroundWallet;
 }
 
 export type SwapProgress = "sent" | "landed";
+
+export type AroundWallet = (plan: SwapExecutionPlan, ask: () => Promise<SubmitOutcome>) => Promise<SubmitOutcome>;
 
 /** How one step of a sequence ended. */
 export type SwapSettled =
@@ -177,6 +186,8 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
   const seam = useContext(SwapExecutionSeamContext);
   const flowEmit = useContext(SwapFlowEventsContext);
   const submit = seam ? seam.submit : walletSubmit;
+  const aroundWallet = props.aroundWallet;
+  const submitPlan: SwapPlanSubmitter | null = submit && aroundWallet ? (plan) => aroundWallet(plan, () => submit(plan)) : submit;
   const [started, setStarted] = useState(false);
   /**
    * Demo Mode only: the chosen failure has been refreshed past.
@@ -239,7 +250,7 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
     takerPublicKey,
     slippageBps: props.slippageBps ?? 50,
     enabled: started,
-    submit,
+    submit: submitPlan,
     onGaveUp: props.onExpiredGiveUp,
     ...(seam ? { fetcher: seam.planFetcher, confirmationFetcher: seam.confirmationFetcher } : {}),
   });

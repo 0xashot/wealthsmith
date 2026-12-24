@@ -49,6 +49,7 @@ import {
   swapEventForTransition,
   type SwapExecutionEvent,
 } from "../swapExecution/swapExecutionEvents";
+import type { ExecutionState } from "../swapExecution/executionLifecycle";
 import { outcomeFor } from "../swapExecution/executionLifecycle";
 import { stakeFailureCopy } from "../../state/approvedCopy";
 import type { SwapActionContext } from "../swapQuote/swapQuoteContracts";
@@ -61,7 +62,7 @@ import {
 import { isSignatureShaped, stateFromStatus } from "../../server/swapExecution/confirmationStatus";
 import { usdTermsFromSnapshot, usdValueOf } from "../../server/swapExecution/termsPricing";
 import { demoConfirmTerms } from "../swapExecution/demoConfirmTerms";
-import { decideOnExpiry, MAX_AUTO_REFRESHES } from "../swapExecution/quoteRefresh";
+import { decideOnExpiry, expiryDeadlineMs, MAX_AUTO_REFRESHES, SIGNING_GRACE_MS } from "../swapExecution/quoteRefresh";
 import {
   classifyWalletError,
   eventsForSubmitOutcome,
@@ -1796,6 +1797,46 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
       canPrepare: true,
       ...o,
     });
+    // SIGNED JUST AFTER THE QUOTE RAN OUT (2026-12-24, Ashot: "yes, fix late signing for all swaps").
+    const signingPlan = { ...plan(), planId: "signed" } as SwapExecutionPlan, newer = { ...plan(), planId: "newer" } as SwapExecutionPlan;
+    const atSigning = [{ type: "prepare" }, { type: "plan_received", plan: signingPlan }, { type: "verified" }, { type: "sign" }] as ExecutionEvent[];
+    const play = (events: ExecutionEvent[]) => events.reduce(executionReducer, initialExecutionState);
+    const sentLate = eventsForSubmitOutcome({ kind: "submitted", signature: "lateSig" }, signingPlan);
+    add("SWLS-1: while the wallet is open the quote's 25 s do not end the swap — 40 s more, past the 60 s any transaction can live; everywhere else the quote's own time holds",
+      SIGNING_GRACE_MS === 40_000 && expiryDeadlineMs("signing", 1000) === 41_000 && (["preparing", "verifying", "ready"] as ExecutionPhase[]).every((p) => expiryDeadlineMs(p, 1000) === 1000)
+        && /const remaining = expiryDeadlineMs\(state\.phase, expiresAtMs\) - now\(\);/.test(readSrc("src/components/swapExecution/useSwapExecutionPlan.ts")), "the wallet's time");
+    add("SWLS-2: WHAT THE WALLET SENT IS NEVER DROPPED — after the flow said expired, was cancelled, was put away, or went on to a new quote (even one being signed): confirming, with the signature and the terms that were signed", (() => {
+      const since: ExecutionEvent[][] = [[], [{ type: "expire" }], [{ type: "cancel" }], [{ type: "expire" }, { type: "reset" }], [{ type: "expire" }, { type: "prepare" }],
+        [{ type: "expire" }, { type: "prepare" }, { type: "plan_received", plan: newer }, { type: "verified" }], [{ type: "expire" }, { type: "prepare" }, { type: "plan_received", plan: newer }, { type: "verified" }, { type: "sign" }]];
+      return since.every((then) => { const s = play([...atSigning, ...then, ...sentLate]); return s.phase === "confirming" && s.signature === "lateSig" && s.plan === signingPlan && s.failure === null; });
+    })(), "kept");
+    add("SWLS-3: then the chain decides — landed is complete, too late is \"not landed\"; and nothing replaces a signature that may still land or did", (() => {
+      const late = play([...atSigning, { type: "expire" }, ...sentLate]);
+      const other = eventsForSubmitOutcome({ kind: "submitted", signature: "other" }, newer);
+      const done = executionReducer(late, { type: "confirmed" }), dead = executionReducer(late, { type: "not_landed" });
+      return done.phase === "confirmed" && dead.failure === "not_landed" && [late, done].every((s) => { const after = other.reduce(executionReducer, s); return after.signature === "lateSig" && after.phase === s.phase; });
+    })(), "one signature");
+    add("SWLS-6: TWO REQUESTS OPEN IN THE WALLET — a first one that moved nothing (too late, or reverted) never hides the second, whichever answer comes first; a first one that landed stays the result", (() => {
+      const late = play([...atSigning, { type: "expire" }, ...sentLate]), other = eventsForSubmitOutcome({ kind: "submitted", signature: "other" }, newer);
+      const go = (from: ExecutionState, events: ExecutionEvent[]) => events.reduce(executionReducer, from);
+      const second = (s: ExecutionState) => s.phase === "confirming" && s.signature === "other" && s.plan === newer && s.failure === null && s.alsoSent === null;
+      const over: ExecutionEvent[] = [{ type: "not_landed" }, { type: "submit_failed" }];
+      return over.every((e) => second(go(late, [e, ...other])) && second(go(late, [...other, e]))) && go(late, [...other, { type: "confirmed" }]).signature === "lateSig"
+        && go(late, [{ type: "confirm_timeout" }, ...other]).signature === "lateSig" && go(late, [...sentLate, { type: "not_landed" }]).failure === "not_landed";
+    })(), "the one that counts");
+    add("SWLS-4: not signed → as before: a decline is a decline, one after the flow gave up stays \"expired\", and both may be tried again", (() => {
+      const no = eventsForSubmitOutcome({ kind: "declined" }, signingPlan);
+      return play([...atSigning, ...no]).failure === "declined" && play([...atSigning, { type: "expire" }, ...no]).failure === "expired"
+        && play([...atSigning, { type: "expire" }, { type: "prepare" }]).phase === "preparing"
+        && /eventsForSubmitOutcome\(outcome, plan\)/.test(readSrc("src/components/swapExecution/useSwapExecutionPlan.ts"));
+    })(), "nothing sent");
+    add("SWLS-5: the SOL purchase signed after its review was closed is still recorded as sent and the wallet read again (never under another dialog); a review opened before that does not ask the wallet for SOL a second time", (() => {
+      const rail = readSrc("src/components/RealWalletSuggestionsRail.tsx");
+      return rail === "" || (/if \(solSentRef\.current !== step && solAlreadyBought\(step\.periodScope\)\) \{ closeDcaStep\(\); return [^\n]*\n\s*const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) solSentRef\.current = step;/.test(rail)
+        && /swapAroundWallet=\{aroundSolWallet\(dcaStep\)\}/.test(rail) && /useSolSwapFollowUp\(rail\?\.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet\);/.test(rail)
+        && /submit && aroundWallet \? \(plan\) => aroundWallet\(plan, \(\) => submit\(plan\)\) : submit;/.test(readSrc("src/components/swapExecution/SwapExecutionSection.tsx")) && /aroundWallet=\{swapAroundWallet\}/.test(readSrc("src/components/SuggestionReviewModal.tsx"))
+        && /if \(outcome\.kind === "submitted" && dcaStepRef\.current !== step\) \{\n[^\n]*recordSolSwapSent\(step\.periodScope, [^\n]*\n\s*if \(mayReadWallet\(\)\) requestWalletPortfolioRefresh\(\);/.test(rail));
+    })(), "SOL is not offered twice");
     add("SWQR-1: a quote on screen and awaiting a decision renews itself — the copy's promise",
       decideOnExpiry(ctx()) === "auto_refresh", "refresh happens");
     add("SWQR-2: NOTHING past Approve is ever replaced — the user authorised a specific transaction", (() => {

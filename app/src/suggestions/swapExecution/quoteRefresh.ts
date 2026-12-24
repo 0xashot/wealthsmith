@@ -39,6 +39,19 @@ import type { ExecutionPhase } from "./executionLifecycle";
  */
 export const MAX_AUTO_REFRESHES = 6;
 
+/**
+ * WHILE THE WALLET IS OPEN THE QUOTE'S OWN 25 SECONDS DO NOT END THE FLOW (2026-12-24). The transaction in the wallet can
+ * still land for a while (150 blocks: about 32 s as measured, 60 s at the chain's nominal speed), so "expired, get a new
+ * quote" would be said over a wallet window that still works. The flow waits until the transaction is certainly dead; only
+ * a wallet that never answers gets that far.
+ */
+export const SIGNING_GRACE_MS = 40_000;
+
+/** When these terms stop being waited for, in this phase. */
+export function expiryDeadlineMs(phase: ExecutionPhase, expiresAtMs: number): number {
+  return phase === "signing" ? expiresAtMs + SIGNING_GRACE_MS : expiresAtMs;
+}
+
 export type ExpiryDecision =
   /** Fetch a new plan; the clock restarts and the reader never sees an interruption. */
   | "auto_refresh"

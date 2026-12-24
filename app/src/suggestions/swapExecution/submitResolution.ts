@@ -20,6 +20,7 @@
  * separate states because they are separate events and a future adapter may expose them apart.
  * With `signAndSendTransaction` they resolve together, so both are dispatched from one answer.
  */
+import type { SwapExecutionPlan } from "./executionContracts";
 import type { ExecutionEvent } from "./executionLifecycle";
 
 /** What the wallet did. Deliberately small — anything richer would be provider detail. */
@@ -57,12 +58,12 @@ export function classifyWalletError(error: unknown): SubmitOutcome {
  * The events a submit outcome produces, in order.
  *
  * `signed` then `submitted` for a success: the wallet did both, and the machine records both
- * rather than skipping a state it genuinely passed through.
+ * rather than skipping a state it genuinely passed through. `plan` is the one that was signed (see the `submitted` event).
  */
-export function eventsForSubmitOutcome(outcome: SubmitOutcome): ExecutionEvent[] {
+export function eventsForSubmitOutcome(outcome: SubmitOutcome, plan?: SwapExecutionPlan): ExecutionEvent[] {
   switch (outcome.kind) {
     case "submitted":
-      return [{ type: "signed" }, { type: "submitted", signature: outcome.signature }];
+      return [{ type: "signed" }, { type: "submitted", signature: outcome.signature, ...(plan ? { plan } : {}) }];
     case "declined":
       // A decline happens IN the wallet, before anything is sent, so the flow never reaches
       // `submitting`. The machine accepts `declined` from `signing`, which is where it is.

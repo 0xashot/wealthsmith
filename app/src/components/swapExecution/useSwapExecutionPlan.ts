@@ -46,7 +46,7 @@ import {
   type FetchSwapExecutionPlanOptions,
 } from "../../suggestions/swapExecution/swapExecutionClient";
 import { eventsForPlanResult } from "../../suggestions/swapExecution/planResolution";
-import { decideOnExpiry } from "../../suggestions/swapExecution/quoteRefresh";
+import { decideOnExpiry, expiryDeadlineMs } from "../../suggestions/swapExecution/quoteRefresh";
 import { eventsForSubmitOutcome, type SubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
 import {
   swapEventForTransition,
@@ -264,7 +264,7 @@ export function useSwapExecutionPlan(opts: UseSwapExecutionPlanOptions): UseSwap
       if (decision === "expire_and_close") opts.onGaveUp?.();
     };
 
-    const remaining = expiresAtMs - now();
+    const remaining = expiryDeadlineMs(state.phase, expiresAtMs) - now();
     if (remaining <= 0) {
       onExpiry();
       return;
@@ -431,7 +431,7 @@ export function useSwapExecutionPlan(opts: UseSwapExecutionPlanOptions): UseSwap
         // only record the user has, and dropping it because they clicked elsewhere would lose
         // the one thing we owe them.
         if (generation !== generationRef.current && outcome.kind !== "submitted") return;
-        for (const event of eventsForSubmitOutcome(outcome)) dispatch(event);
+        for (const event of eventsForSubmitOutcome(outcome, plan)) dispatch(event);
       })();
     };
   }, [submit, state.phase, state.plan]);

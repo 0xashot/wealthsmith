@@ -32,7 +32,7 @@ import {
 import { dcaCountdownText, CONTRIBUTION_DCA_CARD_ID, CONTRIBUTION_DCA_COMPLETED_CARD_ID } from "../contributionSplitSuggestion";
 import { DCA_PAUSED_BUFFER, DCA_SOL_ACTION_ID, DCA_SOL_CONFIRMING_REASON } from "../dcaReview";
 import { dcaCanUseWalletUsdc, dcaCommittedUsd, GET_USDC_CARD_ID } from "../dcaUsdcFunding";
-import { getContributionPeriodRecord, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, type ContributionPeriodStorage } from "../contributionPeriodStore";
+import { getContributionPeriodRecord, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, solAlreadyBought, solFollowUpDelays, type ContributionPeriodStorage } from "../contributionPeriodStore";
 import { CATEGORY_PRIORITY } from "../topPick";
 import { selectRebalanceUsdcSource } from "../rebalanceAssessment";
 import type { WalletPosition } from "../../wallet/walletPosition";
@@ -405,6 +405,16 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       row(both, "sol")?.state === "needs_usdc" && rec(both)?.status === "partially_completed" &&
       row(thenFunded, "sol")?.state === "open" && thenFunded.swapActionById?.[DCA_SOL_ACTION_ID]?.status === "ready" && getUsdc(thenFunded) === undefined;
   })(), "BTC / ETH first");
+
+  add("DAC-13b: SOL IS NOT BOUGHT TWICE — sent or landed says \"already bought\", an open one does not; a sent one nobody follows makes the wallet be read again after 15 s, 45 s and just over three minutes, until it is settled", (() => {
+    if (!f0) return false;
+    const sent = markSolSwapSent(f0, { walletUsdcRawBefore: usdcRaw(4200), nowMs: NOW, usd: 10 }), landed = markSolBoughtInApp(sent, { walletUsdcRawBefore: usdcRaw(4200), nowMs: NOW + 1, executedUsd: 10 });
+    const says = [f0, sent, landed].map((r) => { resetContributionPeriodRecords(null); saveContributionPeriodRecord("w", r); return solAlreadyBought("w"); });
+    resetContributionPeriodRecords(null);
+    const reads = [solFollowUpDelays(f0, NOW), solFollowUpDelays(sent, NOW), solFollowUpDelays(sent, NOW + 20_000), solFollowUpDelays(sent, NOW + 200_000), solFollowUpDelays(landed, NOW)];
+    return JSON.stringify(says) === "[false,true,true]" && !solAlreadyBought("w") &&
+      JSON.stringify(reads) === JSON.stringify([[], [15_000, 45_000, SOL_SWAP_CONFIRM_WINDOW_MS + 5_000], [25_000, SOL_SWAP_CONFIRM_WINDOW_MS - 15_000], [], []]);
+  })(), "one purchase");
 
   add("DAC-13: SOL swap fails or remains pending → nothing is counted; it cannot be sent twice; the wallet's balance settles it", (() => {
     if (!f0) return false;

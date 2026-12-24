@@ -21,7 +21,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { OccasionalRequest } from "./occasionalContribution";
-import { cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "./contributionSchedule";
+import { SOL_SWAP_CONFIRM_WINDOW_MS, cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, solSwapAwaitingConfirmation, type ContributionPeriodRecord } from "./contributionSchedule";
 
 /** The scope Demo Mode keeps its record under — never a wallet address, and never written to storage. */
 export const DEMO_CONTRIBUTION_SCOPE = "demo";
@@ -270,6 +270,12 @@ export function recordSolBoughtInApp(scope: string | null | undefined, walletUsd
   saveContributionPeriodRecord(scope, markSolBoughtInApp(record, { walletUsdcRawBefore, nowMs, ...(executedUsd != null ? { executedUsd } : {}) }));
 }
 
+/** SOL is already bought in this period, or on its way: asked just before the wallet is, because a review can be older than that. */
+export function solAlreadyBought(scope: string | null | undefined): boolean {
+  const record = getContributionPeriodRecord(scope);
+  return record != null && (solSwapAwaitingConfirmation(record) || record.legs.some((l) => l.targetId === "sol" && l.completedAtMs != null));
+}
+
 /**
  * The in-app SOL purchase LEFT THE WALLET and is not confirmed yet. Kept at once — so a reload in the middle of a swap
  * still knows about it — and from here SOL cannot be bought again until the wallet's balance settles it.
@@ -406,4 +412,34 @@ export function useContributionDueTick(dueAtMs: number | null | undefined): numb
     return () => clearTimeout(timer);
   }, [dueAtMs, tick]);
   return tick;
+}
+
+/** After a purchase left the wallet: about when it is usually there, once more, and when one that never landed can be told. */
+const FOLLOW_UP_MS = [15_000, 45_000, SOL_SWAP_CONFIRM_WINDOW_MS + 5_000];
+/** How long from now each of those wallet reads is due; none once it is settled, or when there is no purchase. */
+export function solFollowUpDelays(record: ContributionPeriodRecord | null, nowMs: number): number[] {
+  const attempt = record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt : null;
+  return attempt ? FOLLOW_UP_MS.map((ms) => attempt.sentAtMs + ms - nowMs).filter((ms) => ms > 0) : [];
+}
+
+/**
+ * A SOL PURCHASE NOBODY FOLLOWS (its review was closed before the user signed) is settled only by the wallet's next read. The
+ * wallet is read again a few times by itself, then no more. Never under a dialog that would lose what is typed in it (`mayRead`
+ * says no): that read waits until the dialog is closed.
+ */
+export function useSolSwapFollowUp(scope: string | null | undefined, readWallet: () => void, mayRead: () => boolean): void {
+  const record = useContributionPeriodRecord(scope);
+  const sentAtMs = record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt?.sentAtMs ?? null : null;
+  useEffect(() => {
+    if (sentAtMs == null) return;
+    let waiting: ReturnType<typeof setTimeout> | null = null;
+    const read = () => {
+      if (waiting) clearTimeout(waiting);
+      waiting = null;
+      if (mayRead()) readWallet();
+      else waiting = setTimeout(read, 2_000);
+    };
+    const timers = solFollowUpDelays(getContributionPeriodRecord(scope), Date.now()).map((ms) => setTimeout(read, ms));
+    return () => { timers.forEach(clearTimeout); if (waiting) clearTimeout(waiting); };
+  }, [scope, sentAtMs, readWallet, mayRead]);
 }

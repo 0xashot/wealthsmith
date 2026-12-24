@@ -39,7 +39,7 @@ import SwapQuoteComparisonSection, { type SwapQuoteState, type SwapPlanState } f
 import TrimFlowSection, { type TrimFlowPreset } from "./trim/TrimFlowSection";
 import TokenCleanupFlowSection from "./tokenCleanup/TokenCleanupFlowSection";
 import { CLOSE_ACTION_LABEL, closeAfterSellIntro } from "../suggestions/tokenCleanup/tokenCleanupCopy";
-import SwapExecutionSection, { type SwapProgress } from "./swapExecution/SwapExecutionSection";
+import SwapExecutionSection, { type AroundWallet, type SwapProgress } from "./swapExecution/SwapExecutionSection";
 import InfoBanner from "./InfoBanner";
 import AssetIdentity from "./AssetIdentity";
 import RowActionsMenu, { type RowMenuItem } from "./RowActionsMenu";
@@ -150,6 +150,8 @@ interface Props {
   onStakeProgress?: (progress: StakeProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
   onSwapProgress?: (progress: SwapProgress) => void;
+  /** See SwapExecutionSection.aroundWallet. The monthly plan's SOL purchase only. */
+  swapAroundWallet?: AroundWallet;
   /** Review surfaces only — opens a multi-token Trim at a given step. See TrimFlowSection. */
   trimPreset?: TrimFlowPreset;
   /**
@@ -215,7 +217,7 @@ function formatCalcValue(v: number, unit?: string): string {
 /** How long a swap review opened straight on its swap step may stay hidden while it loads. */
 const SWAP_START_SHOW_ANYWAY_MS = 15_000;
 
-export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapStartsAtConfirm, onSwapStartShown, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, positionActions, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, lendAction, lendMovePreset, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome, onRetryRead, readRetry = "idle" }: Props) {
+export default function SuggestionReviewModal({ details, contributionReview, stableYieldReview, showGuardrails, swapAction, swapQuoteIsDca, swapQuoteFetcher, swapStartsAtConfirm, onSwapStartShown, swapQuotePresetAssessments, swapQuotePresetLoading, swapQuoteNowMs, onDismiss, positionActions, onClose, onSwapQuoteGaveUp, onConnectWallet, onSwapProgress, swapAroundWallet, lendAction, lendMovePreset, onLendProgress, stakeAction, onStakeProgress, trimPreset, demo, demoOutcome, onRetryRead, readRetry = "idle" }: Props) {
   useScrollLock();
   // Mobile: token amounts in the modal tables are shown whole (no decimals).
   const isMobile = useIsMobileViewport();
@@ -345,6 +347,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
       onExpiredGiveUp={onSwapQuoteGaveUp}
       onConnectWallet={onConnectWallet}
       onSwapProgress={onSwapProgress}
+      aroundWallet={swapAroundWallet}
       onStepChange={setSwapStep}
       autoStart={swapStartsAtConfirm === true}
       continueLabel={swapLeg.suggestionCategory === "trim" ? TRIM_ACTION_LABEL : undefined}
