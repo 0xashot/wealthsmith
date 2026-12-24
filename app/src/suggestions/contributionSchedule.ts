@@ -353,6 +353,9 @@ export function cancelManualBuy(record: ContributionPeriodRecord, targetId: "btc
     ...record,
     legs: record.legs.map((l) => (l.targetId === targetId ? { ...l, completedAtMs: null, completedBy: null, executedUsd: null, addedAmount: null } : l)),
     baseline: { ...record.baseline, ...(targetId === "btc" ? { manualBtc: restoredTotal } : { manualEth: restoredTotal }) },
+    // A finished occasional contribution is open again, and an open one holds no watermark: with one, the server refuses
+    // the Undo and the buy comes back (review 2026-12-24).
+    ...(record.occasional ? { occasional: { ...record.occasional, watermarkUsdcRaw: null } } : {}),
   });
 }
 
@@ -517,7 +520,7 @@ export function mergeContributionPeriodRecords(stored: ContributionPeriodRecord 
     const was = stored.legs.find((s) => s.targetId === l.targetId);
     if (l.completedAtMs == null && was != null && was.completedAtMs != null && USER_ACTIONS.includes(was.completedBy)) {
       kept = true;
-      return { ...l, completedAtMs: was.completedAtMs, completedBy: was.completedBy, executedUsd: was.executedUsd };
+      return { ...l, completedAtMs: was.completedAtMs, completedBy: was.completedBy, executedUsd: was.executedUsd, ...(was.addedAmount ? { addedAmount: was.addedAmount } : {}) }; // addedAmount: Undo stays possible
     }
     return l;
   });

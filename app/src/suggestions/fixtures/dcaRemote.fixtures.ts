@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FixtureCheck } from "./fixtureCheck";
-import { confirmManualBuy, contributionPeriodAt, markSolBoughtInApp, openContributionPeriod, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
+import { cancelManualBuy, confirmManualBuy, contributionPeriodAt, markSolBoughtInApp, mergeContributionPeriodRecords, openContributionPeriod, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
 import {
   contributionPeriodReady, getContributionPeriodRecord, recordManualBuyCancelled, resetContributionPeriodRecords, saveContributionPeriodRecord, setContributionPeriodRemote,
   type ContributionPeriodRemote, type ContributionPeriodRemoteAnswer, type ContributionPeriodStorage,
@@ -107,6 +107,19 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
     await tick(60);
     add("DRM-4: Undo is sent as the server's reopen; BTC is open on both sides; no request loop follows",
       s.st.reopened.join() === "btc" && leg(s.st.record, "btc")?.completedAtMs == null && leg(getContributionPeriodRecord("W2"), "btc")?.completedAtMs == null && s.st.saves === savesBeforeUndo + 1, "undo");
+
+    // DRM-4b — Undo of a FINISHED occasional contribution (review 2026-12-24): it is open again, and an open one holds no
+    // watermark. The server refuses a record that has both, and the undone buy then came back.
+    const btcDone = w2 ? btcBought(w2) : null;
+    const finishedOcc = btcDone ? { ...btcDone, frequency: "occasional" as const, status: "completed" as const, occasional: { source: "manual" as const, watermarkUsdcRaw: "3000000000" } } : null;
+    const undone = finishedOcc ? cancelManualBuy(finishedOcc, "btc", "0.003333") : null;
+    add("DRM-4b: Undo on a finished occasional contribution drops its watermark; a scheduled record gains no such field",
+      undone?.occasional?.source === "manual" && undone.occasional.watermarkUsdcRaw === null && leg(undone, "btc")?.completedAtMs == null && btcDone != null && !("occasional" in cancelManualBuy(btcDone, "btc", "0.003333")), "watermark");
+
+    // DRM-4e — another tab still shows the undone buy as bought: its copy keeps the amount, so Undo is offered again.
+    const otherTab = btcDone && undone ? mergeContributionPeriodRecords(btcDone, undone) : null;
+    add("DRM-4e: a completed manual buy kept over an open copy keeps its amount, so it can still be undone",
+      leg(otherTab, "btc")?.completedBy === "manual_entry" && leg(otherTab, "btc")?.addedAmount != null && leg(otherTab, "btc")?.addedAmount === leg(btcDone, "btc")?.addedAmount, "addedAmount");
 
     // DRM-5 — the server has no such API.
     resetContributionPeriodRecords(memory());
