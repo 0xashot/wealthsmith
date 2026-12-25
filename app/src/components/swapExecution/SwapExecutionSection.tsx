@@ -94,7 +94,7 @@ export interface SwapExecutionSectionProps {
    * this sheet's back control returns them. Reported rather than assumed, because the review
    * owns its own layout and this component should not reach into it.
    */
-  onStepChange?: (step: { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string }) => void;
+  onStepChange?: (step: { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string; /** A step that started itself has stopped and needs the user (a wallet, a press). */ waitsForUser?: boolean }) => void;
   /**
    * Demo Mode only: rest the sheet in a given ENDING instead of the terms preview.
    *
@@ -154,12 +154,13 @@ export interface SwapExecutionSectionProps {
   onSwapProgress?: (progress: SwapProgress) => void;
   /**
    * The host stands between Approve and the wallet: it may refuse without calling `ask`, and it hears what the wallet
-   * answered even if this review was closed meanwhile. The monthly plan's SOL purchase only.
+   * answered even if this review was closed meanwhile. The monthly plan's SOL purchase and the Rebalance.
    */
   aroundWallet?: AroundWallet;
 }
 
-export type SwapProgress = "sent" | "landed";
+/** "failed": after "sent", the chain said that nothing moved (it reverted, or it can no longer land). Never for a timeout. */
+export type SwapProgress = "sent" | "landed" | "failed";
 
 export type AroundWallet = (plan: SwapExecutionPlan, ask: () => Promise<SubmitOutcome>) => Promise<SubmitOutcome>;
 
@@ -267,11 +268,12 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
   onSwapProgressRef.current = props.onSwapProgress;
   const reportedProgressRef = useRef<SwapProgress | null>(null);
   useEffect(() => {
-    const progress: SwapProgress | null = shownPhase === "confirmed" ? "landed" : shownPhase === "confirming" ? "sent" : null;
+    const movedNothing = shownPhase === "failed" && reportedProgressRef.current === "sent" && (shownFailure === "submit_failed" || shownFailure === "not_landed");
+    const progress: SwapProgress | null = shownPhase === "confirmed" ? "landed" : shownPhase === "confirming" ? "sent" : movedNothing ? "failed" : null;
     if (progress == null || reportedProgressRef.current === progress || reportedProgressRef.current === "landed") return;
     reportedProgressRef.current = progress;
     onSwapProgressRef.current?.(progress);
-  }, [shownPhase]);
+  }, [shownPhase, shownFailure]);
   const stepTitle =
     (shownFailure ? failureCopy(shownFailure, shownSignature != null)?.title : null) ??
     // A finished swap is not a review of terms. The step's heading is its one title, and
@@ -298,10 +300,6 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
     shownPhase === "signing" || shownPhase === "submitting" || shownPhase === "confirming" ? "disabled"
     : shownPhase === "confirmed" || shownSignature != null ? "hidden"
     : "available";
-
-  useEffect(() => {
-    onStepChange?.({ active: stepOpen, onBack: stepBack === "hidden" ? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle });
-  }, [stepOpen, onStepChange, leaveStep, stepTitle, stepBack]);
 
   /**
    * Pressing Swap.
@@ -391,8 +389,9 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
     awaitingQuoteRef.current = null;
     setAwaitingRefresh(null);
     // Check Again ends here: the footer and the notice redraw from the new answer, and if it
-    // found a route the reader sees it and presses Swap themselves.
-    if (was !== "swap") return;
+    // found a route the reader sees it and presses Swap themselves. Not in a step that starts itself: Swap was pressed
+    // on the screen before it, so it goes on to the review, as it would have the first time (2026-12-24).
+    if (was !== "swap" && props.autoStart !== true) return;
     // Swap continues only if the fresh comparison still offers this swap outright. If it does
     // not, the footer redraws from the new answer and the notice says why.
     const at = entryNow();
@@ -409,8 +408,9 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
       const was = awaitingWallet;
       setAwaitingWallet(null);
       setWalletFailed(false);
-      // Only a pressed Swap continues. Reconnect Wallet stops here and Swap returns.
-      if (was === "swap") onSwap();
+      // Only a pressed Swap continues. Reconnect Wallet stops here and Swap returns — except in a step that starts
+      // itself, where Swap was pressed on the screen before it (2026-12-24).
+      if (was === "swap" || props.autoStart === true) onSwap();
       return;
     }
     // "connected" without a ready wallet is a wallet on a different account from the session's.
@@ -443,15 +443,35 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
   // that there is nothing to offer, so the sequence can move on.
   const onSettled = props.onSettled;
   const autoStartedRef = useRef(false);
+  // Its button spins only UNTIL it has started. Whatever stops it afterwards (a wallet that went away, a route that is
+  // gone) leaves a button that can be pressed, never one that spins for a start that is over (2026-12-24).
+  const [autoStarted, setAutoStarted] = useState(false);
+  const startsItself = props.autoStart === true && !autoStarted;
   useEffect(() => {
     if (props.autoStart !== true || autoStartedRef.current) return;
     const at = entryNow();
-    if (at.kind === "swap" || at.kind === "wallet_unavailable") { autoStartedRef.current = true; onSwap(); return; }
+    if (at.kind === "swap" || at.kind === "wallet_unavailable") { autoStartedRef.current = true; setAutoStarted(true); onSwap(); return; }
     if (comparisonLoading) return;
     autoStartedRef.current = true;
+    setAutoStarted(true);
     onSettled?.({ status: "not_offered" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.autoStart, props.demo, comparisonLoading, assessment, walletReady]);
+
+  // A host that keeps this step hidden while it starts must show it once it cannot go on without the user.
+  const waitsForUser = props.autoStart === true && autoStarted && !started && awaitingRefresh == null && awaitingWallet == null && entry.kind !== "loading";
+  useEffect(() => {
+    onStepChange?.({ active: stepOpen, onBack: stepBack === "hidden" ? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser });
+  }, [stepOpen, onStepChange, leaveStep, stepTitle, stepBack, waitsForUser]);
+
+  // Left to reopen the wallet link, and the EARLIER request was signed meanwhile: back to it, so its outcome is seen.
+  const relinkingRef = useRef(false);
+  useEffect(() => {
+    if (started) { relinkingRef.current = false; return; }
+    if (!relinkingRef.current || (execution.phase !== "confirming" && execution.phase !== "confirmed")) return;
+    setAwaitingWallet(null);
+    setStarted(true);
+  }, [started, execution.phase]);
 
   // …AND SAYS HOW IT ENDED, once. A landed swap waits a moment for the amount the chain says
   // arrived — the confirmation and the delivered figure are read separately — and is reported
@@ -491,13 +511,13 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
     // wait, instead of the footer turning into a spinning Swap for the length of the request.
     if (checkingAgain) return <CheckAgainFooter onClose={onClose} busy onCheckAgain={onCheckAgain} />;
     if (entry.kind === "swap") {
-      return <ContinueFooter onClose={onClose} busy={awaitingQuote || props.autoStart === true} onContinue={onSwap} label={continueLabel} />;
+      return <ContinueFooter onClose={onClose} busy={awaitingQuote || startsItself} onContinue={onSwap} label={continueLabel} />;
     }
     if (entry.kind === "loading") return <ContinueFooter onClose={onClose} busy onContinue={onSwap} label={continueLabel} />;
     if (entry.kind === "wallet_unavailable") {
       // Swap itself reopens the link — see `awaitingWallet`.
       if (walletLink.canReconnect && !walletFailed) {
-        return <ContinueFooter onClose={onClose} busy={awaitingWallet === "swap" || props.autoStart === true} onContinue={onSwap} label={continueLabel} />;
+        return <ContinueFooter onClose={onClose} busy={awaitingWallet === "swap" || startsItself} onContinue={onSwap} label={continueLabel} />;
       }
       // That was tried and did not work: the remedy takes Swap's place.
       if (walletLink.canReconnect) {
@@ -640,7 +660,8 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
       }
       subpage
       onApprove={execution.approve}
-      onRefresh={() => execution.prepare()}
+      // The wallet link may have gone while this screen was open: it is reopened as Swap does it, never a press that does nothing.
+      onRefresh={() => { if (walletReady) { execution.prepare(); return; } relinkingRef.current = true; setStarted(false); onSwap(); }}
       onCancel={() => {
         // Abandon anything in flight first — nothing is submitted at this stage, so leaving
         // costs the user nothing — then close the review entirely. The back control is what

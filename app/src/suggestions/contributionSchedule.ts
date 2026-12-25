@@ -188,7 +188,14 @@ export interface ContributionPeriodRecord {
    * or may have failed. While it stands SOL cannot be bought again, and its USDC is not offered to anything else. It
    * is settled by the wallet's own balance — see resolveSolSwapAttempt — never by assuming either outcome.
    */
-  solSwapAttempt?: { usd: number; walletUsdcRawBefore: string; sentAtMs: number } | null;
+  solSwapAttempt?: SolSwapAttempt | null;
+  /**
+   * EARLIER SOL purchases that may still land too: sent from another device that had not heard of the one above (always the
+   * newest). When that one is over, the next of these takes its place, so SOL is not offered while any of them can land.
+   */
+  otherSolSwapAttempts?: SolSwapAttempt[];
+  /** `sentAtMs` of the SOL purchases the chain said moved nothing (markSolSwapFailed): over in every copy of the record. */
+  failedSolAttemptsAtMs?: number[];
   /**
    * OCCASIONAL contributions only (occasionalContribution.ts). `source`: what opened this contribution — USDC that
    * arrived, or an amount the user typed; null while the record only watches (it then has no assets).
@@ -310,19 +317,81 @@ export function markSolBoughtInApp(record: ContributionPeriodRecord, args: { wal
   // What the swap spent, in USD at execution — the planned amount unless the host reports the swap's own figure.
   const spentUsd = toCents(validUsd(args.executedUsd) ? args.executedUsd : leg.usd);
   // Confirmed: it is no longer an attempt.
-  const { solSwapAttempt: _confirmed, ...settled } = record;
+  const { solSwapAttempt: _confirmed, otherSolSwapAttempts: _others, ...settled } = record;
   return { ...markLegCompleted(settled, "sol", "in_app_swap", args.nowMs, spentUsd), pendingSwapSpend: { usd: spentUsd, walletUsdcRawBefore: args.walletUsdcRawBefore } };
 }
 
 /**
  * The in-app SOL purchase LEFT THE WALLET (sent) and is not confirmed yet. Nothing is counted as invested — but from
  * here SOL cannot be bought a second time until the wallet's balance says how this one ended. Once only: a period with
- * SOL already done, or an attempt already standing, is left as it is.
+ * SOL already done, or an attempt already standing, is left as it is — unless this one is known to be ANOTHER purchase
+ * (`beside`: it has its own signature): then both stand, each until its own end.
  */
-export function markSolSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; nowMs: number; usd?: number }): ContributionPeriodRecord {
+export function markSolSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; nowMs: number; usd?: number; beside?: boolean }): ContributionPeriodRecord {
   const leg = record.legs.find((l) => l.targetId === "sol" && l.completedAtMs == null);
-  if (!leg || record.solSwapAttempt != null) return record;
-  return { ...record, solSwapAttempt: { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, sentAtMs: args.nowMs } };
+  const standing = solAttemptsOf(record);
+  if (!leg || (standing.length > 0 && !args.beside)) return record;
+  // Its time is also its name (endFailedSolPurchase): never that of one that failed.
+  let sentAtMs = args.nowMs;
+  while (record.failedSolAttemptsAtMs?.includes(sentAtMs) || standing.some((a) => a.sentAtMs === sentAtMs)) sentAtMs += 1;
+  return withSolAttempts(record, [...standing, { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, sentAtMs }], record.failedSolAttemptsAtMs ?? []);
+}
+
+/**
+ * THE CHAIN SAID THAT THE SENT SOL PURCHASE MOVED NOTHING (it reverted, or it can no longer land): over at once, so SOL can be
+ * bought again, and a second try is timed from its own start (2026-12-24). Never on a timeout: that one may still land, and only
+ * the wallet can say. `sentAtMs` names the purchase that failed: when the record holds another one, that one stands.
+ */
+export function markSolSwapFailed(record: ContributionPeriodRecord, sentAtMs: number): ContributionPeriodRecord {
+  const all = solAttemptsOf(record);
+  if (!all.some((a) => a.sentAtMs === sentAtMs)) return record;
+  return withSolAttempts(record, all, [...(record.failedSolAttemptsAtMs ?? []), sentAtMs]);
+}
+
+export interface SolSwapAttempt { usd: number; walletUsdcRawBefore: string; sentAtMs: number }
+type SolAttempts = Pick<ContributionPeriodRecord, "solSwapAttempt" | "otherSolSwapAttempts" | "failedSolAttemptsAtMs">;
+const MAX_OTHER_SOL_ATTEMPTS = 4, MAX_FAILED_SOL_ATTEMPTS = 8;
+
+const solAttemptsOf = (r: SolAttempts): SolSwapAttempt[] => (r.solSwapAttempt == null ? [] : [r.solSwapAttempt, ...(r.otherSolSwapAttempts ?? [])]);
+/** The record with these purchases standing, less the failed ones: the newest first, each once. */
+function withSolAttempts<T extends SolAttempts>(record: T, attempts: SolSwapAttempt[], failedAtMs: number[]): T {
+  const failed = [...new Set(failedAtMs)].sort((a, b) => a - b).slice(-MAX_FAILED_SOL_ATTEMPTS);
+  const [newest, ...others] = attempts
+    .filter((a, n) => !failed.includes(a.sentAtMs) && attempts.findIndex((b) => b.sentAtMs === a.sentAtMs) === n)
+    .sort((a, b) => b.sentAtMs - a.sentAtMs);
+  const { solSwapAttempt: _a, otherSolSwapAttempts: _o, failedSolAttemptsAtMs: _f, ...rest } = record;
+  return {
+    ...rest,
+    ...(newest ? { solSwapAttempt: newest } : {}),
+    ...(others.length > 0 ? { otherSolSwapAttempts: others.slice(0, MAX_OTHER_SOL_ATTEMPTS) } : {}),
+    ...(failed.length > 0 ? { failedSolAttemptsAtMs: failed } : {}),
+  } as T;
+}
+
+/**
+ * Two copies of the same period: a SOL purchase that failed according to EITHER is over in both, so a copy that has not heard
+ * of it cannot bring it back. Only that very one: another, sent on another device, may be landing. Used by every merge, the
+ * server's included. A copy this changes nothing in is the very same object.
+ */
+export function endFailedSolPurchase<T extends SolAttempts>(stored: T, incoming: T): { stored: T; incoming: T } {
+  const failed = [...(stored.failedSolAttemptsAtMs ?? []), ...(incoming.failedSolAttemptsAtMs ?? [])];
+  const over = (r: T): T => {
+    const next = withSolAttempts(r, solAttemptsOf(r), failed);
+    const same = (next.failedSolAttemptsAtMs?.length ?? 0) === (r.failedSolAttemptsAtMs?.length ?? 0) && solAttemptsOf(next).length === solAttemptsOf(r).length;
+    return same ? r : next;
+  };
+  return failed.length === 0 ? { stored, incoming } : { stored: over(stored), incoming: over(incoming) };
+}
+
+/**
+ * The SOL purchases of one copy (`from`) that `may` still land, kept beside those of the other. Neither is lost: when one fails
+ * or its time is up, the other still stands. SOL done, or nothing to add → the very same object.
+ */
+export function keepSolPurchases<T extends SolAttempts & { legs: ReadonlyArray<{ targetId: string; completedAtMs: number | null }> }>(from: SolAttempts, into: T, may: (attempt: SolSwapAttempt) => boolean): T {
+  if (!into.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null)) return into;
+  const have = solAttemptsOf(into), failed = into.failedSolAttemptsAtMs ?? [];
+  const add = solAttemptsOf(from).filter((a) => may(a) && !failed.includes(a.sentAtMs) && !have.some((b) => b.sentAtMs === a.sentAtMs));
+  return add.length === 0 ? into : withSolAttempts(into, [...have, ...add], failed);
 }
 
 /**
@@ -447,20 +516,24 @@ function settlePendingSwapSpend(record: ContributionPeriodRecord, now: Contribut
  *   otherwise it stays as it is (still confirming).
  */
 function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, readAtMs: number | null, nowMs: number): ContributionPeriodRecord {
-  const attempt = record.solSwapAttempt;
-  if (attempt == null) return record;
-  const { solSwapAttempt: _settled, ...rest } = record;
+  const all = solAttemptsOf(record);
+  if (all.length === 0) return record;
+  const { solSwapAttempt: _settled, otherSolSwapAttempts: _others, ...rest } = record;
   if (!record.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null)) return rest;
-  const before = rawOf(attempt.walletUsdcRawBefore);
   const after = rawOf(now.walletUsdcRaw);
-  const spentRaw = BigInt(Math.round(attempt.usd * 100)) * 10_000n;
+  const spentRawOf = (a: SolSwapAttempt) => BigInt(Math.round(a.usd * 100)) * 10_000n;
   // Within 2%: the swap spends exactly its amount; the margin only absorbs dust arriving in the same read.
-  if (before != null && after != null && before - after >= (spentRaw * 98n) / 100n) {
-    const opened = rawOf(record.baseline.walletUsdcRaw) ?? 0n;
-    return markLegCompleted({ ...rest, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() } }, "sol", "in_app_swap", nowMs, attempt.usd);
+  const landed = all.find((a) => {
+    const before = rawOf(a.walletUsdcRawBefore);
+    return before != null && after != null && before - after >= (spentRawOf(a) * 98n) / 100n;
+  });
+  if (landed) {
+    const opened = rawOf(record.baseline.walletUsdcRaw) ?? 0n, spentRaw = spentRawOf(landed);
+    return markLegCompleted({ ...rest, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() } }, "sol", "in_app_swap", nowMs, landed.usd);
   }
-  if (typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= attempt.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS) return rest;
-  return record;
+  // Each has its own window; one whose time is up does not take the others with it.
+  const standing = all.filter((a) => !(typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS));
+  return standing.length === all.length ? record : withSolAttempts(record, standing, record.failedSolAttemptsAtMs ?? []);
 }
 
 /** The assets of the period still to do. */
@@ -515,9 +588,11 @@ const USER_ACTIONS: ReadonlyArray<LegCompletionKind | null> = ["in_app_swap", "m
  */
 export function mergeContributionPeriodRecords(stored: ContributionPeriodRecord | null | undefined, incoming: ContributionPeriodRecord): ContributionPeriodRecord {
   if (stored == null || stored.periodId !== incoming.periodId) return withStatus(incoming);
+  ({ stored, incoming } = endFailedSolPurchase(stored, incoming));
+  const storedLegs = stored.legs;
   let kept = false;
   const legs = incoming.legs.map((l) => {
-    const was = stored.legs.find((s) => s.targetId === l.targetId);
+    const was = storedLegs.find((s) => s.targetId === l.targetId);
     if (l.completedAtMs == null && was != null && was.completedAtMs != null && USER_ACTIONS.includes(was.completedBy)) {
       kept = true;
       return { ...l, completedAtMs: was.completedAtMs, completedBy: was.completedBy, executedUsd: was.executedUsd, ...(was.addedAmount ? { addedAmount: was.addedAmount } : {}) }; // addedAmount: Undo stays possible
@@ -560,6 +635,7 @@ export function reconcileWithRemote(
   local: ContributionPeriodRecord | null,
   remote: ContributionPeriodRecord | null,
   remoteSavedAtMs: number | null,
+  nowMs: number = Date.now(),
 ): { record: ContributionPeriodRecord | null; push: boolean } {
   if (remote == null) return { record: local, push: local != null };
   if (local == null) return { record: remote, push: false };
@@ -567,24 +643,27 @@ export function reconcileWithRemote(
     return local.dueAtMs > remote.dueAtMs ? { record: local, push: true } : { record: remote, push: false };
   }
   const since = remoteSavedAtMs ?? 0;
-  let push = false;
+  const met = endFailedSolPurchase(local, remote);
+  let push = met.incoming !== remote;
+  const mineAll = (local = met.stored);
+  remote = met.incoming;
   let baseline = remote.baseline;
   let pendingSwapSpend = remote.pendingSwapSpend;
   const legs = remote.legs.map((r) => {
-    const mine = local.legs.find((l) => l.targetId === r.targetId);
+    const mine = mineAll.legs.find((l) => l.targetId === r.targetId);
     if (r.completedAtMs != null || mine == null || mine.completedAtMs == null || !USER_ACTIONS.includes(mine.completedBy) || !(mine.completedAtMs > since)) return r;
     push = true;
-    if (mine.targetId === "btc") baseline = { ...baseline, manualBtc: local.baseline.manualBtc };
-    if (mine.targetId === "eth") baseline = { ...baseline, manualEth: local.baseline.manualEth };
-    if (mine.targetId === "sol" && local.pendingSwapSpend) pendingSwapSpend = local.pendingSwapSpend;
+    if (mine.targetId === "btc") baseline = { ...baseline, manualBtc: mineAll.baseline.manualBtc };
+    if (mine.targetId === "eth") baseline = { ...baseline, manualEth: mineAll.baseline.manualEth };
+    if (mine.targetId === "sol" && mineAll.pendingSwapSpend) pendingSwapSpend = mineAll.pendingSwapSpend;
     return { ...mine, usd: r.usd };
   });
-  // A SOL purchase this device sent after the server's last write, and the server has not heard of.
-  const solOpen = legs.some((l) => l.targetId === "sol" && l.completedAtMs == null);
-  const attempt = solOpen && remote.solSwapAttempt == null && local.solSwapAttempt != null && local.solSwapAttempt.sentAtMs > since ? local.solSwapAttempt : null;
-  if (attempt) push = true;
+  // SOL purchases the server has not heard of: sent after its last write — or that may still land, whatever the clocks say.
+  const theirs = { ...remote, legs };
+  const withMine = keepSolPurchases(mineAll, theirs, (a) => a.sentAtMs > since || nowMs - a.sentAtMs < SOL_SWAP_CONFIRM_WINDOW_MS);
+  if (withMine !== theirs) push = true;
   if (!push) return { record: remote, push: false };
-  return { record: withStatus({ ...remote, legs, baseline, ...(pendingSwapSpend ? { pendingSwapSpend } : {}), ...(attempt ? { solSwapAttempt: attempt } : {}) }), push: true };
+  return { record: withStatus({ ...withMine, baseline, ...(pendingSwapSpend ? { pendingSwapSpend } : {}) }), push: true };
 }
 
 /**

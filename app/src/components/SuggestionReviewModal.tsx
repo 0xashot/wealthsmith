@@ -150,7 +150,7 @@ interface Props {
   onStakeProgress?: (progress: StakeProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
   onSwapProgress?: (progress: SwapProgress) => void;
-  /** See SwapExecutionSection.aroundWallet. The monthly plan's SOL purchase only. */
+  /** See SwapExecutionSection.aroundWallet. The monthly plan's SOL purchase and the Rebalance. */
   swapAroundWallet?: AroundWallet;
   /** Review surfaces only — opens a multi-token Trim at a given step. See TrimFlowSection. */
   trimPreset?: TrimFlowPreset;
@@ -259,7 +259,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
    * step vanished the instant it was asked for. Hiding also keeps the quote it already
    * fetched, so Back does not pay for a refetch.
    */
-  const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; backDisabled?: boolean; title: string } | null>(null);
+  const [swapStep, setSwapStep] = useState<{ active: boolean; onBack?: () => void; backDisabled?: boolean; title: string; waitsForUser?: boolean } | null>(null);
   /** The Sell card's close step, after a one-token sale landed. */
   const [closeStep, setCloseStep] = useState(false);
   /** An LST exit card's reason it could not convert, shown under the description (LstExitFooter → onNotice, 2026-12-16). */
@@ -277,19 +277,22 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
   const [planState, setPlanState] = useState<SwapPlanState | null>(null);
   const swapStepActive = swapStep?.active === true;
   // Opening straight on the swap review: until it is up, this page stays hidden — unless no swap can be offered.
-  const startingAtConfirm = swapStartsAtConfirm === true && !swapStepActive && quoteState?.notice == null;
-  const bodyClass = `review-modal__body${swapStepActive || startingAtConfirm ? " review-modal__body--behind-subpage" : ""}`;
   // Hidden until shown (see onSwapStartShown); once shown it stays shown.
   const [startShown, setStartShown] = useState(false);
+  // A wallet is needed, or the wait is long: this page is what there is to show, so it is shown, never an empty window
+  // (2026-12-24). The same while Try Again gets its new figures.
+  const pageInstead = swapStep?.waitsForUser === true || startShown;
+  const startingAtConfirm = swapStartsAtConfirm === true && !swapStepActive && quoteState?.notice == null && !pageInstead;
+  const bodyClass = `review-modal__body${swapStepActive || startingAtConfirm ? " review-modal__body--behind-subpage" : ""}`;
   const startHidden = swapStartsAtConfirm === true && !startShown;
   useEffect(() => {
-    if (!startHidden || (!swapStepActive && quoteState?.notice == null)) return;
+    if (!startHidden || (!swapStepActive && quoteState?.notice == null && swapStep?.waitsForUser !== true)) return;
     setStartShown(true);
     onSwapStartShown?.();
     // It could not take focus while hidden.
     requestAnimationFrame(() => closeRef.current?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startHidden, swapStepActive, quoteState?.notice]);
+  }, [startHidden, swapStepActive, quoteState?.notice, swapStep?.waitsForUser]);
   // Never a button that spins for ever: whatever it is waiting on (a wallet to reconnect, a slow server), the modal
   // shows itself after a while and says where things stand.
   useEffect(() => {

@@ -243,10 +243,10 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /if \(isClearingAmount\(amount\)\) clearManualAmount\(dcaStep\.chain\);\s*else setManualAmount\(dcaStep\.chain, amount\);/.test(rl) &&
       // The SOL purchase is recorded on the rail's period AS IT IS REPORTED (sent, then landed) — done at once when it
       // lands; the wallet is read again when the step closes back to the review.
-      /if \(progress === "sent"\) recordSolSwapSent\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*setDcaDoneAhead\(/.test(rl) &&
+      /if \(progress === "sent"\) recordSolSwapSent\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);[^]{0,400}?if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*setDcaDoneAhead\(/.test(rl) &&
       /if \(dcaStep\?\.kind === "sol" && progress != null\) requestWalletPortfolioRefresh\(\);/.test(rl) &&
       /onClose=\{closeDcaStep\}/.test(rl) && // AMENDED 2026-12-08: the review also carries Discard Plan / Skip Remaining (occasional contributions only — OCC-13).
-      /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onCancelInvestment=\{onCancelInvestment\} onClose=\{close\} \/>/.test(rl) &&
+      /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy \?\? \(solBuyAsked \|\| solBuyStands \? "sol" : null\)\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onCancelInvestment=\{onCancelInvestment\} onClose=\{close\} \/>/.test(rl) &&
       // "Confirm BTC Buy": recorded first, then the holding raised; Cancel takes the same amount back off (2026-12-07).
       /recordManualBuyConfirmed\(rail\.dcaPeriodScope, chain, \{ addAmount: leg\.confirm\.addAmount, newTotal, valueUsd: leg\.confirm\.valueUsd \}\);\s*setManualAmount\(chain, newTotal\);/.test(rl) &&
       /recordManualBuyCancelled\(rail\.dcaPeriodScope, chain, restored\);\s*if \(restored\) setManualAmount\(chain, restored\); else clearManualAmount\(chain\);/.test(rl) &&
@@ -391,7 +391,10 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       !/\.dca-review__leg--done \.dca-review__symbol/.test(css) &&
       /autoStart=\{swapStartsAtConfirm === true\}/.test(m) &&
       /const stepBack = swapStep\?\.onBack && swapStartsAtConfirm === true \? onClose : swapStep\?\.onBack;/.test(m) &&
-      /const startingAtConfirm = swapStartsAtConfirm === true && !swapStepActive && quoteState\?\.notice == null;/.test(m);
+      /const startingAtConfirm = swapStartsAtConfirm === true && !swapStepActive && quoteState\?\.notice == null && !pageInstead;/.test(m) &&
+      // Never an empty window (2026-12-24): a wallet is needed, or the 15 seconds are over → the page itself is shown.
+      /const pageInstead = swapStep\?\.waitsForUser === true \|\| startShown;/.test(m) &&
+      /if \(!startHidden \|\| \(!swapStepActive && quoteState\?\.notice == null && swapStep\?\.waitsForUser !== true\)\) return;/.test(m);
   })(), "straight to the swap review");
 
   add("DRV-16: BTC / ETH say \"Buy BTC elsewhere, then record your purchase here.\"; the USDC banner has its own Buy USDC on Moonpay; recording a buy keeps the row's height", (() => {

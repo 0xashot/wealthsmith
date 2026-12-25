@@ -468,7 +468,9 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // without one — the section now SAYS so beside a greyed button instead of rendering nothing.
     const opens = (section.match(/setStarted\(true\)/g) ?? []).length;
     return /deriveExecutionOffer/.test(section) && /deriveSwapEntry/.test(section) &&
-      opens === 2 &&
+      // AMENDED 2026-12-24: a third, which asks for nothing new: it brings back a step whose own request was signed while the
+      // wallet link was being reopened, so its outcome is seen.
+      opens === 3 && /if \(!relinkingRef\.current \|\| \(execution\.phase !== "confirming" && execution\.phase !== "confirmed"\)\) return;\s*setAwaitingWallet\(null\);\s*setStarted\(true\);/.test(section) &&
       /if \(at\.kind !== "swap"\) return;/.test(section) &&
       /if \(at\.kind === "swap" && !at\.refreshFirst\) setStarted\(true\);/.test(section) &&
       /const walletReady = props\.demo === true \|\| \(takerPublicKey != null && submit != null\);/.test(section);
@@ -1832,10 +1834,10 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     })(), "nothing sent");
     add("SWLS-5: the SOL purchase signed after its review was closed is still recorded as sent and the wallet read again (never under another dialog); a review opened before that does not ask the wallet for SOL a second time", (() => {
       const rail = readSrc("src/components/RealWalletSuggestionsRail.tsx");
-      return rail === "" || (/if \(solSentRef\.current !== step && solAlreadyBought\(step\.periodScope\)\) \{ closeDcaStep\(\); return [^\n]*\n\s*const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) solSentRef\.current = step;/.test(rail)
+      return rail === "" || (/\|\| solAlreadyBought\(step\.periodScope\)\) \{ closeDcaStep\(\); return [^\n]*\n[^]{0,120}?const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) \{\n\s*noteSolSent\(step, [^\n]*\);/.test(rail) // AMENDED 2026-12-24 (SST-6)
         && /swapAroundWallet=\{aroundSolWallet\(dcaStep\)\}/.test(rail) && /useSolSwapFollowUp\(rail\?\.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet\);/.test(rail)
         && /submit && aroundWallet \? \(plan\) => aroundWallet\(plan, \(\) => submit\(plan\)\) : submit;/.test(readSrc("src/components/swapExecution/SwapExecutionSection.tsx")) && /aroundWallet=\{swapAroundWallet\}/.test(readSrc("src/components/SuggestionReviewModal.tsx"))
-        && /if \(outcome\.kind === "submitted" && dcaStepRef\.current !== step\) \{\n[^\n]*recordSolSwapSent\(step\.periodScope, [^\n]*\n\s*if \(mayReadWallet\(\)\) requestWalletPortfolioRefresh\(\);/.test(rail));
+        && /noteSolSent\(step, [^\n]*\);\n\s*if \(dcaStepRef\.current !== step && mayReadWallet\(\)\) requestWalletPortfolioRefresh\(\);/.test(rail));
     })(), "SOL is not offered twice");
     add("SWQR-1: a quote on screen and awaiting a decision renews itself — the copy's promise",
       decideOnExpiry(ctx()) === "auto_refresh", "refresh happens");
@@ -2484,14 +2486,15 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // The only `prepare()` left in the section is the sheet's own Refresh, which is called
     // while the step is open and therefore holds a current `prepare`.
     const calls = section.match(/execution\.prepare\(\)/g) ?? [];
-    return effect && calls.length === 1 && /onRefresh=\{\(\) => execution\.prepare\(\)\}/.test(section);
+    return effect && calls.length === 1 && // AMENDED 2026-12-24: with the wallet link gone it goes the way of Swap instead, which reopens the link.
+      /onRefresh=\{\(\) => \{ if \(walletReady\) \{ execution\.prepare\(\); return; \} relinkingRef\.current = true; setStarted\(false\); onSwap\(\); \}\}/.test(section);
   })(), "no stale prepare");
   add("SWXE-10: the review is not replaced until the step has something to show", (() => {
     const section = readSrc("src/components/swapExecution/SwapExecutionSection.tsx");
     // `active` was `started`, so the press swapped the review's heading and hid its body while
     // the footer was still fetching — a near-empty modal titled "Review Swap".
     return /const stepOpen = started && !awaitingFirstPlan;/.test(section) &&
-      /onStepChange\?\.\(\{ active: stepOpen, onBack: stepBack === "hidden" \? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle \}\);/.test(section) &&
+      /onStepChange\?\.\(\{ active: stepOpen, onBack: stepBack === "hidden" \? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser \}\);/.test(section) &&
       !/active: started,/.test(section);
   })(), "button holds the wait");
   add("SWXE-11: `reset` puts a pre-signing attempt away, so reopening the step starts clean", (() => {
@@ -2575,11 +2578,13 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
   add("SWXE-23: Check Again STOPS when the answer is in — only a pressed Swap continues into the step", (() => {
     const section = stripComments(readSrc("src/components/swapExecution/SwapExecutionSection.tsx"));
     // One mechanism re-runs the comparison for both buttons; what differs is what happens next.
+    // AMENDED 2026-12-24: only in a step that starts itself (the plan's purchases), where Swap was pressed before it, does
+    // Check Again go on; it used to leave a button that spun for good.
     // If Check Again opened the step, a reader who asked "is there a route now?" would be
     // handed terms to approve without having pressed Swap.
     const oneMechanism = /useState<"swap" \| "check" \| null>\(null\)/.test(section) &&
       /setAwaitingRefresh\("check"\);\s*onRefreshComparison\(\);/.test(section);
-    const stops = /const was = awaitingRefresh;[\s\S]{0,200}setAwaitingRefresh\(null\);[\s\S]{0,40}if \(was !== "swap"\) return;[\s\S]{0,200}setStarted\(true\)/.test(section);
+    const stops = /const was = awaitingRefresh;[\s\S]{0,200}setAwaitingRefresh\(null\);[\s\S]{0,40}if \(was !== "swap" && props\.autoStart !== true\) return;[\s\S]{0,200}setStarted\(true\)/.test(section);
     // And it cannot be double-fired or fired with nothing to ask.
     const guarded = /const onCheckAgain = \(\) => \{\s*if \(!onRefreshComparison \|\| awaitingRefresh != null\) return;/.test(section);
     return oneMechanism && stops && guarded;
@@ -2623,10 +2628,10 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const footer = section.slice(section.indexOf("const entryFooter = () => {"), section.indexOf("// DEMO MODE."));
     // After a page refresh the session is signed in and the adapter is not connected. That is
     // the ordinary case, and its footer is the ordinary one: a working Swap that holds the wait.
-    const ordinary = /if \(walletLink\.canReconnect && !walletFailed\) \{\s*return <ContinueFooter onClose=\{onClose\} busy=\{awaitingWallet === "swap" \|\| props\.autoStart === true\} onContinue=\{onSwap\} label=\{continueLabel\} \/>;/.test(footer);
+    const ordinary = /if \(walletLink\.canReconnect && !walletFailed\) \{\s*return <ContinueFooter onClose=\{onClose\} busy=\{awaitingWallet === "swap" \|\| startsItself\} onContinue=\{onSwap\} label=\{continueLabel\} \/>;/.test(footer);
     const pressReconnects = /if \(at\.kind === "wallet_unavailable"\) \{ startReconnect\("swap"\); return; \}/.test(section);
     // The press that asked carries on once a wallet is there — and nothing else does.
-    const continues = /if \(walletReady\) \{\s*const was = awaitingWallet;\s*setAwaitingWallet\(null\);\s*setWalletFailed\(false\);\s*if \(was === "swap"\) onSwap\(\);/.test(section);
+    const continues = /if \(walletReady\) \{\s*const was = awaitingWallet;\s*setAwaitingWallet\(null\);\s*setWalletFailed\(false\);\s*if \(was === "swap" \|\| props\.autoStart === true\) onSwap\(\);/.test(section);
     // Before paint, so there is no frame of an idle Swap between the wallet and the spinner.
     const before = /useLayoutEffect\(\(\) => \{\s*if \(awaitingWallet == null\) return;/.test(section);
     return ordinary && pressReconnects && continues && before;
@@ -2716,7 +2721,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     const handsOver = /onConnectWallet\(id != null \? \(\) => setResumeId\(id\) : undefined\);/.test(rail);
     // Reopened through the Review path (new snapshot, new route), from the rail's current data;
     // it waits while the rail reloads, and opens nothing if the suggestion is gone.
-    const fresh = /if \(!rail \|\| !rail\.available\) return;\s*const card = rail\.cards\.find\(\(c\) => c\.id === resumeId\);\s*setResumeId\(null\);\s*if \(card\) onReviewSuggestion\(card\);/.test(rail);
+    const fresh = /if \(!rail \|\| rail\.loading \|\| !rail\.available\) return;\s*const card = rail\.cards\.find\(\(c\) => c\.id === resumeId\);\s*setResumeId\(null\);\s*if \(card\) onReviewSuggestion\(card\);/.test(rail);
     // Never over something already open, and never after the cap.
     const guarded = /if \(opened != null \|\| pendingRef\.current != null\) \{ setResumeId\(null\); return; \}/.test(rail) &&
       /setTimeout\(\(\) => setResumeId\(null\), RESUME_AFTER_CONNECT_CAP_MS\)/.test(rail) &&
@@ -2904,7 +2909,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // while the ones before it were being approved.
     const freshQuote = /useSwapQuoteComparison\(legs, \{ enabled: true, slippageBps, fetcher \}\)/.test(flow);
     // Auto-start goes through the same gate as a press, and reports "nothing to offer" otherwise.
-    const gated = /if \(at\.kind === "swap" \|\| at\.kind === "wallet_unavailable"\) \{ autoStartedRef\.current = true; onSwap\(\); return; \}/.test(section) &&
+    const gated = /if \(at\.kind === "swap" \|\| at\.kind === "wallet_unavailable"\) \{ autoStartedRef\.current = true; setAutoStarted\(true\); onSwap\(\); return; \}/.test(section) &&
       /onSettled\?\.\(\{ status: "not_offered" \}\);/.test(section);
     // Reported once, and the section then draws nothing — the host shows the result.
     const once = /if \(onSettled == null \|\| settledRef\.current\) return;/.test(section) &&
@@ -3012,7 +3017,9 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
   // "Trim Completed" left the same suggestion on the dashboard until Refresh was pressed.
   add("SWTR-17: the swap step reports 'sent' then 'landed', once each, and 'landed' is never downgraded", (() => {
     const sec = stripComments(readSrc("src/components/swapExecution/SwapExecutionSection.tsx"));
-    return /const progress: SwapProgress \| null = shownPhase === "confirmed" \? "landed" : shownPhase === "confirming" \? "sent" : null;/.test(sec) &&
+    return /const progress: SwapProgress \| null = shownPhase === "confirmed" \? "landed" : shownPhase === "confirming" \? "sent" : movedNothing \? "failed" : null;/.test(sec) &&
+      // AMENDED 2026-12-24: "failed" only after "sent", and only when the chain said that nothing moved; never on a timeout.
+      /const movedNothing = shownPhase === "failed" && reportedProgressRef\.current === "sent" && \(shownFailure === "submit_failed" \|\| shownFailure === "not_landed"\);/.test(sec) &&
       /if \(progress == null \|\| reportedProgressRef\.current === progress \|\| reportedProgressRef\.current === "landed"\) return;/.test(sec) &&
       /onSwapProgressRef\.current\?\.\(progress\);/.test(sec);
   })(), "sent → landed");

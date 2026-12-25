@@ -21,7 +21,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { OccasionalRequest } from "./occasionalContribution";
-import { SOL_SWAP_CONFIRM_WINDOW_MS, cancelManualBuy, confirmManualBuy, markSolBoughtInApp, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, solSwapAwaitingConfirmation, type ContributionPeriodRecord } from "./contributionSchedule";
+import { SOL_SWAP_CONFIRM_WINDOW_MS, cancelManualBuy, confirmManualBuy, endFailedSolPurchase, keepSolPurchases, markSolBoughtInApp, markSolSwapFailed, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, solSwapAwaitingConfirmation, type ContributionPeriodRecord } from "./contributionSchedule";
 
 /** The scope Demo Mode keeps its record under — never a wallet address, and never written to storage. */
 export const DEMO_CONTRIBUTION_SCOPE = "demo";
@@ -156,7 +156,14 @@ function sendRemote(scope: string, reopen?: "btc" | "eth"): void {
     if (again || !sameContributionPeriodRecord(records[scope], sent)) { sendRemote(scope, again?.reopen); return; }
     if (answer === "refused" || answer.record == null) return;
     // What the server now holds may be more than was sent (an action completed on another device).
-    if (!sameContributionPeriodRecord(records[scope], answer.record)) { adopt(scope, answer.record); emit(); }
+    // Nor less: what this device knows of its own SOL purchases (one that failed, one that may still land) stands.
+    const mine = records[scope];
+    let held = answer.record;
+    if (mine && mine.periodId === held.periodId) {
+      const met = endFailedSolPurchase(mine, held);
+      held = keepSolPurchases(met.stored, met.incoming, (a) => Date.now() - a.sentAtMs < SOL_SWAP_CONFIRM_WINDOW_MS);
+    }
+    if (!sameContributionPeriodRecord(mine, held)) { adopt(scope, held); emit(); }
   }).catch(() => {
     sending.delete(scope);
     if (epoch !== remoteEpoch) return;
@@ -284,6 +291,22 @@ export function recordSolSwapSent(scope: string | null | undefined, walletUsdcRa
   const record = getContributionPeriodRecord(scope);
   if (!scope || !record) return;
   saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, ...(usd != null ? { usd } : {}) }));
+}
+
+/** The same, for a purchase known by its signature: it stands beside any other. Answers its name in the record (sentAtMs); null when SOL is done or there is no record. */
+export function recordOwnSolSwapSent(scope: string, walletUsdcRawBefore: string, usd: number | undefined, nowMs: number): number | null {
+  const names = () => { const r = getContributionPeriodRecord(scope); return r?.solSwapAttempt == null ? [] : [r.solSwapAttempt, ...(r.otherSolSwapAttempts ?? [])].map((a) => a.sentAtMs); };
+  const record = getContributionPeriodRecord(scope), before = names();
+  if (!record) return null;
+  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, beside: true, ...(usd != null ? { usd } : {}) }));
+  return names().find((n) => !before.includes(n)) ?? null;
+}
+
+/** The chain said that the sent SOL purchase moved nothing: SOL can be bought again at once. See markSolSwapFailed. */
+export function recordSolSwapFailed(scope: string | null | undefined, sentAtMs: number): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  saveContributionPeriodRecord(scope, markSolSwapFailed(record, sentAtMs));
 }
 
 /** "Confirm BTC Buy": this part is done, at its planned value; `addAmount` is what Cancel takes away again. */

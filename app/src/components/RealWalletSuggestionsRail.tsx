@@ -13,7 +13,7 @@
  * exists (the Dashboard's Safety Buffer card); it never executes, signs, or
  * completes anything.
  */
-import { useCallback, useRef, useState, useEffect } from "react";
+import { useCallback, useContext, useRef, useState, useEffect } from "react";
 import SuggestionRail from "./SuggestionRail";
 import EmptyStateCard from "./EmptyStateCard";
 import SuggestionReviewModal from "./SuggestionReviewModal";
@@ -30,9 +30,13 @@ import type { RightRailState, SuggestionCardState } from "../types/dashboard";
 import { railOnTrackUnavailableMessage } from "./portfolioCompletenessUi";
 import { useDismissedSuggestions } from "../state/dismissedSuggestions";
 import type { AroundWallet, SwapProgress } from "./swapExecution/SwapExecutionSection";
+import { SwapExecutionSeamContext } from "./swapExecution/swapExecutionSeam";
 import type { TrimFlowPreset } from "./trim/TrimFlowSection";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import { useKeptReadShown } from "../wallet/walletReadFailure";
+import { clearRebalanceSent, getRebalanceSent, markRebalanceLanded, markRebalanceSent, rebalanceInput, rebalanceRefused, rebalanceSentFrom, useRebalanceWatch, type RebalanceWalletRead } from "../suggestions/rebalanceSent";
+import { rebalanceKey, solPurchaseKey, useWalletBeingAsked, walletAsked, walletBeingAsked } from "../suggestions/sentSwaps";
+import { endSolPurchase, getSolPurchasesSent, noteSolPurchaseSent, useSolPurchaseWatch } from "../suggestions/solPurchaseSent";
 import LendReviewModal from "./lend/LendReviewModal";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
@@ -120,6 +124,8 @@ interface OpenedReview {
   stableYieldReview?: RailSuggestions["stableYieldReviewById"][string];
   swapAction?: SwapActionReadiness;
   swapQuoteFetcher?: SwapQuoteFetcher;
+  /** A Rebalance only: the wallet read this review was opened from. */
+  rebalanceFrom?: RebalanceWalletRead;
   /** The in-app Kamino deposit review, when this card carries one. */
   lendReview?: RailLendReview;
   /** The in-app native stake this card's review ends in, when it carries one. */
@@ -235,8 +241,14 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     }, READ_RETRY_GIVE_UP_MS);
     requestWalletPortfolioRefresh();
   };
+  const rebalanceScope = rail?.rebalanceScope;
+  const rebalanceSignatureRef = useRef<string | null>(null);
   const onSwapProgress = (progress: SwapProgress) => {
     if (swapProgressRef.current !== "landed") swapProgressRef.current = progress;
+    if (!rebalanceInput(opened?.swapAction)) return;
+    // Heard here first: the Rebalance landed, or nothing moved and it may be made again at once. (useRebalanceWatch asks too.)
+    if (progress === "landed") markRebalanceLanded(rebalanceScope, rebalanceSignatureRef.current, lastWalletRead()?.readAtMs ?? 0, Date.now());
+    if (progress === "failed") clearRebalanceSent(rebalanceScope, rebalanceSignatureRef.current);
   };
   // The suggestion whose review left for the Connect Wallet dialog. Set when the host reports a
   // wallet connected; the effect further down reopens it from the rail's CURRENT data.
@@ -251,7 +263,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // Read-only "Review": open the details modal when the engine produced details
   // for this suggestion (all Step 10A suggestions do).
   const onReviewSuggestion = (card: SuggestionCardState) => {
-    if (!rail || pendingRef.current != null) return;
+    if (!rail || pendingRef.current != null || (rebalanceOnItsWay && isRebalance(card.id))) return;
     // Step 15H / 16H-D — open for engine-detail, plan-backed contribution, OR Stable Yield suggestions.
     const details = rail.reviewDetailsById[card.id];
     const contributionReview = rail.contributionReviewById[card.id];
@@ -276,6 +288,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       lendReview,
       stakeAction: rail.stakeActionById?.[card.id],
       burnReview,
+      ...(isRebalance(card.id) ? { rebalanceFrom: rail.rebalanceWallet ?? lastWalletRead() ?? { readAtMs: 0 } } : {}),
     };
 
     // THE REVIEW OPENS WITH ITS ROUTE ALREADY CHOSEN. A suggestion that carries a swap fetches
@@ -305,7 +318,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   useEffect(() => {
     if (resumeId == null) return;
     if (opened != null || pendingRef.current != null) { setResumeId(null); return; }
-    if (!rail || !rail.available) return;
+    if (!rail || rail.loading || !rail.available) return;
     const card = rail.cards.find((c) => c.id === resumeId);
     setResumeId(null);
     if (card) onReviewSuggestion(card);
@@ -365,6 +378,34 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   ownReviewOpenRef.current = opened != null;
   const mayReadWallet = useCallback(() => ownReviewOpenRef.current || document.querySelector('[aria-modal="true"]') == null, []);
   useSolSwapFollowUp(rail?.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet);
+  /**
+   * A REBALANCE SWAP ON ITS WAY (rebalanceSent). Until the wallet shows how it ended, its card stays and its Review button
+   * spins: the same swap cannot be made a second time. Kept when the wallet answers, whether or not the review is still open.
+   */
+  const isRebalance = (id: string) => rebalanceInput(rail?.swapActionById?.[id]) != null;
+  // The last finished wallet read: while the next one runs, it is still what is known.
+  const walletReadRef = useRef<{ scope: string | undefined; read: RebalanceWalletRead } | null>(null);
+  if (rail?.rebalanceWallet) walletReadRef.current = { scope: rebalanceScope, read: rail.rebalanceWallet };
+  const lastWalletRead = () => (walletReadRef.current?.scope === rebalanceScope ? walletReadRef.current?.read : undefined);
+  const rebalanceAsked = useWalletBeingAsked(rebalanceKey(rebalanceScope), lastWalletRead()?.readAtMs, requestWalletPortfolioRefresh, mayReadWallet);
+  const swapSeam = useContext(SwapExecutionSeamContext);
+  const rebalanceStands = useRebalanceWatch(rebalanceScope, lastWalletRead(), requestWalletPortfolioRefresh, mayReadWallet, swapSeam?.confirmationFetcher);
+  const rebalanceOnItsWay = rebalanceAsked || rebalanceStands;
+  const aroundRebalanceWallet = (review: OpenedReview): AroundWallet => async (plan, ask) => {
+    const from = review.rebalanceFrom ?? { readAtMs: 0 }, key = rebalanceKey(rebalanceScope);
+    // Made already, or being made, by another review than this one: the wallet is not asked again.
+    if (walletBeingAsked(key, review) || rebalanceRefused(getRebalanceSent(rebalanceScope), from, lastWalletRead(), Date.now())) { close(); return { kind: "failed", detail: "already_swapped" }; }
+    const answered = walletAsked(key, review);
+    try {
+      const outcome = await ask();
+      const input = rebalanceInput(review.swapAction);
+      if (outcome.kind === "submitted" && input) {
+        rebalanceSignatureRef.current = outcome.signature;
+        markRebalanceSent(rebalanceScope, rebalanceSentFrom(input, from, { signature: outcome.signature, lastValidBlockHeight: plan.lastValidBlockHeight }, Date.now()));
+      }
+      return outcome;
+    } finally { answered(); }
+  };
   // The step on screen NOW, for an answer that arrives after the user has moved on. null once this rail is gone.
   const dcaStepRef = useRef<DcaStep | null>(null);
   dcaStepRef.current = dcaStep;
@@ -372,18 +413,33 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   /**
    * APPROVE ON THE SOL PURCHASE. What the wallet sent is kept here too, so closing the review before signing loses nothing. And
    * a review opened before that purchase was signed does not buy SOL again: it closes, and the row says how the first one stands.
-   * A review whose OWN purchase ended without moving anything may try again, as before.
+   * A purchase that ended without moving anything is over at once (solPurchaseSent), its review open or closed, and may be tried again.
    */
-  const solSentRef = useRef<DcaStep | null>(null);
-  const aroundSolWallet = (step: Extract<DcaStep, { kind: "sol" }>): AroundWallet => async (_plan, ask) => {
-    if (solSentRef.current !== step && solAlreadyBought(step.periodScope)) { closeDcaStep(); return { kind: "failed", detail: "already_bought" }; }
-    const outcome = await ask();
-    if (outcome.kind === "submitted") solSentRef.current = step;
-    if (outcome.kind === "submitted" && dcaStepRef.current !== step) {
-      if (step.walletUsdcRaw != null) recordSolSwapSent(step.periodScope, step.walletUsdcRaw, step.swapAction.status === "ready" ? step.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined);
-      if (mayReadWallet()) requestWalletPortfolioRefresh();
-    }
-    return outcome;
+  // Both by the signed-in wallet, there during a wallet read too: the plan's own scope comes only with a finished one, and
+  // forgetting the request in between would read the wallet again and again.
+  const solBuyAsked = useWalletBeingAsked(solPurchaseKey(rail?.dcaPeriodScope ?? rebalanceScope), lastWalletRead()?.readAtMs, requestWalletPortfolioRefresh, mayReadWallet);
+  const solBuyStands = useSolPurchaseWatch(rail?.dcaPeriodScope ?? rebalanceScope, requestWalletPortfolioRefresh, mayReadWallet, swapSeam?.confirmationFetcher);
+  // What the review on screen sent: when it hears first how that ended, it says so at once.
+  const solSentRef = useRef<{ step: DcaStep; signatures: string[] } | null>(null);
+  const noteSolSent = (step: Extract<DcaStep, { kind: "sol" }>, tx: { signature: string; lastValidBlockHeight: number | null }) => {
+    solSentRef.current = { step, signatures: [...(solSentRef.current?.step === step ? solSentRef.current.signatures : []), tx.signature] };
+    if (step.walletUsdcRaw == null) return;
+    const usd = step.swapAction.status === "ready" ? step.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
+    noteSolPurchaseSent(step.periodScope, tx, { walletUsdcRawBefore: step.walletUsdcRaw, ...(usd != null ? { usd } : {}) }, Date.now());
+  };
+  const aroundSolWallet = (step: Extract<DcaStep, { kind: "sol" }>): AroundWallet => async (plan, ask) => {
+    const key = solPurchaseKey(step.periodScope);
+    // Bought already, on its way, or the wallet still holds its request from a review that was closed: never two of them.
+    if (walletBeingAsked(key, step) || getSolPurchasesSent(step.periodScope).length > 0 || solAlreadyBought(step.periodScope)) { closeDcaStep(); return { kind: "failed", detail: "already_bought" }; }
+    const answered = walletAsked(key, step);
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "submitted") {
+        noteSolSent(step, { signature: outcome.signature, lastValidBlockHeight: plan.lastValidBlockHeight });
+        if (dcaStepRef.current !== step && mayReadWallet()) requestWalletPortfolioRefresh();
+      }
+      return outcome;
+    } finally { answered(); }
   };
 
   /**
@@ -434,6 +490,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     if (dcaStep?.kind !== "sol" || dcaStep.walletUsdcRaw == null) return;
     const spentUsd = dcaStep.swapAction.status === "ready" ? dcaStep.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
     if (progress === "sent") recordSolSwapSent(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
+    // The chain said that nothing moved: this review's own purchase is over, and SOL can be bought again.
+    if (progress === "failed" && solSentRef.current?.step === dcaStep) solSentRef.current.signatures.forEach((s) => endSolPurchase(dcaStep.periodScope, s, "over"));
     if (progress === "landed") {
       recordSolBoughtInApp(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
       setDcaDoneAhead((prev) => (prev.includes("sol") ? prev : [...prev, "sol"]));
@@ -521,7 +579,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const dcaModal = opened?.dcaReview && shownDcaReview ? (
     <>
       {(dcaStep == null || (dcaStep.kind === "sol" && dcaBusy === "sol")) && (
-        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onCancelInvestment={onCancelInvestment} onClose={close} />
+        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy ?? (solBuyAsked || solBuyStands ? "sol" : null)} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onCancelInvestment={onCancelInvestment} onClose={close} />
       )}
       {dcaStep?.kind === "sol" && (
         <SuggestionReviewModal
@@ -572,6 +630,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onSwapQuoteGaveUp={() => { close(); onSwapQuoteGaveUp?.(); }}
       onConnectWallet={leaveToConnectWallet}
       onSwapProgress={onSwapProgress}
+      swapAroundWallet={opened && rebalanceInput(opened.swapAction) ? aroundRebalanceWallet(opened) : undefined}
     />
   ) : detailsForModal && positionLend ? (
     <LendReviewModal
@@ -600,6 +659,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onSwapQuoteGaveUp={() => { close(); onSwapQuoteGaveUp?.(); }}
       onConnectWallet={leaveToConnectWallet}
       onSwapProgress={onSwapProgress}
+      swapAroundWallet={opened && rebalanceInput(opened.swapAction) ? aroundRebalanceWallet(opened) : undefined}
       trimPreset={trimPreset}
     />
   ) : opened?.burnReview ? (
@@ -675,7 +735,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
           railLabel={railLabel}
           notice={rail.notice}
           onReview={onReviewSuggestion}
-          busyCardId={pendingId}
+          busyCardIds={[pendingId, ...(rebalanceOnItsWay ? rail.cards.filter((c) => isRebalance(c.id)).map((c) => c.id) : [])]}
           stakingPresentation={stakingPresentation}
         />
         {reviewModal}

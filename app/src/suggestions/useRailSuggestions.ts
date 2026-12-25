@@ -76,6 +76,7 @@ import { kaminoWithdrawableRaw } from "./lendExecution/lendExecutionContracts";
 import { stakeApyText, type RailStakeAction } from "./stakeExecution/stakeReviewModels";
 import { TOKEN_CLEANUP_SUGGESTIONS_ENABLED, type BurnReview } from "./tokenCleanup/tokenCleanupContracts";
 import { buildLeftOutCleanupRail, solPriceFromPositions, withLeftOutCleanup } from "../tokenCleanup/leftOutCleanupRail";
+import { rebalanceWalletRead, type RebalanceWalletRead } from "./rebalanceSent";
 import { useLeftOutDispositions } from "../tokenCleanup/leftOutDispositions";
 import type { LiveMarketFigures } from "./marketData/marketDataContracts";
 import { useMarketData } from "./marketData/useMarketData";
@@ -279,6 +280,10 @@ export interface RailSuggestions extends RailSuggestionsData {
    * and never reads a wallet itself. Absent: there is no period to record on (fixtures, review surfaces).
    */
   dcaPeriodScope?: string;
+  /** Whose sent Rebalance swaps this rail remembers (rebalanceSent): the connected wallet's address, during a wallet read too. */
+  rebalanceScope?: string;
+  /** The wallet's own SOL and USDC on the read this rail was built from — what a sent Rebalance swap is settled against. */
+  rebalanceWallet?: RebalanceWalletRead;
 }
 
 /**
@@ -1372,7 +1377,11 @@ export function useRailSuggestions(args: {
   const engine = { cards: engineCards, reviewDetailsById: engineDetailsById, swapActionById: engineSwapActionById, burnReviewById: engineBurnReviewById, available: engineAvailable };
   const { cards, reviewDetailsById, swapActionById, burnReviewById, available } = cleanup ? withLeftOutCleanup(engine, cleanup) : engine;
 
+  // What a sent Rebalance swap is settled against: only a finished wallet read may say so.
+  const rebalanceWallet = contributionScope && !loading && pricedAsOf != null && positions.length > 0 ? rebalanceWalletRead(positions, pricedAsOf) : null;
   const signature = JSON.stringify({
+    rebalanceScope: contributionScope ?? null,
+    rebalanceWallet,
     cards: cards.map((c) => ({
       id: c.id,
       title: c.title,
@@ -1410,7 +1419,7 @@ export function useRailSuggestions(args: {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), ...(dcaReviewById ? { dcaReviewById } : {}), ...(dcaWalletUsdcRaw != null ? { dcaWalletUsdcRaw } : {}), ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}), ...(contributionSchedule && contributionScope ? { dcaPeriodScope: contributionScope } : {}), notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), ...(dcaReviewById ? { dcaReviewById } : {}), ...(dcaWalletUsdcRaw != null ? { dcaWalletUsdcRaw } : {}), ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}), ...(contributionSchedule && contributionScope ? { dcaPeriodScope: contributionScope } : {}), ...(contributionScope ? { rebalanceScope: contributionScope } : {}), ...(rebalanceWallet ? { rebalanceWallet } : {}), notice, available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);

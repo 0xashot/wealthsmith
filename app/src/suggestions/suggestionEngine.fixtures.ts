@@ -9,6 +9,7 @@ import { runKaminoLendExecutionFixtureChecks } from "./fixtures/kaminoLendExecut
 import { runNativeStakeExecutionFixtureChecks } from "./fixtures/nativeStakeExecution.fixtures";
 import { runNativeStakeFlowFixtureChecks } from "./fixtures/nativeStakeFlow.fixtures";
 import { runDcaRemoteFixtureChecks } from "./fixtures/dcaRemote.fixtures";
+import { runSolSwapSettlingFixtureChecks } from "./fixtures/solSwapSettling.fixtures";
 import { runDismissalRemoteFixtureChecks } from "./fixtures/dismissalRemote.fixtures";
 import { runNativeStakeSuggestionFixtureChecks } from "./fixtures/nativeStakeSuggestion.fixtures";
 import { runEpochTimingFixtureChecks } from "./fixtures/epochTiming.fixtures";
@@ -143,6 +144,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runNativeStakeExecutionFixtureChecks()),
     ...(await runNativeStakeFlowFixtureChecks()),
     ...(await runDcaRemoteFixtureChecks()),
+    ...runSolSwapSettlingFixtureChecks(),
     ...(await runDismissalRemoteFixtureChecks()),
     ...runNativeStakeSuggestionFixtureChecks(),
     ...(await runEpochTimingFixtureChecks()),
