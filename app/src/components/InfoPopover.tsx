@@ -13,7 +13,7 @@
  * under the icon, centered, and clamped to the viewport; align/direction are
  * ignored in this mode.
  */
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import infoIconUrl from "../../../assets/icons/ui/info.svg";
 
 /** Matches the .info-popover__popover width rule (min(320px, …)). */
@@ -43,6 +43,29 @@ export default function InfoPopover({ label, children, align = "left", direction
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [fixedPos, setFixedPos] = useState<{ top: number; left: number } | null>(null);
   const popoverId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** "absolute" only: how far the popover is moved sideways to stay inside the window (0 where it fits, as on a desktop). */
+  const [shiftX, setShiftX] = useState(0);
+  // A TAP (2026-12-28): a phone sends hover and focus just before the click, so the click found the popover open and
+  // closed it at once. What counts is whether it was open when the finger came down.
+  const openAtPress = useRef<boolean | null>(null);
+
+  // A touch elsewhere closes it: some phones give the icon no focus to lose and send no mouse-leave.
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [open]);
+
+  // Runs when the popover is drawn, before it is seen. Read from the icon, so running again gives the same answer.
+  const placePopover = (popover: HTMLDivElement | null) => {
+    const root = rootRef.current?.getBoundingClientRect();
+    if (!popover || !root || strategy !== "absolute") return;
+    const left = align === "right" ? root.right - popover.offsetWidth : root.left;
+    const most = document.documentElement.clientWidth - popover.offsetWidth - VIEWPORT_MARGIN;
+    setShiftX(Math.round(Math.max(VIEWPORT_MARGIN, Math.min(left, most)) - left));
+  };
 
   const openPopover = () => {
     if (strategy === "fixed" && buttonRef.current) {
@@ -65,6 +88,7 @@ export default function InfoPopover({ label, children, align = "left", direction
 
   return (
     <div
+      ref={rootRef}
       className="info-popover"
       onMouseEnter={openPopover}
       onMouseLeave={() => setOpen(false)}
@@ -81,16 +105,23 @@ export default function InfoPopover({ label, children, align = "left", direction
         aria-label={label}
         aria-describedby={popoverId}
         aria-expanded={open}
-        onClick={() => (open ? setOpen(false) : openPopover())}
+        onPointerDown={() => { openAtPress.current = open; }}
+        onClick={() => {
+          const wasOpen = openAtPress.current ?? open;
+          openAtPress.current = null;
+          if (wasOpen) setOpen(false);
+          else openPopover();
+        }}
       >
         <img src={infoIconUrl} alt="" width={16} height={16} aria-hidden="true" />
       </button>
       {open && (
         <div
+          ref={placePopover}
           role="tooltip"
           id={popoverId}
           className={`info-popover__popover${size === "sm" ? " info-popover__popover--sm" : ""}${align === "right" ? " info-popover__popover--right" : ""}${direction === "up" ? " info-popover__popover--up" : ""}`}
-          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: fixedPos.top, left: fixedPos.left, right: "auto", bottom: "auto", ...(size === "sm" ? { transform: "translateX(-50%)" } : {}) } : undefined}
+          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: fixedPos.top, left: fixedPos.left, right: "auto", bottom: "auto", ...(size === "sm" ? { transform: "translateX(-50%)" } : {}) } : shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : undefined}
         >
           {children}
         </div>
