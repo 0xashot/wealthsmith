@@ -1041,7 +1041,24 @@ export const RWA_OFF_SALE_RECORD = {
   /** Shown to him on 2026-12-25 with the choices above; about those he said nothing. */
   approvedWording: { ownerWords: "wording ok", decidedAt: "2026-12-25", strings: "state/approvedCopy.ts, GOLD_SALE_OFF_*" },
   /** Unchanged: no sale for RWA saved as on with a share of 0 (1 Year; the Goal page does not allow it), PAXG with no price, or no saved goal. (PAXG that cannot be moved: GOLD_SALE_CANNOT_MOVE_RECORD.) */
-  notBuilt: ["Smith AI is not told of this rule yet."],
+  notBuilt: [] as readonly string[],
+  /**
+   * DECIDED 2026-12-29 (it stood in `notBuilt` as "Smith AI is not told of this rule yet."). He was shown the instruction below and
+   * answered with the words quoted. It REPLACES, for this user, the proposed line of RWA_SERVER_STEP_RECORD ("Smith AI is told not to
+   * suggest buying or selling PAXG to a user who holds it with no RWA target"), which stays for everyone else who holds RWA with no target.
+   */
+  smithAi: {
+    decidedAt: "2026-12-29",
+    decidedByRole: "ws_product_owner",
+    ownerWords: "yes, build the instruction change with the two smaller items",
+    /** What Smith AI is told about a user with a saved goal, Method "Crypto Only", who holds PAXG the app's sale can name. Verbatim. */
+    instruction: "RWA target: none. This user's investment method is Crypto Only, but they hold PAXG. The app suggests swapping all of it to USDC; if they ask about their PAXG, say that, and point them to the Rebalance card. Do not suggest buying PAXG. If they would rather keep it, they can change Method to Crypto & RWA on the Goal page.",
+    /** The server's half (not in this repo): services/smithAi/prompt.ts, services/wallet/dashboardCards.ts and services/wallet/goldSellBlocked.ts. */
+    twoSmallerItems: [
+      "The Recommended amounts Smith AI is given for this user are shares of the whole portfolio, as the Dashboard shows them.",
+      "The \"Can't sell\" pause (GOLD_SELL_BLOCKED_RECORD) reaches the stored suggestions Smith AI reads.",
+    ],
+  },
 } as const;
 
 /** 2026-12-28, on case C2 (RWA far below its target, no monthly contribution, nothing said). AMENDS "only the monthly plan buys PAXG". */
