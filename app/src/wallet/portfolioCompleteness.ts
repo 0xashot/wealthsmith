@@ -255,7 +255,12 @@ export function computePortfolioCompleteness(
   const allocationState: CompletenessState = worst(assessments.map((a) => a.allocationState), NW_ORDER) === "unresolved" || netWorthState !== "complete" ? "unresolved" : "complete";
   const stableBufferState: CompletenessState = buffer.coverageState === "complete" ? "complete" : buffer.coverageState === "incomplete" ? "incomplete" : "unresolved";
   const liquidityState: CompletenessState = assessments.some((a) => a.liquidityState === "unresolved") ? "unresolved" : "complete";
-  const transferabilityState: CompletenessState = assessments.some((a) => a.transferabilityState === "unresolved") ? "unresolved" : "complete";
+  // This rollup has ONE reader: the USDC deposit gate ("capital-source transferability unresolved"). Only a STABLECOIN can be
+  // the source of a deposit, so only a stablecoin whose transfer could not be checked holds "Earn Yield on USDC" back. Until
+  // 2026-12-28 any Token-2022 holding did, PAXG or a meme token alike (owner, on /testing/gold: "do the same for all tokens").
+  // Each such row still says so itself, and Trim and the PAXG sale keep their own checks.
+  const sourceIds = new Set(positions.filter((p) => isStablecoin(p)).map((p) => p.id));
+  const transferabilityState: CompletenessState = assessments.some((a) => a.transferabilityState === "unresolved" && sourceIds.has(a.positionId)) ? "unresolved" : "complete";
   const solBearing = assessments.filter((a) => ["native_sol", "native_stake", "lst_supported", "lst_msol", "layered_receipt"].includes(a.positionClass));
   const solExposureState: CompletenessState = solBearing.some((a) => a.exposureState === "unsupported") ? "unsupported" : solBearing.some((a) => a.exposureState === "unresolved") ? "unresolved" : "complete";
   const freshnessState: CompletenessState = anyStale ? "stale" : "complete";

@@ -26,6 +26,7 @@
  * address. It never throws and never delays a portfolio beyond its own short timeout.
  */
 import { TOKEN_REGISTRY, type WalletPosition } from "./walletPosition";
+import { APPROVED_GOLD_TOKEN, isGoldClassEnabled } from "./goldClass";
 import { jupiterUrl, readJupiterApiKey, withJupiterApiKey } from "./jupiterApi";
 
 export interface TokenListing {
@@ -156,6 +157,8 @@ export function sanitizeTokenListing(raw: unknown, mint: string): TokenListing |
   const symbol = cleanText(r.symbol);
   if (symbol == null || !SYMBOL_RE.test(symbol)) return null;
   if (RESERVED_SYMBOLS.has(symbol.toUpperCase())) return null;
+  // While the gold class is on, the approved gold token's ticker is ours too: a look-alike on another mint loses the name.
+  if (isGoldClassEnabled() && symbol.toUpperCase() === APPROVED_GOLD_TOKEN.symbol) return null;
   const rawName = cleanText(r.name);
   if (rawName == null) return null;
   const name = rawName.length > NAME_MAX ? `${rawName.slice(0, NAME_MAX - 1).trimEnd()}…` : rawName;

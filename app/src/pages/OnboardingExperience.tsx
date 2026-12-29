@@ -30,6 +30,7 @@ import OnboardingPanel from "../components/OnboardingPanel";
 import logoUrl from "../../../assets/logo/wealthsmith-full-lockup.svg";
 import type { SavedGoal } from "../types/goal";
 import type { OnboardingAnswers } from "../state/onboardingState";
+import { isGoldClassEnabled } from "../wallet/goldClass";
 
 export type TourStage = null | "portfolio" | "goal";
 
@@ -72,6 +73,9 @@ export default function OnboardingExperience({
   pushToast,
 }: Props) {
   const connected = mode === "connected";
+  // RWA is asked only while the gold class is on (Ashot, 2026-12-29); off, Onboarding is what it always was. Read once, for
+  // the panel's Method question and for the tour's Goal page, which shows the answer.
+  const askMethod = isGoldClassEnabled();
 
   // Main column: Portfolio view / read-only Goal summary during the tour, else
   // the shared Dashboard body preview. The sidebar (OnboardingPanel) is unchanged.
@@ -94,6 +98,9 @@ export default function OnboardingExperience({
         onSaveGoal={onSaveTourGoal}
         pushToast={pushToast}
         editingDisabled
+        // Smith says "You can change this anytime on your Goal page" about the Method, so the page it then shows has the
+        // Investments card with the answer — read-only, like the rest of this page. Only when the question was asked.
+        rwaAvailable={askMethod}
       />
     );
   } else {
@@ -154,6 +161,8 @@ export default function OnboardingExperience({
             tourStage={tourStage}
             tourGoal={tourGoal}
             onSetTourStage={onSetTourStage}
+            // RWA is asked only while the gold class is on (Ashot, 2026-12-29); off, the conversation is the one it always was.
+            askMethod={askMethod}
           />
         </div>
       </div>

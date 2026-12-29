@@ -1,6 +1,6 @@
 /**
  * tokenCheckClient — the app's one request for token-check facts: GET /api/token-check?mints=… on OUR server, which
- * holds the CoinGecko key. The browser never calls CoinGecko itself.
+ * reads Jupiter, DexScreener and the chain. The browser never calls them itself for this.
  *
  * Returns the facts by mint, or null (server off, unreachable, or an answer that does not parse). null shows nothing.
  * Every field is re-checked here: the server is ours, but a chip must never rest on a value of the wrong shape.

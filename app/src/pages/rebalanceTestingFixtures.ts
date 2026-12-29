@@ -81,7 +81,9 @@ function fx(id: string, label: string, positions: WalletPosition[], riskToleranc
 export function getRebalanceTestingFixtures(): RebalanceTestingFixture[] {
   return [
     fx("full", "1. Full USDC → SOL correction (excess covers correction)", [sol(100), usdc(900)], "high", 100),
-    fx("partial", "2. Partial USDC → SOL correction (excess < required, ≥ $50)", [sol(100), usdc(900)], "high", 500),
+    // (Until 2026-12-28 this was SOL $100 + USDC $900 with a $500 buffer. The card now names the buffer-first target, which that
+    // wallet reaches in full, so a partial correction needs stablecoins that are not in the wallet: REBALANCE_BUFFER_FIRST_RECORD.)
+    fx("partial", "2. Partial USDC → SOL correction (wallet USDC < required, ≥ $50)", [sol(100), usdc(300), kaminoStable(600)], "high", 150),
     fx("exact_50", "3. Exact $50 correction — card visible", [sol(100), usdc(550)], "high", 500),
     fx("below_50", "4. Below $50 excess — no card", [sol(100), usdc(540)], "high", 500),
     fx("all_reserved", "5. USDC fully reserved for Safety Buffer — no source, no card", [sol(100), usdc(300)], "high", 300),

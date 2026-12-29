@@ -5,6 +5,7 @@
  * exact mints/decimals/raw + native→wrapped-SOL. It never derives a mint from a symbol and never recalculates a
  * USD/raw amount or reserve. A card with no swap (buffer / staking / stable yield) gets no entry.
  */
+import { GOLD_SALE_ACTION_ID, goldSaleQuoteAction } from "../goldSaleSizing";
 import type { SuggestionCardState } from "../../types/dashboard";
 import type { SwapActionReadiness } from "./swapQuoteContracts";
 import { buildRebalanceSwapAction, buildTrimSwapAction, buildDcaSwapAction } from "./swapActionContext";
@@ -23,6 +24,8 @@ export interface RailSwapActionInputs {
   rebalance?: { assessment: RebalanceAssessment; usdcSource: RebalanceUsdcSource; nativeSolSource: NativeSolRebalanceSourceAssessment; usdcUnitPriceUsd: number | null; solUnitPriceUsd: number | null } | null;
   trimHoldings?: TrimTokenHolding[] | null;
   contributionSuggestion?: ContributionPlanSuggestion | null;
+  /** The suggested gold sale, sized and quoted within its limit (goldSaleSizing.ts). Absent for everyone else. */
+  goldSale?: { amountRaw: string; unitPriceUsd: number };
 }
 
 /** Map production assessments → { cardId: SwapActionReadiness } for Rebalance / Trim / eligible DCA cards. */
@@ -36,6 +39,8 @@ export function deriveRailSwapActions(input: RailSwapActionInputs): Record<strin
     // one stable id per family. These previously compared against the ENGINE
     // category names, which a card never carries, so no branch ever matched and
     // this function always returned {}.
+    // A greyed Rebalance (an asset has no price, 2026-12-29) has no swap behind it: its size cannot be trusted.
+    if (card.type === "rebalance_to_plan" && card.status === "disabled") continue;
     if (card.type === "rebalance_to_plan" && input.rebalance) {
       const r = input.rebalance;
       out[card.id] = buildRebalanceSwapAction({
@@ -68,6 +73,10 @@ export function deriveRailSwapActions(input: RailSwapActionInputs): Record<strin
           coreAssetState: h.coreAssetState,
         })),
       });
+    } else if (card.type === GOLD_SALE_ACTION_ID && input.goldSale) {
+      // Exactly the amount that was quoted: the confirm step quotes it again, and the server holds the 1% limit again.
+      const leg = goldSaleQuoteAction(input.goldSale.amountRaw, input.generatedAt);
+      out[card.id] = { status: "ready", legs: [{ ...leg, inputAmountUsd: Number(leg.inputAmountTokens) * input.goldSale.unitPriceUsd }] };
     // The id match is deliberate, and it is why SPLIT contribution cards
     // (contribution_split_sol / _usdc) get no entry: they describe a FUTURE monthly
     // contribution, the allocation split carries USD amounts and target legs but no

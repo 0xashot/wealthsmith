@@ -230,7 +230,7 @@ Covers:
 
 ```text
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 Asset Deployment Overview
 Liquid Assets table
 Staked Assets table

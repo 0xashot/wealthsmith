@@ -15,7 +15,13 @@ const NATIVE_SOL_ID = "So11111111111111111111111111111111111111111";
 /** Whole-dollar USD, e.g. "$22,800". */
 export const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
-/** On-chain amount + symbol, rounded for display, e.g. "0.11 SOL", "15,224.51 USDC". */
+/**
+ * A held value: whole dollars, and "<$1" for one that is less (Ashot, 2026-12-28, D10: "i like the second option more"). It read
+ * "$0" beside a token that is held. 99.5 cents and up is a dollar to the cent ("1 USDC" at 0.9998), so it stays "$1".
+ */
+export const usdValue = (n: number) => (n > 0 && n < 0.995 ? "<$1" : usd0(n));
+
+/** On-chain amount + symbol, rounded for display, e.g. "0.11 SOL", "15,224.51 USDC"; less than 0.01 reads "<0.01 PAXG", never "0". */
 /**
  * A row whose amount is already a phrase naming its tokens ("4.2 SOL + 610 USDC" — an LP position; a Hubble loan):
  * shown as it is. Adding the row's symbol after it doubled the pair ("4.2 SOL + 610 USDC SOL/USDC"), 2026-12-11.
@@ -26,21 +32,21 @@ export function formatAmount(p: WalletPosition): string {
   if (isAmountPhrase(p)) return p.amount;
   const amount =
     p.uiAmount != null
-      ? p.uiAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })
+      ? p.uiAmount > 0 && p.uiAmount < 0.01 ? "<0.01" : p.uiAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })
       : p.amount;
   return `${amount} ${positionDisplaySymbol(p)}`;
 }
 
 /**
  * Whole-token amount + symbol, e.g. "30 SOL", "15,255 USDC" — the fractional part
- * is dropped (truncated, so the figure never rounds up past the real balance).
+ * is dropped (truncated, so the figure never rounds up past the real balance); less than one reads "<1 SOL", never "0 SOL".
  * Used for the simplified mobile earning tables; the precise amount stays on
  * desktop and via the asset's explorer link.
  */
 export function formatAmountWhole(p: WalletPosition): string {
   if (isAmountPhrase(p)) return p.amount;
   const amount =
-    p.uiAmount != null ? Math.trunc(p.uiAmount).toLocaleString("en-US") : p.amount;
+    p.uiAmount != null ? (p.uiAmount > 0 && p.uiAmount < 1 ? "<1" : Math.trunc(p.uiAmount).toLocaleString("en-US")) : p.amount;
   return `${amount} ${positionDisplaySymbol(p)}`;
 }
 

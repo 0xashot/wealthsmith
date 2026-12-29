@@ -1,10 +1,10 @@
 /**
- * bufferMove — the Safety Buffer may be up to 100% in Kamino SOL/BTC for Medium/High, and the Safety Buffer card that
+ * bufferMove — the Safety Buffer may be up to 100% in Kamino SOL/BTC for Medium/High (and Very High since 2026-12-25), and the Safety Buffer card that
  * finds USDC in an unvetted Kamino vault becomes an in-app two-step move (product decision 2026-12-16,
  * directUsdcLendingBufferFullAmendment). Checks:
  *   BM-1   the amendment record: validation, ids, attribution, the four quotes verbatim, option, worked example, scope
  *   BM-2   S.1, the Dec 1 record and the 5.93 assessment are untouched
- *   BM-3   the ONE accessor: 100% for Medium/High, 0 for every other profile
+ *   BM-3   the ONE accessor: 100% for Medium, High and Very High, 0 for every other profile
  *   BM-4   the Earn card's sizing reads the one accessor, never the Dec 1 function
  *   BM-5   the Earn Yield deposit at 100% (and the complete-first gate, the Kamino-held subtraction, Low unchanged)
  *   BM-6   the gap and the planned deposit (the owner's example; vault smaller than the gap; under $1)
@@ -88,9 +88,11 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     getEffectiveBufferSharePct("medium") === 0.7 && getEffectiveBufferSharePct("high") === 0.5 &&
     getYieldStrategyBufferAllocation("medium")?.vaultAllocationPct === 0.7 && getYieldStrategyBufferAllocation("high")?.vaultAllocationPct === 0.5 &&
     DIRECT_USDC_LENDING_REQUIREMENTS.safetyBufferFundingEligible === false && DIRECT_ASSESSMENT_OUTCOME.unroundedAggregate === 5.93, "untouched");
-  add("BM-3: the one accessor — 100% for Medium and High, 0 for Very Low, Low, Very High, unknown and none",
+  // AMENDED 2026-12-25: Very High was 0 — the owner gave it the same rules as High (directUsdcLendingVeryHighAmendment).
+  add("BM-3: the one accessor — 100% for Medium, High and Very High, 0 for Very Low, Low, unknown and none",
+    getEffectiveKaminoDirectBufferSharePct("very_high") === 1 && mayLendingFillBufferGap("very_high") && isBufferFullProfile("very_high") &&
     getEffectiveKaminoDirectBufferSharePct("medium") === 1 && getEffectiveKaminoDirectBufferSharePct("high") === 1 &&
-    (["very_low", "low", "very_high", "unknown", "", null, undefined] as const).every((id) => getEffectiveKaminoDirectBufferSharePct(id) === 0 && !mayLendingFillBufferGap(id) && !isBufferFullProfile(id)) &&
+    (["very_low", "low", "unknown", "", null, undefined] as const).every((id) => getEffectiveKaminoDirectBufferSharePct(id) === 0 && !mayLendingFillBufferGap(id) && !isBufferFullProfile(id)) &&
     mayLendingFillBufferGap("medium") && mayLendingFillBufferGap("high"), "shares");
   add("BM-4: the deposit sizing reads the one accessor (and the full-buffer profile test), never the Dec 1 function directly",
     /import \{ getEffectiveKaminoDirectBufferSharePct, isBufferFullProfile \} from "\.\/directUsdcLendingBufferFullAmendment";/.test(src("suggestions/directUsdcLendingRailInputs.ts")) &&
@@ -104,8 +106,8 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     ...(kaminoHeld != null ? { kaminoDirectBufferUsd: kaminoHeld } : {}),
   });
   const same = (a: ReturnType<typeof cap>, t: number, above: number, buf: number) => a != null && a.totalUsd === t && a.aboveBufferUsd === above && a.fromBufferUsd === buf;
-  add("BM-5: Earn Yield on USDC may take the whole buffer for Medium/High — never more than the wallet's USDC; an incomplete buffer is still never lent; Low is unchanged",
-    same(cap(3500, 3500, true, "medium"), 3500, 500, 3000) && same(cap(3500, 3500, true, "high"), 3500, 500, 3000) &&
+  add("BM-5: Earn Yield on USDC may take the whole buffer for Medium/High/Very High — never more than the wallet's USDC; an incomplete buffer is still never lent; Low is unchanged",
+    same(cap(3500, 3500, true, "medium"), 3500, 500, 3000) && same(cap(3500, 3500, true, "high"), 3500, 500, 3000) && same(cap(3500, 3500, true, "very_high"), 3500, 500, 3000) &&
     same(cap(3000, 3000, true, "medium"), 3000, 0, 3000) && same(cap(2000, 4000, true, "medium"), 2000, 1000, 1000) &&
     cap(2500, 2500, false, "medium") === null && cap(3500, 3500, false, "high") === null && cap(3500, 3500, true, null) === null &&
     same(cap(3500, 3500, true, "low"), 500, 500, 0),
@@ -150,12 +152,13 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
   const marketWith = (patch: (s: KlendDirectUsdcMarketSnapshot) => KlendDirectUsdcMarketSnapshot) => (market ? patch(market) : null);
   const cvRow = { ...bufferMoveVaultRow(5000), id: "cv", source: "wallet" } as unknown as WalletPosition;
   const unvaluedRow = { ...bufferMoveVaultRow(5000), uiAmount: undefined } as unknown as WalletPosition;
-  add("BM-8: Medium/High with a vault row and a trusted rate → the Move card: its own title and a title-case 'Review Move' button — and it still executes nothing itself",
+  add("BM-8: Medium/High/Very High with a vault row and a trusted rate → the Move card: its own title and a title-case 'Review Move' button — and it still executes nothing itself",
     exCard != null && exCard.title === copy.BUFFER_MOVE_CARD_TITLE && exCard.cta.label === "Review Move" &&
     exCard.cta.executes_transaction === false && exCard.cta.requires_wallet_signature === false && exCard.cta.action === null &&
-    ex.card?.action_kind === "review_only" && move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), profile: "high" }).m != null, exCard?.cta.label ?? "no card");
-  add("BM-8: no move (review-only) — Low, Very Low, Very High, no profile; not a vault row; no value; no trusted rate; deposits off; emergency; capacity short; Demo",
-    (["low", "very_low", "very_high", null] as const).every((p) => move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), profile: p }).m === null) &&
+    ex.card?.action_kind === "review_only" && move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), profile: "high" }).m != null &&
+    move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), profile: "very_high" }).m != null, exCard?.cta.label ?? "no card");
+  add("BM-8: no move (review-only) — Low, Very Low, no profile; not a vault row; no value; no trusted rate; deposits off; emergency; capacity short; Demo",
+    (["low", "very_low", null] as const).every((p) => move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), profile: p }).m === null) &&
     move({ walletUsd: 1000, vaultRow: cvRow }).m === null && move({ walletUsd: 1000, vaultRow: unvaluedRow }).m === null &&
     move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), market: stale }).m === null && move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), market: null }).m === null &&
     move({ walletUsd: 1000, vaultRow: bufferMoveVaultRow(5000), market: marketWith((s) => ({ ...s, availability: { ...s.availability, depositsMechanicallyAllowed: false } })) }).m === null &&
@@ -275,10 +278,15 @@ export function runBufferMoveFixtureChecks(): FixtureCheck[] {
     buildBufferMoveRail({ walletUsd: 400, vaultUsd: 5000 }, now).lendReviewById?.[BUFFER_SUGGESTION_ID]?.thenDeposit?.gapRaw === "2600000000", keys.length.toString());
 
   /* ---------------- BM-13: withdraw only ---------------- */
-  const blocked = ["low", "very_low", "very_high"].map((p) => buildBufferMoveRail({ walletUsd: 400, vaultUsd: 5000, profile: p }, now)); // $400: short of every profile's target (Very High: one month, $1,000)
+  // AMENDED 2026-12-25: Very High may lend now, so it is here only while the Kamino rate is too old for the move.
+  const blocked = (["low", "very_low", "very_high"] as const).map((p) => buildBufferMoveRail({ walletUsd: 400, vaultUsd: 5000, profile: p, ...(p === "very_high" ? { market: "stale" as const } : {}) }, now)); // $400: short of every profile's target (Very High: one month, $1,000)
+  const veryHighMove = buildBufferMoveRail({ walletUsd: 400, vaultUsd: 5000, profile: "very_high" }, now);
+  add("BM-13: Very High with a trusted rate gets the Move card, for its own one-month buffer: a $600 gap of $1,000",
+    veryHighMove.cards.find((c) => c.id === BUFFER_SUGGESTION_ID)?.title === copy.BUFFER_MOVE_CARD_TITLE && veryHighMove.lendReviewById?.[BUFFER_SUGGESTION_ID]?.thenDeposit?.gapRaw === "600000000",
+    String(veryHighMove.lendReviewById?.[BUFFER_SUGGESTION_ID]?.thenDeposit?.gapRaw));
   const cardsOf = (d: SuggestionReviewDetails | null | undefined) => (d?.metrics ?? []).map((m) => `${m.label}=${m.value}${m.subValue ? ` (${m.subValue})` : ""}`).join("|");
   const veryHigh = blocked[2].cards.find((c) => c.id === BUFFER_SUGGESTION_ID);
-  add("BM-13: Low, Very Low, Very High — everything out of the vault to the wallet, in the app, one approval; nothing on the card or its review points to SOL/BTC",
+  add("BM-13: Low, Very Low, and Very High without a trusted rate — everything out of the vault to the wallet, in the app, one approval; nothing on the card or its review points to SOL/BTC",
     blocked.every((r) => {
       const card = r.cards.find((c) => c.id === BUFFER_SUGGESTION_ID), lend = r.lendReviewById?.[BUFFER_SUGGESTION_ID], d = r.reviewDetailsById[BUFFER_SUGGESTION_ID];
       return card?.cta.label === "Review Withdrawal" && card.cta.executes_transaction === false && lend?.kind === "withdraw" && lend.venue === "kamino_vault" && lend.amountRaw === LEND_WITHDRAW_ALL &&

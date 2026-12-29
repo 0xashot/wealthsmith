@@ -25,6 +25,11 @@ export interface SimulationRpc {
   /** The taker's current output balance in base units, or null when the account does not exist yet. */
   getOutputBalanceRaw(params: { takerPublicKey: string; outputMint: string; native: boolean }): Promise<bigint | null>;
   /**
+   * All the taker holds of the output token, over ALL its accounts (`getOutputBalanceRaw` reads the one the swap pays into).
+   * Asked only with `outputHeldAtMostRaw`. Optional: without it that one account is compared.
+   */
+  getOutputHeldTotalRaw?(params: { takerPublicKey: string; outputMint: string }): Promise<bigint>;
+  /**
    * Simulate and return the taker's output balance afterwards. `err` is the simulation's own error,
    * which must be surfaced rather than treated as a zero balance.
    */
@@ -45,6 +50,8 @@ export interface SimulateAndVerifyParams {
   outputMint: string;
   promisedMinimumRaw: bigint;
   lookupTableAddresses: string[];
+  /** Refuse when the wallet already holds more of the output than this. Absent: not checked. */
+  outputHeldAtMostRaw?: bigint;
 }
 
 /**
@@ -84,6 +91,16 @@ export async function simulateAndVerifyValue(
     })) ?? 0n;
   } catch {
     return { ok: false, reason: "simulation_failed", detail: "before_balance_unreadable" };
+  }
+
+  if (params.outputHeldAtMostRaw !== undefined) {
+    let heldRaw = beforeRaw;
+    try {
+      if (rpc.getOutputHeldTotalRaw) heldRaw = await rpc.getOutputHeldTotalRaw({ takerPublicKey: params.takerPublicKey, outputMint: params.outputMint });
+    } catch {
+      return { ok: false, reason: "simulation_failed", detail: "held_total_unreadable" };
+    }
+    if (heldRaw > params.outputHeldAtMostRaw) return { ok: false, reason: "output_already_held", detail: null };
   }
 
   // 3. Simulate.

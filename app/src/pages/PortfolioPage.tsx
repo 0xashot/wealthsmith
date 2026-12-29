@@ -97,7 +97,7 @@ export default function PortfolioPage({
         <main className="dashboard__main">
           {!readFailed && <PageHeader header={p.page_header} />}
           {/* Real-wallet Portfolio: the product Portfolio layout (Balance
-              Overview, Crypto Assets Allocation, Deployment, Liquid, Staked, Yield)
+              Overview, Asset Allocation, Deployment, Liquid, Staked, Yield)
               populated from live read-only positions, plus the detailed detected-
               assets table. No fixture values. */}
           <RealWalletPortfolio
@@ -119,6 +119,7 @@ export default function PortfolioPage({
           <RealWalletSuggestionsRail
             rail={rail}
             railLabel={connected.accessibility.right_rail_label}
+            onNavigate={onNavigate}
             onSwapQuoteGaveUp={() =>
               pushToast(SWAP_CONFIRM_EXPIRED_TOAST)
             }

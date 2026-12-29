@@ -368,6 +368,16 @@ export const SUGGESTION_REBALANCE_CRYPTO_PARTIAL_DESCRIPTION =
 export const SUGGESTION_ON_TRACK_TITLE = "Your Safety Buffer and Allocation Are Within Range";
 export const SUGGESTION_ON_TRACK_DESCRIPTION =
   "Your Safety Buffer is fully funded, and your crypto allocation is within the current review range.";
+/**
+ * RWA TARGET — OWNER-APPROVED WORDING, 2026-12-23 (Ashot: "wording looks good"; wallet/goldClass.ts,
+ * GOLD_RWA_ANSWERS_RECORD). The On Track sentence for a user WITH an RWA target whose RWA share has reached its target:
+ * the sentence above with "your allocation" in place of "your crypto allocation" (decision 7: "agree on both"). While
+ * his RWA is under its target he keeps the sentence above, as before he switched gold on. Reachable only while
+ * GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is above 0 — it is off, so
+ * no user sees this today. (Until that approval this sentence was marked as proposed.)
+ */
+export const SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET =
+  "Your Safety Buffer is fully funded, and your allocation is within the current review range.";
 /* Step 21H — On Track multi-card informational set (shown together only when the narrow On Track scope is
  * verified). Cards 1 & 2 are review PROMPTS (they invite the user to re-check inputs WealthSmith cannot verify),
  * card 3 states only the verified Safety Buffer completeness. {placeholders} are interpolated from real inputs;
@@ -384,11 +394,6 @@ export const SUGGESTION_ON_TRACK_BUFFER_DESCRIPTION =
 export const SUGGESTION_ON_TRACK_BUFFER_CHIP = "Protected";
 /* Review-Goal CTA on the Goal Check / Expense Benchmark cards — opens the Goal page (in-app view switch). */
 export const SUGGESTION_ON_TRACK_REVIEW_GOAL_CTA = "Review Goal";
-/* Market-conditions strategy card. Informational stance only — deliberately avoids Fear/Greed sentiment labels and
- * buy/sell timing language (consistent with the Rebalance/DCA market disclosures). Values are representative. */
-export const SUGGESTION_ON_TRACK_MARKET_TITLE = "Strategy: Defensive";
-export const SUGGESTION_ON_TRACK_MARKET_DESCRIPTION =
-  "Market conditions favor a more defensive stance right now, so you’re holding 40% in stables. This is informational — not a buy or sell recommendation.";
 /* Copy for the full suggestion category set. Non-advisory, non-promissory,
  * non-transactional. */
 export const SUGGESTION_CAPITAL_EFFICIENCY_TITLE = "Review Idle Assets";
@@ -820,9 +825,6 @@ export const stakingLstExitTooltip = (symbol: string): string => `Swap ${symbol}
 export const STAKING_LST_EXIT_TOOLTIP = stakingLstExitTooltip("JitoSOL");
 export const STAKING_LST_WALLET_NOTE = "You approve the swap in your own wallet.";
 export const STAKING_LST_CONTINUE_LABEL = "Stake";
-export const SUGGESTION_STABLE_YIELD_TITLE = "Put Stablecoins to Work";
-export const SUGGESTION_STABLE_YIELD_DESCRIPTION =
-  "You have liquid stablecoins that may be eligible for conservative yield options while still supporting your Safety Buffer.";
 export const SUGGESTION_POSITION_OPTIMIZATION_TITLE = "Review Yield Positions";
 /* Step 20C — neutral description covering ALL trigger families (incl. shared underlying exposure). Never
  * implies a position is defective, and never an instruction to exit/switch/withdraw. */
@@ -916,8 +918,18 @@ export const SUGGESTION_TRIM_LIMIT_TRANSFER_BOTH =
   "Some of these assets are not currently transferable and others could not be verified. They are included because their market value affects portfolio concentration — WealthSmith has not determined that any of them can be moved.";
 export const SUGGESTIONS_UNAVAILABLE =
   "Strategy Steps need wallet value, goal settings, Safety Buffer, and allocation data before they can be shown.";
-export const SUGGESTIONS_PARTIAL_PRICING =
-  "Some assets are not priced yet, so suggestions may be incomplete.";
+/**
+ * AN ASSET HAS NO PRICE, SO THE PORTFOLIO CANNOT BE MEASURED (owner, 2026-12-29: "yes, build the full version, wording ok").
+ * The Rebalance card shows greyed, with the reason as its Review button's tooltip — for the crypto / stablecoin Rebalance and
+ * the PAXG sale alike. The old line above the cards ("Some assets are not priced yet, so suggestions may be incomplete.") is gone.
+ * No percentage on the card: the share cannot be trusted while a value is missing.
+ */
+export const REBALANCE_UNPRICED_REASON = "Some of your assets have no price right now, so we can\u2019t size this swap.";
+export const REBALANCE_UNPRICED_RWA_DESCRIPTION = "RWA is above your target.";
+/** This one and the next: APPROVED 2026-12-29 ("both texts ok"). */
+/** Names no direction: the asset with no price may be the very one that decides it (review 2026-12-29). */
+export const REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION = "Your allocation may be off target.";
+export const REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION = "Your investment method is Crypto Only, but you hold PAXG.";
 /** Real-wallet suggestion rail: header sub-copy + loading state. */
 export const SUGGESTIONS_RAIL_DESC = "Personalized based on your plan.";
 export const SUGGESTIONS_LOADING = "Preparing your suggestions…";
@@ -952,13 +964,12 @@ export const SUGGESTION_COPY: Record<string, string> = {
     SUGGESTION_REBALANCE_CRYPTO_PARTIAL_DESCRIPTION,
   "suggestion.on_track.title": SUGGESTION_ON_TRACK_TITLE,
   "suggestion.on_track.description": SUGGESTION_ON_TRACK_DESCRIPTION,
+  "suggestion.on_track.description_with_rwa_target": SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET,
   // Contracted (Step 9A) — future categories, no trigger logic yet.
   "suggestion.capital_efficiency.title": SUGGESTION_CAPITAL_EFFICIENCY_TITLE,
   "suggestion.capital_efficiency.description": SUGGESTION_CAPITAL_EFFICIENCY_DESCRIPTION,
   "suggestion.staking.title": SUGGESTION_STAKING_TITLE,
   "suggestion.staking.description": SUGGESTION_STAKING_DESCRIPTION,
-  "suggestion.stable_yield.title": SUGGESTION_STABLE_YIELD_TITLE,
-  "suggestion.stable_yield.description": SUGGESTION_STABLE_YIELD_DESCRIPTION,
   "suggestion.position_optimization.title": SUGGESTION_POSITION_OPTIMIZATION_TITLE,
   "suggestion.position_optimization.description":
     SUGGESTION_POSITION_OPTIMIZATION_DESCRIPTION,
@@ -995,6 +1006,8 @@ export const PROJECTED_GROWTH_NEEDS =
 /** Projected Growth empty state (no plan / disconnected): shown under the illustrative disabled chart. */
 export const PROJECTED_GROWTH_EMPTY_PROMPT =
   "Set your goal and timeline so Smith AI can generate a personalized projection.";
+/** A goal is saved and the connected wallet is empty (owner, 2026-12-28: "yes, use this text for the empty wallet"). */
+export const PROJECTED_GROWTH_EMPTY_WALLET = "Add funds to your wallet to see your projected growth.";
 export const PROJECTED_GROWTH_NO_PRICING =
   "Projected Growth needs pricing data before it can be shown.";
 export const PROJECTED_GROWTH_NO_CONTRIB =
@@ -1062,9 +1075,12 @@ export const DASH_ASSET_MIX_TITLE = "Asset Mix";
 export const DASH_ASSET_MIX_CAPTION =
   "Breakdown of detected assets by category. Value-based allocation needs pricing data.";
 export const PORT_BALANCE_TITLE = "Balance Overview";
-export const PORT_ALLOCATION_TITLE = "Crypto Assets Allocation";
+/** Owner, 2026-12-28 ("yes"): was "Crypto " + "Assets Allocation"; the chart also shows stablecoins and PAXG. The onboarding tour and the Support FAQ name it too. */
+export const PORT_ALLOCATION_TITLE = "Asset Allocation";
 /** Donut empty-state descriptions (shown under the $0 ring when nothing is priced yet). */
 export const PORT_BALANCE_EMPTY = "Your split between crypto and stablecoins will appear here.";
+/** The same line for a user whose saved goal has RWA on, while the gold class is on. Ashot, 2026-12-29. */
+export const PORT_BALANCE_EMPTY_RWA = "Your split between crypto, stablecoins and RWA will appear here.";
 export const PORT_ALLOCATION_EMPTY = "Here you will see your portfolio breakdown.";
 export const PORT_DEPLOYMENT_TITLE = "Asset Deployment Overview";
 export const PORT_LIQUID_TITLE = "Liquid Assets";
@@ -1090,6 +1106,14 @@ export const PRICES_AS_OF_PREFIX = "Prices as of";
 export const PRICES_SOURCE_NOTE = "Live prices via DefiLlama and Jupiter.";
 export const ALLOCATION_BY_VALUE_CAPTION =
   "Allocation by USD value. Excludes positions without a sourced price.";
+/**
+ * On hover of a portfolio total that reads "\u2014" (Ashot, 2026-12-28, D9: "remove 'Excludes positions without a sourced price.' if
+ * in total we show \u2014, show on hover why"; "wording ok"). After his approved "We couldn\u2019t price your PAXG, so your RWA
+ * share isn\u2019t shown." Up to two tokens by name; the last one is for any other reason (a debt, an old value).
+ */
+export const totalNotPricedReason = (names: readonly string[]): string =>
+  `We couldn\u2019t price ${names.length > 2 ? `${names.length} of your tokens` : `your ${names.join(" and ")}`}, so your total isn\u2019t shown.`;
+export const TOTAL_NOT_VERIFIED_REASON = "Some portfolio values could not be verified, so your total isn\u2019t shown.";
 export const VALUE_EXCLUDES_UNPRICED = "Excludes positions without a sourced price.";
 /**
  * Tokens left out of the portfolio: not on our approved list and not verified by Jupiter (or
@@ -1107,6 +1131,54 @@ export const ALLOCATION_CURRENT_CAPTION =
   "Your current mix by USD value. A recommended target mix needs your plan's allocation logic.";
 export const ALLOCATION_LABEL_CRYPTO = "Crypto";
 export const ALLOCATION_LABEL_STABLES = "Stables";
+/**
+ * OWNER WORDING 2026-12-23 (gold stage 1). The label of the gold slice / row. Ashot, 2026-12-23, on the three shares: "gold is rwa right?
+ * we can say % crypto %stablecoins %rwa". Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on — it is off, so no user
+ * sees this word today.
+ */
+export const ALLOCATION_LABEL_GOLD = "RWA";
+/**
+ * OWNER WORDING 2026-12-23 (gold stage 1). Total Portfolio Value caption while gold is held. Ashot, 2026-12-23: "crypto + stablecoins + rwa".
+ * Reachable only while GOLD_CLASS_ENABLED is on.
+ */
+export const FS_TOTAL_VALUE_CAPTION_WITH_RWA = "Crypto + Stablecoins + RWA";
+/**
+ * RWA TARGET, STAGE 4 — OWNER-APPROVED WORDING, 2026-12-23 (Ashot: "wording looks good"; wallet/goldClass.ts,
+ * GOLD_RWA_ANSWERS_RECORD). Shown under the bars of "Current vs Recommended Allocation", and said in the card's spoken
+ * summary, when a user WITH an RWA target holds PAXG that has no price (decision 7, "agree on both": the RWA row then
+ * shows no percentage). "PAXG" is the per-asset name he asked to keep ("Yes keep PAXG where it says sol usdc etc").
+ * Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is
+ * above 0 — it is off, so no user sees this today. (Until that approval this sentence was marked as proposed.)
+ */
+export const ALLOCATION_RWA_UNPRICED = "We couldn\u2019t price your PAXG, so your RWA share isn\u2019t shown.";
+/**
+ * RWA TARGET, STAGE 4 (2026-12-23) — PROPOSED, NEEDS OWNER APPROVAL. What the Current RWA row shows in place of a
+ * dollar amount while PAXG has no price: a dash, never a false "$0". The owner agreed that the row then shows no
+ * percentage (decision 7, "agree on both"); the dash in place of the amount is not his words. Same reachability as the
+ * sentence above. (Moved here from the component by the review of 2026-12-23.)
+ */
+export const ALLOCATION_RWA_NO_AMOUNT = "\u2014";
+/**
+ * PAXG with no price, in the hover box of the Recommended RWA bar, where the Current amount would stand (Ashot, 2026-12-25: "say that
+ * price is unavailable or something like that").
+ */
+export const ALLOCATION_RWA_PRICE_UNAVAILABLE = "Price unavailable";
+/**
+ * In the hover box of both RWA bars while RWA is above its target and under the 10% sale line, where nothing is bought or sold
+ * (Ashot, 2026-12-25, on case B8: "keep 10%, but explain it on hover"; the sentence he was shown, without its first
+ * part: "from explanation, remove: 'RWA is above its target'").
+ */
+export const ALLOCATION_RWA_ABOVE_TARGET_NOTE = "We suggest selling only when it reaches 10% of your portfolio.";
+/**
+ * RWA TARGET, STAGE 4 — OWNER-APPROVED WORDING, 2026-12-23 (Ashot: "wording looks good"; wallet/goldClass.ts,
+ * GOLD_RWA_ANSWERS_RECORD). One more row in the Rebalance review of a user WITH an RWA target whose priced PAXG has
+ * reached his target share, beside "Current crypto allocation" and "Current stablecoin allocation": his RWA share of the
+ * whole portfolio. It is a figure only — it names no sale (no gold sale is built). Same reachability as above. (Until
+ * that approval this label was marked as proposed.)
+ *
+ * The fourth string he approved that day (the monthly plan's line under the bars) was removed at his word on 2026-12-25.
+ */
+export const REVIEW_LABEL_CURRENT_RWA_ALLOCATION = "Current RWA allocation";
 /** Current vs Recommended Allocation — group labels + compare captions. */
 export const ALLOCATION_GROUP_CURRENT = "Current";
 export const ALLOCATION_GROUP_RECOMMENDED = "Recommended";
@@ -1192,6 +1264,8 @@ export const GOAL_HELPER_SAVING = "We’ll use this to model your contribution p
 
 /** patterns/goal-settings.md — footer actions. */
 export const GOAL_SAVE = "Save Changes";
+/** Hover on Save Changes while nothing differs from the saved goal (Ashot, 2026-12-25: "tell on hover why save is disabled"). Wording approved by him the same day. */
+export const GOAL_SAVE_NO_CHANGES = "There are no changes to save yet.";
 export const GOAL_DISCARD = "Discard Changes";
 /** Discard-confirmation dialog (unsaved Goal edits: Discard click or navigating away). */
 export const GOAL_DISCARD_CONFIRM_TITLE = "Discard Changes?";
@@ -1201,6 +1275,27 @@ export const GOAL_DISCARD_CONFIRM_CANCEL = "Cancel";
 
 /** patterns/goal-settings.md — Save Confirmation; also content/empty-error-loading-copy.md + content/ui-copy-rules.md. */
 export const GOAL_SAVED_TOAST = "Goal settings saved";
+
+/*
+ * INVESTMENTS › METHOD ON THE GOAL PAGE (2026-12-25, components/GoalSettings.tsx). Ashot, in place of the "Include RWA" switch and its
+ * description: "let's have a card with heading Investments, and then have a selector called 'Method' - inside we'll have ... Crypto &
+ * RWA, Crypto Only. Later on we'll add more options there. and we don't need this description". Heading, label and options are his.
+ * Shown only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on; it is off.
+ */
+export const GOAL_SECTION_INVESTMENTS = "Investments";
+export const GOAL_FIELD_METHOD = "Method";
+export const GOAL_METHOD_CRYPTO_RWA = "Crypto & RWA";
+export const GOAL_METHOD_CRYPTO_ONLY = "Crypto Only";
+/** Why Crypto & RWA cannot be chosen ("tell why on hover"). The second is for a big purchase, whose share is none below 5 Years. Approved 2026-12-24. */
+export const GOAL_RWA_NEEDS_LONGER_TIMELINE = "To include RWA, choose a timeline longer than 1 year.";
+export const GOAL_RWA_BIG_PURCHASE_NEEDS_5_YEARS = "To include RWA when saving for a big purchase, choose a timeline of 5 years or more.";
+/**
+ * Why an option cannot be chosen while the method is Crypto & RWA: hover on the option in the Timeline and Financial Goal menus.
+ * APPROVED 2026-12-25 (shown to him, "Yes"). The sentences approved on 2026-12-24 ended "turn off Include RWA first"; only that part changed, as the switch is gone.
+ */
+export const GOAL_RWA_LOCKS_SHORT_TIMELINE = "To choose 1 year or less, change Method to Crypto Only first.";
+export const GOAL_RWA_LOCKS_TIMELINE_BIG_PURCHASE = "When saving for a big purchase, RWA needs 5 years or more. Change Method to Crypto Only first.";
+export const GOAL_RWA_LOCKS_BIG_PURCHASE = "To save for a big purchase, choose a timeline of 5 years or more, or change Method to Crypto Only first.";
 
 /** Approved prototype-boundary note (Decision C) — visible on the Goal page. */
 export const GOAL_PROTOTYPE_NOTE =
@@ -1660,6 +1755,10 @@ export const SWAP_CONFIRM_DECLINED_TITLE = "Swap Canceled";
  */
 export const WALLET_DECLINED_DESC = "Your funds haven’t moved. The request was declined in your wallet, so no transaction was submitted.";
 export const SWAP_CONFIRM_DECLINED_DESC = WALLET_DECLINED_DESC;
+
+/** A PAXG swap whose cost went over its limit between the review and the swap (APPROVED 2026-12-29: "build it for both, wording ok"). */
+export const SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE = "Swap Costs Too Much Right Now";
+export const SWAP_CONFIRM_GOLD_PURCHASE_OVER_LIMIT_DESC = "Swapping USDC to PAXG would cost more than 0.5% right now. Your funds haven\u2019t moved.";
 
 export const SWAP_CONFIRM_UNAVAILABLE_TITLE = "Couldn’t Prepare Your Swap";
 export const SWAP_CONFIRM_UNAVAILABLE_DESC =
@@ -2245,6 +2344,162 @@ export const DCA_REVIEW_LEG_DONE = "Allocated";
 export const DCA_REVIEW_CLOSE_LABEL = "Close";
 export const DCA_REVIEW_DONE_LABEL = "Done";
 
+/*
+ * RWA TARGET, STAGE 5 (2026-12-24) — THE PAXG PART OF THE PLAN. APPROVED 2026-12-24 ("wording ok"), except the lines still marked PROPOSED: the strings in this block
+ * (the asset is "PAXG" and the class "RWA" by his own words: "Yes keep PAXG where it says sol usdc etc", "RWA is good").
+ * Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is
+ * above 0 — it is off, so no user sees any of this today. {amount} is a dollar figure.
+ */
+/** APPROVED 2026-12-24 ("wording ok"). The PAXG row's button, like "Swap USDC for SOL". */
+export const DCA_GOLD_SWAP_LABEL = "Swap USDC for PAXG";
+/** APPROVED 2026-12-24 ("wording ok"). The PAXG part cannot be bought now: why its button is disabled, on hover. The row's own line was removed 2026-12-28 (Ashot). */
+export const DCA_GOLD_UNAVAILABLE_REASON = "PAXG can\u2019t be bought right now.";
+/** …because the token check says it cannot be sold (owner, 2026-12-29: "say that currently PAXG is not sellable, that's why you can't buy it"). */
+export const DCA_GOLD_CANT_SELL_REASON = "PAXG purchases are paused because it can\u2019t be sold right now.";
+/** APPROVED 2026-12-24 ("wording ok"). Not enough USDC for the PAXG part: like SOL's. */
+export const DCA_GOLD_NEEDS_USDC_REASON = "Add {amount} of USDC to your wallet to buy PAXG.";
+/** The PAXG row while the USDC does not cover SOL and PAXG together (owner, 2026-12-24: "sol should be the priority"). APPROVED 2026-12-24: "wording is ok". */
+export const DCA_GOLD_AFTER_SOL_NOTE = "Your USDC goes to SOL first. PAXG needs {amount} on top of that.";
+/**
+ * The purchase was not opened, or not sent: the plan is not what this page showed. Said IN THE PLAN, on the PAXG row, by what
+ * happened — never as a snackbar (APPROVED 2026-12-29: "yes, build the full version for both, wording ok and remove snackbars").
+ */
+export const GOLD_NOT_OPENED_TEXT = {
+  skipped: "You already skipped PAXG in this plan.",
+  confirming: "Another purchase is still being confirmed.",
+  changed: "Your plan has changed. Check it before you buy PAXG.",
+} as const;
+/** "bought" has no line: the row says "Allocated" (owner, 2026-12-29). */
+export type GoldNotOpenedWhy = keyof typeof GOLD_NOT_OPENED_TEXT | "bought";
+/** The server could not be asked whether PAXG was already bought. Owner's wording, 2026-12-29. */
+export const GOLD_PURCHASE_NOT_CHECKED_TEXT = "Can’t check your plan. Try again.";
+/** APPROVED 2026-12-24 ("all approved"), buying PAXG in the app. SOL's own sentence, for PAXG: the purchase has left the wallet. */
+export const DCA_GOLD_CONFIRMING_NOTE = "Your PAXG purchase was sent and is being confirmed.";
+/** APPROVED 2026-12-28 ("yes, build the blockchain check with the backup text, wording ok"): the same row a few minutes later, when neither the blockchain nor the wallet could say how it ended. */
+export const DCA_GOLD_UNCLEAR_NOTE = "We couldn\u2019t confirm your PAXG purchase yet. This can take up to 24 hours.";
+/** Ashot's own words, 2026-12-28 ("have just…"): that purchase, 24 hours later. PAXG can be bought again, and nobody could say how the first one ended. */
+export const DCA_GOLD_LEFT_UNCLEAR_NOTE = "We couldn\u2019t verify your last PAXG purchase.";
+/** Ashot's own words, 2026-12-28: the same, while SOL is still to be bought and the USDC does not cover both. In place of DCA_GOLD_AFTER_SOL_NOTE. */
+export const DCA_GOLD_LEFT_UNCLEAR_AFTER_SOL_NOTE = "We couldn\u2019t verify your last PAXG purchase. After buying SOL, you\u2019ll need another {amount} for PAXG.";
+/** APPROVED 2026-12-28 ("yes, build the SOL message too, wording ok"): the monthly plan's last SOL purchase bought nothing. */
+export const DCA_SOL_LAST_FAILED_NOTE = "Your last SOL purchase didn\u2019t go through.";
+/** APPROVED 2026-12-28 ("yes, build the failed purchase message, wording ok"): the last PAXG purchase bought nothing. */
+export const DCA_GOLD_LAST_FAILED_NOTE = "Your last PAXG purchase didn\u2019t go through.";
+export const DCA_GOLD_LAST_FAILED_AFTER_SOL_NOTE = "Your last PAXG purchase didn\u2019t go through. After buying SOL, you\u2019ll need another {amount} for PAXG.";
+/** APPROVED 2026-12-24 ("all approved"). One purchase at a time: why SOL's or PAXG's button waits while the other is being confirmed. */
+export const DCA_OTHER_PURCHASE_REASON = "Your other purchase is still being confirmed.";
+/** APPROVED 2026-12-29 ("yes idea 1 sounds good"). SOL's button while a PAXG purchase holds the LAST period open: its SOL cannot be bought any more. */
+export const DCA_NEXT_PLAN_WAITS_REASON = "Your next plan opens once your PAXG purchase is confirmed.";
+/** APPROVED 2026-12-28 ("yes, change the hover text for both, wording ok"): the other purchase is finished, and the wallet's new balance is not here yet. */
+export const DCA_BALANCE_UPDATING_REASON = "Updating your balance. This can take up to 3 minutes.";
+/** APPROVED 2026-12-24 ("all approved"). The PAXG purchase's review, SOL's own words. {contribution} is "$1,000 monthly contribution". */
+export const DCA_GOLD_REVIEW_TITLE = "Buy PAXG";
+export const DCA_GOLD_REVIEW_WHY = "This is the PAXG part of your {contribution}: {amount} of USDC from your wallet, swapped for PAXG. Only USDC above your Safety Buffer is used.";
+/** APPROVED 2026-12-24 ("all approved"). Its place in "Your plan needs 701 USDC: …". */
+export const GET_USDC_GOLD_PART = "{amount} to buy PAXG";
+/** APPROVED 2026-12-24 ("wording ok"). RWA reached the target after this contribution was split. */
+export const DCA_GOLD_TARGET_REACHED_REASON = "Your RWA share has reached your target.";
+/** APPROVED 2026-12-24 ("wording ok"). The button that skips the PAXG part, and how a skipped part reads. */
+export const DCA_GOLD_SKIP_LABEL = "Skip";
+export const DCA_GOLD_SKIPPED_LABEL = "Skipped";
+/** APPROVED 2026-12-28 ("yes, build it for occasional plans, wording ok"). On the card, when PAXG is all that is left and RWA is at its target. */
+export const DCA_GOLD_SKIP_TO_FINISH_TEXT = "Your RWA share has reached your target. Skip PAXG to finish this contribution.";
+/** APPROVED 2026-12-28 ("yes, add the info icon to both, wording ok"). Beside "Skipped" when it cannot be taken back; at the target: DCA_GOLD_TARGET_REACHED_REASON. */
+export const DCA_GOLD_SKIPPED_RWA_OFF_INFO = "RWA is switched off in your goal.";
+/** The icon's name for screen readers. */
+export const DCA_GOLD_SKIPPED_INFO_LABEL = "Why PAXG is skipped";
+/** APPROVED 2026-12-24 ("wording ok"). The review's words for how PAXG is bought, beside "Buy SOL with USDC in your wallet." */
+export const DCA_GOLD_HOW_TEXT = "Buy PAXG with USDC in your wallet.";
+/** APPROVED 2026-12-28 ("yes, wording ok, add it to the Buy PAXG review too"). Why a PAXG purchase is $500, in the plan's review and in the "Buy PAXG" one. {max} is the purchase limit. */
+export const DCA_GOLD_LIMIT_INFO = "Each PAXG purchase is limited to {max}. The PAXG market on Solana is small, so a larger purchase could get a worse price.";
+/** APPROVED 2026-12-28 (E40, "wording ok"). Beside a PAXG amount lowered during the month, because less is missing to the RWA target. */
+export const DCA_GOLD_CUT_INFO = "This was {planned}. You only need {amount} more to reach your RWA target, so the other {rest} stays in your wallet as USDC.";
+export const DCA_GOLD_LIMIT_INFO_LABEL = "Why {max}";
+/**
+ * APPROVED 2026-12-28 ("yes, build the grey PAXG row, wording ok"). Behind the info icon of the grey PAXG row, while the price of the
+ * PAXG held could not be loaded. The second sentence only while it is true: once a part is bought, or USDC was added, the amounts are fixed.
+ */
+export const DCA_GOLD_NO_PRICE_INFO = "We couldn\u2019t load the PAXG price, so PAXG isn\u2019t in this plan.";
+export const DCA_GOLD_NO_PRICE_RETURNS = "If the price comes back before you buy anything, PAXG will be added.";
+/** APPROVED 2026-12-29 ("yes, build the grey row for both, wording ok"): the same row, PAXG's part being too small for a purchase… */
+export const DCA_GOLD_SMALL_INFO = "PAXG\u2019s part is {part}, but the smallest purchase is {min}. PAXG joins your plan once its part adds up to {min}.";
+/** …and RWA switched on after something was bought in this plan. */
+export const DCA_GOLD_NEXT_PLAN_INFO = "You already bought part of this plan, so its amounts can\u2019t change. PAXG will join your next plan.";
+/** …or after its USDC arrived, or while its SOL purchase is being confirmed ("yes, add the row for both situations, wording ok"). */
+export const DCA_GOLD_STARTED_INFO = "This plan has already started, so its amounts can\u2019t change. PAXG will join your next plan.";
+/**
+ * APPROVED 2026-12-29 ("yes, build the hover texts and closing review, wording ok"): ending an occasional plan whose next one waits for
+ * more USDC (no amount in the goal); then "a snackbar should just say Plan discarded." The hover texts of its two buttons, and what is said once the review has closed.
+ */
+export const DCA_DISCARD_HINT = "Removes this plan. Your USDC stays in your wallet. A new plan opens when more USDC arrives.";
+export const DCA_SKIP_REST_HINT = "What you\u2019ve already invested stays invested. The remaining parts are dropped. A new plan opens when more USDC arrives.";
+export const DCA_DISCARDED_TOAST = "Plan discarded.";
+export const DCA_REST_SKIPPED_TOAST = "Remaining parts skipped.";
+/** Read aloud for that icon. */
+export const DCA_GOLD_NO_PRICE_INFO_LABEL = "Why PAXG isn\u2019t in this plan";
+/** APPROVED 2026-12-24 ("wording ok"). The three shares in the review: "61% crypto / 35% stablecoin / 4% RWA". */
+export const DCA_THREE_SHARES_TEXT = "{crypto}% crypto / {stable}% stablecoin / {rwa}% RWA";
+/**
+ * APPROVED 2026-12-28 ("2. Agree"). While RWA is under its target, in place of "This keeps your portfolio at your recommended …
+ * allocation." (that it is said: his answer 8, 2026-12-24). Until then: "Once RWA reaches its target, your recommended allocation is {shares}." The
+ * Rebalance card and the Dashboard bars show the three shares from the start now (GOLD_THREE_PART_RECORD), so "once" was untrue.
+ */
+export const DCA_THREE_SHARES_TOWARD_TEXT = "This moves your portfolio toward your recommended {shares} allocation.";
+
+/*
+ * RWA TARGET, STAGE 6 (2026-12-24) — THE SUGGESTED GOLD SALE. APPROVED 2026-12-24 ("wording ok"), except the lines still marked PROPOSED: the strings in this block,
+ * modelled on the Rebalance card's own sentences. Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) AND
+ * GOLD_SALE_SUGGESTION_ENABLED (swapQuote/goldSaleSwapRule.ts) are on AND the user has an RWA target — both are off, so no
+ * user sees any of this today. {current} and {target} have one decimal; {amount} is a dollar figure. The title is
+ * Rebalance's own, and "Current RWA allocation" is the row approved on 2026-12-23.
+ */
+/** APPROVED 2026-12-24 ("wording ok"). The sale reaches the target. */
+export const GOLD_SALE_FULL_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target. Swap {amount} of PAXG to USDC to reach your target.";
+/** APPROVED 2026-12-24 ("wording ok"). The 1% cost limit stops the sale before the target. */
+export const GOLD_SALE_PARTIAL_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target. Swap {amount} of PAXG to USDC to move closer to your target. A larger swap would cost more than 1% right now.";
+/** APPROVED 2026-12-24 ("all approved"). All of one token account is suggested and more PAXG sits in another: closer to the target, not at it. */
+export const GOLD_SALE_ONE_ACCOUNT_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target. Swap {amount} of PAXG to USDC to move closer to your target.";
+/** APPROVED 2026-12-24 ("all approved"). The card's own line, like "Swap $5,520 of SOL to USDC". */
+export const GOLD_SALE_IMPACT_TEXT = "Swap {amount} of PAXG to USDC";
+/** APPROVED 2026-12-24 ("wording ok"). No sale can be suggested: the greyed card, and its two reasons. */
+export const GOLD_SALE_BLOCKED_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target.";
+/**
+ * APPROVED 2026-12-25 ("wording ok"): the same card for a user with RWA switched off ("if rwa is off, let's tell
+ * user to sell his paxg"). "Crypto Only" is the Goal page's own Method.
+ */
+export const GOLD_SALE_OFF_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio. Swap {amount} of PAXG to USDC.";
+export const GOLD_SALE_OFF_PARTIAL_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio. Swap {amount} of PAXG to USDC. A larger swap would cost more than 1% right now.";
+export const GOLD_SALE_OFF_BLOCKED_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio.";
+export const GOLD_SALE_OVER_LIMIT_REASON = "Swapping PAXG to USDC would cost more than 1% right now.";
+/** The same, found out only when Swap was pressed (its title and the purchase's own line: SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE). */
+export const SWAP_CONFIRM_GOLD_SALE_OVER_LIMIT_DESC = "Swapping PAXG to USDC would cost more than 1% right now. Your funds haven\u2019t moved.";
+export const GOLD_SALE_NO_QUOTE_REASON = "We couldn\u2019t get a quote for PAXG right now.";
+/** APPROVED 2026-12-28 ("yes, build the greyed-out card, wording ok"): the same greyed card when the PAXG cannot be moved. */
+export const GOLD_SALE_FROZEN_REASON = "Your PAXG is frozen by its issuer, so it can\u2019t be sold right now.";
+/** The PAXG row in Liquid Assets, any share. Asked for 2026-12-28 ("add a note on the PAXG row when it's frozen"); words APPROVED the same day ("yes, wording ok"). */
+export const GOLD_FROZEN_ROW_NOTE = "Frozen by its issuer";
+export const GOLD_SALE_BLOCKED_REASON = "PAXG can\u2019t be sold right now.";
+export const GOLD_SALE_NOT_CHECKED_REASON = "We couldn\u2019t check whether your PAXG can be sold right now.";
+/** APPROVED 2026-12-24 ("wording ok"). One more row in the review ("Estimated cost" removed 2026-12-28: the Swap Route part gives the live cost). */
+/** APPROVED 2026-12-28 ("yes, add the hover text, wording ok"): on hover, while the sale card's button spins. */
+export const GOLD_SALE_CONFIRMING_NOTE = "Your PAXG sale was sent and is being confirmed.";
+export const GOLD_SALE_AFTER_LABEL = "RWA allocation after swap";
+
+/*
+ * RWA BELOW ITS TARGET, NO CONTRIBUTION (2026-12-28, goldTopUpSuggestion.ts). Two cards, one at a time. {current} and {target}
+ * have one decimal. The purchase's title and its review rows are the approved ones of the plan's purchase and the PAXG swap.
+ */
+/** APPROVED 2026-12-28 ("yes, build both now, wording ok"). */
+export const GOLD_TOP_UP_PARTIAL_DESCRIPTION = "RWA makes up {current}% of your portfolio, below your {target}% target. Swap {amount} of USDC to PAXG to move closer to your target.";
+/** APPROVED 2026-12-28 ("yes to all three, wording ok"): the same sentence when the amount does reach the target, with the ending the other Rebalance cards have. */
+export const GOLD_TOP_UP_FULL_DESCRIPTION = "RWA makes up {current}% of your portfolio, below your {target}% target. Swap {amount} of USDC to PAXG to reach your target.";
+/** APPROVED 2026-12-28 ("yes to all three, wording ok"): the card's own line, like "Swap $5,520 of SOL to USDC". */
+export const GOLD_TOP_UP_IMPACT_TEXT = "Swap {amount} of USDC to PAXG";
+/** APPROVED 2026-12-28 ("yes, build both now, wording ok"). Its button is the On Track cards' "Review Goal". */
+export const GOLD_ADD_CONTRIBUTION_DESCRIPTION = "RWA makes up {current}% of your portfolio, below your {target}% target. Add a monthly contribution to your goal so your plan can buy PAXG.";
+/** APPROVED 2026-12-28 ("yes to all three, wording ok"): the card's title. */
+export const GOLD_ADD_CONTRIBUTION_TITLE = "Add a Monthly Contribution";
+
 /* The Portfolio's Unstake / Withdraw reviews. A stake account is always acted on whole — no amount is typed. */
 /*
  * THE NATIVE-STAKE ROW'S STAKE MORE (Ashot, 2026-12-05: "the same as Kamino") — a typed amount, straight to the wallet
@@ -2768,7 +3023,7 @@ export const orcaExitKeepItemName = (pair: string, label: string, forever: boole
   forever ? `Keep ${pair} on Orca until the position changes` : `Keep ${pair} on Orca for ${label}`;
 
 /* ------------------------------------------------------------------------------------------------------------------ *
- * SAFETY BUFFER MOVE (product decision 2026-12-16, directUsdcLendingBufferFullAmendment). For Medium/High, the Safety
+ * SAFETY BUFFER MOVE (product decision 2026-12-16, directUsdcLendingBufferFullAmendment; Very High since 2026-12-25). For Medium/High, the Safety
  * Buffer card that finds USDC in an unvetted Kamino vault becomes an in-app move in two steps (two wallet approvals):
  * withdraw everything from the vault, then deposit only the buffer gap into Kamino SOL/BTC lending. The rest stays in
  * the wallet as USDC above the buffer. Every string in this block: APPROVED by Ashot (2026-12-17).

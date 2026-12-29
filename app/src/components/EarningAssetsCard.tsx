@@ -26,14 +26,15 @@ import { useId } from "react";
 import { lookupMint, type WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
 import { positionCompletenessNote } from "./portfolioCompletenessUi";
-import { usd0, formatAmount, formatAmountWhole, explorerUrl, manageUrlFor } from "./deployTable";
+import { usd0, usdValue, formatAmount, formatAmountWhole, explorerUrl, manageUrlFor } from "./deployTable";
 import RowActionsMenu, { type RowMenuItem } from "./RowActionsMenu";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
 import AssetIdentity from "./AssetIdentity";
-import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, borrowCostText, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
+import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, borrowCostText, TOTAL_NOT_VERIFIED_REASON, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
+import NoTotal from "./NoTotal";
 import InfoPopover from "./InfoPopover";
 
 /**
@@ -185,11 +186,11 @@ export default function EarningAssetsCard({
         {title}
       </h3>
       <p className="deploy-card__total">
-        {rows.length === 0 ? "$0" : totalUsd != null ? usd0(totalUsd) : "—"}
+        {rows.length === 0 ? "$0" : totalUsd != null ? usdValue(totalUsd) : <NoTotal reason={TOTAL_NOT_VERIFIED_REASON} />}
       </p>
       <p className="card__caption">
         {caption}
-        {anyUnpriced ? ` ${VALUE_EXCLUDES_UNPRICED}` : ""}
+        {anyUnpriced && totalUsd != null ? ` ${VALUE_EXCLUDES_UNPRICED}` : ""}
       </p>
 
       {/* Empty category: just the $0 total + caption above — no table, no "none detected". */}
@@ -330,7 +331,7 @@ export default function EarningAssetsCard({
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       <span className="portfolio-table__value">
-                        {typeof p.valueUsd === "number" ? usd0(p.valueUsd) : "—"}
+                        {typeof p.valueUsd === "number" ? usdValue(p.valueUsd) : "—"}
                       </span>
                     </td>
                     <td className="portfolio-table__cell portfolio-table__cell--right">

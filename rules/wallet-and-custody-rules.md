@@ -637,7 +637,7 @@ Liquid Assets
 Staked Assets
 Yield Strategies
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 Asset Deployment Overview
 ```
 

@@ -16,12 +16,15 @@ import {
   RISK_OPTIONS,
   CONTRIBUTION_OPTIONS,
   TIMELINE_OPTIONS,
+  savedRwaOptIn,
 } from "../state/goalState";
+import { draftFromSaved, draftHasChanges, goalFromDraft, validate, type Draft } from "../state/goalDraft";
 import {
   GOAL_PAGE_TITLE,
   GOAL_SECTION_GOAL_RISK,
   GOAL_SECTION_FINANCES,
   GOAL_SECTION_CONTRIBUTION,
+  GOAL_SECTION_INVESTMENTS,
   GOAL_EDIT_MODE_LABEL,
   GOAL_FIELD_FINANCIAL_GOAL,
   GOAL_FIELD_RISK,
@@ -30,16 +33,15 @@ import {
   GOAL_FIELD_SAVING,
   GOAL_FIELD_CONTRIBUTION,
   GOAL_FIELD_TIMELINE,
+  GOAL_FIELD_METHOD,
   GOAL_OPTIONAL,
   GOAL_HELPER_INCOME,
   GOAL_HELPER_EXPENSES,
   GOAL_HELPER_SAVING,
   GOAL_SAVE,
+  GOAL_SAVE_NO_CHANGES,
   GOAL_DISCARD,
   GOAL_SAVED_TOAST,
-  GOAL_ERR_REQUIRED_AMOUNT,
-  GOAL_ERR_INVALID_AMOUNT,
-  GOAL_ERR_POSITIVE_AMOUNT,
   GOAL_EDIT_DISABLED_TOOLTIP,
   GOAL_DISCARD_CONFIRM_TITLE,
   GOAL_DISCARD_CONFIRM_BODY,
@@ -49,6 +51,7 @@ import type { GoalOption, SavedGoal } from "../types/goal";
 import PageHeader from "./PageHeader";
 import ToggleSwitch from "./ToggleSwitch";
 import SelectMenu from "./SelectMenu";
+import { METHOD_CRYPTO_RWA, METHOD_OPTIONS, methodLockedReason, methodOf, rwaLockedAnswerReason } from "../state/investmentMethod";
 import ConfirmDialog from "./ConfirmDialog";
 
 interface Props {
@@ -58,80 +61,13 @@ interface Props {
   /** When true, editing is not allowed (onboarding tour / demo): the Edit Mode
    *  toggle is disabled and shows an explanatory tooltip. */
   editingDisabled?: boolean;
+  /**
+   * Shows the Investments card. Asked for only while the gold class is on: by the connected Goal page (GoalPage), and by the
+   * onboarding tour's Goal page, read-only, when Onboarding asked the Method (OnboardingExperience, 2026-12-29).
+   */
+  rwaAvailable?: boolean;
   /** Reports whether there are unsaved edits, so the parent can guard navigation away. */
   onDirtyChange?: (dirty: boolean) => void;
-}
-
-/** String-based edit draft (currency fields kept as raw text while typing). */
-interface Draft {
-  financial_goal: string;
-  risk_tolerance: string;
-  timeline: string;
-  contribution_frequency: string;
-  income: string;
-  expenses: string;
-  saving: string;
-}
-
-function draftFromSaved(s: SavedGoal): Draft {
-  return {
-    financial_goal: s.financial_goal,
-    risk_tolerance: s.risk_tolerance,
-    timeline: s.timeline,
-    contribution_frequency: s.contribution_frequency,
-    income: String(s.income_monthly),
-    expenses: String(s.expenses_monthly),
-    saving: s.monthly_saving_goal == null ? "" : String(s.monthly_saving_goal),
-  };
-}
-
-type Parsed = { blank: boolean; valid: boolean; negative: boolean; value: number };
-
-/** Parse a currency field. Input format only — no financial interpretation. */
-function parseAmount(raw: string): Parsed {
-  const t = raw.trim().replace(/[$,\s]/g, "");
-  if (t === "") return { blank: true, valid: true, negative: false, value: 0 };
-  if (!/^-?\d+(\.\d+)?$/.test(t))
-    return { blank: false, valid: false, negative: false, value: NaN };
-  const value = Number(t);
-  if (value < 0) return { blank: false, valid: false, negative: true, value };
-  return { blank: false, valid: true, negative: false, value };
-}
-
-/** Validation errors keyed by currency field (selects are always valid). */
-function validate(d: Draft) {
-  const errs: { income?: string; expenses?: string; saving?: string } = {};
-  const check = (raw: string, required: boolean) => {
-    const p = parseAmount(raw);
-    if (p.blank) return required ? GOAL_ERR_REQUIRED_AMOUNT : undefined;
-    if (p.negative) return GOAL_ERR_POSITIVE_AMOUNT;
-    if (!p.valid) return GOAL_ERR_INVALID_AMOUNT;
-    return undefined;
-  };
-  const inc = check(d.income, true);
-  if (inc) errs.income = inc;
-  const exp = check(d.expenses, true);
-  if (exp) errs.expenses = exp;
-  const sav = check(d.saving, true);
-  if (sav) errs.saving = sav;
-  return errs;
-}
-
-function draftHasChanges(d: Draft, s: SavedGoal): boolean {
-  if (
-    d.financial_goal !== s.financial_goal ||
-    d.risk_tolerance !== s.risk_tolerance ||
-    d.timeline !== s.timeline ||
-    d.contribution_frequency !== s.contribution_frequency
-  )
-    return true;
-  const inc = parseAmount(d.income);
-  if (inc.blank || !inc.valid || inc.value !== s.income_monthly) return true;
-  const exp = parseAmount(d.expenses);
-  if (exp.blank || !exp.valid || exp.value !== s.expenses_monthly) return true;
-  const sav = parseAmount(d.saving);
-  if (sav.blank) return s.monthly_saving_goal !== null;
-  return !sav.valid || sav.value !== s.monthly_saving_goal;
 }
 
 export default function GoalSettings({
@@ -139,6 +75,7 @@ export default function GoalSettings({
   onSaveGoal,
   pushToast,
   editingDisabled = false,
+  rwaAvailable = false,
   onDirtyChange,
 }: Props) {
   const [editMode, setEditMode] = useState(false);
@@ -157,17 +94,14 @@ export default function GoalSettings({
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
 
-  // Edit Mode toggle. On: seed a fresh draft from saved. Off: only leave when
-  // there are no unsaved changes (never silently discard/save — pattern rule).
+  // Edit Mode toggle. On: seed a fresh draft from saved. Off: the same as Discard Changes — unsaved changes are
+  // asked about first, never silently dropped or saved (Ashot, 2026-12-25: "show the same Discard changes modal").
   const onToggleEdit = (next: boolean) => {
     if (next) {
       setDraft(draftFromSaved(savedGoal));
       setShowErrors(false);
       setEditMode(true);
-    } else if (!hasChanges) {
-      setEditMode(false);
-    }
-    // else: unsaved changes — no-op; user must Save or Discard.
+    } else requestDiscard();
   };
 
   const discard = () => {
@@ -177,7 +111,7 @@ export default function GoalSettings({
     setShowDiscardConfirm(false);
   };
 
-  // Discard click: confirm first when there are unsaved edits; otherwise just leave edit mode.
+  // Discard Changes, or Edit Mode switched off: confirm first when there are unsaved edits; otherwise just leave edit mode.
   const requestDiscard = () => {
     if (hasChanges) setShowDiscardConfirm(true);
     else discard();
@@ -190,24 +124,18 @@ export default function GoalSettings({
       if (firstKey) document.getElementById(`goal-${firstKey}`)?.focus();
       return;
     }
-    const inc = parseAmount(draft.income);
-    const exp = parseAmount(draft.expenses);
-    const sav = parseAmount(draft.saving);
-    onSaveGoal({
-      financial_goal: draft.financial_goal,
-      risk_tolerance: draft.risk_tolerance,
-      timeline: draft.timeline,
-      contribution_frequency: draft.contribution_frequency,
-      income_monthly: inc.value,
-      expenses_monthly: exp.value,
-      monthly_saving_goal: sav.blank ? null : sav.value,
-    });
+    onSaveGoal(goalFromDraft(draft, savedGoal, rwaAvailable));
     setEditMode(false);
     setShowErrors(false);
     pushToast(GOAL_SAVED_TOAST);
   };
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  // While the method is Crypto & RWA, an answer that would leave RWA no share stays in its menu, disabled, with the reason.
+  const shareAnswers = { riskTolerance: draft.risk_tolerance, timeline: draft.timeline, financialGoal: draft.financial_goal };
+  const rwaLock = (field: "timeline" | "financialGoal") => (option: string) =>
+    rwaLockedAnswerReason(rwaAvailable && draft.rwa, shareAnswers, field, option);
 
   // ---- field renderers -----------------------------------------------------
 
@@ -217,7 +145,9 @@ export default function GoalSettings({
     options: GoalOption[],
     value: string,
     onSelect: (v: string) => void,
-    savedValue: string
+    savedValue: string,
+    disabledReason?: (option: string) => string | null,
+    preferAbove = false
   ) => (
     <div className="goal-field">
       <span className="goal-field__label" id={id}>
@@ -228,6 +158,8 @@ export default function GoalSettings({
         options={options}
         value={editMode ? value : savedValue}
         onChange={onSelect}
+        disabledReason={disabledReason}
+        preferAbove={preferAbove}
         readOnly={!editMode}
       />
     </div>
@@ -300,64 +232,89 @@ export default function GoalSettings({
         </div>
       </div>
 
-      <section className="card" aria-labelledby="goal-sec-1">
-        <h2 id="goal-sec-1" className="card__title">
-          {GOAL_SECTION_GOAL_RISK}
-        </h2>
-        <div className="goal-fields">
-          {selectField(
-            "goal-financial-goal",
-            GOAL_FIELD_FINANCIAL_GOAL,
-            FINANCIAL_GOAL_OPTIONS,
-            draft.financial_goal,
-            (v) => set({ financial_goal: v }),
-            savedGoal.financial_goal
-          )}
-          {selectField(
-            "goal-risk",
-            GOAL_FIELD_RISK,
-            RISK_OPTIONS,
-            draft.risk_tolerance,
-            (v) => set({ risk_tolerance: v }),
-            savedGoal.risk_tolerance
-          )}
-        </div>
-      </section>
+      {/* One layer for the cards: an open menu scrolls under the footer and the top bar (Ashot, 2026-12-25). */}
+      <div className="goal-sections">
+        <section className="card" aria-labelledby="goal-sec-1">
+          <h2 id="goal-sec-1" className="card__title">
+            {GOAL_SECTION_GOAL_RISK}
+          </h2>
+          <div className="goal-fields">
+            {selectField(
+              "goal-financial-goal",
+              GOAL_FIELD_FINANCIAL_GOAL,
+              FINANCIAL_GOAL_OPTIONS,
+              draft.financial_goal,
+              (v) => set({ financial_goal: v }),
+              savedGoal.financial_goal,
+              rwaLock("financialGoal")
+            )}
+            {selectField(
+              "goal-risk",
+              GOAL_FIELD_RISK,
+              RISK_OPTIONS,
+              draft.risk_tolerance,
+              (v) => set({ risk_tolerance: v }),
+              savedGoal.risk_tolerance
+            )}
+          </div>
+        </section>
 
-      <section className="card" aria-labelledby="goal-sec-2">
-        <h2 id="goal-sec-2" className="card__title">
-          {GOAL_SECTION_FINANCES}
-        </h2>
-        <div className="goal-fields">
-          {currencyField("income", GOAL_FIELD_INCOME, GOAL_HELPER_INCOME, savedGoal.income_monthly, false)}
-          {currencyField("expenses", GOAL_FIELD_EXPENSES, GOAL_HELPER_EXPENSES, savedGoal.expenses_monthly, false)}
-          {currencyField("saving", GOAL_FIELD_SAVING, GOAL_HELPER_SAVING, savedGoal.monthly_saving_goal, false)}
-        </div>
-      </section>
+        <section className="card" aria-labelledby="goal-sec-2">
+          <h2 id="goal-sec-2" className="card__title">
+            {GOAL_SECTION_FINANCES}
+          </h2>
+          <div className="goal-fields">
+            {currencyField("income", GOAL_FIELD_INCOME, GOAL_HELPER_INCOME, savedGoal.income_monthly, false)}
+            {currencyField("expenses", GOAL_FIELD_EXPENSES, GOAL_HELPER_EXPENSES, savedGoal.expenses_monthly, false)}
+            {currencyField("saving", GOAL_FIELD_SAVING, GOAL_HELPER_SAVING, savedGoal.monthly_saving_goal, false)}
+          </div>
+        </section>
 
-      <section className="card" aria-labelledby="goal-sec-3">
-        <h2 id="goal-sec-3" className="card__title">
-          {GOAL_SECTION_CONTRIBUTION}
-        </h2>
-        <div className="goal-fields">
-          {selectField(
-            "goal-contribution",
-            GOAL_FIELD_CONTRIBUTION,
-            CONTRIBUTION_OPTIONS,
-            draft.contribution_frequency,
-            (v) => set({ contribution_frequency: v }),
-            savedGoal.contribution_frequency
-          )}
-          {selectField(
-            "goal-timeline",
-            GOAL_FIELD_TIMELINE,
-            TIMELINE_OPTIONS,
-            draft.timeline,
-            (v) => set({ timeline: v }),
-            savedGoal.timeline
-          )}
-        </div>
-      </section>
+        <section className="card" aria-labelledby="goal-sec-3">
+          <h2 id="goal-sec-3" className="card__title">
+            {GOAL_SECTION_CONTRIBUTION}
+          </h2>
+          <div className="goal-fields">
+            {selectField(
+              "goal-contribution",
+              GOAL_FIELD_CONTRIBUTION,
+              CONTRIBUTION_OPTIONS,
+              draft.contribution_frequency,
+              (v) => set({ contribution_frequency: v }),
+              savedGoal.contribution_frequency
+            )}
+            {selectField(
+              "goal-timeline",
+              GOAL_FIELD_TIMELINE,
+              TIMELINE_OPTIONS,
+              draft.timeline,
+              (v) => set({ timeline: v }),
+              savedGoal.timeline,
+              rwaLock("timeline")
+            )}
+          </div>
+        </section>
+
+        {rwaAvailable && (
+          <section className="card" aria-labelledby="goal-sec-4">
+            <h2 id="goal-sec-4" className="card__title">
+              {GOAL_SECTION_INVESTMENTS}
+            </h2>
+            <div className="goal-fields">
+              {selectField(
+                "goal-method",
+                GOAL_FIELD_METHOD,
+                METHOD_OPTIONS,
+                methodOf(draft.rwa),
+                (v) => set({ rwa: v === METHOD_CRYPTO_RWA }),
+                methodOf(savedRwaOptIn(savedGoal)),
+                (option) => methodLockedReason(draft.rwa, shareAnswers, option),
+                true // the page's last field: its menu opens upward (Ashot, 2026-12-25)
+              )}
+            </div>
+          </section>
+        )}
+      </div>
 
       {editMode && (
         <>
@@ -368,14 +325,23 @@ export default function GoalSettings({
               <button type="button" className="goal-btn goal-btn--secondary" onClick={requestDiscard}>
                 {GOAL_DISCARD}
               </button>
-              <button
-                type="button"
-                className="goal-btn goal-btn--primary"
-                onClick={save}
-                disabled={!hasChanges}
-              >
-                {GOAL_SAVE}
-              </button>
+              {/* aria-disabled, not disabled: the keyboard can still reach it and hear why. */}
+              <span className="swap-confirm__approve-wrap">
+                <button
+                  type="button"
+                  className="goal-btn goal-btn--primary"
+                  onClick={hasChanges ? save : undefined}
+                  aria-disabled={hasChanges ? undefined : true}
+                  aria-describedby={hasChanges ? undefined : "goal-save-why"}
+                >
+                  {GOAL_SAVE}
+                </button>
+                {!hasChanges && (
+                  <span className="swap-confirm__approve-tip" role="tooltip" id="goal-save-why">
+                    {GOAL_SAVE_NO_CHANGES}
+                  </span>
+                )}
+              </span>
             </div>
           </div>
         </>

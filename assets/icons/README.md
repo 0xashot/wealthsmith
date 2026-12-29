@@ -45,6 +45,7 @@ assets/icons/
     jup.svg
     jupsol.svg
     msol.svg
+    paxg.svg
     ray.svg
     sol.svg
     usdc.svg
@@ -217,6 +218,7 @@ jto.svg
 jup.svg
 jupsol.svg
 msol.svg
+paxg.svg
 ray.svg
 sol.svg
 usdc.svg

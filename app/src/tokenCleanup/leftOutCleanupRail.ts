@@ -14,13 +14,16 @@
  *
  * NEVER: an NFT (0 decimals), a token with nothing in it, wrapped SOL or anything on our approved list — those are
  * counted, or may be worth what no market shows.
+ * PAXG (the gold mint): sold like any other left-out token while the gold class is off, never burned; out of both while
+ * the class is on (isCleanupCandidate, isBurnCandidate).
  */
 import { CONTRIBUTION_DCA_COMPLETED_CARD_TYPE } from "../suggestions/contributionSplitSuggestion";
 import type { SuggestionCardState } from "../types/dashboard";
 import type { SuggestionReviewDetails } from "../suggestions/engineTypes";
 import type { SwapActionReadiness } from "../suggestions/swapQuote/swapQuoteContracts";
 import { buildTrimSwapAction } from "../suggestions/swapQuote/swapActionContext";
-import { TOKEN_REGISTRY, positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
+import { lookupMint, positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
+import { APPROVED_GOLD_MINT, isCountedRwaMint, isGoldOutOfCleanup } from "../wallet/goldClass";
 import type { BurnReview } from "../suggestions/tokenCleanup/tokenCleanupContracts";
 import {
   BURN_CARD_DESCRIPTION, BURN_CARD_TITLE, BURN_REASON_NO_MARKET, BURN_REASON_NO_ROUTE, SELL_CARD_DESCRIPTION, SELL_CARD_TITLE,
@@ -49,9 +52,35 @@ export function solPriceFromPositions(positions: readonly WalletPosition[]): num
 /** A token that may be acted on at all: in the wallet, fungible, holding something, not on our list. */
 export function isCleanupCandidate(p: WalletPosition): boolean {
   if (p.source !== "wallet" || p.type !== "token" || typeof p.mint !== "string") return false;
-  if (p.mint === WSOL || TOKEN_REGISTRY[p.mint] != null) return false;
+  // lookupMint is the approved list (it knows the gold mint only while the gold class is on). The gold mint (PAXG):
+  //   class ON, or a row that arrives stamped gold — never cleaned up at all (owner, 2026-12-23, question 5: "Yes";
+  //     fixtures GC-16, GC-23);
+  //   class OFF — a candidate for the SALE only, as in production before the gold work (owner, 2026-12-29: "yes, let the
+  //     Sell card offer PAXG while gold is off"; PAXG_SALE_AS_TODAY_RECORD). NEVER for Burn: isBurnCandidate below.
+  // The switch itself is read in wallet/goldClass.ts (isGoldOutOfCleanup), never here (fixture GC-21).
+  // GLDx and XAUt0, which the app never sells, only while the class is on (COUNTED_RWA_RECORD).
+  if (isGoldOutOfCleanup(p)) return false;
+  if (p.mint === WSOL || isCountedRwaMint(p.mint) || lookupMint(p.mint) != null) return false;
   if (!(typeof p.decimals === "number" && p.decimals > 0)) return false;
   return typeof p.amount === "string" && /^[0-9]+$/.test(p.amount) && BigInt(p.amount) > 0n;
+}
+
+/**
+ * A token that may be offered for BURN: a clean-up candidate that is not the gold mint. PAXG is never burned, gold class
+ * on or off (owner, 2026-12-23, question 5: "Yes"): when no sale is worth making it simply gets no suggestion.
+ */
+export function isBurnCandidate(p: WalletPosition): boolean {
+  return isCleanupCandidate(p) && p.mint !== APPROVED_GOLD_MINT;
+}
+
+/**
+ * The one action a left-out token's drawer offers, from its disposition: "sell", "burn", or null (no button). Never
+ * "burn" for a token that may not be burned, whatever the disposition says.
+ */
+export function leftOutDrawerAction(p: WalletPosition, disposition: LeftOutDisposition | undefined): "sell" | "burn" | null {
+  if (disposition == null || !isCleanupCandidate(p)) return null;
+  if (disposition.kind === "sell") return "sell";
+  return isBurnCandidate(p) ? "burn" : null;
 }
 
 /**
@@ -86,7 +115,7 @@ export function buildLeftOutCleanupRail(input: {
   const out: LeftOutCleanupRail = { cards: [], reviewDetailsById: {}, swapActionById: {}, burnReviewById: {} };
   const candidates = input.leftOut.filter(isCleanupCandidate);
   const sell = candidates.filter((p) => input.dispositions.get(p.mint as string)?.kind === "sell");
-  const burn = candidates.filter((p) => input.dispositions.get(p.mint as string)?.kind === "burn");
+  const burn = candidates.filter((p) => isBurnCandidate(p) && input.dispositions.get(p.mint as string)?.kind === "burn");
   const icon = (p: WalletPosition) => input.iconUrlFor?.(p) ?? p.listing?.iconUrl ?? null;
 
   if (sell.length > 0) {
@@ -163,7 +192,7 @@ export function buildLeftOutCleanupRail(input: {
 
 /** One token's own review, for the Burn button in its drawer. */
 export function burnReviewForToken(p: WalletPosition, disposition: LeftOutDisposition | undefined, solPriceUsd: number | null, iconUrl: string | null): BurnReview | null {
-  if (!isCleanupCandidate(p) || disposition?.kind !== "burn") return null;
+  if (!isBurnCandidate(p) || disposition?.kind !== "burn") return null;
   const rail = buildLeftOutCleanupRail({ leftOut: [p], dispositions: new Map([[p.mint as string, disposition]]), solPriceUsd, generatedAt: "", iconUrlFor: () => iconUrl });
   return Object.values(rail.burnReviewById)[0] ?? null;
 }

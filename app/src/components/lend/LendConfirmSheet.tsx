@@ -205,7 +205,7 @@ export default function LendConfirmSheet(props: LendConfirmSheetProps) {
         <div className="review-modal__metric">
           <dt className="review-modal__metric-label">{lendVenueLabel(kind)}</dt>
           <dd className="review-modal__metric-value swap-quote__route-value">
-            {kaminoIcon && <img className="swap-quote__provider-logo" src={kaminoIcon} alt="" width={20} height={20} aria-hidden="true" />}
+            {kaminoIcon && <img className="swap-quote__provider-logo" src={kaminoIcon} alt="" width={24} height={24} aria-hidden="true" />}
             <span>{lendVenueValue(venue, vaultName)}</span>
           </dd>
         </div>

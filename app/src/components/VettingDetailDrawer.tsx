@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SecurityScoreRow } from "../state/vettingState";
 import {
   SECURITY_SCORE_DIMENSIONS,
+  TOKEN_SCORE_DIMENSIONS,
   VETTING_DRAWER_SCORE_LABEL,
   VETTING_DRAWER_DATE_LABEL,
   VETTING_DRAWER_BREAKDOWN_TITLE,
@@ -117,7 +118,7 @@ export default function VettingDetailDrawer({ row, iconUrl, onClose }: Props) {
           <h3 className="vetting-drawer__section-title">{VETTING_DRAWER_BREAKDOWN_TITLE}</h3>
           {hasBreakdown ? (
             <ul className="vetting-drawer__dims">
-              {SECURITY_SCORE_DIMENSIONS.map((d) => {
+              {(row.rubric === "token" ? TOKEN_SCORE_DIMENSIONS : SECURITY_SCORE_DIMENSIONS).map((d) => {
                 const v = row.scores[d.id];
                 const numeric = typeof v === "number" ? v : null;
                 const detail = details[d.id];

@@ -17,6 +17,8 @@
  * to sign", and the hook that calls it moves to `verifying` rather than `ready` for that reason.
  */
 import type { SwapExecutionPlan, SwapExecutionRequest } from "./executionContracts";
+import { APPROVED_GOLD_MINT, isGoldClassEnabled } from "../../wallet/goldClass";
+import { SWAP_GOLD_SALE_COST_POLICY } from "../swapQuote/swapQuotePolicy";
 import { assertExecutablePlan, scanForForbiddenExecutionFields } from "./executionGuard";
 
 /**
@@ -31,6 +33,9 @@ export type SwapExecutionClientError =
   | "disabled"
   | "unavailable"
   | "no_route"
+  /** The PAXG swap costs more than its limit by now: 1% for the suggested sale, 0.5% for a purchase. */
+  | "gold_sale_over_limit"
+  | "gold_purchase_over_limit"
   | "rejected_request"
   | "invalid_plan"
   | "forbidden_field_in_plan"
@@ -105,6 +110,8 @@ export async function fetchSwapExecutionPlan(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const base = opts.apiBase ?? resolveExecutionApiBase();
   const { action, takerPublicKey, slippageBps } = request;
+  // Read before anything is awaited: which build this is does not change while the server answers.
+  const goldClassOn = isGoldClassEnabled();
 
   const body = {
     actionId: action.actionId,
@@ -123,6 +130,8 @@ export async function fetchSwapExecutionPlan(
     // The swap's category (AMENDED 2026-12-16): lets the server hold an LST exit to the exit price-impact ceiling
     // (SWAP_EXIT_COST_POLICY). The server decides the exit from the mints and its own pair class, not from this alone.
     category: action.suggestionCategory,
+    // The one-off PAXG purchase: refused when the wallet holds more PAXG than this by now (bought meanwhile).
+    ...(action.outputHeldAtMostRaw !== undefined ? { outputHeldAtMostRaw: action.outputHeldAtMostRaw } : {}),
   };
 
   let res: Response;
@@ -144,7 +153,7 @@ export async function fetchSwapExecutionPlan(
     const reason = await safeErrorField(res);
     return { ok: false, error: reason === "execution_disabled" ? "disabled" : "unavailable" };
   }
-  if (res.status === 422) return { ok: false, error: "no_route" };
+  if (res.status === 422) return { ok: false, error: (await safeErrorField(res)) === "price_impact_high" ? goldOverLimit(action, goldClassOn) ?? "no_route" : "no_route" };
   // A 4xx means we sent something the server was right to refuse — our bug, not the user's, and
   // not an outage. Kept separate so it cannot hide inside the handoff-on-unavailable path.
   if (res.status >= 400 && res.status < 500) return { ok: false, error: "rejected_request" };
@@ -163,6 +172,17 @@ export async function fetchSwapExecutionPlan(
 }
 
 /** Read `error` from a JSON body without throwing, and without letting its content reach the UI. */
+/**
+ * Which PAXG limit the server held a swap to, for the screen to name it; null: not one with its own words. A PAXG sale under
+ * another name is held to 0.5%, not 1%, so it is not named. Never while the gold class is off: a PAXG swap then ends as
+ * every other swap does (owner, 2026-12-29: "yes, let PAXG sell as today until gold is released").
+ */
+function goldOverLimit(action: SwapExecutionRequest["action"], goldClassOn: boolean): SwapExecutionClientError | null {
+  if (!goldClassOn) return null;
+  if (action.outputAsset.mint === APPROVED_GOLD_MINT) return "gold_purchase_over_limit";
+  return action.inputAsset.mint === APPROVED_GOLD_MINT && action.suggestionCategory === SWAP_GOLD_SALE_COST_POLICY.category ? "gold_sale_over_limit" : null;
+}
+
 async function safeErrorField(res: Response): Promise<string | null> {
   try {
     const j = (await res.json()) as { error?: unknown };

@@ -21,12 +21,14 @@ import { sanitizeExecutionPlan } from "./executionSanitizer";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
 import { isSanctumLstExecutionEnabled, sanctumListCandidate } from "../../suggestions/swapQuote/sanctumListSwapRule";
 import type { SanctumListResolver } from "../swapQuote/sanctumListAllowance";
-import { isExitLiquidityExempt, priceImpactCeilingPct } from "../../suggestions/swapQuote/swapQuotePolicy";
+import { SWAP_GOLD_SALE_COST_POLICY, isExitLiquidityExempt, priceImpactCeilingPct, totalCostCapPct } from "../../suggestions/swapQuote/swapQuotePolicy";
+import { goldRulesHoldForSaleOf, goldSaleAllowance, isGoldSaleExecutionEnabled } from "../../suggestions/swapQuote/goldSaleSwapRule";
+import { GOLD_PURCHASE_LANE_POLICY, goldPurchaseAllowance, goldRouteAllowed } from "../../suggestions/swapQuote/goldPurchaseSwapRule";
 import type { SwapPairClass } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { verifyPlanBeforeOffering, type VerifyPlanDeps } from "./planVerification";
 import { priceTerms } from "./termsPricing";
 import type { PriceSource } from "../swapQuote/priceSnapshot";
-import type { SwapExecutionPlan } from "../../suggestions/swapExecution/executionContracts";
+import type { SwapExecutionPlan, SwapExecutionTerms } from "../../suggestions/swapExecution/executionContracts";
 import type { EnvReader } from "../swapQuote/providerConfig";
 
 export const SWAP_EXECUTION_ENABLED_KEY = "SWAP_EXECUTION_ENABLED" as const;
@@ -80,10 +82,30 @@ interface ExecuteBody {
    * the server's own. Absent → not an exit.
    */
   category?: unknown;
+  /**
+   * The one-off PAXG purchase (2026-12-28, goldTopUpSuggestion): the wallet's PAXG when it was suggested, in base units. The
+   * monthly plan asks its own record whether PAXG was bought meanwhile; this purchase has no record, so the wallet is asked.
+   */
+  outputHeldAtMostRaw?: unknown;
 }
 
 const isExecutionProvider = (v: unknown): v is ExecutionProviderId =>
   typeof v === "string" && (VERIFIABLE_EXECUTION_PROVIDER_IDS as readonly string[]).includes(v);
+
+/** USDC → PAXG, exactly. Whether it may be built is goldPurchaseAllowance's to say, once the request is known to be well formed. */
+const isGoldPurchasePair = (inputMint: unknown, outputMint: unknown): boolean =>
+  inputMint === GOLD_PURCHASE_LANE_POLICY.inputMint && outputMint === GOLD_PURCHASE_LANE_POLICY.outputMint;
+
+/**
+ * PURE. What a plan costs, in percent of what is swapped — the comparison's own arithmetic (swapCostMethodology: value in,
+ * less value out and the network fee). null when either side has no price.
+ */
+export function planTotalCostPct(terms: SwapExecutionTerms): number | null {
+  const { inputAmountUsd, expectedOutputUsd, estimatedNetworkFeeUsd } = terms;
+  if (inputAmountUsd == null || expectedOutputUsd == null || !(inputAmountUsd > 0)) return null;
+  const pct = ((inputAmountUsd - expectedOutputUsd + (estimatedNetworkFeeUsd ?? 0)) / inputAmountUsd) * 100;
+  return Number.isFinite(pct) ? pct : null;
+}
 
 function validate(req: SwapExecuteHttpRequest): string | null {
   if (req.method && req.method.toUpperCase() !== "POST") return "method_not_allowed";
@@ -108,7 +130,7 @@ function validate(req: SwapExecuteHttpRequest): string | null {
   // route, but nothing here enforced that. The same classification the quote route uses now
   // gates both: SOL ↔ USDC, and any token sold FOR USDC. Buying an arbitrary token is refused.
   // A SOL ↔ Sanctum-list token is decided after validation, by the list rule (sanctumListSwapRule) — it needs reads.
-  if (classifySwapPair(b.inputMint, b.outputMint) === "unresolved" && sanctumListCandidate(b.inputMint, b.outputMint) == null) return "pair_not_approved";
+  if (classifySwapPair(b.inputMint, b.outputMint) === "unresolved" && sanctumListCandidate(b.inputMint, b.outputMint) == null && !isGoldPurchasePair(b.inputMint, b.outputMint)) return "pair_not_approved";
   if (typeof b.inputSymbol !== "string" || typeof b.outputSymbol !== "string") return "invalid_assets";
   if (typeof b.inputDecimals !== "number" || !Number.isInteger(b.inputDecimals)) return "invalid_decimals";
   if (typeof b.outputDecimals !== "number" || !Number.isInteger(b.outputDecimals)) return "invalid_decimals";
@@ -168,11 +190,35 @@ export function createSwapExecuteHandler(deps: {
     if (err) return { status: 400, body: { error: err } };
 
     const b = req.body as Required<ExecuteBody> & Record<string, unknown>;
+    // PAXG, BOTH WAYS (2026-12-24; owner: "yes, start building PAXG buying and selling"). Decided before any provider is
+    // asked, by the same two rules the quote route uses, each behind its own switch.
+    //   A SALE. While its switch is off EVERY sale of that token is refused, whatever the request calls itself ("all
+    //   recommended"). On: the category "gold_sale" needs the rule's allowance, which alone gives the 1% limits; any other
+    //   label keeps the ordinary 0.50% limits.
+    //   A PURCHASE. USDC → PAXG exists only with the rule's allowance: the monthly plan, $500 at most.
+    // AMENDED 2026-12-29 (owner: "yes, let PAXG sell as today until gold is released"; PAXG_SALE_AS_TODAY_RECORD): all of
+    // it only WHILE THE GOLD CLASS IS ON. While it is off a PAXG sale is the ordinary "any token sold for USDC" swap, as in
+    // production: no gold switch is asked, and nothing below treats it as gold. The label "gold_sale" is still refused.
+    const goldSaleRulesHold = goldRulesHoldForSaleOf(b.inputMint);
+    const gold = {
+      inputMint: b.inputMint as string, outputMint: b.outputMint as string, inputDecimals: b.inputDecimals as number, outputDecimals: b.outputDecimals as number,
+      inputAmountRaw: b.inputAmountRaw as string, category: typeof b.category === "string" ? b.category : "",
+    };
+    if (goldSaleRulesHold && !isGoldSaleExecutionEnabled(deps.env)) return { status: 503, body: { error: "execution_disabled" } };
+    const goldSale = goldSaleAllowance(gold, deps.env);
+    if (b.category === SWAP_GOLD_SALE_COST_POLICY.category && goldSale == null) return { status: 503, body: { error: "execution_disabled" } };
+    const goldPurchase = goldPurchaseAllowance(gold, deps.env);
+    if (isGoldPurchasePair(b.inputMint, b.outputMint) && goldPurchase == null) return { status: 400, body: { error: "pair_not_approved" } };
+    const heldAtMost = goldPurchase != null ? b.outputHeldAtMostRaw as unknown : undefined;
+    if (heldAtMost !== undefined && (typeof heldAtMost !== "string" || !/^[0-9]{1,30}$/.test(heldAtMost))) return { status: 400, body: { error: "invalid_request" } };
+    // Every PAXG swap, by its tokens and never by what the request calls itself (review 2026-12-24): route, provider and total
+    // cost are checked below for all of them. Only the size of the sale's limits depends on the label.
+    const isGoldLane = goldSaleRulesHold || goldPurchase != null;
     const now = deps.now ?? Date.now;
 
     // SANCTUM-LIST TOKEN (sanctumListSwapRule): its own switch, then the server's reading of the token — on the list,
     // a healthy pool and already held, for Add. The switch comes first so an off lane does no read at all.
-    let pairClass: SwapPairClass = classifySwapPair(b.inputMint as string, b.outputMint as string);
+    let pairClass: SwapPairClass = classifySwapPair(b.inputMint as string, b.outputMint as string, null, goldPurchase);
     if (pairClass === "unresolved") {
       if (!isSanctumLstExecutionEnabled(deps.env)) return { status: 503, body: { error: "execution_disabled" } };
       const candidate = sanctumListCandidate(b.inputMint as string, b.outputMint as string);
@@ -196,7 +242,8 @@ export function createSwapExecuteHandler(deps: {
     if (disabledExecutionProviders(deps.env).includes(providerId)) {
       return { status: 503, body: { error: "unavailable" } };
     }
-    if (providerId === "raydium" && deps.raydium == null) {
+    // The PAXG lanes are built by Jupiter only: its quote names the tokens a route passes through, which is checked below.
+    if (providerId === "raydium" && (deps.raydium == null || isGoldLane)) {
       return { status: 503, body: { error: "unavailable" } };
     }
 
@@ -222,6 +269,11 @@ export function createSwapExecuteHandler(deps: {
       return { status: 503, body: { error: "unavailable" } };
     }
 
+    // Through GLDx or directly, and through nothing else — read from the very quote the transaction was built from.
+    if (isGoldLane && !goldRouteAllowed(gold.inputMint, gold.outputMint, built.routeSteps)) {
+      return { status: 422, body: { error: "no_route" } };
+    }
+
     // THE PRICE-IMPACT CEILING HOLDS HERE TOO, on the plan's OWN quote.
     //
     // The route comparison refuses a quote at or above the ceiling — but the plan is built from
@@ -240,7 +292,10 @@ export function createSwapExecuteHandler(deps: {
       outputMint: b.outputMint as string,
       pairClass,
     });
-    if (!Number.isFinite(built.terms.priceImpactPct) || built.terms.priceImpactPct >= priceImpactCeilingPct(isExit)) {
+    const impactCeilingPct = goldSale ? SWAP_GOLD_SALE_COST_POLICY.maxPriceImpactPctExclusive : priceImpactCeilingPct(isExit);
+    // PAXG: an impact nobody could read is not "over the limit", which the app says in words (2026-12-29). Still no plan.
+    if (isGoldLane && !Number.isFinite(built.terms.priceImpactPct)) return { status: 503, body: { error: "unavailable" } };
+    if (!Number.isFinite(built.terms.priceImpactPct) || built.terms.priceImpactPct >= impactCeilingPct) {
       return { status: 422, body: { error: "price_impact_high" } };
     }
 
@@ -256,6 +311,7 @@ export function createSwapExecuteHandler(deps: {
         minimumOutputTokens: built.terms.minimumOutputTokens,
         providerId,
         inputAmountRaw: b.inputAmountRaw as string,
+        ...(heldAtMost !== undefined ? { outputHeldAtMostRaw: heldAtMost } : {}),
       },
       { env: deps.env, rpc: deps.simulationRpc, now },
     );
@@ -268,12 +324,21 @@ export function createSwapExecuteHandler(deps: {
       return { status: 503, body: { error: "unavailable" } };
     }
 
-    // Decoration, and the LAST thing done — after verification, so a slow or broken price source
+    // Decoration (except for PAXG, just below), and the LAST thing done — after verification, so a slow or broken price source
     // can never stand between a verified plan and the user. It returns the terms unchanged on any
     // failure, so there is nothing to handle here.
     const pricedTerms = deps.priceSource
       ? await priceTerms(built.terms, { source: deps.priceSource, now })
       : built.terms;
+
+    // PAXG: THE TOTAL COST HOLDS HERE TOO, on the plan's own quote ("cost limit decides, 1% is ok"). Jupiter reports
+    // almost no price impact for this pair at any size, so the ceiling above says little and the cost is the real limit.
+    // The figures are the ones the user is about to read. With no price the limit cannot be held, so there is no plan.
+    if (isGoldLane) {
+      const costPct = planTotalCostPct(pricedTerms);
+      if (costPct == null) return { status: 503, body: { error: "unavailable" } };
+      if (costPct > (goldSale ? SWAP_GOLD_SALE_COST_POLICY.maxTotalCostPctInclusive : totalCostCapPct(false, pairClass))) return { status: 422, body: { error: "price_impact_high" } };
+    }
 
     try {
       const plan = sanitizeExecutionPlan({

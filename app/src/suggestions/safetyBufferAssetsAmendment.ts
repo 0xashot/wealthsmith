@@ -35,7 +35,7 @@
  *      shortfall card. Decided by the position's own asset: every token it holds (debt aside) must be USDT or USDH.
  *      A position with any other token in it — USDC lent, a USDT/USDC pool, a loan with USDC collateral — is read
  *      exactly as before (isProtocolPositionRemovedFromSafetyBuffer).
- *   2. The older "Put Stablecoins to Work" card totalled wallet USDC and USDT and says they support the Safety Buffer.
+ *   2. The older "Put Stablecoins to Work" card (removed 2026-12-25) totalled wallet USDC and USDT and says they support the Safety Buffer.
  *      It now totals wallet USDC only (stableYieldSuggestion reads isRemovedFromSafetyBuffer).
  * No wording was written or changed for either. USDT and USDH are still stablecoins everywhere else, in a protocol too:
  * on the stables side of every total (walletSummary, not edited), and nothing suggests selling or swapping them.

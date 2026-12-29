@@ -5,10 +5,14 @@
  *         and the miss, never an address
  *   RRT-3 a step that misses twice stays empty (fail-closed); the Kamino step in the wallet read uses it for the slot,
  *         the reserve and USDC's price, within the old 12 s
+ *   RRT-4 the market file: a failed or cut-off load is tried three times in all, a hanging one is given up, a 404 is
+ *         not tried again, and leaving the page stops it (owner, 2026-12-28)
+ *   RRT-5 the Dashboard meanwhile: loading bars in Recommended, and "Add your goal…" only without a goal
  */
 import { readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { readWithOneRetry } from "../../wallet/readRetry";
+import { loadMarketConditionsCache, MARKET_CONDITIONS_RETRY_WAITS_MS, MARKET_CONDITIONS_TRY_LIMIT_MS } from "../useMarketConditionsCache";
 
 export async function runReadRetryFixtureChecks(): Promise<FixtureCheck[]> {
   const checks: FixtureCheck[] = [];
@@ -41,5 +45,28 @@ export async function runReadRetryFixtureChecks(): Promise<FixtureCheck[]> {
     twice === null && l3.length === 2 && l3[1] === "[wallet read] USDC price: empty again — left unverified for this read"
       && hook.includes('readWithOneRetry("Kamino slot"') && hook.includes('readWithOneRetry("Kamino reserve", () => fetchKlendDirectReserveSnapshot(connection.rpcEndpoint, currentSlot), { firstMs: 6_000, pauseMs: 1_000, secondMs: 5_000')
       && hook.includes('readWithOneRetry("USDC price"'), l3.join(" / "));
+  const load = async (answers: Array<"ok" | "cut" | "drop" | "hang" | 404 | 500>, leaveAfterMs?: number) => {
+    let n = 0;
+    const page = new AbortController();
+    const fetchFile = ((_url: string, init: RequestInit) => {
+      const a = answers[n++];
+      if (a === "drop") return Promise.reject(new TypeError("network"));
+      if (a === "hang") return new Promise((_, no) => init.signal?.addEventListener("abort", () => no(new Error("abort"))));
+      return Promise.resolve(a === "ok" ? new Response('{"score":1}') : a === "cut" ? new Response('{"sco') : new Response("", { status: a }));
+    }) as typeof fetch;
+    if (leaveAfterMs !== undefined) setTimeout(() => page.abort(), leaveAfterMs);
+    const got = await loadMarketConditionsCache({ signal: page.signal, fetchFile, waitsMs: [20, 20], limitMs: 40 });
+    return `${got.cacheState}:${n}:${JSON.stringify(got.cacheInput)}`;
+  };
+  const loads = await Promise.all([load(["ok"]), load([404]), load(["drop", "ok"]), load([500, "cut", "ok"]), load(["hang", "ok"]), load(["drop", 500, "drop", "ok"]), load(["cut", "cut", "cut", "ok"]), load(["hang", "hang", "hang", "ok"]), load(["drop", "ok"], 5)]);
+  const wanted = ['loaded:1:{"score":1}', "missing:1:null", 'loaded:2:{"score":1}', 'loaded:3:{"score":1}', 'loaded:2:{"score":1}', "failed:3:null", "malformed:3:null", "failed:3:null", "failed:1:null"];
+  const longestMs = 3 * MARKET_CONDITIONS_TRY_LIMIT_MS + MARKET_CONDITIONS_RETRY_WAITS_MS.reduce((a, b) => a + b, 0);
+  add("RRT-4: the market file is tried three times in all, never for longer than 15 s; a 404 and a closed page are not tried again", JSON.stringify(loads) === JSON.stringify(wanted) && MARKET_CONDITIONS_RETRY_WAITS_MS.length === 2 && longestMs === 15_000, JSON.stringify(loads));
+
+  let dash = "";
+  try { dash = readFileSync("src/components/DashboardBody.tsx", "utf8"); } catch { /* not in this runner */ }
+  add("RRT-5: with a goal saved and the file on its way, Recommended has loading bars and no line under them; the line is for no goal", !dash || (dash.includes('const targetLoading = !!goal && !readError && targetState === "loading";')
+    && /\{targetLoading \? \(\s*<div className="allocation__group">[^]{0,300}ALLOCATION_GROUP_RECOMMENDED[^]{0,400}skeleton--bar/.test(dash) && dash.includes("{!targetUsable && !targetLoading && !readError && <p")), "source");
+
   return checks;
 }

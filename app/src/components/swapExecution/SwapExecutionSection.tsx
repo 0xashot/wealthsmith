@@ -45,7 +45,7 @@ import { stsolReviewGap } from "../../suggestions/stsolBackingGap";
 import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
 import type { SwapExecutionEmitter } from "../../suggestions/swapExecution/swapExecutionEvents";
 import type { SwapExecutionPlan } from "../../suggestions/swapExecution/executionContracts";
-import type { SubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
+import type { SwapSubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
 import type { DemoExecutionOutcome } from "../../suggestions/swapExecution/demoOutcomes";
 import type { ExecutionFailureKey } from "../../suggestions/swapExecution/executionLifecycle";
 
@@ -153,8 +153,9 @@ export interface SwapExecutionSectionProps {
    */
   onSwapProgress?: (progress: SwapProgress) => void;
   /**
-   * The host stands between Approve and the wallet: it may refuse without calling `ask`, and it hears what the wallet
-   * answered even if this review was closed meanwhile. The monthly plan's SOL purchase and the Rebalance.
+   * The host stands between Approve and the wallet: it may ask something first, refuse without calling `ask` at all, and it
+   * hears what the wallet answered even if this review was closed or its quote expired meanwhile. The monthly plan's
+   * purchases (SOL, PAXG), the Rebalance and the PAXG sale.
    */
   aroundWallet?: AroundWallet;
 }
@@ -162,7 +163,7 @@ export interface SwapExecutionSectionProps {
 /** "failed": after "sent", the chain said that nothing moved (it reverted, or it can no longer land). Never for a timeout. */
 export type SwapProgress = "sent" | "landed" | "failed";
 
-export type AroundWallet = (plan: SwapExecutionPlan, ask: () => Promise<SubmitOutcome>) => Promise<SubmitOutcome>;
+export type AroundWallet = (plan: SwapExecutionPlan, ask: () => Promise<SwapSubmitOutcome>) => Promise<SwapSubmitOutcome>;
 
 /** How one step of a sequence ended. */
 export type SwapSettled =

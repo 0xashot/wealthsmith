@@ -23,9 +23,13 @@ import {
   derivePortfolioDayChangePct,
   formatUsd,
 } from "../wallet/walletSummary";
+import { dashboardCurrentBars, deriveGoldValue, deriveRwaValue, isUnpricedGold } from "../wallet/goldClass";
 import { deriveProjection } from "../wallet/projectedGrowth";
 import { getSafetyBufferTargetMonths } from "../wallet/safetyBufferTarget";
 import { recommendedAllocation } from "../suggestions/recommendedAllocationDisplay";
+import { GOLD_COLOR } from "../wallet/assetAllocation";
+import { isGoldSaleSuggestionEnabled } from "../suggestions/swapQuote/goldSaleSwapRule";
+import { deriveRwaAllocationCard, pointDifference, rwaAllocationSummary } from "../suggestions/rwaAllocationCard";
 import { useRailSuggestions, type RailSuggestions, type RailTargetSummary } from "../suggestions/useRailSuggestions";
 import { useKlendDirectUsdcMarketSnapshot, freshSnapshotOrNull } from "../suggestions/useKlendDirectUsdcMarketSnapshot";
 import { dashboardState as s } from "../state/dashboardState";
@@ -44,6 +48,7 @@ import {
   REAL_WALLET_VALUE_DESC,
   FS_TOTAL_VALUE_LABEL,
   FS_TOTAL_VALUE_CAPTION,
+  FS_TOTAL_VALUE_CAPTION_WITH_RWA,
   FS_CHANGE_PERIOD,
   FS_NET_CONTRIB_LABEL,
   FS_NET_CONTRIB_INFO_ARIA,
@@ -55,6 +60,11 @@ import {
   SAFETY_BUFFER_NEEDS,
   WALLET_READ_WAITING,
   PROJECTED_GROWTH_EMPTY_PROMPT,
+  PROJECTED_GROWTH_EMPTY_WALLET,
+  PROJECTED_GROWTH_NO_CONTRIB,
+  PROJECTED_GROWTH_NO_HORIZON,
+  PROJECTED_GROWTH_NO_PRICING,
+  PROJECTED_GROWTH_NO_RISK,
   PG_LABEL_PROJECTED,
   PG_INFO_ARIA,
   PG_INFO_UNAVAILABLE_INTRO,
@@ -67,8 +77,13 @@ import {
   ALLOCATION_GROUP_RECOMMENDED,
   ALLOCATION_LABEL_CRYPTO,
   ALLOCATION_LABEL_STABLES,
+  ALLOCATION_LABEL_GOLD,
   ALLOCATION_TARGET_CURRENT,
   ALLOCATION_MARKET_EXCLUDED,
+  ALLOCATION_RWA_UNPRICED,
+  ALLOCATION_RWA_NO_AMOUNT,
+  ALLOCATION_RWA_ABOVE_TARGET_NOTE,
+  ALLOCATION_RWA_PRICE_UNAVAILABLE,
 } from "../state/approvedCopy";
 
 /** Whole-dollar USD (no cents) — used for the Current vs Recommended rows. */
@@ -78,11 +93,15 @@ const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 interface AllocPopover {
   title: string;
   primaryLabel: string;
-  primaryUsd: number;
+  /** null: PAXG has no price, as below. */
+  primaryUsd: number | null;
   secondaryLabel: string;
-  secondaryUsd: number;
+  /** null: PAXG has no price. The box says so in place of the amount, and has no Difference. */
+  secondaryUsd: number | null;
   /** Signed percentage-point difference of this bar's series vs the other, e.g. "+34%". */
-  diff: string;
+  diff: string | null;
+  /** A sentence under the figures (RWA above its target, not yet at the sale line; or PAXG with no price). */
+  note?: string;
   /** One-sentence a11y label for the focusable bar. */
   aria: string;
 }
@@ -158,6 +177,9 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
     // suggestion always agree about how much crypto the user holds.
     externalMeasurementPositions: manual.positions,
     leftOutPositions: wallet.leftOutTokens,
+    walletReadPartial: wallet.partialRead,
+    walletUsdcMissing: wallet.usdcMissing,
+    externalPricesLoading: manual.pricesLoading,
   });
 
   // Effective data source: Demo sample data, else the live read-only wallet read.
@@ -211,14 +233,24 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
 
   // Current allocation (Crypto vs Stables) from sourced value only. Uses the SAME
   // set fed to the Rebalance measurement above (real wallet + manually added
-  // external holdings), so the card and the suggestion can never contradict.
+  // external holdings), so with no gold held the card and the suggestion can never
+  // contradict. WITH GOLD HELD (gold class on) they can show different crypto
+  // percentages: these bars are shares of the whole portfolio, while Rebalance, for a
+  // user with no RWA target, measures over crypto + stables. For a user WITH an RWA
+  // target see `rwaCard` below: a third Recommended row, every bar a share of the whole;
+  // Rebalance is whole-portfolio too for every user with an RWA target (2026-12-28,
+  // GOLD_THREE_PART_RECORD); only whether its card shows is still decided over crypto + stables while RWA is under its target.
   const allocationValue = deriveValueBreakdown(totalValuePositions);
-  const total = allocationValue.totalUsd ?? 0;
+  // Gold is its own class (wallet/goldClass.ts; 0 unless the gold class is on): a third row beside Crypto and Stables.
+  // The Recommended amounts are shares of the whole portfolio, PAXG included. AMENDED 2026-12-25 (owner: "if rwa is off,
+  // let's tell user to sell his paxg"): they were shares of crypto + stables, which left the PAXG's value nowhere.
+  const goldUsd = deriveRwaValue(totalValuePositions);
+  const wholeTotal = allocationValue.totalUsd ?? 0;
   const stableUsd = deriveStableValue(totalValuePositions);
-  const cryptoUsd = Math.max(0, total - stableUsd);
-  const cryptoPct = total > 0 ? (cryptoUsd / total) * 100 : 0;
-  const stablePct = total > 0 ? (stableUsd / total) * 100 : 0;
-  const showAllocation = priced && total > 0;
+  // THE THREE CURRENT BARS ARE SHARES OF THE WHOLE PORTFOLIO and add up to 100% (owner, 2026-12-23: "all three as shares
+  // of the whole"). No gold held (always, while the gold class is off) → exactly the two percentages as before.
+  const { cryptoUsd, cryptoPct, stablePct, goldPct } = dashboardCurrentBars({ wholeTotalUsd: wholeTotal, stableUsd, goldUsd });
+  const showAllocation = priced && wholeTotal > 0;
 
   // Recommended (target) allocation — Step 22F(slice 5): the mounted CANONICAL target, NOT a risk-only derivation.
   // Percentages appear only for a usable (full/degraded) target; every non-usable state shows a safe treatment
@@ -232,7 +264,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   // percentage of the portfolio and the Safety Buffer's target — the same rule Rebalance already follows (it never
   // moves the buffer). Bars, amounts, percentages and the hover figures all show the floored split.
   const recommended = targetUsable && showAllocation
-    ? recommendedAllocation({ totalUsd: total, targetStablePct: canonicalStablePct as number, bufferTargetUsd: buffer?.targetUsd ?? null })
+    ? recommendedAllocation({ totalUsd: wholeTotal, targetStablePct: canonicalStablePct as number, bufferTargetUsd: buffer?.targetUsd ?? null })
     : null;
   const targetCryptoPct = recommended ? recommended.cryptoPct : canonicalCryptoPct;
   const targetStablePct = recommended ? recommended.stablePct : canonicalStablePct;
@@ -240,13 +272,31 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   const targetStableUsd = recommended ? recommended.stableUsd : null;
   const targetMarketExcluded = targetState === "degraded_market_excluded";
   const targetLoadingTreatment = targetState === "loading" || targetState === "unresolved";
+  // The goal is saved and only the market file is still on its way: Recommended shows the loading bars, and the
+  // "Add your goal…" line is for users with no goal (owner, 2026-12-28).
+  const targetLoading = !!goal && !readError && targetState === "loading";
+  // RWA TARGET, STAGE 4 (2026-12-23). ONLY for a user with an RWA target — the rail's target summary then carries the
+  // three shares of the whole portfolio (owner: "B"); for everyone else `rwaCard` is null and everything below is drawn
+  // exactly as before. With it: three Current rows and three Recommended rows, all shares of the WHOLE portfolio (his
+  // "A" to decision 5), the Safety Buffer first (decision 6), and no RWA percentage while PAXG has no price (decision 7).
+  // It draws no sale line, amount or button at any RWA share: no gold sale is built.
+  // His answers of 2026-12-23 (GOLD_RWA_ANSWERS_RECORD): one decimal on every percentage of this card. Every Difference is
+  // taken on the whole portfolio against the three-way targets, under the RWA target too (2026-12-28, GOLD_THREE_PART_RECORD).
+  // An empty or wholly unpriced wallet has its RWA rows too, at $0 (owner, 2026-12-25).
+  const rwaCard = targetUsable
+    ? deriveRwaAllocationCard({ rwaTarget: targetSummary?.rwa, wholeTotalUsd: wholeTotal, stableUsd, goldUsd, goldUnpriced: totalValuePositions.some(isUnpricedGold), bufferTargetUsd: buffer?.targetUsd ?? null })
+    : null;
+  // One decimal where there is one (63.5% / 36.5%): whole numbers read "64% and 37%", which add up to 101 (found 2026-12-28).
+  const pct = (n: number) => String(Math.round(n * 10) / 10);
   const allocationSummary =
     `${s.allocation.title}. Current mix by value: ` +
-    `${ALLOCATION_LABEL_CRYPTO} ${usd0(cryptoUsd)} (${cryptoPct.toFixed(0)}%), ` +
-    `${ALLOCATION_LABEL_STABLES} ${usd0(stableUsd)} (${stablePct.toFixed(0)}%). ` +
+    `${ALLOCATION_LABEL_CRYPTO} ${usd0(cryptoUsd)} (${pct(cryptoPct)}%), ` +
+    `${ALLOCATION_LABEL_STABLES} ${usd0(stableUsd)} (${pct(stablePct)}%). ` +
+    (goldUsd > 0 ? `${ALLOCATION_LABEL_GOLD} ${usd0(goldUsd)} (${pct(goldPct)}%). ` : "") +
     (targetUsable
-      ? `Recommended target: ${ALLOCATION_LABEL_CRYPTO} ${usd0(targetCryptoUsd as number)} (${(targetCryptoPct as number).toFixed(0)}%), ` +
-        `${ALLOCATION_LABEL_STABLES} ${usd0(targetStableUsd as number)} (${(targetStablePct as number).toFixed(0)}%).` +
+      ? `Recommended target: ${ALLOCATION_LABEL_CRYPTO} ${usd0(targetCryptoUsd as number)} (${pct(targetCryptoPct as number)}%), ` +
+        `${ALLOCATION_LABEL_STABLES} ${usd0(targetStableUsd as number)} (${pct(targetStablePct as number)}%)` +
+        (goldUsd > 0 ? `, ${ALLOCATION_LABEL_GOLD} ${usd0(0)} (0%).` : ".") +
         (targetMarketExcluded ? ` ${ALLOCATION_MARKET_EXCLUDED}` : ` ${ALLOCATION_TARGET_CURRENT}`)
       : targetLoadingTreatment
         ? `Recommended allocation is loading.`
@@ -301,11 +351,20 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
   }
 
   // Caption for the priced Total Portfolio Value ("Crypto + Stablecoins", noting any excluded unpriced positions).
-  const totalCaption = FS_TOTAL_VALUE_CAPTION + (value.anyUnpriced ? " · excludes unpriced positions" : "");
+  const totalCaption = (goldUsd > 0 ? FS_TOTAL_VALUE_CAPTION_WITH_RWA : FS_TOTAL_VALUE_CAPTION) + (value.anyUnpriced ? " · excludes unpriced positions" : "");
   // Truly empty (no positions to price) → show a clean $0 starting state. If positions exist but can't be priced
   // (anyUnpriced), a $0 would be misleading, so that case keeps the muted "—" + needs-pricing caption.
   // A wallet that could not be read is not an empty one either: that keeps the muted "—", under the error line.
   const emptyZero = !priced && !value.anyUnpriced && !readError;
+
+  // Under the empty Projected Growth chart: the one thing that is missing (owner, 2026-12-28: "show what's missing").
+  // With no goal, or no wallet connected, it is the general line. In an empty wallet the money is missing, not a price.
+  const growthMissing = !goal || status === "idle" ? PROJECTED_GROWTH_EMPTY_PROMPT
+    : emptyZero ? PROJECTED_GROWTH_EMPTY_WALLET
+    : projection.status === "no_contribution" ? PROJECTED_GROWTH_NO_CONTRIB
+    : projection.status === "no_horizon" ? PROJECTED_GROWTH_NO_HORIZON
+    : projection.status === "no_risk" ? PROJECTED_GROWTH_NO_RISK
+    : PROJECTED_GROWTH_NO_PRICING;
 
   // One allocation row: a real coloured bar + value when `pct` is present, otherwise an empty track + $0
   // (used for the disabled/placeholder groups — disconnected wallet, or connected with no plan yet).
@@ -314,8 +373,10 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
     label: string,
     pct: number | null,
     usd: number,
-    variant: "current" | "recommended",
+    variant: "current" | "recommended" | "gold",
     pop?: AllocPopover | null,
+    /** Shown in place of the dollar amount (RWA target only: "—" for PAXG with no price, never a false $0). */
+    valueText?: string,
   ) => (
     <div className={"allocation__row" + (pop ? " allocation__row--hoverable" : "")}>
       <span className="allocation__row-label">{label}</span>
@@ -326,33 +387,63 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
       >
         {pct != null && <div className={`allocation__bar allocation__bar--${variant}`} style={{ width: `${pct}%` }} />}
       </div>
-      <span className="allocation__value">{usd0(usd)}</span>
+      <span className="allocation__value">{valueText ?? usd0(usd)}</span>
       {pop && (
         <div className="allocation__popover" aria-hidden="true">
           <div className="allocation__popover-title">{pop.title}</div>
           <div className="allocation__popover-row">
             <span className="allocation__popover-label">{pop.primaryLabel}</span>
-            <span className="allocation__popover-value">{usd0(pop.primaryUsd)}</span>
+            <span className="allocation__popover-value">{pop.primaryUsd === null ? ALLOCATION_RWA_PRICE_UNAVAILABLE : usd0(pop.primaryUsd)}</span>
           </div>
           <div className="allocation__popover-row">
             <span className="allocation__popover-label">{pop.secondaryLabel}</span>
-            <span className="allocation__popover-value">{usd0(pop.secondaryUsd)}</span>
+            <span className="allocation__popover-value">{pop.secondaryUsd === null ? ALLOCATION_RWA_PRICE_UNAVAILABLE : usd0(pop.secondaryUsd)}</span>
           </div>
-          <div className="allocation__popover-row allocation__popover-row--diff">
-            <span className="allocation__popover-label">Difference</span>
-            <span className="allocation__popover-value">{pop.diff}</span>
-          </div>
+          {pop.diff !== null && (
+            <div className="allocation__popover-row allocation__popover-row--diff">
+              <span className="allocation__popover-label">Difference</span>
+              <span className="allocation__popover-value">{pop.diff}</span>
+            </div>
+          )}
+          {pop.note && <p className="allocation__popover-note">{pop.note}</p>}
         </div>
       )}
     </div>
   );
 
-  // Hover-breakdown popovers for the four allocation bars — only when BOTH the live
-  // current mix and a usable recommended target exist (otherwise the bars are empty).
+  // Hover-breakdown popovers for the four allocation bars — only when a usable
+  // recommended target exists. With nothing in the wallet they say $0 on both sides (zeroPop).
   const allocReady = showAllocation && targetUsable;
-  const diffText = (a: number, b: number) => {
-    const r = Math.round(a - b);
-    return `${r > 0 ? "+" : r < 0 ? "-" : ""}${Math.abs(r)}%`;
+  const mkPopText = (
+    group: string,
+    asset: string,
+    primaryLabel: string,
+    primaryUsd: number,
+    secondaryLabel: string,
+    secondaryUsd: number,
+    diff: string,
+  ): AllocPopover => ({
+    title: `${group} ${asset}`,
+    primaryLabel,
+    primaryUsd,
+    secondaryLabel,
+    secondaryUsd,
+    diff,
+    aria: `${group} ${asset}. ${primaryLabel} ${usd0(primaryUsd)}. ${secondaryLabel} ${usd0(secondaryUsd)}. Difference ${diff}.`,
+  });
+  /** Both RWA bars while PAXG has no price: the target is known, what he holds is not. The sentence that says so is in
+   *  the box, not under the bars (owner, 2026-12-28: "let's better add it when user hovering bar"). */
+  const noPricePop = (side: "current" | "recommended", recommendedUsd: number): AllocPopover => {
+    const C = ALLOCATION_GROUP_CURRENT, R = ALLOCATION_GROUP_RECOMMENDED, title = `${side === "current" ? C : R} ${ALLOCATION_LABEL_GOLD}`;
+    const held = `${C}: ${ALLOCATION_RWA_PRICE_UNAVAILABLE}.`, target = `${R} ${usd0(recommendedUsd)}.`, note = ALLOCATION_RWA_UNPRICED;
+    return side === "current"
+      ? { title, primaryLabel: C, primaryUsd: null, secondaryLabel: R, secondaryUsd: recommendedUsd, diff: null, note, aria: `${title}. ${held} ${target} ${note}` }
+      : { title, primaryLabel: R, primaryUsd: recommendedUsd, secondaryLabel: C, secondaryUsd: null, diff: null, note, aria: `${title}. ${target} ${held} ${note}` };
+  };
+  /** A bar when nothing in the wallet has a price, or the wallet is empty: $0 on both sides, and no share to take a Difference from. */
+  const zeroPop = (side: "current" | "recommended", asset: string): AllocPopover => {
+    const [a, b] = side === "current" ? [ALLOCATION_GROUP_CURRENT, ALLOCATION_GROUP_RECOMMENDED] : [ALLOCATION_GROUP_RECOMMENDED, ALLOCATION_GROUP_CURRENT];
+    return { title: `${a} ${asset}`, primaryLabel: a, primaryUsd: 0, secondaryLabel: b, secondaryUsd: 0, diff: null, aria: `${a} ${asset}. ${a} ${usd0(0)}. ${b} ${usd0(0)}.` };
   };
   const mkPop = (
     group: string,
@@ -363,25 +454,41 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
     secondaryUsd: number,
     diffA: number,
     diffB: number,
-  ): AllocPopover => {
-    const diff = diffText(diffA, diffB);
-    return {
-      title: `${group} ${asset}`,
-      primaryLabel,
-      primaryUsd,
-      secondaryLabel,
-      secondaryUsd,
-      diff,
-      aria: `${group} ${asset}. ${primaryLabel} ${usd0(primaryUsd)}. ${secondaryLabel} ${usd0(secondaryUsd)}. Difference ${diff}.`,
-    };
-  };
+  ): AllocPopover => mkPopText(group, asset, primaryLabel, primaryUsd, secondaryLabel, secondaryUsd, pointDifference(diffA, diffB));
   const pops = allocReady
     ? {
         currentCrypto: mkPop(ALLOCATION_GROUP_CURRENT, ALLOCATION_LABEL_CRYPTO, ALLOCATION_GROUP_CURRENT, cryptoUsd, ALLOCATION_GROUP_RECOMMENDED, targetCryptoUsd as number, cryptoPct, targetCryptoPct as number),
         currentStables: mkPop(ALLOCATION_GROUP_CURRENT, ALLOCATION_LABEL_STABLES, ALLOCATION_GROUP_CURRENT, stableUsd, ALLOCATION_GROUP_RECOMMENDED, targetStableUsd as number, stablePct, targetStablePct as number),
         recCrypto: mkPop(ALLOCATION_GROUP_RECOMMENDED, ALLOCATION_LABEL_CRYPTO, ALLOCATION_GROUP_RECOMMENDED, targetCryptoUsd as number, ALLOCATION_GROUP_CURRENT, cryptoUsd, targetCryptoPct as number, cryptoPct),
         recStables: mkPop(ALLOCATION_GROUP_RECOMMENDED, ALLOCATION_LABEL_STABLES, ALLOCATION_GROUP_RECOMMENDED, targetStableUsd as number, ALLOCATION_GROUP_CURRENT, stableUsd, targetStablePct as number, stablePct),
+        // PAXG held with RWA off: against a target of $0 and 0% (owner, 2026-12-28).
+        currentRwa: goldUsd > 0 ? mkPop(ALLOCATION_GROUP_CURRENT, ALLOCATION_LABEL_GOLD, ALLOCATION_GROUP_CURRENT, goldUsd, ALLOCATION_GROUP_RECOMMENDED, 0, goldPct, 0) : null,
+        recRwa: goldUsd > 0 ? mkPop(ALLOCATION_GROUP_RECOMMENDED, ALLOCATION_LABEL_GOLD, ALLOCATION_GROUP_RECOMMENDED, 0, ALLOCATION_GROUP_CURRENT, goldUsd, 0, goldPct) : null,
       }
+    // The same wallet at $0 with a goal and RWA off (owner, 2026-12-28).
+    : targetUsable
+    ? { currentCrypto: zeroPop("current", ALLOCATION_LABEL_CRYPTO), currentStables: zeroPop("current", ALLOCATION_LABEL_STABLES), currentRwa: null, recCrypto: zeroPop("recommended", ALLOCATION_LABEL_CRYPTO), recStables: zeroPop("recommended", ALLOCATION_LABEL_STABLES), recRwa: null }
+    : null;
+  // RWA target only: six hover breakdowns. Each Difference comes from the card model (rwaAllocationCard.ts): over the
+  // whole portfolio, under the RWA target too (2026-12-28, GOLD_THREE_PART_RECORD).
+  // While PAXG has no price both RWA hovers say so, with no Difference: there is no current share to take one from.
+  const rwaPops = rwaCard?.empty
+    // Nothing with a price: all six bars have a box, with an empty wallet and with only unpriced PAXG (owner, 2026-12-28).
+    ? { currentCrypto: zeroPop("current", ALLOCATION_LABEL_CRYPTO), currentStables: zeroPop("current", ALLOCATION_LABEL_STABLES), currentRwa: rwaCard.rwaPriced ? zeroPop("current", ALLOCATION_LABEL_GOLD) : noPricePop("current", 0), recCrypto: zeroPop("recommended", ALLOCATION_LABEL_CRYPTO), recStables: zeroPop("recommended", ALLOCATION_LABEL_STABLES), recRwa: rwaCard.rwaPriced ? zeroPop("recommended", ALLOCATION_LABEL_GOLD) : noPricePop("recommended", 0) }
+    : rwaCard
+    ? (() => {
+        const cur = rwaCard.current, rec = rwaCard.recommended, C = ALLOCATION_GROUP_CURRENT, R = ALLOCATION_GROUP_RECOMMENDED;
+        // Between the target and 10% nothing is sold: both RWA hovers say why. Only where the app does suggest that sale at 10%: PAXG is held (GLDx and XAUt0 are never sold).
+        const whyNoSale = (pop: AllocPopover): AllocPopover => (rwaCard.rwaAboveTargetHeld && isGoldSaleSuggestionEnabled() && deriveGoldValue(totalValuePositions) > 0 ? { ...pop, note: ALLOCATION_RWA_ABOVE_TARGET_NOTE, aria: `${pop.aria} ${ALLOCATION_RWA_ABOVE_TARGET_NOTE}` } : pop);
+        return {
+          currentCrypto: mkPopText(C, ALLOCATION_LABEL_CRYPTO, C, cur.cryptoUsd, R, rec.cryptoUsd, rwaCard.currentDifference.crypto),
+          currentStables: mkPopText(C, ALLOCATION_LABEL_STABLES, C, cur.stableUsd, R, rec.stableUsd, rwaCard.currentDifference.stables),
+          currentRwa: cur.rwaUsd !== null && rwaCard.currentDifference.rwa !== null ? whyNoSale(mkPopText(C, ALLOCATION_LABEL_GOLD, C, cur.rwaUsd, R, rec.rwaUsd, rwaCard.currentDifference.rwa)) : noPricePop("current", rec.rwaUsd),
+          recCrypto: mkPopText(R, ALLOCATION_LABEL_CRYPTO, R, rec.cryptoUsd, C, cur.cryptoUsd, rwaCard.recommendedDifference.crypto),
+          recStables: mkPopText(R, ALLOCATION_LABEL_STABLES, R, rec.stableUsd, C, cur.stableUsd, rwaCard.recommendedDifference.stables),
+          recRwa: cur.rwaUsd !== null && rwaCard.recommendedDifference.rwa !== null ? whyNoSale(mkPopText(R, ALLOCATION_LABEL_GOLD, R, rec.rwaUsd, C, cur.rwaUsd, rwaCard.recommendedDifference.rwa)) : noPricePop("recommended", rec.rwaUsd),
+        };
+      })()
     : null;
 
   return (
@@ -571,7 +678,7 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
         ) : projectionGrowth ? (
           <ProjectedGrowthChart growth={projectionGrowth} />
         ) : (
-          <ProjectedGrowthEmptyChart description={readError ? null : PROJECTED_GROWTH_EMPTY_PROMPT} />
+          <ProjectedGrowthEmptyChart description={readError ? null : growthMissing} />
         )}
       </DashSection>
 
@@ -612,33 +719,78 @@ export default function DashboardBody({ goal, onSuggestions, demo }: Props) {
           </div>
         ) : (
           <div className="card">
+            {rwaCard && rwaPops ? (
+              // USER WITH AN RWA TARGET: three rows on each side. Current: shares of the whole portfolio. Recommended: the
+              // three shares of the whole, under the RWA target too (owner, 2026-12-28: GOLD_THREE_PART_RECORD).
+              <div className="allocation__groups" role="img" aria-label={rwaAllocationSummary(rwaCard, { title: s.allocation.title, marketExcluded: targetMarketExcluded })}>
+                <div className={"allocation__group" + (rwaCard.empty ? " allocation__group--empty" : "")}>
+                  <span className="allocation__group-label">{ALLOCATION_GROUP_CURRENT}</span>
+                  {allocationRow(ALLOCATION_LABEL_CRYPTO, rwaCard.current.cryptoPct, rwaCard.current.cryptoUsd, "current", rwaPops.currentCrypto)}
+                  {allocationRow(ALLOCATION_LABEL_STABLES, rwaCard.current.stablePct, rwaCard.current.stableUsd, "recommended", rwaPops.currentStables)}
+                  {/* PAXG with no price: no bar and no amount (owner, decision 7: the RWA row shows no percentage). */}
+                  {allocationRow(ALLOCATION_LABEL_GOLD, rwaCard.current.rwaPct, rwaCard.current.rwaUsd ?? 0, "gold", rwaPops.currentRwa, rwaCard.current.rwaUsd === null ? ALLOCATION_RWA_NO_AMOUNT : undefined)}
+                </div>
+                <div className="allocation__group">
+                  <span className="allocation__group-label">{ALLOCATION_GROUP_RECOMMENDED}</span>
+                  {allocationRow(ALLOCATION_LABEL_CRYPTO, rwaCard.recommended.cryptoPct, rwaCard.recommended.cryptoUsd, "current", rwaPops.recCrypto)}
+                  {allocationRow(ALLOCATION_LABEL_STABLES, rwaCard.recommended.stablePct, rwaCard.recommended.stableUsd, "recommended", rwaPops.recStables)}
+                  {/* The third Recommended row (owner, 2026-12-23: "B"). */}
+                  {allocationRow(ALLOCATION_LABEL_GOLD, rwaCard.recommended.rwaPct, rwaCard.recommended.rwaUsd, "gold", rwaPops.recRwa)}
+                </div>
+              </div>
+            ) : (
             <div className="allocation__groups" role="img" aria-label={allocationSummary}>
               {/* Current — live wallet allocation when priced; otherwise (disconnected) empty tracks + $0, disabled. */}
               <div className={"allocation__group" + (showAllocation ? "" : " allocation__group--empty")}>
                 <span className="allocation__group-label">{ALLOCATION_GROUP_CURRENT}</span>
                 {allocationRow(ALLOCATION_LABEL_CRYPTO, showAllocation ? cryptoPct : null, showAllocation ? cryptoUsd : 0, "current", pops?.currentCrypto)}
                 {allocationRow(ALLOCATION_LABEL_STABLES, showAllocation ? stablePct : null, showAllocation ? stableUsd : 0, "recommended", pops?.currentStables)}
+                {/* Gold held (gold class on): a third row. All three Current bars are shares of the whole portfolio. */}
+                {goldUsd > 0 && allocationRow(ALLOCATION_LABEL_GOLD, goldPct, goldUsd, "gold", pops?.currentRwa)}
               </div>
 
-              {/* Recommended — the shared CANONICAL target when usable; otherwise (no plan yet) empty tracks + $0, disabled. */}
+              {/* Recommended — the shared CANONICAL target when usable; loading bars while it is on its way; otherwise
+                  (no plan yet) empty tracks + $0, disabled. */}
+              {targetLoading ? (
+                <div className="allocation__group">
+                  <span className="allocation__group-label">{ALLOCATION_GROUP_RECOMMENDED}</span>
+                  {(goldUsd > 0 ? [0, 1, 2] : [0, 1]).map((r) => (
+                    <div className="allocation__row" key={r}>
+                      <span className="skeleton skeleton--line-short" />
+                      <span className="skeleton skeleton--bar" />
+                      <span className="skeleton skeleton--line-short" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <div className={"allocation__group" + (targetUsable ? "" : " allocation__group--empty")}>
                 <span className="allocation__group-label">{ALLOCATION_GROUP_RECOMMENDED}</span>
                 {allocationRow(ALLOCATION_LABEL_CRYPTO, targetUsable ? (targetCryptoPct as number) : null, targetUsable ? (targetCryptoUsd as number) : 0, "current", pops?.recCrypto)}
                 {allocationRow(ALLOCATION_LABEL_STABLES, targetUsable ? (targetStablePct as number) : null, targetUsable ? (targetStableUsd as number) : 0, "recommended", pops?.recStables)}
+                {/* PAXG held with no RWA target: the same third row, at $0 (owner, 2026-12-25: "just show it as 0"). */}
+                {goldUsd > 0 && allocationRow(ALLOCATION_LABEL_GOLD, targetUsable ? 0 : null, 0, "gold", pops?.recRwa)}
               </div>
+              )}
             </div>
+            )}
             <div className="chart-legend">
               <span className="chart-legend__item">
-                <LegendMarker variant="dot" colorToken={showAllocation ? "--color-chart-series-1" : "--color-text-disabled"} />
+                <LegendMarker variant="dot" colorToken={showAllocation || rwaCard ? "--color-chart-series-1" : "--color-text-disabled"} />
                 {ALLOCATION_LABEL_CRYPTO}
               </span>
               <span className="chart-legend__item">
-                <LegendMarker variant="dot" colorToken={showAllocation ? "--color-chart-series-3" : "--color-text-disabled"} />
+                <LegendMarker variant="dot" colorToken={showAllocation || rwaCard ? "--color-chart-series-3" : "--color-text-disabled"} />
                 {ALLOCATION_LABEL_STABLES}
               </span>
+              {(goldUsd > 0 || rwaCard) && (
+                <span className="chart-legend__item">
+                  <LegendMarker variant="dot" colorToken={GOLD_COLOR} />
+                  {ALLOCATION_LABEL_GOLD}
+                </span>
+              )}
             </div>
-            {/* Prompt shown while there is no recommended target (disconnected, or connected with no plan yet). */}
-            {!targetUsable && !readError && <p className="empty-card__description allocation__empty-desc">{ALLOCATION_EMPTY_PROMPT}</p>}
+            {/* Prompt shown while there is no recommended target because there is no plan yet. */}
+            {!targetUsable && !targetLoading && !readError && <p className="empty-card__description allocation__empty-desc">{ALLOCATION_EMPTY_PROMPT}</p>}
           </div>
         )}
       </DashSection>

@@ -66,7 +66,10 @@ import {
   ONBOARDING_SAVING_ERR_MISSING,
   ONBOARDING_SAVING_ERR_INVALID,
   ONBOARDING_ERR_POSITIVE,
+  GOAL_FIELD_METHOD,
 } from "./approvedCopy";
+import { METHOD_CRYPTO_RWA, METHOD_OPTIONS, rwaShareReachable } from "./investmentMethod";
+import { rwaShareCellPct, type RwaShareAnswers } from "../suggestions/rwaTargetSharePolicy";
 
 /**
  * Required Goal fields that gate completion. Field IDs match Goal Settings / the
@@ -99,9 +102,18 @@ export const ONBOARDING_STEPS = [
   "review",
 ] as const;
 
-export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+/**
+ * RWA IN ONBOARDING (Ashot, 2026-12-29): only while the gold class is on, Smith asks the Goal page's Method (Crypto & RWA or
+ * Crypto Only) FIRST, before goal, timeline and risk. `askMethod` is that switch, read once by the page
+ * (pages/OnboardingExperience.tsx) and passed down; with it off every list below is the one it always was.
+ */
+export const METHOD_STEP_ID = "investment_method";
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number] | typeof METHOD_STEP_ID;
 
-export const ONBOARDING_TOTAL_STEPS = ONBOARDING_STEPS.length;
+/** The ordered steps of this run: the method question comes right after the welcome when it is asked. */
+export function onboardingStepIds(askMethod: boolean): readonly OnboardingStep[] {
+  return askMethod ? [ONBOARDING_STEPS[0], METHOD_STEP_ID, ...ONBOARDING_STEPS.slice(1)] : ONBOARDING_STEPS;
+}
 
 /** Local draft of the onboarding answers (currency fields kept as raw text). */
 export interface OnboardingAnswers {
@@ -112,6 +124,8 @@ export interface OnboardingAnswers {
   income: string;
   expenses: string;
   saving: string;
+  /** The Method answer (state/investmentMethod.ts). Absent = never asked: the gold class is off, or the question is not answered yet. */
+  method?: string;
 }
 
 /**
@@ -242,9 +256,56 @@ export const GOAL_SETUP_STEPS: OnboardingFieldStep[] = [
   },
 ];
 
-/** 1-based progress ordinal for a step id (position within ONBOARDING_STEPS). */
-export function stepOrdinal(id: OnboardingStep): number {
-  return ONBOARDING_STEPS.indexOf(id) + 1;
+/** The Method question. A chat question shows only Smith's message and the options, so the form texts of the other steps have no counterpart here. */
+const METHOD_SETUP_STEP: OnboardingFieldStep = {
+  id: METHOD_STEP_ID,
+  fieldType: "select",
+  draftKey: "method",
+  title: GOAL_FIELD_METHOD,
+  description: "",
+  helper: "",
+  companion: "",
+  fieldLabel: GOAL_FIELD_METHOD,
+  options: METHOD_OPTIONS,
+};
+const GOAL_SETUP_STEPS_WITH_METHOD: OnboardingFieldStep[] = [METHOD_SETUP_STEP, ...GOAL_SETUP_STEPS];
+
+/** The questions of this run, in the order asked. */
+export function goalSetupSteps(askMethod: boolean): OnboardingFieldStep[] {
+  return askMethod ? GOAL_SETUP_STEPS_WITH_METHOD : GOAL_SETUP_STEPS;
+}
+
+/** Which answer of the RWA share table a question gives. */
+const RWA_SHARE_FIELD: Partial<Record<DraftKey, keyof RwaShareAnswers>> = { financial_goal: "financialGoal", timeline: "timeline", risk_tolerance: "riskTolerance" };
+
+/**
+ * The options a question OFFERS (Ashot, 2026-12-29). After Crypto & RWA was chosen, an answer that would leave no RWA share is
+ * hidden: with the answers given BEFORE this question (goal is asked before timeline), some later answers must still reach a
+ * share. Worked out from the share policy (rwaShareReachable), never from a list. With Crypto Only, or with the question never
+ * asked, every option is offered. The Goal page is different on purpose: it keeps such options in the menu, disabled, with a reason.
+ */
+export function onboardingOptions(step: OnboardingFieldStep, a: OnboardingAnswers): GoalOption[] {
+  const options = step.options ?? [];
+  const field = RWA_SHARE_FIELD[step.draftKey];
+  if (a.method !== METHOD_CRYPTO_RWA || !field) return options;
+  const given: Partial<RwaShareAnswers> = {};
+  for (const earlier of GOAL_SETUP_STEPS.slice(0, GOAL_SETUP_STEPS.findIndex((s) => s.id === step.id))) {
+    const f = RWA_SHARE_FIELD[earlier.draftKey];
+    if (f) given[f] = a[earlier.draftKey];
+  }
+  return options.filter((o) => rwaShareReachable({ ...given, [field]: o.value }));
+}
+
+/** The RWA share of the portfolio for his three answers, or null: Crypto Only, never asked, or no share in the table. */
+export function onboardingRwaSharePct(a: OnboardingAnswers): number | null {
+  if (a.method !== METHOD_CRYPTO_RWA) return null;
+  const pct = rwaShareCellPct({ financialGoal: a.financial_goal, timeline: a.timeline, riskTolerance: a.risk_tolerance });
+  return pct != null && pct > 0 ? pct : null;
+}
+
+/** 1-based progress ordinal for a step id (position within this run's steps). */
+export function stepOrdinal(id: OnboardingStep, askMethod = false): number {
+  return onboardingStepIds(askMethod).indexOf(id) + 1;
 }
 
 /** Parse a currency field: input format only, no financial interpretation. */
@@ -296,6 +357,7 @@ export function requiredFieldsValid(a: OnboardingAnswers): boolean {
  * answers. Monthly Contribution is required to complete, so on completion it is a
  * number; a blank draft (mid-flow tour preview) is kept null, never coerced to 0.
  * No product logic, no derived values — this only commits the collected inputs.
+ * The Method answer becomes `rwa_opt_in`, the same field the Goal page's Method saves.
  */
 export function buildSavedGoal(a: OnboardingAnswers): SavedGoal {
   const sav = parseOnboardingAmount(a.saving);
@@ -307,6 +369,8 @@ export function buildSavedGoal(a: OnboardingAnswers): SavedGoal {
     income_monthly: amountToNumber(a.income),
     expenses_monthly: amountToNumber(a.expenses),
     monthly_saving_goal: sav.blank ? null : amountToNumber(a.saving),
+    // The Method answer, saved as the Goal page saves it (Ashot, 2026-12-29). Never asked (gold class off) → nothing is added.
+    ...(a.method === undefined ? {} : { rwa_opt_in: a.method === METHOD_CRYPTO_RWA }),
   };
 }
 

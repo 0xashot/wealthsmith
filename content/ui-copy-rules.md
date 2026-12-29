@@ -2543,7 +2543,7 @@ Decisions by Ashot, 2026-12-01.
 - **Never to fill a shortfall.** The buffer must already be complete. With an incomplete buffer there is no Kamino card.
 - **The title is "Earn Yield on USDC".** "Excess" was removed because it would no longer be true. The card's amount line reads "Estimated for $X eligible USDC".
 - **The review says where the money comes from.** When buffer money is in the deposit, two lines follow the amount and the rate: **From your Safety Buffer** (with a tooltip: "This part still counts toward your Safety Buffer while it can be withdrawn from Kamino.") and **Stays in your wallet**. A deposit of only above-buffer USDC shows neither. These three strings were reviewed by Ashot 2026-12-01.
-- **One card for the wallet's USDC.** When the Kamino deposit card shows, the older "Put Stablecoins to Work" review is not listed beside it. It returns whenever the deposit card cannot be shown (no measured rate yet, rates disagree, read too old). The Top Pick is chosen among the cards actually shown; the deposit card is never the Top Pick.
+- **One card for the wallet's USDC.** When the Kamino deposit card shows, the older "Put Stablecoins to Work" review is not listed beside it. *(Removed 2026-12-25: that card never shows now.)* It returns whenever the deposit card cannot be shown (no measured rate yet, rates disagree, read too old). The Top Pick is chosen among the cards actually shown; the deposit card is never the Top Pick.
 
 ## Staking review: the validator's fee and the button (2026-12-01)
 
@@ -2651,7 +2651,7 @@ Ashot, reviewing the staking card without a rate: "Do the same for Kamino."
 - **When:** the rate is missing (the server has read the reserve once, not twice), disputed (measured on chain and published differ by more than 10%), or too old — or there is no fresh read of the reserve at all.
 - **The card stays,** with no figure on it: no APY, no "Estimated for". Its sentence: "Deposit USDC into Kamino’s SOL/BTC lending market. Your deposit stays in USDC. The live lending rate isn’t available right now. You can still deposit it on Kamino." The amount line: "$2,600.00 eligible USDC". The button: **Review**.
 - **The review** shows the same amount and the Safety Buffer lines, **"Variable APY — Not available"** (tooltip: "The live lending rate isn’t available right now, so no estimate is shown."), and ends in **"Deposit on Kamino"** with the open-in-new icon. It opens https://app.kamino.finance (the approved protocol page) in a new tab. **There is no in-app deposit without a rate.**
-- **Still hidden** when a FRESH read says no: the reserve or market is in emergency mode, deposits are off, or the market is too full for the amount. Then the older "Put Stablecoins to Work" card shows instead. A read of the wrong reserve counts as no read.
+- **Still hidden** when a FRESH read says no: the reserve or market is in emergency mode, deposits are off, or the market is too full for the amount. Then the older "Put Stablecoins to Work" card shows instead. *(Removed 2026-12-25: that card never shows now.)* A read of the wrong reserve counts as no read.
 - The older card stays aside while the Kamino card shows, with or without a rate.
 - Wording drafted from the staking card's, not yet seen by Ashot.
 
@@ -2729,3 +2729,15 @@ A product decision by Ashot, 2026-12-22. Asked, in the token rubric brief, "USDT
   - Asked about "Put Stablecoins to Work" (it totalled wallet USDT and says the stablecoins support the Safety Buffer), he answered **"Count USDC only"**. The card now totals and lists wallet USDC only; its sentences are unchanged and are true of what it totals. A wallet with no USDC to review (under $100) gets no such card.
   - Of the "Not decided here" list above, the "Put Stablecoins to Work" item is now decided. The other three are still open.
   - Recorded in the same record, version 1.1.0 (`followUps`). Tests: D22-8 to D22-11 in `decisions20261222.fixtures.ts`.
+
+## "Put Stablecoins to Work" is removed; Very High may use Kamino lending (2026-12-25)
+
+Two decisions by Ashot, 2026-12-25, in one answer: **"remove the old card, and yes for Very High"**.
+
+- **The old card.** "Put Stablecoins to Work" was a review with no in-app step. Its rule and texts are deleted. Idle USDC has one card, "Earn Yield on USDC". Where that card cannot show (Low and Very Low risk, or Kamino refusing deposits), there is no stablecoin card, and with nothing else to suggest the user sees the On Track cards. On Track never stands beside "Earn Yield on USDC".
+- **Very High.** Asked "Should Very High risk users get the Kamino deposit, with the same rules as High?", he answered yes: "Earn Yield on USDC", up to 100% of a complete Safety Buffer, and the Safety Buffer Move card. Low and Very Low still get no Kamino lending. The record is `app/src/suggestions/directUsdcLendingVeryHighAmendment.ts`; the records of 2026-07-18 and 2026-12-16 are quoted, not rewritten.
+- **One text follows.** The line that says who this yield is for now reads "users with a Medium, High or Very High risk profile" (was "Medium or High").
+
+## The allocation hover boxes show one decimal, with RWA off too (2026-12-25)
+
+Ashot, 2026-12-25: **"yes, change the hover boxes to one decimal"**. The "Difference" in the Current and Recommended hover boxes was a whole number while RWA is off, so one gap of 2.5 read -2% on one bar and +3% on the other. It is now -2.5% and +2.5%, by the same rule as with RWA on.

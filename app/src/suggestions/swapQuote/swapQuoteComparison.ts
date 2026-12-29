@@ -25,6 +25,7 @@ import type {
 import { SWAP_QUOTE_METHODOLOGY_VERSION, APPROVED_SWAP_PROVIDER_IDS } from "./swapQuoteContracts";
 import { classifySwapPair } from "./swapPairRegistry";
 import { evaluateCandidateEligibility } from "./swapQuoteEligibility";
+import { goldSaleApproves, type GoldSaleAllowance } from "./goldSaleSwapRule";
 import { rankEligibleCandidates, type RankableCandidate } from "./swapQuoteRanking";
 import { rawToTokens } from "./swapAmountMath";
 import { DEFAULT_SWAP_QUOTE_POLICY, type SwapQuotePolicy, SWAP_QUOTE_OPERATIONAL_POLICY, isExitLiquidityExempt } from "./swapQuotePolicy";
@@ -48,6 +49,8 @@ export interface SwapQuoteComparisonInput {
    * its total cost may reach 1.0% and its price impact stay under 1.0%. Absent → the minimum and the 0.5% limits apply.
    */
   suggestionCategory?: SuggestionSwapCategory;
+  /** ADDED 2026-12-24: the gold-sale allowance the server made for this request (goldSaleSwapRule.ts). The category alone gives nothing. */
+  goldSale?: GoldSaleAllowance | null;
 }
 
 /**
@@ -115,6 +118,7 @@ export function compareSwapQuotes(input: SwapQuoteComparisonInput): SwapQuoteCom
       policy,
       // AMENDED 2026-12-16 (SWAP_EXIT_COST_POLICY): an exit's cost limits are 1.0% — the same exit decision as above.
       isExit: exitExempt,
+      isGoldSale: goldSaleApproves(input.inputAsset.mint, input.outputAsset.mint, input.goldSale),
     });
     return { candidate: r.candidate, cost: r.cost };
   });

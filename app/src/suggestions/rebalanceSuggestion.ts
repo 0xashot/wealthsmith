@@ -20,6 +20,8 @@ import { notApplicableProtocolSelection } from "./protocolSelection";
 import { buildReviewDetails, pctMetric, metric } from "./suggestionReviewDetails";
 import type { RebalanceAssessment, RebalanceUsdcSource, NativeSolRebalanceSourceAssessment } from "./rebalanceAssessment";
 import { cryptoToStablesSourceGate } from "./rebalanceAssessment";
+import { REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION, REBALANCE_UNPRICED_REASON, REBALANCE_UNPRICED_RWA_DESCRIPTION, REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION } from "../state/approvedCopy";
+import { rwaShareShownPct } from "./rwaTargetSharePolicy";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -59,6 +61,25 @@ export function buildRebalanceCardFromAssessment(
   if (assessment.direction === "stables_to_crypto") return buildStablesToCryptoCard(assessment, usdcSource, solPriceUsd, solPriceFresh, generatedAt);
   if (assessment.direction === "crypto_to_stables") return buildCryptoToStablesCard(assessment, nativeSolSource, solPriceUsd, solPriceFresh, generatedAt);
   return null;
+}
+
+/**
+ * AMENDED 2026-12-28 (GOLD_THREE_PART_RECORD): the row shows for EVERY user with an RWA target who holds priced PAXG, under
+ * the target too — the crypto and stablecoin rows are shares of the whole for all of them now. The text below is as written.
+ * RWA TARGET, STAGE 4 (2026-12-23). For a user WITH an RWA target whose RWA share has REACHED its target, the review
+ * also shows his RWA share of the whole portfolio, beside the crypto and stablecoin rows (all three on the same base —
+ * owner, decision 5: "A"). The row's label is owner-approved (2026-12-23: "wording looks good"). A figure only: a
+ * crypto / stablecoin swap does not change it, and it names no gold sale (no sale is built). Nobody else gets the row:
+ * the assessment carries `rwa` only for a user with an RWA target; PAXG with no price shows no RWA percentage
+ * (decision 7); and while RWA is UNDER its target the review is the one from before gold was switched on (his "Ok" of
+ * 2026-12-23 — the crypto and stablecoin rows are then shares of the part not held as RWA, so an RWA row would not add up).
+ */
+function rwaAllocationMetric(assessment: RebalanceAssessment) {
+  const rwa = assessment.rwa;
+  if (!rwa || rwa.base !== "whole_portfolio" || rwa.rawRwaDeltaPct === null || rwa.goldValueUsd <= 0) return [];
+  // The share AS SHOWN (his "Agree" of 2026-12-23): one decimal, and a share under the 10% sale line never reads "10"
+  // (9.99% → 9.9). Worked out from the exact share, not from the measurement's own 2-decimal rounding.
+  return [pctMetric(REVIEW_LABEL_CURRENT_RWA_ALLOCATION, rwaShareShownPct(rwa.rawRwaDeltaPct + rwa.targetRwaPct))];
 }
 
 /** 18C/18D — verified excess direct-wallet USDC → native SOL (unchanged output). */
@@ -153,6 +174,7 @@ function buildStablesToCryptoCard(
       pctMetric("Crypto allocation after swap", afterCrypto),
       pctMetric("Current stablecoin allocation", curStable),
       pctMetric("Stablecoin allocation after swap", afterStable),
+      ...rwaAllocationMetric(assessment),
     ],
     // No "How this was calculated" section for Rebalance — the before/after cards carry the source→target context;
     // the read-only "Swap Route" section carries the execution figures.
@@ -234,11 +256,16 @@ function buildCryptoToStablesCard(
   const curStable = assessment.currentStablePct ?? 0;
   const swapFraction = requiredCorrectionUsd > 0 ? Math.min(suggestedAmountUsd / requiredCorrectionUsd, 1) : 0;
   const swapUsdText = `$${Math.round(suggestedAmountUsd).toLocaleString("en-US")}`;
-  const afterCrypto = curCrypto - swapFraction * (curCrypto - tgtCrypto);
+  // RWA on and under its target: the amount is the one from before RWA was switched on, smaller than the gap to the
+  // three-way target, so "after swap" is worked out from the dollars, not from the target (GOLD_THREE_PART_RECORD).
+  const ownAmount = assessment.rwa && assessment.rwa.base === "whole_portfolio" && !assessment.rwa.reached && assessment.rwa.basePortfolioValueUsd > 0;
+  const afterCrypto = ownAmount ? curCrypto - (suggestedAmountUsd / (assessment.rwa as NonNullable<typeof assessment.rwa>).basePortfolioValueUsd) * 100 : curCrypto - swapFraction * (curCrypto - tgtCrypto);
   const afterStable = curStable + (curCrypto - afterCrypto);
   const cardBody =
     `Your crypto allocation is above target. ` +
-    `Swap $${Math.round(suggestedAmountUsd).toLocaleString("en-US")} of excess SOL to USDC to move closer to your target ` +
+    // "To reach your target" when the swap lands on it (owner, 2026-12-28: "yes, change the SOL to USDC wording."); otherwise, and
+    // under the RWA target where less SOL is sold on purpose, "to move closer" as before.
+    `Swap $${Math.round(suggestedAmountUsd).toLocaleString("en-US")} of excess SOL to USDC ${!partial && !ownAmount ? "to reach your target" : "to move closer to your target"} ` +
     `while keeping 0.1 SOL available for fees and wallet activity.`;
 
   const guardrails: SuggestionGuardrail[] = [
@@ -269,6 +296,7 @@ function buildCryptoToStablesCard(
       pctMetric("Crypto allocation after swap", afterCrypto),
       pctMetric("Current stablecoin allocation", curStable),
       pctMetric("Stablecoin allocation after swap", afterStable),
+      ...rwaAllocationMetric(assessment),
     ],
     // No "How this was calculated" section — the before/after cards carry the source→target context; the read-only
     // "Swap Route" section carries the execution figures.
@@ -298,5 +326,36 @@ function buildCryptoToStablesCard(
     guardrails,
     engine_version: SUGGESTION_ENGINE_VERSION,
     timestamp: generatedAt,
+  };
+}
+
+/**
+ * The same assessment with the unknown value (an asset with no price) taken out of what holds it back; null when no value is
+ * unknown. ONLY to ask which Rebalance would be there otherwise (buildRebalanceUnpricedCard): never to size or offer one.
+ */
+export function rebalanceIfPricesWereKnown(assessment: RebalanceAssessment): RebalanceAssessment | null {
+  const gate = assessment.calculationGate, reasons = gate.reasons.filter((r) => r !== "unknown_asset_value");
+  if (reasons.length === gate.reasons.length) return null;
+  return { ...assessment, calculationGate: { status: reasons.length === 0 ? "allowed" : gate.status, reasons } };
+}
+
+/**
+ * AN ASSET HAS NO PRICE (owner, 2026-12-29): the Rebalance that would be there otherwise shows GREYED, its reason the Review
+ * button's tooltip, with no amount, no percentage and no review — nothing can be sized from a portfolio that is not all there.
+ * `sale`: the PAXG sale (RWA over its line, or RWA switched off) — it stands in that card's place; `allocation`: the crypto /
+ * stablecoin one. The caller asks the real cards' own rules first (rebalanceIfPricesWereKnown), so none shows that never would.
+ */
+export function buildRebalanceUnpricedCard(of: { kind: "sale"; saleCardId: string; rwaOff: boolean; deltaPct: number } | { kind: "allocation"; deltaPct: number }, generatedAt: number): EngineSuggestion {
+  const ratio = Math.min(Math.abs(of.deltaPct) / 100, 1);
+  return {
+    ...(of.kind === "sale" ? { id: of.saleCardId, cardTypeOverride: of.saleCardId } : { id: REBALANCE_SUGGESTION_ID }), category: "rebalance",
+    reason_codes: [of.kind === "sale" ? "rwa_above_target" : of.deltaPct > 0 ? "crypto_overweight" : "crypto_underweight"],
+    title_key: "suggestion.rebalance.title", description_key: "suggestion.rebalance.unpriced.description",
+    descriptionOverride: of.kind === "allocation" ? REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION : of.rwaOff ? REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION : REBALANCE_UNPRICED_RWA_DESCRIPTION,
+    action_kind: "disabled", is_actionable: false, is_top_pick: false,
+    disabledReasonOverride: REBALANCE_UNPRICED_REASON, disabledReasonOnHover: true,
+    delta_percent: of.deltaPct, protocolSelection: notApplicableProtocolSelection("selection_not_required"),
+    guardrails: [{ code: "pricing_available", status: "failed" }],
+    scores: { impact: ratio * 0.9, urgency: ratio, efficiency: null }, engine_version: SUGGESTION_ENGINE_VERSION, timestamp: generatedAt,
   };
 }

@@ -23,7 +23,7 @@ export const getSolPurchasesSent = store.get;
 export function noteSolPurchaseSent(scope: string | null | undefined, tx: { signature: string; lastValidBlockHeight: number | null }, spent: { walletUsdcRawBefore: string; usd?: number }, nowMs: number): void {
   const periodId = getContributionPeriodRecord(scope)?.periodId;
   if (!scope || periodId == null || store.get(scope).some((s) => s.signature === tx.signature)) return;
-  const attemptAtMs = recordOwnSolSwapSent(scope, spent.walletUsdcRawBefore, spent.usd, nowMs);
+  const attemptAtMs = recordOwnSolSwapSent(scope, spent.walletUsdcRawBefore, spent.usd, nowMs, true);
   if (attemptAtMs != null) store.set(scope, [...store.get(scope), { ...tx, ...spent, sentAtMs: nowMs, attemptAtMs, periodId }]);
 }
 /** How this signature ended. Told twice, the second time changes nothing. */
@@ -34,6 +34,10 @@ export function endSolPurchase(scope: string | null | undefined, signature: stri
   if (end === "over") recordSolSwapFailed(scope, mine.attemptAtMs);
   if (end === "landed" && getContributionPeriodRecord(scope)?.periodId === mine.periodId) recordSolBoughtInApp(scope, mine.walletUsdcRawBefore, mine.usd);
   store.set(scope, store.get(scope).filter((s) => s.signature !== signature));
+}
+/** The review page starts each of its cases from nothing: no purchase is followed any more. The plan's record is not touched. */
+export function forgetSolPurchasesSent(scope: string): void {
+  store.set(scope, []);
 }
 
 /** Follows them. Answers whether one is still followed: until it has ended, SOL is not offered, whatever the balance suggests. */

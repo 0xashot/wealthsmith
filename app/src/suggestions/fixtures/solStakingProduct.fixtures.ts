@@ -170,7 +170,7 @@ import {
   buildDemoExactSolStakingRail,
 } from "../demoExactSolStakingScenario";
 import type { FixtureCheck } from "./fixtureCheck";
-import { runSuggestionEngine, runEngineWithLegacyRebalance, FIXTURE_GENERATED_AT, bufferFixture, allocationFixture, solPosition, lstPosition, stablePosition, inputsFor } from "./engineFixtureHarness";
+import { runSuggestionEngine, synthStableYieldCandidate, runEngineWithLegacyRebalance, FIXTURE_GENERATED_AT, bufferFixture, allocationFixture, solPosition, lstPosition, stablePosition, inputsFor } from "./engineFixtureHarness";
 
 /* ------------------------------------------------------------------ *
  * Step 9B — idle SOL staking trigger.
@@ -2161,7 +2161,7 @@ export function runDemoExactSolStakingScenarioFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
 
   const sc = getDemoExactSolStakingScenario();
@@ -2265,7 +2265,7 @@ export function runDemoExactSolStakingMarketDataFixtureChecks(): FixtureCheck[] 
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
 
   const details = getDemoExactSolStakingReviewDetails();

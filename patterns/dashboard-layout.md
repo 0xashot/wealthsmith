@@ -333,8 +333,8 @@ Rules:
     the buffer "unresolved" ("Verify Your Safety Buffer"); the wallet gets the
     normal buffer card with its amount. Only a position held in nothing but USDT
     or USDH; one with USDC or any other token in it is read as before. The older
-    "Put Stablecoins to Work" card totals wallet USDC only. No new wording. Same
-    record, version 1.1.0.
+    "Put Stablecoins to Work" card totals wallet USDC only (that card was removed
+    2026-12-25). No new wording. Same record, version 1.1.0.
 - **Current vs Recommended Allocation**: the current mix is value-based only from
   sourced prices (Crypto = total − stablecoin value; Stables = stablecoin value);
   the recommended target mix is unavailable until plan logic exists — never invented.
@@ -1083,8 +1083,9 @@ Examples:
 Goal Check: Retire Early?
 Expense Benchmark
 Safety Buffer: 100% Funded
-Strategy: Defensive
 ```
+
+(No market card: "Strategy: Defensive" was removed 2026-12-28, owner decision. Its text was the same for every user and every market.)
 
 Rules:
 

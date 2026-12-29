@@ -72,6 +72,10 @@ export type SuggestionReasonCode =
   | "buffer_position_not_vetted"
   | "crypto_overweight"
   | "crypto_underweight"
+  // The suggested gold sale of a user with an RWA target (goldSaleSuggestion, stage 6; its switches are off).
+  | "rwa_above_target"
+  // RWA below its target with no contribution to bring it there (goldTopUpSuggestion, 2026-12-28).
+  | "rwa_below_target"
   | "portfolio_aligned"
   // Step 21E — scoped On Track claim (Safety Buffer verified complete + allocation within the review range).
   | "buffer_and_allocation_within_range"
@@ -880,6 +884,10 @@ export interface EngineSuggestion {
    * `observationOnly`. See state/dismissedSuggestions.ts.
    */
   dismissalSignature?: string;
+  /** Why a DISABLED card cannot be acted on, in place of the generic below-minimum line (the gold sale, 2026-12-24). */
+  disabledReasonOverride?: string;
+  /** …and it is shown when the greyed button is hovered or focused, not on the card (owner, 2026-12-29). */
+  disabledReasonOnHover?: boolean;
   /** Card `type` override so sibling cards in one category can resolve distinct icons (e.g. goal/coins/shield). */
   cardTypeOverride?: string;
   /**

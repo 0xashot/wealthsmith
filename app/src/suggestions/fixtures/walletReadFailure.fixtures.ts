@@ -95,7 +95,7 @@ export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
   const portfolio = readFileSync(`${process.cwd()}/src/components/RealWalletPortfolio.tsx`, "utf8");
   const railSrc = readFileSync(`${process.cwd()}/src/components/RealWalletSuggestionsRail.tsx`, "utf8");
   add("WRF-8: the Portfolio shows the note; the suggestions panel stops waiting when the refresh failed; an unread wallet is not $0 or the hand-added assets alone",
-    portfolio.includes("const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, refresh } = useWalletPortfolio();")
+    portfolio.includes("const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();")
       && /\{warning && status !== "idle" && \(\s*<p className="live-wallet__warning" role="status">/.test(portfolio)
       && railSrc.includes("const keptReadShown = useKeptReadShown();")
       && railSrc.includes("const awaitingFreshRead = !keptReadShown && rail != null && rail.available && rail.cards.length > 0 && visibleCards.length === 0;")
@@ -125,8 +125,9 @@ export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
   add("WRF-10: with no read, the total and the Dashboard cards wait for the wallet (no setup prompts, no recommended amounts)",
     WALLET_READ_WAITING === "Shown once your wallet can be read."
       && dashboard.includes("{!readError && <p className=\"empty-card__description safety-buffer-empty__desc\">{SAFETY_BUFFER_NEEDS}</p>}")
-      && dashboard.includes("<ProjectedGrowthEmptyChart description={readError ? null : PROJECTED_GROWTH_EMPTY_PROMPT} />")
-      && dashboard.includes("{!targetUsable && !readError && <p className=\"empty-card__description allocation__empty-desc\">{ALLOCATION_EMPTY_PROMPT}</p>}")
+      && dashboard.includes("<ProjectedGrowthEmptyChart description={readError ? null : growthMissing} />")
+      && dashboard.includes("const growthMissing = !goal || status === \"idle\" ? PROJECTED_GROWTH_EMPTY_PROMPT\n    : emptyZero ? PROJECTED_GROWTH_EMPTY_WALLET\n    : projection.status === \"no_contribution\" ? PROJECTED_GROWTH_NO_CONTRIB\n")
+      && dashboard.includes("{!targetUsable && !targetLoading && !readError && <p className=\"empty-card__description allocation__empty-desc\">{ALLOCATION_EMPTY_PROMPT}</p>}")
       && dashboard.includes("const targetUsable = !readError && ")
       && dashboard.includes("{readError ? WALLET_READ_WAITING : REAL_WALLET_VALUE_DESC}")
       && dashboard.includes(") : loading || readError ? undefined : ("),

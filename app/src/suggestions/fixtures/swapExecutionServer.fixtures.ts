@@ -217,8 +217,9 @@ export async function runSwapExecutionServerFixtureChecks(): Promise<FixtureChec
     const quote = strip(readFileSync(`${process.cwd()}/src/server/swapQuote/httpHandler.ts`, "utf8"));
     const execute = strip(readFileSync(`${process.cwd()}/src/server/swapExecution/executionHandler.ts`, "utf8"));
     // Amended 2026-12-14: both also let a SOL ↔ Sanctum-list token through to the list rule (sanctumListSwapRule) — the same in each.
+    // Amended 2026-12-24: USDC → PAXG is let through to its own rule (goldPurchaseSwapRule), as the quote route does (GT-2).
     const same = /classifySwapPair\(req\.inputMint, req\.outputMint\) === "unresolved" && sanctumListCandidate\(req\.inputMint, req\.outputMint\) == null\) return "pair_not_approved"/.test(quote) &&
-      /classifySwapPair\(b\.inputMint, b\.outputMint\) === "unresolved" && sanctumListCandidate\(b\.inputMint, b\.outputMint\) == null\) return "pair_not_approved"/.test(execute);
+      /classifySwapPair\(b\.inputMint, b\.outputMint\) === "unresolved" && sanctumListCandidate\(b\.inputMint, b\.outputMint\) == null && !isGoldPurchasePair\(b\.inputMint, b\.outputMint\)\) return "pair_not_approved"/.test(execute);
     // No mint is named in either handler: approval lives in the registry module and nowhere else.
     const noLocalList = !/EPjFWdd5|So1111111/.test(quote) && !/EPjFWdd5|So1111111/.test(execute);
     return same && noLocalList;

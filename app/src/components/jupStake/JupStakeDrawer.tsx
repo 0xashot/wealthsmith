@@ -32,7 +32,7 @@ import { resolveTokenIcon } from "../../state/iconRegistry";
 import { formatJup } from "../../suggestions/jupStakeExecution/jupStakeApi";
 import { formatFeeUsd } from "../swapExecution/swapConfirmPresentation";
 import { solscanAccountUrl } from "../StakeAccountsDrawer";
-import { usd0 } from "../deployTable";
+import { usdValue } from "../deployTable";
 import { useScrollLock } from "../useScrollLock";
 import AssetIdentity from "../AssetIdentity";
 import ButtonIcon from "../ButtonIcon";
@@ -111,7 +111,7 @@ export default function JupStakeDrawer({ position, nowSeconds, stakeActions, sep
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_VALUE_LABEL}</dt>
-            <dd className="stake-drawer__card-value">{typeof position.valueUsd === "number" ? usd0(position.valueUsd) : "—"}</dd>
+            <dd className="stake-drawer__card-value">{typeof position.valueUsd === "number" ? usdValue(position.valueUsd) : "—"}</dd>
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_APY_LABEL}</dt>

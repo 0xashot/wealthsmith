@@ -7,6 +7,10 @@
  * page so every surface renders identically. No Smith AI file is touched. User-facing copy only — never a
  * raw state name, reason code, manifest, score, threshold, account address, or decoder error.
  */
+import { GOLD_FROZEN_ROW_NOTE, TOTAL_NOT_VERIFIED_REASON, totalNotPricedReason } from "../state/approvedCopy";
+import { positionDisplaySymbol } from "../wallet/walletPosition";
+import { APPROVED_GOLD_MINT } from "../wallet/goldClass";
+import type { WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult, PositionCompletenessAssessment } from "../wallet/portfolioCompleteness";
 
 /** Approved user-facing completeness copy (verbatim per the task; not governance-scored). */
@@ -52,6 +56,16 @@ export function selectPrimaryCompletenessWarning(r: PortfolioCompletenessResult 
 export function portfolioTotalDisplay(r: PortfolioCompletenessResult | null | undefined, formattedRecognized: string): { text: string; authoritative: boolean; ariaLabel?: string } {
   if (r && r.netWorthState === "complete") return { text: formattedRecognized, authoritative: true };
   return { text: COMPLETENESS_COPY.unresolvedTotal, authoritative: false, ariaLabel: COMPLETENESS_COPY.unresolvedTotalAria };
+}
+
+/** Why the total above reads "—": the tokens with no price by name, or that something could not be verified. Null when it is shown. */
+export function portfolioTotalReason(r: PortfolioCompletenessResult | null | undefined, positions: readonly WalletPosition[]): string | null {
+  if (!r || r.netWorthState === "complete") return null;
+  const unread = new Set(r.positionAssessments.filter((a) => a.valueState === "unresolved").map((a) => a.positionId));
+  const rows = positions.filter((p) => unread.has(p.id));
+  const names = [...new Set(rows.map((p) => positionDisplaySymbol(p)))];
+  // Only when tokens without a price are the whole reason.
+  return rows.length > 0 && rows.length === unread.size && rows.every((p) => p.type === "token" && p.side !== "borrowed") ? totalNotPricedReason(names) : TOTAL_NOT_VERIFIED_REASON;
 }
 
 /**
@@ -100,6 +114,11 @@ export function railOnTrackUnavailableMessage(r: PortfolioCompletenessResult | n
 /** True when a position's USD should render as "—" (unknown magnitude) rather than a number. */
 export function shouldRenderDashForValue(a: PositionCompletenessAssessment | null | undefined): boolean {
   return !!a && a.valueState === "unresolved" && a.recognizedValueUsd === null;
+}
+
+/** The one note on a Liquid Assets row. PAXG that its issuer has frozen says so, before anything else (owner, 2026-12-28). */
+export function liquidRowNote(r: PortfolioCompletenessResult | null | undefined, p: WalletPosition): string | null {
+  return p.mint === APPROVED_GOLD_MINT && p.transferabilityState === "frozen" ? GOLD_FROZEN_ROW_NOTE : positionCompletenessNote(r, p.id);
 }
 
 /**

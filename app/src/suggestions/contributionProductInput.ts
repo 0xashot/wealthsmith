@@ -10,6 +10,7 @@ import type { WalletPosition } from "../wallet/walletPosition";
 import type { SavedGoal } from "../types/goal";
 import type { SafetyBuffer } from "../wallet/walletSummary";
 import { deriveValueBreakdown, deriveStableValue } from "../wallet/walletSummary";
+import { allocationBaseUsd } from "../wallet/goldClass";
 import { deriveSolEconomicExposureUsd, buildContributionPortfolioSnapshot } from "./contributionPortfolioAdapter";
 import { buildContributionSafetyBufferSnapshot } from "./contributionSafetyBufferGate";
 import { buildContributionPriceQuote } from "./contributionPriceAdapter";
@@ -97,7 +98,9 @@ export function deriveContributionSuggestion(args: {
 }): ContributionProductResult {
   const { dataMode, positions, pricedAsOf, goal, buffer } = args;
   if (!goal || pricedAsOf == null || !buffer) return EMPTY;
-  const total = deriveValueBreakdown(positions).totalUsd;
+  // The plan is measured over crypto + stables: gold, its own class, is left out (wallet/goldClass.ts; no gold → unchanged).
+  const wholeTotal = deriveValueBreakdown(positions).totalUsd;
+  const total = wholeTotal == null ? null : allocationBaseUsd(wholeTotal, positions);
   if (total == null || total <= 0) return EMPTY;
 
   const iso = new Date(pricedAsOf).toISOString();

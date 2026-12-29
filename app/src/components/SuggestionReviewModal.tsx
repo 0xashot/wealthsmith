@@ -150,7 +150,7 @@ interface Props {
   onStakeProgress?: (progress: StakeProgress) => void;
   /** This review's swap left the wallet / landed on-chain. See SwapExecutionSection. */
   onSwapProgress?: (progress: SwapProgress) => void;
-  /** See SwapExecutionSection.aroundWallet. The monthly plan's SOL purchase and the Rebalance. */
+  /** See SwapExecutionSection.aroundWallet. The plan's purchases (SOL and PAXG), the PAXG sale and the Rebalance. */
   swapAroundWallet?: AroundWallet;
   /** Review surfaces only — opens a multi-token Trim at a given step. See TrimFlowSection. */
   trimPreset?: TrimFlowPreset;
@@ -516,7 +516,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                   <dd className="review-modal__metric-value">0 hours</dd>
                 </div>
                 <div className="review-modal__metric">
-                  <dt className="review-modal__metric-label">Direct Unstake Fee <InfoPopover label="Direct Unstake Fee — more info" direction="up">Applied to the unstaked amount</InfoPopover></dt>
+                  <dt className="review-modal__metric-label">Direct Unstake Fee <InfoPopover label="Direct Unstake Fee — more info" strategy="fixed">Applied to the unstaked amount</InfoPopover></dt>
                   <dd className="review-modal__metric-value">0%</dd>
                 </div>
               </dl>
@@ -544,7 +544,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
   if (contributionReview) {
     const cr = contributionReview;
     return (
-      <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} hidden={startHidden}>
+      <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} hidden={startHidden} data-instant={swapStartsAtConfirm === true || undefined}>
         <div ref={dialogRef} className="modal review-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={reasonId} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
           <div className="modal__header">
             <div className="review-modal__heading">
@@ -724,7 +724,7 @@ export default function SuggestionReviewModal({ details, contributionReview, sta
                       {m.tooltip && <InfoPopover label={`${m.label} — more info`} strategy="fixed">{m.tooltip}</InfoPopover>}
                     </dt>
                     <dd className={`review-modal__metric-value${m.emphasis === "primary" ? " review-modal__metric-value--primary" : ""}${m.protocolIcon && resolveProtocolIcon(m.protocolIcon) ? " swap-quote__route-value" : ""}`}>
-                      {m.protocolIcon && resolveProtocolIcon(m.protocolIcon) && <img className="swap-quote__provider-logo" src={resolveProtocolIcon(m.protocolIcon) as string} alt="" width={20} height={20} aria-hidden="true" />}
+                      {m.protocolIcon && resolveProtocolIcon(m.protocolIcon) && <img className="swap-quote__provider-logo" src={resolveProtocolIcon(m.protocolIcon) as string} alt="" width={24} height={24} aria-hidden="true" />}
                       {m.protocolIcon && resolveProtocolIcon(m.protocolIcon) ? <span>{formatMetric(m)}</span> : formatMetric(m)}
                       {m.subValue && <span className="review-modal__metric-subvalue">{m.subValue}</span>}
                     </dd>

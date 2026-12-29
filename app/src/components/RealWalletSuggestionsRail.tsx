@@ -41,8 +41,14 @@ import LendReviewModal from "./lend/LendReviewModal";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
 import AddManualAssetModal from "./AddManualAssetModal";
-import { DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
-import { recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, requestOccasionalCancel, requestOccasionalContribution, solAlreadyBought, useSolSwapFollowUp } from "../suggestions/contributionPeriodStore";
+import { DCA_GOLD_ACTION_ID, DCA_PAUSED_USDC, DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, withGoldNotOpened, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
+import { getContributionPeriodRecord, goldNotOpenedWhy, goldPartStillOpen, recordGoldBoughtInApp, recordGoldPartSkipped, recordGoldPartUnskipped, recordGoldSwapFailed, recordGoldSwapSent, recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, solAlreadyBought, requestOccasionalCancel, requestOccasionalContribution, useGoldSwapFollowUp, useSolSwapFollowUp, useWalletReadsAfterSend } from "../suggestions/contributionPeriodStore";
+// The PAXG sale and purchases keep their own record of a wallet request (goldSaleSent); the Rebalance and the SOL purchase use sentSwaps'.
+import { clearGoldSaleSent, getGoldSaleSent, walletAsked as goldWalletAsked, walletBeingAsked as goldWalletBeingAsked, goldSaleRefused, goldPurchaseKey, goldTopUpEnded, goldTopUpKey, goldTopUpRefused, goldTopUpUnclear, goldTopUpUnsettled, goldSaleUnsettled, markGoldSaleSent, useWalletBeingAsked as useGoldWalletBeingAsked, useGoldSaleSent } from "../suggestions/goldSaleSent";
+import { noteGoldTopUpSent, useGoldPurchaseWatch } from "../suggestions/goldPurchaseSent";
+import { goldSwapAwaitingConfirmation, type GoldTx } from "../suggestions/contributionSchedule";
+import { GOLD_SALE_SUGGESTION_ID } from "../suggestions/goldSaleSuggestion";
+import { GOLD_ADD_CONTRIBUTION_SUGGESTION_ID, GOLD_TOP_UP_SUGGESTION_ID } from "../suggestions/goldTopUpSuggestion";
 import type { ContributionLegTargetId } from "../suggestions/contributionAllocationSplit";
 import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
 import { isClearingAmount, type ManualAssetChain } from "../state/manualAssets";
@@ -51,7 +57,8 @@ import type { LendReviewModelData, RailLendReview } from "../suggestions/lendExe
 import { yieldPositionMenuItems } from "./yieldPositionActions";
 import ToastHost, { type ToastData } from "./ToastHost";
 import { DISMISS_DURATION_OPTIONS, type DismissDuration } from "../state/dismissedSuggestions";
-import { dismissedToastText } from "../state/approvedCopy";
+import { DCA_GOLD_CONFIRMING_NOTE, DCA_GOLD_UNCLEAR_NOTE, dismissedToastText, GOLD_PURCHASE_NOT_CHECKED_TEXT, type GoldNotOpenedWhy, GOLD_SALE_CONFIRMING_NOTE } from "../state/approvedCopy";
+import type { ContributionPeriodRecord } from "../suggestions/contributionSchedule";
 import type { ReviewPosition } from "../suggestions/engineTypes";
 import type { RowMenuItem } from "./RowActionsMenu";
 import type { RailStakeAction } from "../suggestions/stakeExecution/stakeReviewModels";
@@ -75,6 +82,8 @@ export const RESUME_AFTER_CONNECT_CAP_MS = 20_000;
 interface Props {
   rail: RailSuggestions | null;
   railLabel: string;
+  /** Page navigation, for the cards whose button is "Review Goal". Optional: a review surface has nowhere to go. */
+  onNavigate?: (id: string) => void;
   /**
    * The swap quote in an open review gave up after refreshing its full allowance.
    *
@@ -102,6 +111,8 @@ interface Props {
   demo?: boolean;
   /** Demo Mode only — forwarded to the review. See SwapExecutionSection. */
   demoOutcome?: DemoExecutionOutcome | null;
+  /** Reads the wallet again (Refresh in the plan review). The test page passes its own. */
+  refreshWallet?: () => void;
 }
 
 /**
@@ -138,12 +149,21 @@ interface OpenedReview {
    * whole job is to show which parts are done and whether the contribution can still go ahead.
    */
   dcaReview?: DcaReview;
+  /** The PAXG sale's card only: the wallet read it was opened from; `paxgRaw` absent when a part of that read was missing. */
+  goldSaleFrom?: { readAtMs: number; paxgRaw?: string };
+  /** The "Buy PAXG" card only: the wallet read it was opened from. */
+  goldTopUpFrom?: RailSuggestions["goldTopUpWallet"];
 }
 
+/** Cards with no review of their own: their button is "Review Goal" and opens the Goal page. */
+const GOAL_PAGE_CARD_TYPES: ReadonlySet<string> = new Set(["on_track_goal_check", "on_track_expense_benchmark", GOLD_ADD_CONTRIBUTION_SUGGESTION_ID]);
+
+/** A sent PAXG sale the follow-up reads did not settle (a read failed): the wallet is read again this often. */
+const SALE_READ_AGAIN_MS = 60_000;
+
 /** The one asset's own review or editor, opened from the consolidated DCA review. Closing it returns there. */
-type DcaStep =
-  | { kind: "sol"; review: RailSuggestions["contributionReviewById"][string]; swapAction: SwapActionReadiness; swapQuoteFetcher?: SwapQuoteFetcher; walletUsdcRaw: string | null; periodScope: string | null }
-  | { kind: "manual"; chain: ManualAssetChain };
+type PurchaseStep = { kind: "sol" | "paxg"; walletPaxgRaw?: string; /** PAXG: the period's record as it was when this opened. */ goldRecord?: ContributionPeriodRecord | null; review: RailSuggestions["contributionReviewById"][string]; swapAction: SwapActionReadiness; swapQuoteFetcher?: SwapQuoteFetcher; walletUsdcRaw: string | null; periodScope: string | null };
+type DcaStep = PurchaseStep | { kind: "manual"; chain: ManualAssetChain };
 
 /**
  * Which portfolio read a suggestion's swap was derived from. Every leg carries the time of the
@@ -166,7 +186,7 @@ export function actionStampOf(swapAction: SwapActionReadiness | undefined, lendR
 /** Try Again gives up after this long without a finished read on the rail (2026-12-17; a slow read takes ~30 s). */
 const READ_RETRY_GIVE_UP_MS = 60_000;
 
-export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuoteGaveUp, onConnectWallet, autoOpenId, trimPreset, demo, demoOutcome }: Props) {
+export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate, onSwapQuoteGaveUp, onConnectWallet, autoOpenId, trimPreset, demo, demoOutcome, refreshWallet = requestWalletPortfolioRefresh }: Props) {
   // The open review, as a snapshot (see OpenedReview). Read-only — opening the modal never
   // transacts, signs, or hands off to a protocol.
   const [opened, setOpened] = useState<OpenedReview | null>(null);
@@ -190,20 +210,32 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const positionLendSentRef = useRef(false);
   const [dcaBusy, setDcaBusy] = useState<ContributionLegTargetId | null>(null);
   const [dcaDoneAhead, setDcaDoneAhead] = useState<ContributionLegTargetId[]>([]);
+  /** A purchase or entry step was opened from this plan review: coming back, the review does not fade in again. */
+  const dcaStepSeenRef = useRef(false);
+  /** The part that just became "Allocated", or whose purchase just failed, in this open review: its icon is animated, once. */
+  const [dcaJustEnded, setDcaJustEnded] = useState<ContributionLegTargetId | null>(null);
   const lastDcaReviewRef = useRef<DcaReview | null>(null);
+  /** The last finished read had no prices, and the open review was put on hold for that. */
+  const dcaPricesHoldRef = useRef<"prices" | "usdc" | null>(null);
   const manualAmounts = useManualAmounts();
   const close = () => {
     // An occasional contribution has no next date: once its FINISHED review is closed, the next one may open at once
     // (otherwise it opens by itself a minute later).
     const closing = lastDcaReviewRef.current;
     if (opened?.dcaReview && closing?.occasional && withDcaPartsDone(closing, dcaDoneAhead).completed) requestOccasionalContribution(rail?.dcaPeriodScope);
+    // …or, with no amount in the goal, once the wallet shows new USDC: some may have arrived meanwhile.
+    const lookForUsdc = opened?.dcaReview != null && closing?.nextNeedsUsdc === true && withDcaPartsDone(closing, dcaDoneAhead).completed;
     const progress = swapProgressRef.current;
     swapProgressRef.current = null;
-    if (pendingRef.current === DCA_SOL_ACTION_ID) pendingRef.current = null;
+    if (pendingRef.current === DCA_SOL_ACTION_ID || pendingRef.current === DCA_GOLD_ACTION_ID) pendingRef.current = null;
     setDcaStep(null);
     setDcaBusy(null);
     setDcaDoneAhead([]);
+    dcaStepSeenRef.current = false;
+    setDcaJustEnded(null);
+    setGoldNotOpened(null);
     lastDcaReviewRef.current = null;
+    dcaPricesHoldRef.current = null;
     setPositionLend(null);
     setReadRetry(null);
     stopReadRetryTimer();
@@ -216,6 +248,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
       // And the wallet is read again, the way Refresh dashboard does — for a swap that landed and
       // for one that was sent and not yet confirmed, which may have landed since.
+      requestWalletPortfolioRefresh();
+    } else if (lookForUsdc || (opened?.goldTopUpFrom && Date.now() - opened.goldTopUpFrom.readAtMs > 30_000)) {
+      // "Buy PAXG" closed with nothing sent, from an older read: the server may have refused it because PAXG was bought on
+      // another device. Read again, or the card would open the same refused purchase.
       requestWalletPortfolioRefresh();
     }
     setOpened(null);
@@ -241,10 +277,16 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
     }, READ_RETRY_GIVE_UP_MS);
     requestWalletPortfolioRefresh();
   };
+  const saleScope = rail?.goldSaleScope;
+  const saleSentAtRef = useRef<number | null>(null);
+  const topUpKey = goldTopUpKey(rail?.goldTopUpScope);
+  const topUpSentAtRef = useRef<number | null>(null);
   const rebalanceScope = rail?.rebalanceScope;
   const rebalanceSignatureRef = useRef<string | null>(null);
   const onSwapProgress = (progress: SwapProgress) => {
     if (swapProgressRef.current !== "landed") swapProgressRef.current = progress;
+    if (progress === "failed" && opened?.id === GOLD_SALE_SUGGESTION_ID) clearGoldSaleSent(saleScope, saleSentAtRef.current ?? undefined);
+    if (progress === "failed" && opened?.id === GOLD_TOP_UP_SUGGESTION_ID && topUpSentAtRef.current != null) clearGoldSaleSent(topUpKey, topUpSentAtRef.current);
     if (!rebalanceInput(opened?.swapAction)) return;
     // Heard here first: the Rebalance landed, or nothing moved and it may be made again at once. (useRebalanceWatch asks too.)
     if (progress === "landed") markRebalanceLanded(rebalanceScope, rebalanceSignatureRef.current, lastWalletRead()?.readAtMs ?? 0, Date.now());
@@ -263,7 +305,9 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // Read-only "Review": open the details modal when the engine produced details
   // for this suggestion (all Step 10A suggestions do).
   const onReviewSuggestion = (card: SuggestionCardState) => {
-    if (!rail || pendingRef.current != null || (rebalanceOnItsWay && isRebalance(card.id))) return;
+    if (GOAL_PAGE_CARD_TYPES.has(card.type)) { onNavigate?.("goal"); return; }
+    if (card.id === GOLD_TOP_UP_SUGGESTION_ID && topUpWaits) return;
+    if (!rail || pendingRef.current != null || (card.id === GOLD_SALE_SUGGESTION_ID && saleOnItsWay) || (rebalanceOnItsWay && isRebalance(card.id))) return;
     // Step 15H / 16H-D — open for engine-detail, plan-backed contribution, OR Stable Yield suggestions.
     const details = rail.reviewDetailsById[card.id];
     const contributionReview = rail.contributionReviewById[card.id];
@@ -288,6 +332,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       lendReview,
       stakeAction: rail.stakeActionById?.[card.id],
       burnReview,
+      ...(card.id === GOLD_SALE_SUGGESTION_ID ? { goldSaleFrom: rail.goldSaleWallet ?? { readAtMs: Date.now() } } : {}),
+      ...(card.id === GOLD_TOP_UP_SUGGESTION_ID ? { goldTopUpFrom: rail.goldTopUpWallet } : {}),
       ...(isRebalance(card.id) ? { rebalanceFrom: rail.rebalanceWallet ?? lastWalletRead() ?? { readAtMs: 0 } } : {}),
     };
 
@@ -359,11 +405,16 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   }, [resumeId]);
   // SKIP REMAINING / DISCARD PLAN (occasional contributions): the rail ends the contribution on its next derivation.
   // THE REVIEW STAYS OPEN (Ashot, 2026-12-08): with an amount in the goal a fresh contribution takes its place, from
-  // $0 — so nothing shown "done ahead" may carry over to it.
+  // $0 — so nothing shown "done ahead" may carry over to it. With no amount there is none to show until more USDC
+  // arrives: the review closes and a snackbar says what happened (owner, 2026-12-29).
   const onCancelInvestment = () => {
     if (!rail) return;
+    const closedText = rail.dcaPeriodScope ? shownDcaReview?.cancel?.closedText : undefined;
+    if (closedText) close();
     requestOccasionalCancel(rail.dcaPeriodScope);
     setDcaDoneAhead([]);
+    if (closedText) requestWalletPortfolioRefresh();
+    if (closedText) setToasts((t) => [...t, { id: Date.now(), message: closedText, variant: "success" }]);
   };
   const leaveToConnectWallet = onConnectWallet
     ? () => {
@@ -373,11 +424,96 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       }
     : undefined;
 
+  /** The PAXG purchase was not opened, or not sent: why, in one line. */
+  // "changed": said in the plan itself, on the PAXG row, by what happened (owner, 2026-12-29: no snackbar); the wallet is read
+  // again, so the charts and suggestions show it too. "unchecked": nobody knows, and nothing in the plan changed.
+  const [goldNotOpened, setGoldNotOpened] = useState<GoldNotOpenedWhy | null>(null);
+  const sayGoldNotOpened = (answer: "changed" | "unchecked", step: PurchaseStep, periodId: string | null | undefined) => {
+    if (answer === "unchecked") { setToasts((t) => [...t, { id: Date.now(), message: GOLD_PURCHASE_NOT_CHECKED_TEXT, variant: "info" }]); return; }
+    const why = goldNotOpenedWhy(step.periodScope, periodId);
+    setGoldNotOpened(why);
+    if (why === "bought") setDcaJustEnded("paxg");
+    refreshWallet();
+  };
   // This rail's own reviews stay up through a wallet read; a dialog of another card on the page may not, so that one is waited for.
   const ownReviewOpenRef = useRef(false);
   ownReviewOpenRef.current = opened != null;
   const mayReadWallet = useCallback(() => ownReviewOpenRef.current || document.querySelector('[aria-modal="true"]') == null, []);
+  useGoldSwapFollowUp(rail?.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet);
+  // The SOL purchase has its own reads, by its own time: both may stand at once.
   useSolSwapFollowUp(rail?.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet);
+  // Every PAXG purchase is also followed by its signature, its review open or closed. `goldTopUpScope`: the same wallet, and there
+  // while the wallet is being read too, when `dcaPeriodScope` is not.
+  useGoldPurchaseWatch(rail?.goldTopUpScope ?? rail?.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet, useContext(SwapExecutionSeamContext)?.confirmationFetcher);
+  /**
+   * A PAXG SALE ON ITS WAY (goldSaleSent). Until the wallet shows how it ended, its card stays and its Review button spins: the
+   * same sale cannot be made a second time. Kept when the wallet answers, whether or not the review is still open by then.
+   */
+  const saleSent = useGoldSaleSent(saleScope);
+  const saleAsked = useGoldWalletBeingAsked(saleScope);
+  // The last wallet read that said how much PAXG there is: while the next one runs, it is still what is known.
+  const saleReadRef = useRef<{ scope: string | undefined; read: NonNullable<RailSuggestions["goldSaleWallet"]> } | null>(null);
+  if (rail?.goldSaleWallet) saleReadRef.current = { scope: saleScope, read: rail.goldSaleWallet };
+  const saleRead = () => (saleReadRef.current?.scope === saleScope ? saleReadRef.current?.read : undefined);
+  const saleUnsettled = goldSaleUnsettled(saleSent, saleRead(), Date.now());
+  // …nor while the wallet still holds a PAXG purchase: with RWA switched off meanwhile, both would move the same PAXG.
+  const goldBuyHeld = useGoldWalletBeingAsked(goldPurchaseKey(saleScope));
+  /**
+   * THE ONE-OFF PAXG PURCHASE ("Buy PAXG", 2026-12-28) ON ITS WAY, remembered the same way: it has no monthly record. Until the
+   * wallet shows how it ended its card's button spins and says so on hover; neither the plan nor a sale moves PAXG meanwhile.
+   */
+  const topUpSent = useGoldSaleSent(topUpKey);
+  const topUpReadRef = useRef<{ key: string | null; read: NonNullable<RailSuggestions["goldTopUpWallet"]> } | null>(null);
+  if (rail?.goldTopUpWallet) topUpReadRef.current = { key: topUpKey, read: rail.goldTopUpWallet };
+  const topUpRead = () => (topUpReadRef.current?.key === topUpKey ? topUpReadRef.current?.read : undefined);
+  const topUpUnsettled = goldTopUpUnsettled(topUpSent, topUpRead(), Date.now());
+  // How it ended is written down once it is seen, before the money moves on.
+  const topUpEnded = goldTopUpEnded(topUpSent, topUpRead(), Date.now()), topUpSentAtMs = topUpSent?.sentAtMs;
+  useEffect(() => {
+    const kept = topUpEnded ? getGoldSaleSent(topUpKey) : null;
+    if (kept && kept.sentAtMs === topUpSentAtMs) markGoldSaleSent(topUpKey, { ...kept, settled: true });
+  }, [topUpEnded, topUpKey, topUpSentAtMs]);
+  const saleOnItsWay = saleAsked || saleUnsettled || goldBuyHeld || topUpUnsettled;
+  const topUpAsked = useGoldWalletBeingAsked(goldPurchaseKey(rail?.goldTopUpScope));
+  const topUpWaits = saleOnItsWay || topUpAsked;
+  useWalletReadsAfterSend(topUpUnsettled ? topUpSent?.sentAtMs ?? null : null, requestWalletPortfolioRefresh, mayReadWallet, SALE_READ_AGAIN_MS);
+  useWalletReadsAfterSend(saleUnsettled ? saleSent?.sentAtMs ?? null : null, requestWalletPortfolioRefresh, mayReadWallet, SALE_READ_AGAIN_MS);
+  const openedRef = useRef<OpenedReview | null>(null);
+  openedRef.current = opened;
+  useEffect(() => () => { openedRef.current = null; }, []);
+  const aroundSaleWallet = (sale: OpenedReview): AroundWallet => async (_plan, ask) => {
+    const from = sale.goldSaleFrom ?? { readAtMs: 0 };
+    // Sold already, or being sold, by another review than this one: the wallet is not asked again.
+    if (goldWalletBeingAsked(saleScope, sale) || goldSaleRefused(getGoldSaleSent(saleScope), from, saleRead(), Date.now())) { close(); return { kind: "failed", detail: "already_sold" }; }
+    const answered = goldWalletAsked(saleScope, sale);
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "submitted") {
+        const amountRaw = sale.swapAction?.status === "ready" ? sale.swapAction.legs[0]?.inputAmountRaw : undefined;
+        // Opened from a wallet read with a part missing: the PAXG known to be there is at least what was sold.
+        saleSentAtRef.current = Date.now();
+        if (amountRaw) markGoldSaleSent(saleScope, { sentAtMs: saleSentAtRef.current, walletPaxgRawBefore: from.paxgRaw ?? amountRaw, amountRaw });
+        if (openedRef.current !== sale && mayReadWallet()) requestWalletPortfolioRefresh();
+      }
+      return outcome;
+    } finally { answered(); }
+  };
+  /** Approve on the one-off PAXG purchase: never a second one, and what the wallet sent is kept whether or not the review is still open. */
+  const aroundTopUpWallet = (buy: OpenedReview): AroundWallet => async (plan, ask) => {
+    const from = buy.goldTopUpFrom, held = goldPurchaseKey(rail?.goldTopUpScope), leg = buy.swapAction?.status === "ready" ? buy.swapAction.legs[0] : undefined;
+    if (from == null || leg == null || goldWalletBeingAsked(held, buy) || goldWalletBeingAsked(saleScope) || goldTopUpRefused(getGoldSaleSent(topUpKey), from, topUpRead(), Date.now())) { close(); return { kind: "failed", detail: "already_bought" }; }
+    const answered = goldWalletAsked(held, buy);
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "submitted") {
+        topUpSentAtRef.current = Date.now();
+        markGoldSaleSent(topUpKey, { sentAtMs: topUpSentAtRef.current, walletPaxgRawBefore: from.paxgRaw, amountRaw: leg.inputAmountRaw, walletUsdcRawBefore: from.usdcRaw });
+        noteGoldTopUpSent(rail?.goldTopUpScope, { signature: outcome.signature, lastValidBlockHeight: plan.lastValidBlockHeight }, topUpSentAtRef.current);
+        if (openedRef.current !== buy && mayReadWallet()) requestWalletPortfolioRefresh();
+      }
+      return outcome;
+    } finally { answered(); }
+  };
   /**
    * A REBALANCE SWAP ON ITS WAY (rebalanceSent). Until the wallet shows how it ended, its card stays and its Review button
    * spins: the same swap cannot be made a second time. Kept when the wallet answers, whether or not the review is still open.
@@ -409,25 +545,73 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // The step on screen NOW, for an answer that arrives after the user has moved on. null once this rail is gone.
   const dcaStepRef = useRef<DcaStep | null>(null);
   dcaStepRef.current = dcaStep;
+  if (dcaStep != null) dcaStepSeenRef.current = true;
   useEffect(() => () => { dcaStepRef.current = null; }, []);
+  /** The PAXG purchase left the wallet: kept at once, whatever is on screen by then. Told twice, it is kept once. */
+  const goldBuyAsked = useGoldWalletBeingAsked(goldPurchaseKey(rail?.dcaPeriodScope));
+  // Which review the standing PAXG purchase came from. `shared`: a second one was signed while it stood, so the record holds one
+  // time for two purchases, and the failure of either says nothing about the other: then only the wallet settles them.
+  const goldSentRef = useRef<{ step: PurchaseStep; sentAtMs: number; shared: boolean } | null>(null);
+  const noteGoldSent = (step: PurchaseStep, tx: GoldTx) => {
+    const stood = goldSwapAwaitingConfirmation(getContributionPeriodRecord(step.periodScope));
+    keepGoldSent(step, tx);
+    if (stood) { if (goldSentRef.current) goldSentRef.current.shared = true; return; }
+    const attempt = getContributionPeriodRecord(step.periodScope)?.goldSwapAttempt;
+    goldSentRef.current = attempt ? { step, sentAtMs: attempt.sentAtMs, shared: false } : null;
+  };
+  const keepGoldSent = (step: PurchaseStep, tx?: GoldTx) => {
+    if (step.walletUsdcRaw == null) return;
+    const usd = step.swapAction.status === "ready" ? step.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
+    recordGoldSwapSent(step.periodScope, step.goldRecord ?? null, { walletUsdcRaw: step.walletUsdcRaw, walletPaxgRaw: step.walletPaxgRaw ?? "0" }, usd, Date.now(), tx);
+  };
+  /**
+   * APPROVE ON THE PAXG PURCHASE. The server is asked once more before the wallet is, because the review may have been open for
+   * a while and PAXG bought on another device meanwhile: not still open, or not known → the wallet is not asked and the review
+   * closes. Closed by the user during that question, or the quote too old by then → the wallet is not asked either. What the
+   * wallet sent is recorded HERE, not by the review: that may be closed by the time the user has signed.
+   */
+  const aroundGoldWallet = (step: PurchaseStep): AroundWallet => async (plan, ask) => {
+    const answer = await goldPartStillOpen(step.periodScope, step.goldRecord?.periodId);
+    if (dcaStepRef.current !== step) return { kind: "declined" };
+    if (answer !== "open") {
+      closeDcaStep();
+      sayGoldNotOpened(answer, step, step.goldRecord?.periodId);
+      return { kind: "failed", detail: "not_open_any_more" };
+    }
+    if (!(Date.parse(plan.expiresAt) > Date.now())) return { kind: "expired" };
+    // The wallet still holds this purchase's request from a review that was closed: never two of them.
+    if (goldWalletBeingAsked(goldPurchaseKey(step.periodScope), step)) { closeDcaStep(); return { kind: "declined" }; }
+    const answered = goldWalletAsked(goldPurchaseKey(step.periodScope), step);
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "submitted") {
+        noteGoldSent(step, { signature: outcome.signature, lastValidBlockHeight: plan.lastValidBlockHeight });
+        if (dcaStepRef.current !== step && mayReadWallet()) requestWalletPortfolioRefresh();
+      }
+      return outcome;
+    } finally { answered(); }
+  };
+
   /**
    * APPROVE ON THE SOL PURCHASE. What the wallet sent is kept here too, so closing the review before signing loses nothing. And
    * a review opened before that purchase was signed does not buy SOL again: it closes, and the row says how the first one stands.
    * A purchase that ended without moving anything is over at once (solPurchaseSent), its review open or closed, and may be tried again.
    */
+  // A SOL purchase the wallet still holds, its review closed: approved later, it would land in a plan that is gone (so the plan
+  // cannot be ended meanwhile).
   // Both by the signed-in wallet, there during a wallet read too: the plan's own scope comes only with a finished one, and
   // forgetting the request in between would read the wallet again and again.
   const solBuyAsked = useWalletBeingAsked(solPurchaseKey(rail?.dcaPeriodScope ?? rebalanceScope), lastWalletRead()?.readAtMs, requestWalletPortfolioRefresh, mayReadWallet);
   const solBuyStands = useSolPurchaseWatch(rail?.dcaPeriodScope ?? rebalanceScope, requestWalletPortfolioRefresh, mayReadWallet, swapSeam?.confirmationFetcher);
   // What the review on screen sent: when it hears first how that ended, it says so at once.
   const solSentRef = useRef<{ step: DcaStep; signatures: string[] } | null>(null);
-  const noteSolSent = (step: Extract<DcaStep, { kind: "sol" }>, tx: { signature: string; lastValidBlockHeight: number | null }) => {
+  const noteSolSent = (step: PurchaseStep, tx: { signature: string; lastValidBlockHeight: number | null }) => {
     solSentRef.current = { step, signatures: [...(solSentRef.current?.step === step ? solSentRef.current.signatures : []), tx.signature] };
     if (step.walletUsdcRaw == null) return;
     const usd = step.swapAction.status === "ready" ? step.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
     noteSolPurchaseSent(step.periodScope, tx, { walletUsdcRawBefore: step.walletUsdcRaw, ...(usd != null ? { usd } : {}) }, Date.now());
   };
-  const aroundSolWallet = (step: Extract<DcaStep, { kind: "sol" }>): AroundWallet => async (plan, ask) => {
+  const aroundSolWallet = (step: PurchaseStep): AroundWallet => async (plan, ask) => {
     const key = solPurchaseKey(step.periodScope);
     // Bought already, on its way, or the wallet still holds its request from a review that was closed: never two of them.
     if (walletBeingAsked(key, step) || getSolPurchasesSent(step.periodScope).length > 0 || solAlreadyBought(step.periodScope)) { closeDcaStep(); return { kind: "failed", detail: "already_bought" }; }
@@ -449,7 +633,9 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
    * BTC and ETH read nothing about USDC. "Buy USDC on Moonpay" is a link and never reaches here.
    */
   const onDcaLegAction = (leg: DcaReviewLeg) => {
-    if (!rail || leg.action == null || leg.action.disabledReason != null || pendingRef.current != null || dcaStep != null) return;
+    if (!rail || leg.action == null || leg.action.disabledReason != null || pendingRef.current != null || dcaStep != null || (leg.targetId === "paxg" && (goldBuyAsked || topUpUnsettled))) return;
+    setGoldNotOpened(null);
+    setDcaJustEnded(null); // coming back from the next step does not play the last one again
     if (leg.targetId === "btc" || leg.targetId === "eth") {
       const chain = leg.targetId;
       // "CONFIRM BTC BUY": the part's amount joins the hand-entered holding, and the part is done — recorded first, so
@@ -459,55 +645,93 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
         const newTotal = String(Number(((Number.isFinite(before) ? before : 0) + Number(leg.confirm.addAmount)).toFixed(8)));
         recordManualBuyConfirmed(rail.dcaPeriodScope, chain, { addAmount: leg.confirm.addAmount, newTotal, valueUsd: leg.confirm.valueUsd });
         setManualAmount(chain, newTotal);
+        setDcaJustEnded(chain);
         return;
       }
       // No price to work the amount out: the hand-entry editor.
       if (leg.action.kind === "manual_entry") setDcaStep({ kind: "manual", chain });
       return;
     }
-    const review = rail.contributionReviewById[DCA_SOL_ACTION_ID];
-    const swapAction = rail.swapActionById?.[DCA_SOL_ACTION_ID];
+    // THE PAXG PART (RWA target, stage 5). "Skip PAXG" is recorded on this period, so it can close without the purchase; it
+    // moves nothing. THE PURCHASE opens the same swap review as SOL's, from its own action: each row only ever opens its own.
+    if (leg.targetId === "paxg" && leg.action.kind === "skip") { recordGoldPartSkipped(rail.dcaPeriodScope); return; }
+    if (leg.targetId !== "sol" && leg.targetId !== "paxg") return;
+    const target = leg.targetId;
+    const actionId = target === "sol" ? DCA_SOL_ACTION_ID : DCA_GOLD_ACTION_ID;
+    const review = rail.contributionReviewById[actionId];
+    const swapAction = rail.swapActionById?.[actionId];
     if (!review || swapAction?.status !== "ready") return;
     // Whose contribution period a landed purchase is recorded on comes with the rail — the rail reads no wallet.
-    const step: DcaStep = { kind: "sol", review, swapAction, swapQuoteFetcher: rail.swapQuoteFetcher, walletUsdcRaw: rail.dcaWalletUsdcRaw ?? null, periodScope: rail.dcaPeriodScope ?? null };
+    const step: DcaStep = { kind: target, ...(target === "paxg" ? { walletPaxgRaw: rail.dcaWalletPaxgRaw ?? "0" } : {}), review, swapAction, swapQuoteFetcher: rail.swapQuoteFetcher, walletUsdcRaw: rail.dcaWalletUsdcRaw ?? null, periodScope: rail.dcaPeriodScope ?? null };
     // The button stays busy until Review Swap is actually ready (2026-12-07): the route is fetched first, then the swap
     // review mounts HIDDEN behind this one and is shown — and the button released — only once its step is up.
-    pendingRef.current = DCA_SOL_ACTION_ID;
-    setDcaBusy("sol");
-    void prefetchSwapQuoteComparison(swapAction.legs, { fetcher: step.swapQuoteFetcher }).then(() => {
-      if (pendingRef.current !== DCA_SOL_ACTION_ID) return;
+    pendingRef.current = actionId;
+    setDcaBusy(target);
+    // PAXG: the server is asked first whether it was bought on another device. If so (or if it cannot say) nothing opens, a
+    // short line says why, and the row reads what the record now says.
+    const askedPeriodId = getContributionPeriodRecord(step.periodScope)?.periodId;
+    const stillOpen = target === "paxg" ? goldPartStillOpen(step.periodScope, askedPeriodId) : Promise.resolve("open" as const);
+    void prefetchSwapQuoteComparison(swapAction.legs, { fetcher: step.swapQuoteFetcher }).then(() => stillOpen).then((answer) => {
+      if (pendingRef.current !== actionId) return;
       pendingRef.current = null;
-      setDcaStep(step);
+      if (answer !== "open") { setDcaBusy(null); sayGoldNotOpened(answer, step, askedPeriodId); return; }
+      setDcaStep(step.kind === "paxg" ? { ...step, goldRecord: getContributionPeriodRecord(step.periodScope) } : step);
     });
   };
   /**
-   * THE SOL PURCHASE'S PROGRESS, RECORDED AS IT IS REPORTED — not when the review closes, so a reload in the middle of
+   * THE SOL (OR PAXG) PURCHASE'S PROGRESS, RECORDED AS IT IS REPORTED — not when the review closes, so a reload in the middle of
    * a swap loses nothing. "sent": the swap left the wallet; SOL cannot be bought again until the wallet's balance says
    * how it ended (it may still land, or may have failed). "landed": SOL is done, once, at what the swap spent in USD.
    */
   const onDcaSwapProgress = (progress: SwapProgress) => {
     onSwapProgress(progress);
-    if (dcaStep?.kind !== "sol" || dcaStep.walletUsdcRaw == null) return;
+    if ((dcaStep?.kind !== "sol" && dcaStep?.kind !== "paxg") || dcaStep.walletUsdcRaw == null) return;
     const spentUsd = dcaStep.swapAction.status === "ready" ? dcaStep.swapAction.legs[0]?.inputAmountUsd ?? undefined : undefined;
+    if (dcaStep.kind === "paxg") {
+      if (progress === "sent") keepGoldSent(dcaStep);
+      const sent = goldSentRef.current;
+      if (progress === "failed" && sent?.step === dcaStep && !sent.shared) recordGoldSwapFailed(dcaStep.periodScope, sent.sentAtMs);
+      if (progress === "landed") {
+        recordGoldBoughtInApp(dcaStep.periodScope, dcaStep.goldRecord ?? null, dcaStep.walletUsdcRaw, spentUsd);
+        setDcaDoneAhead((prev) => (prev.includes("paxg") ? prev : [...prev, "paxg"]));
+        setDcaJustEnded("paxg");
+      }
+      // BACK TO THE PLAN AT ONCE (owner, 2026-12-29: "no need to show Swap Complete modal"; "Same with F18"): its PAXG row says
+      // "Allocated", or that the purchase did not go through. No "Swap Complete" or "Your Swap Failed" page in between.
+      if (progress === "failed") setDcaJustEnded("paxg");
+      if (progress === "landed" || progress === "failed") closeDcaStep();
+      return;
+    }
     if (progress === "sent") recordSolSwapSent(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
-    // The chain said that nothing moved: this review's own purchase is over, and SOL can be bought again.
+    // The chain said that nothing moved: this review's own purchase is over at once, SOL can be bought again, and the row says so.
+    // (Before, the row read "Pending" for up to 3 minutes.)
     if (progress === "failed" && solSentRef.current?.step === dcaStep) solSentRef.current.signatures.forEach((s) => endSolPurchase(dcaStep.periodScope, s, "over"));
     if (progress === "landed") {
       recordSolBoughtInApp(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
       setDcaDoneAhead((prev) => (prev.includes("sol") ? prev : [...prev, "sol"]));
+      setDcaJustEnded("sol");
+      // No longer followed either: else the plan would hold "Skip Remaining" / "Discard Plan" back until the next poll (~4 s).
+      if (solSentRef.current?.step === dcaStep) solSentRef.current.signatures.forEach((s) => endSolPurchase(dcaStep.periodScope, s, "landed"));
     }
+    // Back to the plan at once, as for PAXG (owner, 2026-12-29: "yes, do the same for SOL, with the immediate failure mark").
+    if (progress === "failed") setDcaJustEnded("sol");
+    if (progress === "landed" || progress === "failed") closeDcaStep();
   };
   /** Back to the consolidated review. After a swap that was sent — landed or not — the wallet is read again. */
   const closeDcaStep = () => {
     const progress = swapProgressRef.current;
     swapProgressRef.current = null;
-    if (dcaStep?.kind === "sol" && progress != null) requestWalletPortfolioRefresh();
+    if ((dcaStep?.kind === "sol" || dcaStep?.kind === "paxg") && progress != null) requestWalletPortfolioRefresh();
     setDcaStep(null);
     setDcaBusy(null);
   };
   /** CANCEL a confirmed BTC / ETH buy: the amount it added comes off the holding, and the part is to do again. */
   const onDcaLegUndo = (leg: DcaReviewLeg) => {
-    if (!rail || !leg.undo || (leg.targetId !== "btc" && leg.targetId !== "eth")) return;
+    if (!rail || !leg.undo) return;
+    setGoldNotOpened(null);
+    // A skipped PAXG part (2026-12-28): nothing was bought, so only the record changes.
+    if (leg.targetId === "paxg") { recordGoldPartUnskipped(rail.dcaPeriodScope); return; }
+    if (leg.targetId !== "btc" && leg.targetId !== "eth") return;
     const chain = leg.targetId;
     const left = Number(((Number(manualAmounts[chain] ?? 0) || 0) - Number(leg.undo.addAmount)).toFixed(8));
     const restored = left > 0 ? String(left) : null;
@@ -529,7 +753,11 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   const dcaReviewBase = opened?.dcaReview ? liveDcaReview ?? lastDcaReviewRef.current ?? opened.dcaReview : null;
   const dcaReviewGone = opened?.dcaReview != null && liveDcaReview == null && rail != null && !rail.loading;
   const dcaReviewDone = dcaReviewBase ? withDcaPartsDone(dcaReviewBase, dcaDoneAhead) : null;
-  const shownDcaReview = dcaReviewDone && dcaReviewGone ? withDcaReviewPaused(dcaReviewDone, "other") : dcaReviewDone;
+  // PRICES DID NOT LOAD (2026-12-28): the review says so and offers Refresh. While the wallet is read again it stays on hold.
+  if (rail != null && !rail.loading) dcaPricesHoldRef.current = opened?.dcaReview == null ? null : dcaReviewGone ? (rail.pricesMissing === true ? "prices" : null) : liveDcaReview?.paused?.refresh !== true ? null : liveDcaReview.paused.description === DCA_PAUSED_USDC.description ? "usdc" : "prices";
+  const dcaHold = dcaPricesHoldRef.current ?? (dcaReviewGone ? "other" as const : null);
+  const heldDcaReview = dcaReviewDone && dcaHold ? withDcaReviewPaused(dcaReviewDone, dcaHold) : dcaReviewDone;
+  const shownDcaReview = heldDcaReview && goldNotOpened && !heldDcaReview.paused ? withGoldNotOpened(heldDcaReview, goldNotOpened) : heldDcaReview;
 
   const toastHost = toasts.length > 0
     ? <ToastHost toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
@@ -578,10 +806,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // positions below are fixed, so the DCA review is never remounted on the way.
   const dcaModal = opened?.dcaReview && shownDcaReview ? (
     <>
-      {(dcaStep == null || (dcaStep.kind === "sol" && dcaBusy === "sol")) && (
-        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy ?? (solBuyAsked || solBuyStands ? "sol" : null)} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onCancelInvestment={onCancelInvestment} onClose={close} />
+      {(dcaStep == null || (dcaStep.kind !== "manual" && dcaBusy === dcaStep.kind)) && (
+        <DcaReviewModal review={shownDcaReview} busyTargetId={dcaBusy ?? (goldBuyAsked || topUpUnsettled ? "paxg" : solBuyAsked || solBuyStands ? "sol" : null)} onLegAction={onDcaLegAction} onLegUndo={onDcaLegUndo} onCancelInvestment={solBuyAsked ? undefined : onCancelInvestment} cancelDisabled={!rail?.dcaPeriodScope} onRefresh={refreshWallet} refreshing={rail?.loading === true} instant={dcaStepSeenRef.current} justEndedTargetId={dcaJustEnded} onClose={close} />
       )}
-      {dcaStep?.kind === "sol" && (
+      {(dcaStep?.kind === "sol" || dcaStep?.kind === "paxg") && (
         <SuggestionReviewModal
           contributionReview={dcaStep.review}
           swapAction={dcaStep.swapAction}
@@ -595,7 +823,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
           onSwapQuoteGaveUp={() => { closeDcaStep(); onSwapQuoteGaveUp?.(); }}
           onConnectWallet={leaveToConnectWallet}
           onSwapProgress={onDcaSwapProgress}
-          swapAroundWallet={aroundSolWallet(dcaStep)}
+          swapAroundWallet={dcaStep.kind === "paxg" ? aroundGoldWallet(dcaStep) : aroundSolWallet(dcaStep)}
         />
       )}
       {dcaStep?.kind === "manual" && (
@@ -659,7 +887,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
       onSwapQuoteGaveUp={() => { close(); onSwapQuoteGaveUp?.(); }}
       onConnectWallet={leaveToConnectWallet}
       onSwapProgress={onSwapProgress}
-      swapAroundWallet={opened && rebalanceInput(opened.swapAction) ? aroundRebalanceWallet(opened) : undefined}
+      swapAroundWallet={opened?.id === GOLD_SALE_SUGGESTION_ID ? aroundSaleWallet(opened) : opened?.id === GOLD_TOP_UP_SUGGESTION_ID ? aroundTopUpWallet(opened) : opened && rebalanceInput(opened.swapAction) ? aroundRebalanceWallet(opened) : undefined}
       trimPreset={trimPreset}
     />
   ) : opened?.burnReview ? (
@@ -680,6 +908,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
   // is shown — usually nothing, sometimes what is left (a Trim where one token was declined).
   const visibleCards = rail
     ? rail.cards.filter((c) => acted[c.id] == null || actionStampOf(rail.swapActionById?.[c.id], rail.lendReviewById?.[c.id], rail.stakeActionById?.[c.id]) !== acted[c.id])
+        // Sent and not seen in the wallet yet: the card stays, its button spinning and saying why on hover (`busyReasons` below).
+        .map((c) => (c.id === GOLD_TOP_UP_SUGGESTION_ID && topUpUnsettled ? { ...c, is_top_pick: false, badge: "" } : c))
     : [];
   // Every card hidden that way means a refresh is on its way and there is nothing to show yet:
   // the same "preparing" state as a reload, not "suggestions unavailable". Unless that refresh FAILED
@@ -735,7 +965,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onSwapQuote
           railLabel={railLabel}
           notice={rail.notice}
           onReview={onReviewSuggestion}
-          busyCardIds={[pendingId, ...(rebalanceOnItsWay ? rail.cards.filter((c) => isRebalance(c.id)).map((c) => c.id) : [])]}
+          busyCardIds={[pendingId, ...(rebalanceOnItsWay ? rail.cards.filter((c) => isRebalance(c.id)).map((c) => c.id) : []), saleOnItsWay ? GOLD_SALE_SUGGESTION_ID : null, topUpWaits ? GOLD_TOP_UP_SUGGESTION_ID : null]}
+          busyReasons={{ ...(topUpUnsettled ? { [GOLD_TOP_UP_SUGGESTION_ID]: goldTopUpUnclear(topUpSent, Date.now()) ? DCA_GOLD_UNCLEAR_NOTE : DCA_GOLD_CONFIRMING_NOTE } : {}), ...(saleUnsettled ? { [GOLD_SALE_SUGGESTION_ID]: GOLD_SALE_CONFIRMING_NOTE } : {}) }}
           stakingPresentation={stakingPresentation}
         />
         {reviewModal}

@@ -59,6 +59,8 @@ export type JupiterSwapResult =
       lastValidBlockHeight: number | null;
       terms: SwapExecutionTerms;
       quotedAt: string;
+      /** The tokens each step of the route swaps, as the quote the transaction was built from names them. Absent: not said. */
+      routeSteps?: { inputMint: string | null; outputMint: string | null }[];
     }
   | { kind: "no_route" }
   | { kind: "unavailable"; reason: string };
@@ -209,5 +211,11 @@ export async function buildJupiterSwapTransaction(
     lastValidBlockHeight: lastValid,
     terms,
     quotedAt: new Date(now()).toISOString(),
+    ...(Array.isArray(rawQuote.routePlan) ? { routeSteps: rawQuote.routePlan.map(routeStepOf) } : {}),
   };
+}
+
+function routeStepOf(step: unknown): { inputMint: string | null; outputMint: string | null } {
+  const info = (step as { swapInfo?: { inputMint?: unknown; outputMint?: unknown } } | null)?.swapInfo;
+  return { inputMint: typeof info?.inputMint === "string" ? info.inputMint : null, outputMint: typeof info?.outputMint === "string" ? info.outputMint : null };
 }

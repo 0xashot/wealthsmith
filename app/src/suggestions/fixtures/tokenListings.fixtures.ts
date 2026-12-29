@@ -285,7 +285,7 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const hook = readFileSync(join(process.cwd(), "src/wallet/useWalletPortfolio.ts"), "utf8");
     const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8");
     const identity = readFileSync(join(process.cwd(), "src/components/AssetIdentity.tsx"), "utf8");
-    const last = /merged = await withTokenListings\(merged\);\s*if \(cancelled \|\| myReq !== reqId\.current\) return;[\s\S]{0,260}const done: PortfolioState = \{ status: "ready", positions: excludeLikelyNfts\(merged\), warning, pricedAsOf, loading: false \};[\s\S]{0,160}setState\(done\)/.test(hook); // AMENDED 2026-12-12: NFTs dropped there (NF-7); AMENDED 2026-12-14: the completed read is also remembered (WRF-4)
+    const last = /merged = await withTokenListings\(merged\);\s*if \(cancelled \|\| myReq !== reqId\.current\) return;[\s\S]{0,260}const done: PortfolioState = \{ status: "ready", positions: excludeLikelyNfts\(merged\), warning, pricedAsOf, loading: false \};[\s\S]{0,260}setState\(done\)/.test(hook); // AMENDED 2026-12-24: room for `partialRead`. // AMENDED 2026-12-12: NFTs dropped there (NF-7); AMENDED 2026-12-14: the completed read is also remembered (WRF-4)
     const shown = /p\.icon \? resolveTokenIcon\(p\.icon\)\.url : p\.listing\?\.iconUrl \?\? fallbackTokenUrl/.test(card) &&
       /iconFallbackUrl=\{fallbackTokenUrl\}/.test(card) && /label=\{positionDisplaySymbol\(p\)\}/.test(card);
     const safeImage = /referrerPolicy="no-referrer"/.test(identity) && /onError=\{\(\) => \{ if \(!failed && iconUrl\) setFailedUrl\(iconUrl\); \}\}/.test(identity);
@@ -441,12 +441,13 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
       leftOutTokensNote(12) === "12 tokens we couldn\u2019t verify aren\u2019t included in your totals.";
   })(), "wiring + copy; no per-row note since 2026-12-02 (the caption says it)");
 
-  add("TL-VM-1: a counted token's detail drawer says 'Verified token' in a green chip; a left-out token's never does — and the table rows carry no mark", (() => {
+  add("TL-VM-1: a counted token's detail drawer says 'Verified token' in a green chip; a left-out token's never does, nor beside a red verdict (2026-12-28) — and the table rows carry no mark", (() => {
     const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8");
     const drawer = readFileSync(join(process.cwd(), "src/components/TokenCheckDrawer.tsx"), "utf8");
     return /verified=\{!leftOutIds\.has\(tokenCheckOpen\.id\)\}/.test(card) && !/verified-mark/.test(card)
-      && /\{verified && <span className="badge badge--success token-check__chip">\{VERIFIED_TOKEN_LABEL\}<\/span>\}/.test(drawer)
-      && /verdict !== "no_red_flags" && \(/.test(drawer)
+      && /\{showVerified && <span className="badge badge--success token-check__chip">\{VERIFIED_TOKEN_LABEL\}<\/span>\}/.test(drawer)
+      // The verdict chip: none for "No red flags", and none when the check gave no answer for the token (2026-12-29).
+      && /const chip = !\(unanswered && !facts\) && verdict !== "no_red_flags";/.test(drawer) && /\{chip && \(/.test(drawer)
       && VERIFIED_TOKEN_LABEL === "Verified token";
   })(), "Ashot, 2026-12-02");
 

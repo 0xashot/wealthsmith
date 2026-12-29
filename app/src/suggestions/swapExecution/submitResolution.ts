@@ -29,6 +29,9 @@ export type SubmitOutcome =
   | { kind: "declined" }
   | { kind: "failed"; detail: string };
 
+/** What a swap's submitter may answer: also that the terms ran out before the wallet was asked (the PAXG purchase). */
+export type SwapSubmitOutcome = SubmitOutcome | { kind: "expired" };
+
 /**
  * Classify an error thrown by a wallet adapter.
  *
@@ -60,10 +63,12 @@ export function classifyWalletError(error: unknown): SubmitOutcome {
  * `signed` then `submitted` for a success: the wallet did both, and the machine records both
  * rather than skipping a state it genuinely passed through. `plan` is the one that was signed (see the `submitted` event).
  */
-export function eventsForSubmitOutcome(outcome: SubmitOutcome, plan?: SwapExecutionPlan): ExecutionEvent[] {
+export function eventsForSubmitOutcome(outcome: SwapSubmitOutcome, plan?: SwapExecutionPlan): ExecutionEvent[] {
   switch (outcome.kind) {
     case "submitted":
       return [{ type: "signed" }, { type: "submitted", signature: outcome.signature, ...(plan ? { plan } : {}) }];
+    case "expired":
+      return [{ type: "expire" }];
     case "declined":
       // A decline happens IN the wallet, before anything is sent, so the flow never reaches
       // `submitting`. The machine accepts `declined` from `signing`, which is where it is.
@@ -71,7 +76,8 @@ export function eventsForSubmitOutcome(outcome: SubmitOutcome, plan?: SwapExecut
     case "failed":
       // Also from `signing`: nothing was submitted, so `submit_failed` has to be reachable from
       // there. It is dispatched after `signed` only when a signature actually exists.
-      return [{ type: "submit_failed", detail: outcome.detail }];
+      // `notSent`: it speaks of THIS request only. A transaction another request sent is not ended by it (executionLifecycle).
+      return [{ type: "submit_failed", detail: outcome.detail, notSent: true }];
   }
 }
 

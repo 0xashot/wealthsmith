@@ -77,6 +77,10 @@ interface PortfolioState {
   error?: string;
   /** Partial-read warning (some reads failed but usable data remains). */
   warning?: string;
+  /** SOL, SPL or Token-2022 could not be read: a token missing from `positions` may still be held. Not shown; the PAXG part reads it. */
+  partialRead?: boolean;
+  /** The SPL tokens, USDC among them, could not be read. */
+  usdcMissing?: boolean;
   /** When sourced prices were applied (ms epoch), for an "as of" label. */
   pricedAsOf?: number;
   /** True while a read is in flight (from start until phase-3 completes/errors). */
@@ -883,6 +887,8 @@ export function useWalletPortfolio(): WalletPortfolio {
       // Final update of the read: apply any APY/LP/price changes and clear the
       // loading flag (always runs, even if nothing changed, so skeletons resolve).
       const done: PortfolioState = { status: "ready", positions: excludeLikelyNfts(merged), warning, pricedAsOf, loading: false };
+      if (!(nativeOk && splOk && tok22Ok)) done.partialRead = true;
+      if (!splOk) done.usdcMissing = true;
       rememberGoodRead(ownerKey, done);
       setKeptReadShown(false);
       failuresInARow.current = 0;

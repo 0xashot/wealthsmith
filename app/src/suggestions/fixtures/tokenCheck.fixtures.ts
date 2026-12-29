@@ -1,12 +1,15 @@
 /**
- * tokenCheck.fixtures — the long-tail token check (Long Tail hackathon). Facts are REAL CoinGecko answers recorded
+ * tokenCheck.fixtures — the long-tail token check (Long Tail hackathon). Facts are REAL answers (CoinGecko's, the source then) recorded
  * for the Demo Mode tokens (demoTokenChecks.ts), judged at the moment they were recorded so ages do not drift.
  */
 import { assessTokenCheck, tokenCheckSubject, TOKEN_CHECK_WSOL_MINT } from "../tokenCheck/tokenCheckRules";
 const isTokenCheckCandidate = (p: WalletPosition): boolean => tokenCheckSubject(p)?.kind === "token";
 import { DEMO_TOKEN_CHECKS, DEMO_TOKEN_CHECK_RECORDED_AT } from "../tokenCheck/demoTokenChecks";
-import type { TokenCheckFacts } from "../tokenCheck/tokenCheckContracts";
-import { createTokenCheckHandler, createTokenCheckService, tokenCheckFactsFrom } from "../../server/tokenCheck/tokenCheckService";
+import { TOKEN_CHECK_SALE_TESTED_MINTS, type TokenCheckFacts } from "../tokenCheck/tokenCheckContracts";
+import { createTokenCheckHandler, createTokenCheckService, isTokenCheckEnabled, tokenCheckFactsFrom, tokenCheckSolCoinFrom, top10PctFrom } from "../../server/tokenCheck/tokenCheckService";
+import { TOKEN_CHECK_FACT_COPY, TOKEN_CHECK_SOURCES, TOKEN_CHECK_VERDICT_SUMMARY } from "../tokenCheck/tokenCheckCopy";
+import { goldSellBlockedFrom } from "../tokenCheck/useGoldSellBlocked";
+import { APPROVED_GOLD_MINT } from "../../wallet/goldClass";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { tokenCheckMints } from "../tokenCheck/useTokenChecks";
 import { readFileSync, readdirSync } from "node:fs";
@@ -92,61 +95,112 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     return honeypot && fewTrades && dumping;
   })(), "honeypot → Can't sell; 17 trades never trip the sell ratio; 10 buys vs 30 sells does");
 
+  const pairOf = (base: string, quote: string, usd: number | null, created: number | null, buys: number, sells: number, volume = 0) =>
+    ({ chainId: "solana", baseToken: { address: base }, quoteToken: { address: quote }, liquidity: usd == null ? null : { usd }, pairCreatedAt: created, txns: { h24: { buys, sells } }, volume: { h24: volume } });
+
   add("TK-7: the normalizer reads only what it needs and never invents a value", (() => {
-    const info = { data: { attributes: { symbol: "X", name: "X Token", gt_score: 140, gt_verified: "yes", mint_authority: "maybe", freeze_authority: "no", is_honeypot: "unknown", holders: { count: "12", distribution_percentage: { top_10: "0" } } } } };
-    const pair = (base: string, quote: string) => ({ base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } });
-    const pools = { data: [
-      { relationships: pair(MINT, WSOL), attributes: { reserve_in_usd: "5000.5", pool_created_at: "2026-11-30T00:00:00Z", volume_usd: { h24: "100" }, transactions: { h24: { buys: 3, sells: 4 } } } },
-      { relationships: pair(MINT, USDC), attributes: { reserve_in_usd: "9", pool_created_at: "2026-11-01T00:00:00Z", volume_usd: { h24: "50" }, transactions: { h24: { buys: 1, sells: 1 } } } },
-    ] };
-    const f = tokenCheckFactsFrom(MINT, info, pools, "2026-12-02T00:00:00.000Z");
-    const none = tokenCheckFactsFrom(MINT, null, null, "2026-12-02T00:00:00.000Z");
+    // Jupiter's record: an authority is "active" only as an address, "revoked" only when Jupiter says disabled.
+    const token = { id: MINT, symbol: "X", name: "X Token", isVerified: "yes", mintAuthority: "maybe", audit: { freezeAuthorityDisabled: true, topHoldersPercentage: 5.25 }, holderCount: "12", organicScore: 97,
+      firstPool: { createdAt: "2026-10-15T00:00:00Z" }, stats24h: { numBuys: 30, numSells: 41, buyVolume: 100.5, sellVolume: 50 }, totalSupply: 1000 };
+    const pairs = [
+      pairOf(MINT, WSOL, 5000.5, Date.parse("2026-11-30T00:00:00Z"), 3, 4, 100),
+      pairOf(MINT, USDC, 9, Date.parse("2026-11-01T00:00:00Z"), 1, 1, 50),
+    ];
+    const f = tokenCheckFactsFrom(MINT, token, { pairs, top10Pct: 0 }, "2026-12-02T00:00:00.000Z");
+    // A token Jupiter does not know, listed by DexScreener: its pools stand in for the trades and the age.
+    const poolsOnly = tokenCheckFactsFrom(MINT, null, { pairs }, "2026-12-02T00:00:00.000Z");
+    const none = tokenCheckFactsFrom(MINT, null, { pairs: [] }, "2026-12-02T00:00:00.000Z");
+    const paxg = tokenCheckFactsFrom(MINT, { id: MINT, mintAuthority: "vrmi2ELTKnUYZnNMiv6nkZv5SKptA2uu9nFSYrehgj1", freezeAuthority: "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk", audit: {}, isVerified: true }, { cantSell: true, top10Pct: 93.17 }, "2026-12-02T00:00:00.000Z");
     return f.found && f.trustScore === null && f.verified === null && f.mintAuthority === null && f.freezeAuthority === "revoked"
       && f.honeypot === null && f.top10Pct === null && f.holderCount === 12 && f.liquidityUsd === 5000.5
-      && f.firstTradedAt === "2026-11-01T00:00:00.000Z" && f.buys24h === 4 && f.sells24h === 5 && f.volume24hUsd === 150
-      && !none.found && none.liquidityUsd === null;
-  })(), "score out of range, a non-boolean 'verified', an unknown authority word, 'unknown' honeypot and a 0% top-10 all stay unknown; main pool = largest trusted pool; age = oldest pool; 24h summed");
+      && f.firstTradedAt === "2026-10-15T00:00:00.000Z" && f.buys24h === 30 && f.sells24h === 41 && f.volume24hUsd === 150.5
+      && poolsOnly.found && poolsOnly.mintAuthority === null && poolsOnly.firstTradedAt === "2026-11-01T00:00:00.000Z" && poolsOnly.buys24h === 4 && poolsOnly.sells24h === 5 && poolsOnly.volume24hUsd === 150
+      && !none.found && none.liquidityUsd === null
+      && paxg.mintAuthority === "active" && paxg.freezeAuthority === "active" && paxg.verified === true && paxg.honeypot === true && paxg.top10Pct === 93.17
+      && top10PctFrom([{ uiAmountString: "600" }, { uiAmountString: "331.7" }], 1000) === 93.17 && top10PctFrom([], 1000) === null && top10PctFrom([{ uiAmountString: "5" }], null) === null
+      && top10PctFrom(Array.from({ length: 20 }, () => ({ uiAmountString: "10" })), 1000) === 10 && top10PctFrom([{ uiAmountString: "5000" }], 1000) === null;
+  })(), "no trust score from any source; a non-boolean 'verified', an authority that is not an address, Jupiter's own 'top holders' figure and a 0% top-10 all stay unknown; main pool = largest trusted pool; first pool and 24h trades are Jupiter's, the pools' own only where Jupiter does not know the token; top 10 = the ten largest accounts over the supply");
 
   add("TK-18: a pool against a token of someone's own, priced at anything, never counts — only pools against SOL, USDC or USDT do", (() => {
-    const pair = (base: string, quote: string) => ({ base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } });
     const FAKE = "MoNeRoFakeToken111111111111111111111111111";
-    const tx = (buys: number, sells: number) => ({ h24: { buys, sells } });
+    const OTHER = "9PYSXuv2pump1111111111111111111111111111111";
     // Wrapped SOL as CoinGecko ranked it on 2026-12-02: a $2.3B "MONERO / SOL" pool first, the real SOL / USDC second.
-    const pools = { data: [
-      { relationships: pair(FAKE, WSOL), attributes: { reserve_in_usd: "2321331544", pool_created_at: "2026-11-01T00:00:00Z", volume_usd: { h24: "1900106" }, transactions: tx(100, 82) } },
-      { relationships: pair(WSOL, USDC), attributes: { reserve_in_usd: "19113248", pool_created_at: "2024-01-01T00:00:00Z", volume_usd: { h24: "75274549" }, transactions: tx(40000, 40739) } },
-      { relationships: pair(WSOL, USDT), attributes: { reserve_in_usd: "3000000", pool_created_at: "2024-06-01T00:00:00Z", volume_usd: { h24: "1000" }, transactions: tx(10, 20) } },
-    ] };
-    const sol = tokenCheckFactsFrom(WSOL, null, pools, "2026-12-02T00:00:00.000Z");
-    // A token that is the QUOTE side of its pool: CoinGecko's buys/sells are of the base token, so they flip.
-    const quoted = tokenCheckFactsFrom(MINT, null, { data: [{ relationships: pair(USDC, MINT), attributes: { reserve_in_usd: "70000", transactions: tx(5, 9) } }] }, "2026-12-02T00:00:00.000Z");
-    const onlyMeme = tokenCheckFactsFrom(MINT, null, { data: [{ relationships: pair(MINT, FAKE), attributes: { reserve_in_usd: "9999999", transactions: tx(1, 1) } }] }, "2026-12-02T00:00:00.000Z");
+    const pairs = [
+      pairOf(FAKE, WSOL, 2321331544, Date.parse("2026-11-01T00:00:00Z"), 100, 82, 1900106),
+      pairOf(WSOL, USDC, 19113248, Date.parse("2024-01-01T00:00:00Z"), 40000, 40739, 75274549),
+      pairOf(WSOL, USDT, 3000000, Date.parse("2024-06-01T00:00:00Z"), 10, 20, 1000),
+    ];
+    const sol = tokenCheckFactsFrom(WSOL, null, { pairs }, "2026-12-02T00:00:00.000Z");
+    // A token that is the QUOTE side of its pool: a pool's buys/sells are of the base token, so they flip.
+    const quoted = tokenCheckFactsFrom(MINT, null, { pairs: [pairOf(USDC, MINT, 70000, null, 5, 9)] }, "2026-12-02T00:00:00.000Z");
+    const onlyMeme = tokenCheckFactsFrom(MINT, null, { pairs: [pairOf(MINT, FAKE, 9999999, null, 1, 1)] }, "2026-12-02T00:00:00.000Z");
+    // DexScreener pads a token's list with other tokens' pools, and a bonding-curve pool has no liquidity figure.
+    const padded = tokenCheckFactsFrom(MINT, null, { pairs: [pairOf(OTHER, WSOL, 500000, null, 9, 9), pairOf(MINT, WSOL, null, null, 2, 3), pairOf(MINT, USDC, 1200, null, 1, 1)] }, "2026-12-02T00:00:00.000Z");
+    const strangersOnly = tokenCheckFactsFrom(MINT, null, { pairs: [pairOf(OTHER, WSOL, 500000, null, 9, 9)] }, "2026-12-02T00:00:00.000Z");
+    // No pool DexScreener can size: Jupiter's figure stands in while it is small, and is not believed when it is large.
+    const dead = (pairs: unknown[] | undefined, liq: number | null = null) => tokenCheckFactsFrom(MINT, { id: MINT, liquidity: liq, holderCount: 1 }, { pairs }, "2026-12-02T00:00:00.000Z").liquidityUsd;
+    const noPool = assessTokenCheck({ ...bySymbol("BONK")!, liquidityUsd: 0 }, NOW);
+    const curve = (liq: number, pairs: unknown[] = [pairOf(MINT, USDC, null, null, 30, 23)]) => tokenCheckFactsFrom(MINT, { id: MINT, liquidity: liq }, { pairs }, "2026-12-02T00:00:00.000Z").liquidityUsd;
     return sol.liquidityUsd === 19113248 && sol.buys24h === 40010 && sol.sells24h === 40759 && sol.firstTradedAt === "2024-01-01T00:00:00.000Z"
       && quoted.liquidityUsd === 70000 && quoted.buys24h === 9 && quoted.sells24h === 5
-      && onlyMeme.found && onlyMeme.liquidityUsd === null && onlyMeme.buys24h === null;
-  })(), "wrapped SOL: $19M (SOL / USDC), not the fake $2.3B; a token paired only with another meme has unknown liquidity");
+      && onlyMeme.found && onlyMeme.liquidityUsd === null && onlyMeme.buys24h === null
+      && padded.liquidityUsd === 1200 && padded.buys24h === 3 && padded.sells24h === 4 && !strangersOnly.found
+      && curve(12223.09) === 12223.09 && curve(618) === 618 && curve(9_900_000) === null && curve(50_000) === null && curve(12223.09, [pairOf(MINT, USDC, 80_000, null, 1, 1)]) === 80_000
+      // No pool anywhere is a settled zero, and High risk — only when Jupiter knows the token and DexScreener ANSWERED with none of its pools.
+      && dead([]) === 0 && dead(undefined) === null && dead([pairOf(MINT, USDC, null, null, 1, 1)]) === null && dead([pairOf(MINT, FAKE, 500, null, 1, 1)]) === null && dead([], 9_900_000) === null
+      && tokenCheckFactsFrom(MINT, null, { pairs: [] }, "2026-12-02T00:00:00.000Z").liquidityUsd === null
+      && noPool.verdict === "high_risk" && noPool.facts[0]?.key === "liquidity" && noPool.facts[0].value === "None found" && assessTokenCheck({ ...bySymbol("BONK")!, liquidityUsd: null }, NOW).verdict !== "high_risk";
+  })(), "wrapped SOL: $19M (SOL / USDC), not the fake $2.3B; a token paired only with another meme has unknown liquidity; another token's pool in the list is not ours; with no pool to size, Jupiter's liquidity figure is used only under $50,000; no pool anywhere at all is High risk (owner, 2026-12-29)");
 
-  // Server: switch, key, validation, the CoinGecko calls it makes, caching and failure.
+  // Server: switch, validation, the outside calls it makes, caching and failure.
+  // Built from fragments: no fixture file holds a full API address as one literal (16H-G-BJ).
+  const JUP = "https://" + "api.jup.ag", DEX = "https://" + "api.dexscreener.com";
+  const PAXG = TOKEN_CHECK_SALE_TESTED_MINTS[0]!;
+  const RPC = "https://rpc.example/secret-path";
   const calls: string[] = [];
-  const headers: string[] = [];
-  let failNext = false;
-  const fetchStub = (async (url: string, init?: { headers?: Record<string, string> }) => {
+  const jupiterKeys: Array<{ url: string; key: string }> = [];
+  const keysElsewhere: string[] = [];
+  const down = { jupiter: false, dex: false, rpc: false, rpcBusy: false };
+  let quote: { status: number; body: unknown } = { status: 200, body: { outAmount: "49000000" } };
+  const jupToken = (id: string) => id === PAXG
+    ? { id, symbol: "PAXG", name: "PAX Gold", decimals: 6, usdPrice: 3588.2, totalSupply: 1000, isVerified: true, mintAuthority: "vrmi2ELTKnUYZnNMiv6nkZv5SKptA2uu9nFSYrehgj1", freezeAuthority: "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk", audit: {}, holderCount: 1862 }
+    : id === WSOL ? { id, symbol: "SOL", name: "Wrapped SOL", decimals: 9, usdPrice: 60.2, mcap: 3.59e10, circSupply: 5.967e8, totalSupply: 6.4e8, isVerified: true, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true } }
+    : { id, symbol: "BONK", decimals: 5, usdPrice: 0.0000019, totalSupply: 1000, isVerified: true, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true }, holderCount: 1018979 };
+  const UNLISTED = "9nX2FN47mqwYNhLaDkqJEkwvYpHUwHoeo3grKDsMei1y";
+  const fetchStub = (async (url: string, init?: { headers?: Record<string, string>; body?: string }) => {
     calls.push(url);
-    headers.push(init?.headers?.["x-cg-pro-api-key"] ?? "");
-    if (failNext) return new Response("{}", { status: 429 });
-    if (url.includes("/info")) return new Response(JSON.stringify({ data: { attributes: { symbol: "BONK", gt_verified: true, mint_authority: "no", freeze_authority: "no" } } }), { status: 200 });
-    return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url.startsWith(JUP + "/")) jupiterKeys.push({ url, key: init?.headers?.["x-api-key"] ?? "" });
+    else if (/x-api-key|test-key/i.test(JSON.stringify(init?.headers ?? {}))) keysElsewhere.push(url);
+    if (url.startsWith(JUP + "/tokens/v2/search?query=")) {
+      if (down.jupiter) return json({}, 429);
+      return json(url.split("query=")[1]!.split(",").filter((m) => m !== UNLISTED).map(jupToken));
+    }
+    if (url.startsWith(JUP + "/swap/v1/quote?")) return json(quote.body, quote.status);
+    if (url.startsWith(DEX + "/token-pairs/v1/solana/")) {
+      if (down.dex) return json({}, 500);
+      const m = url.split("/solana/")[1]!;
+      return json(m === UNLISTED ? [] : [pairOf(m, USDC, 4552.75, Date.parse("2026-06-25T00:00:00Z"), 15, 20)]);
+    }
+    if (url === RPC) {
+      if (down.rpc) return json({}, 503);
+      if (down.rpcBusy) return json({ jsonrpc: "2.0", error: { code: -32005, message: "Node is behind" }, id: 1 });
+      const mint = (JSON.parse(init?.body ?? "{}") as { params?: [string] }).params?.[0];
+      if (mint === USDC) return json({ jsonrpc: "2.0", error: { code: -32600, message: "Too many accounts requested" }, id: 1 });
+      return json({ jsonrpc: "2.0", id: 1, result: { value: [{ uiAmountString: "600" }, { uiAmountString: "331.7" }] } });
+    }
+    return json({}, 404);
   }) as unknown as typeof fetch;
   let clock = NOW;
-  const envOn = (k: string) => (k === "TOKEN_CHECK_ENABLED" ? "true" : k === "COINGECKO_API_KEY" ? "test-key" : undefined);
-  const service = createTokenCheckService({ env: envOn, fetchImpl: fetchStub, now: () => clock });
+  const envOn = (k: string) => (k === "TOKEN_CHECK_ENABLED" ? "true" : k === "SOLANA_RPC_URL" ? RPC : k === "JUPITER_API_KEY" ? "test-key" : undefined);
+  // Waiting for a Jupiter turn moves this clock instead of real time.
+  const service = createTokenCheckService({ env: envOn, fetchImpl: fetchStub, now: () => clock, sleep: (ms) => Promise.resolve().then(() => { clock += ms; }) });
   const handler = createTokenCheckHandler({ env: envOn, service });
   const q = (s: string) => new URLSearchParams(s);
 
-  const off = await createTokenCheckHandler({ env: (k) => (k === "COINGECKO_API_KEY" ? "test-key" : undefined), service })(q(`mints=${MINT}`));
-  const noKey = await createTokenCheckHandler({ env: (k) => (k === "TOKEN_CHECK_ENABLED" ? "true" : undefined), service })(q(`mints=${MINT}`));
-  add("TK-8: switched off, or without a key, the route answers 503 and calls CoinGecko not once", off.status === 503 && noKey.status === 503 && calls.length === 0,
-    `off ${off.status}, no key ${noKey.status}, CoinGecko calls ${calls.length}`);
+  const off = await createTokenCheckHandler({ env: (k) => (k === "SOLANA_RPC_URL" ? RPC : undefined), service })(q(`mints=${MINT}`));
+  add("TK-8: switched off, the route answers 503 and makes not one outside call; switched on it needs no key of its own", off.status === 503 && calls.length === 0 && isTokenCheckEnabled((k) => (k === "TOKEN_CHECK_ENABLED" ? "true" : undefined)),
+    `off ${off.status}, outside calls ${calls.length}`);
 
   const bad = await handler(q("mints=not-a-mint"));
   const empty = await handler(q(""));
@@ -158,17 +212,130 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
   const afterFirst = calls.length;
   const second = await handler(q(`mints=${MINT}`));
   const doc = first.body as { tokens: TokenCheckFacts[] };
-  add("TK-10: two CoinGecko calls per token (info + pools), the key only in CoinGecko's header, repeats answered from memory", first.status === 200 && doc.tokens.length === 1
-    && afterFirst === 2 && calls.length === 2 && second.status === 200
-    && calls.every((u) => u.startsWith("https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/") && !u.includes("test-key"))
-    && headers.every((h) => h === "test-key"),
+  const bonk = doc.tokens[0];
+  add("TK-10: one Jupiter call for the request, then one DexScreener and one RPC call per token; no sale quote for a token that is not sale-tested; the Jupiter key rides only to Jupiter and the RPC address is in no answer; repeats answered from memory", first.status === 200 && doc.tokens.length === 1
+    && afterFirst === 3 && calls.length === 3 && second.status === 200
+    && calls[0] === `${JUP}/tokens/v2/search?query=${MINT}` && calls.includes(`${DEX}/token-pairs/v1/solana/${MINT}`) && calls.includes(RPC)
+    && jupiterKeys.length === 1 && jupiterKeys[0]!.key === "test-key" && !calls.some((u) => u.includes("test-key")) && keysElsewhere.length === 0
+    && bonk?.verified === true && bonk.mintAuthority === "revoked" && bonk.liquidityUsd === 4552.75 && bonk.top10Pct === 93.17 && bonk.honeypot === null && bonk.holderCount === 1018979
+    && !JSON.stringify(first.body).includes("rpc.example") && !JSON.stringify(first.body).includes("test-key"),
     `calls ${calls.length}, tokens ${doc.tokens.length}`);
 
   clock += 11 * 60_000;
-  failNext = true;
+  down.jupiter = true;
   const failed = await handler(q(`mints=${MINT}`));
-  add("TK-11: a failed read (rate limit, outage) leaves the token out — never reported as 'not listed'",
-    failed.status === 200 && (failed.body as { tokens: unknown[] }).tokens.length === 0, "429 from CoinGecko → no facts for that token");
+  down.jupiter = false;
+  add("TK-11: a failed Jupiter read (rate limit, outage) leaves the token out — never reported as 'not listed'",
+    failed.status === 200 && (failed.body as { tokens: unknown[] }).tokens.length === 0, "429 from Jupiter → no facts for that token");
+
+  {
+    // TK-20: the other reads only add to Jupiter's answer. One that fails leaves its own lines unknown; that record is kept a minute only.
+    clock += 11 * 60_000;
+    down.dex = true; down.rpc = true;
+    const before = calls.length;
+    const partial = ((await handler(q(`mints=${MINT},${UNLISTED}`))).body as { tokens: TokenCheckFacts[] }).tokens;
+    const afterPartial = calls.length;
+    down.dex = false; down.rpc = false;
+    clock += 30_000;
+    const soon = ((await handler(q(`mints=${MINT}`))).body as { tokens: TokenCheckFacts[] }).tokens;
+    const afterSoon = calls.length;
+    clock += 31_000;
+    const whole = ((await handler(q(`mints=${MINT},${UNLISTED},${USDC}`))).body as { tokens: TokenCheckFacts[] }).tokens;
+    const afterWhole = calls.length;
+    const repeat = ((await handler(q(`mints=${MINT},${UNLISTED},${USDC}`))).body as { tokens: TokenCheckFacts[] }).tokens;
+    const afterRepeat = calls.length;
+    // A token no source knows is asked about again after five minutes, not ten; an RPC error that is not its settled refusal is a failed read.
+    clock += 5 * 60_000 + 1000;
+    down.rpcBusy = true;
+    await handler(q(`mints=${UNLISTED}`));
+    const unlistedAgain = calls.length - afterRepeat;
+    clock += 6 * 60_000;
+    const busy = ((await handler(q(`mints=${MINT}`))).body as { tokens: TokenCheckFacts[] }).tokens[0];
+    down.rpcBusy = false;
+    clock += 61_000;
+    const healed = ((await handler(q(`mints=${MINT}`))).body as { tokens: TokenCheckFacts[] }).tokens[0];
+    const p = partial.find((f) => f.mint === MINT), w = whole.find((f) => f.mint === MINT), gone = whole.find((f) => f.mint === UNLISTED), usdc = whole.find((f) => f.mint === USDC);
+    add("TK-20: DexScreener or our RPC down → the token is still answered, with its pool and holder lines unknown, kept one minute and then read again; a token neither source knows is 'no market' only when DexScreener answered, and is asked about again after five minutes; the RPC's refusal for a very large mint is kept as 'no figure', any other RPC error is a failed read",
+      partial.length === 1 && p?.verified === true && p.liquidityUsd === null && p.top10Pct === null
+        && afterPartial - before === 4 /* Jupiter, 2 × DexScreener, 1 × RPC (none for the unlisted token) */
+        && soon[0]?.liquidityUsd === null && afterSoon === afterPartial
+        && w?.liquidityUsd === 4552.75 && w.top10Pct === 93.17 && gone?.found === false && usdc?.top10Pct === null && usdc.found
+        && afterWhole - afterSoon === 6 /* Jupiter, 3 × DexScreener, 2 × RPC */ && afterRepeat === afterWhole && repeat.length === 3
+        && unlistedAgain === 2 && busy?.top10Pct === null && busy.liquidityUsd === 4552.75 && healed?.top10Pct === 93.17,
+      `partial: ${afterPartial - before} calls, soon: ${afterSoon - afterPartial}, whole: ${afterWhole - afterSoon}, repeat: ${afterRepeat - afterWhole}, unlisted again: ${unlistedAgain}`);
+  }
+
+  {
+    // TK-22: reads in progress are shared, Jupiter calls take turns, and the answer has no room for bad dates.
+    clock += 11 * 60_000;
+    const before = calls.length;
+    const [a, b] = await Promise.all([handler(q(`mints=${MINT},${USDT}`)), handler(q(`mints=${MINT}`))]);
+    const made = calls.slice(before);
+    const tokensOf = (r: { body: unknown }) => (r.body as { tokens: TokenCheckFacts[] }).tokens;
+    // Eight requests for eight new tokens at once: each Jupiter call waits its turn; those too far back get no answer.
+    const NEW = Array.from({ length: 8 }, (_, i) => `${MINT.slice(0, -2)}${"ABCDEFGH"[i]}${"ABCDEFGH"[i]}`);
+    clock += 11 * 60_000;
+    const jupBefore = jupiterKeys.length;
+    const crowd = await Promise.all(NEW.map((m) => handler(q(`mints=${m}`))));
+    const answered = crowd.filter((r) => tokensOf(r).length === 1).length;
+    const badDate = tokenCheckFactsFrom(MINT, null, { pairs: [pairOf(MINT, USDC, 5000, 9e18, 1, 1)] }, "2026-12-02T00:00:00.000Z");
+    const future = tokenCheckFactsFrom(MINT, { id: MINT, firstPool: { createdAt: "2031-01-01T00:00:00Z" } }, { pairs: [pairOf(MINT, USDC, 5000, Date.parse("2026-11-01T00:00:00Z"), 1, 1)] }, "2026-12-02T00:00:00.000Z");
+    add("TK-22: two requests for the same token at the same moment share ONE read; the token check's Jupiter calls are spaced 1.5 s apart and one that would wait over 6 s is not made (the swaps share that allowance) — its tokens get no answer; a pool date that makes no sense is dropped, never a crash",
+      tokensOf(a).length === 2 && tokensOf(b).length === 1
+        && made.filter((u) => u.startsWith(JUP + "/")).length === 1 && made.filter((u) => u.includes(`/solana/${MINT}`)).length === 1 && made.filter((u) => u === RPC).length === 2 && made.length === 5
+        && answered === 5 && jupiterKeys.length - jupBefore === 5
+        && badDate.liquidityUsd === 5000 && badDate.firstTradedAt === null && future.firstTradedAt === "2026-11-01T00:00:00.000Z",
+      `shared: ${made.length} calls; crowd answered ${answered} of 8`);
+  }
+
+  {
+    // TK-21: PAXG's sale is tested with a real quote of about $50 of it for USDC — on its own short clock, apart from the record.
+    const quotes = () => calls.filter((u) => u.startsWith(JUP + "/swap/v1/quote?")).length;
+    const ask = async (aheadMs = 61_000) => { clock += aheadMs; return ((await handler(q(`mints=${PAXG}`))).body as { tokens: TokenCheckFacts[] }).tokens[0]; };
+    const sold = await ask(11 * 60_000);
+    const quoteUrl = calls.find((u) => u.startsWith(JUP + "/swap/v1/quote?")) ?? "";
+    const q0 = quotes();
+    const within = await ask(30_000);
+    const noNewTest = quotes() === q0;
+    quote = { status: 400, body: { error: "The token is not tradable", errorCode: "TOKEN_NOT_TRADABLE" } };
+    const blocked = await ask();
+    const confirmedTwice = quotes() === q0 + 2;
+    quote = { status: 200, body: { outAmount: "49000000" } };
+    const soldAgain = await ask();
+    quote = { status: 400, body: { error: "Could not find any route", errorCode: "COULD_NOT_FIND_ANY_ROUTE" } };
+    const noRoute = await ask();
+    quote = { status: 429, body: {} };
+    const limited = await ask();
+    quote = { status: 400, body: { error: "bad amount" } };
+    const otherError = await ask();
+    quote = { status: 200, body: { outAmount: "0" } };
+    const empty0 = await ask();
+    const longSilence = await ask(61 * 60_000);
+    quote = { status: 200, body: { outAmount: "49000000" } };
+    const back = await ask();
+    // With no price from Jupiter, a hundredth of a token is quoted; a "no" that is not repeated is not believed.
+    let flips = 0;
+    const flaky = createTokenCheckService({ env: envOn, now: () => clock, sleep: (ms) => Promise.resolve().then(() => { clock += ms; }), fetchImpl: (async (url: string) => {
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+      if (url.startsWith(JUP + "/tokens/")) return json([{ id: PAXG, decimals: 6, isVerified: true }]);
+      if (url.startsWith(JUP + "/swap/")) { flakyQuote = url; return ++flips === 1 ? json({ errorCode: "COULD_NOT_FIND_ANY_ROUTE" }, 400) : json({ outAmount: "35000000" }); }
+      return json(url === RPC ? { result: { value: [] } } : []);
+    }) as unknown as typeof fetch });
+    let flakyQuote = "";
+    const once = (await flaky.check([PAXG])).tokens[0];
+    const map = (f: TokenCheckFacts | undefined) => new Map(f ? [[PAXG, f]] : []);
+    add("TK-21: PAXG's sale is tested at most once a minute, apart from the ten-minute record — a quote means it can be sold; Jupiter's 'not tradable' or 'no route' means it cannot only when a second quote says the same; anything else (rate limit, another error, an empty quote) is no answer, and the last answer then stands for up to an hour: it neither starts nor ends the purchase pause",
+      PAXG === APPROVED_GOLD_MINT && TOKEN_CHECK_SALE_TESTED_MINTS.length === 1
+        && sold?.honeypot === false && new RegExp(`inputMint=${PAXG}&outputMint=${USDC}&amount=13935&slippageBps=50$`).test(quoteUrl) && within?.honeypot === false && noNewTest
+        && blocked?.honeypot === true && confirmedTwice && assessTokenCheck(blocked, NOW, "gold").verdict === "cant_sell" && soldAgain?.honeypot === false && noRoute?.honeypot === true
+        && limited?.honeypot === true && limited.verified === true && otherError?.honeypot === true && empty0?.honeypot === true
+        && longSilence?.honeypot === null && back?.honeypot === false
+        && once?.honeypot === false && flips === 2 && /amount=10000&/.test(flakyQuote)
+        && goldSellBlockedFrom(map(blocked), false) && !goldSellBlockedFrom(map(sold), true)
+        && goldSellBlockedFrom(map(longSilence), true) && !goldSellBlockedFrom(map(longSilence), false) && goldSellBlockedFrom(null, true)
+        && jupiterKeys.every((c) => c.key === "test-key") && keysElsewhere.length === 0,
+      `sold ${sold?.honeypot}, not tradable ${blocked?.honeypot}, no route ${noRoute?.honeypot}, 429 ${limited?.honeypot}, an hour of silence ${longSilence?.honeypot}`);
+  }
 
   add("TK-12: the app asks about its most valuable tokens first, each once, and never more than 25", (() => {
     const many = Array.from({ length: 30 }, (_, i) => token({ id: `t${i}`, mint: `${MINT.slice(0, -2)}${String(i).padStart(2, "A").replace(/[0OIl]/g, "A")}`, valueUsd: i }));
@@ -176,7 +343,7 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     return mints.length === 25 && mints[0] === many[29]!.mint && new Set(mints).size === 25 && !mints.includes(many[0]!.mint!);
   })(), "30 tokens → the 25 most valuable, no duplicates");
 
-  add("TK-13: the browser never calls CoinGecko and never sees the key — only our server does", (() => {
+  add("TK-13: the browser never calls the sources for the token check and never sees a key or the RPC address — only our server does; nothing asks CoinGecko's paid API any more", (() => {
     const root = join(process.cwd(), "src");
     const appSide = [
       ...readdirSync(join(root, "suggestions/tokenCheck")).map((f) => join(root, "suggestions/tokenCheck", f)),
@@ -186,60 +353,54 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
       .map((t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")).join("\n");
     const server = readFileSync(join(root, "server/tokenCheck/tokenCheckService.ts"), "utf8");
     const anywhere = [appSide, server, readFileSync(join(process.cwd(), "vite.config.ts"), "utf8")].join("\n");
-    return !/coingecko\.com\/api\/v3|pro-api\.coingecko|x-cg-pro-api-key|COINGECKO_API_KEY/.test(appSide)
-      && /x-cg-pro-api-key/.test(server) && !/VITE_COINGECKO|VITE_TOKEN_CHECK/.test(anywhere);
-  })(), "no CoinGecko URL, header or key name in app code; no VITE_ variable for it anywhere");
+    return !/api\.jup\.ag|api\.dexscreener\.com|SOLANA_RPC_URL|JUPITER_API_KEY|x-api-key|coingecko\.com\/api/.test(appSide)
+      && /api\.dexscreener\.com/.test(server) && /withJupiterApiKey/.test(server)
+      && !/pro-api\.coingecko|x-cg-pro-api-key|COINGECKO_API_KEY/.test(anywhere) && !/VITE_COINGECKO|VITE_TOKEN_CHECK|VITE_JUPITER_API_KEY|VITE_SOLANA_RPC_URL/.test(anywhere);
+  })(), "no source URL, header or key name in app code; no VITE_ variable for it anywhere; no CoinGecko key or paid host in the server");
 
-  add("TK-16: SOL reads the coin's own market data and nothing from wrapped SOL; USDC/USDT lead with theirs; neither ever gets a caution", (() => {
+  add("TK-16: SOL shows the coin's own market value and supply and nothing from wrapped SOL; USDC/USDT show their issuer and pool facts; neither ever gets a caution; no row names a rank, a trust score or CoinGecko", (() => {
     const sol = DEMO_TOKEN_CHECKS.find((f) => f.mint === TOKEN_CHECK_WSOL_MINT);
     const usdt = DEMO_TOKEN_CHECKS.find((f) => f.mint === USDT);
-    if (!sol || !usdt || !sol.coin || !usdt.coin) return false;
+    if (!sol || !usdt || !sol.coin || "coin" in usdt) return false;
     const s = assessTokenCheck(sol, NOW, "sol");
     const u = assessTokenCheck(usdt, NOW, "stable");
-    const asToken = assessTokenCheck({ ...usdt, coin: undefined }, NOW, "token");
+    const noHolders = assessTokenCheck({ ...usdt, top10Pct: null }, NOW, "stable");
+    const asToken = assessTokenCheck(usdt, NOW, "token");
+    const scored = assessTokenCheck({ ...bySymbol("BONK")!, trustScore: 12 }, NOW);
     const keys = (a: { facts: { key: string }[] }) => a.facts.map((f) => f.key).join(",");
-    return s.verdict === "no_red_flags" && keys(s) === "market,volume,supply,freeze"
-      && s.facts[0]!.label === "Market value" && /^\$[\d.]+B$/.test(s.facts[0]!.value) && /^Ranked #\d+ of all coins\.$/.test(s.facts[0]!.note ?? "")
-      && /New SOL is created every epoch as staking rewards\./.test(s.facts[2]!.note ?? "")
-      && u.verdict === "no_red_flags" && keys(u).startsWith("market,volume,peg,") && !/liquidity|trades|score|age/.test(keys(u))
+    // JUP alone is never warned about for its holders (owner, 2026-12-29); its other warnings still apply.
+    const JUP_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+    const jup = assessTokenCheck({ ...bySymbol("BONK")!, mint: JUP_MINT, top10Pct: 64.2 }, NOW);
+    const words = JSON.stringify([s, u, asToken, ...DEMO_TOKEN_CHECKS.map((f) => assessTokenCheck(f, NOW))]) + JSON.stringify(TOKEN_CHECK_VERDICT_SUMMARY) + JSON.stringify(TOKEN_CHECK_SOURCES);
+    return s.verdict === "no_red_flags" && keys(s) === "market,supply,freeze"
+      && s.facts[0]!.label === "Market value" && /^\$[\d.]+B$/.test(s.facts[0]!.value) && s.facts[0]!.note === undefined
+      && /^[\d.]+M \/ [\d.]+M SOL$/.test(s.facts[1]!.value) && s.facts[1]!.note === undefined
+      && TOKEN_CHECK_FACT_COPY.solSupply(596_746_170, 640_037_785).value === "596.7M / 640M SOL" && TOKEN_CHECK_FACT_COPY.solSupply(596_746_170, 640_437_785).value === "596.7M / 640.4M SOL"
+      && u.verdict === "no_red_flags" && /liquidity/.test(keys(u)) && !/market|volume|peg|score/.test(keys(u))
       && u.facts.find((f) => f.key === "holders")?.tone === "info" && !u.facts.some((f) => f.tone === "caution")
-      && asToken.verdict === "caution";
-  })(), "SOL: market value, 24h volume, supply, cannot be frozen · USDT: market value, volume, $1 range, then issuer facts · as a plain token USDT would be Use caution");
+      && !noHolders.facts.some((f) => f.key === "holders")
+      && asToken.verdict === "caution"
+      && scored.verdict === assessTokenCheck(bySymbol("BONK"), NOW).verdict && !scored.facts.some((f) => f.key === "score")
+      && DEMO_TOKEN_CHECKS.every((f) => f.trustScore === null)
+      && jup.verdict === "no_red_flags" && jup.facts.find((f) => f.key === "holders")?.tone === "info" && /64% of supply/.test(jup.facts.find((f) => f.key === "holders")?.value ?? "")
+      && assessTokenCheck({ ...bySymbol("BONK")!, top10Pct: 64.2 }, NOW).verdict === "caution" && assessTokenCheck({ ...bySymbol("BONK")!, mint: JUP_MINT, top10Pct: 64.2, liquidityUsd: 12_000 }, NOW).verdict === "caution"
+      && !/CoinGecko|trust score|Ranked #|Across all exchanges/i.test(words) && TOKEN_CHECK_SOURCES.map((x) => x.label).join(",") === "Jupiter,DexScreener";
+  })(), "SOL: market value, supply, cannot be frozen · USDT: issuer facts and its main pool, holders only when our RPC gave a figure · as a plain token USDT would be Use caution · a trust score, were one sent, changes nothing");
 
   {
-    // TK-19: the coin data for SOL / USDC / USDT is ONE call for all three, kept like the rest; a failed one is not kept.
-    const urls: string[] = [];
-    let marketsDown = true;
-    const stub = (async (url: string) => {
-      urls.push(url);
-      if (url.includes("/coins/markets")) {
-        if (marketsDown) return new Response("{}", { status: 503 });
-        return new Response(JSON.stringify([{ id: "solana", market_cap_rank: 7, market_cap: 4.29e10, total_volume: 2.2e9, circulating_supply: 5.9e8, total_supply: 6.4e8, current_price: 72.5, high_24h: 74, low_24h: 72 }, { id: "tether", market_cap_rank: 3, market_cap: 1.8e11, total_volume: 6e10, current_price: 1, high_24h: 1.001, low_24h: 0.999 }]), { status: 200 });
-      }
-      if (url.includes("/info")) return new Response(JSON.stringify({ data: { attributes: { symbol: "X", gt_verified: true } } }), { status: 200 });
-      return new Response(JSON.stringify({ data: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
-    let t = NOW;
-    const env = (k: string) => (k === "TOKEN_CHECK_ENABLED" ? "true" : k === "COINGECKO_API_KEY" ? "test-key" : undefined);
-    const svc = createTokenCheckService({ env, fetchImpl: stub, now: () => t });
-    const down = await svc.check([TOKEN_CHECK_WSOL_MINT, MINT]);
-    const downSol = down.tokens.find((f) => f.mint === TOKEN_CHECK_WSOL_MINT);
-    const downBonk = down.tokens.find((f) => f.mint === MINT);
-    marketsDown = false;
-    t += 1000;
-    const up = await svc.check([TOKEN_CHECK_WSOL_MINT, USDT, MINT]);
-    const again = await svc.check([TOKEN_CHECK_WSOL_MINT, USDT]);
-    const marketCalls = urls.filter((u) => u.includes("/coins/markets"));
-    const upSol = up.tokens.find((f) => f.mint === TOKEN_CHECK_WSOL_MINT);
-    const upUsdt = up.tokens.find((f) => f.mint === USDT);
-    const upBonk = up.tokens.find((f) => f.mint === MINT);
-    add("TK-19: SOL, USDC and USDT share ONE coin-data call, kept like the rest; when it fails SOL says its figures aren't available, and other tokens never carry it",
-      downSol?.coin === null && assessTokenCheck(downSol, NOW, "sol").facts[0]?.value === "Not available right now"
-        && downBonk !== undefined && !("coin" in downBonk)
-        && marketCalls.length === 2 && /ids=solana,usd-coin,tether/.test(marketCalls[1]!)
-        && upSol?.coin?.rank === 7 && upUsdt?.coin?.rank === 3 && upBonk !== undefined && !("coin" in upBonk)
-        && again.tokens.find((f) => f.mint === TOKEN_CHECK_WSOL_MINT)?.coin?.rank === 7,
-      `coin calls ${marketCalls.length} (failed, then one for all three; the repeat answered from memory)`);
+    // TK-19: SOL's coin facts come from the same Jupiter answer as everything else — no call of their own.
+    clock += 11 * 60_000;
+    const before = calls.length;
+    const got = ((await handler(q(`mints=${TOKEN_CHECK_WSOL_MINT},${MINT},${USDT}`))).body as { tokens: TokenCheckFacts[] }).tokens;
+    const sol = got.find((f) => f.mint === TOKEN_CHECK_WSOL_MINT), bonk2 = got.find((f) => f.mint === MINT), usdt = got.find((f) => f.mint === USDT);
+    const made = calls.slice(before);
+    add("TK-19: SOL's market value and supply ride on the one Jupiter answer, with no rank, volume or 24h range; no other token carries coin facts; wrapped SOL's pools and holders are never read",
+      sol?.coin != null && sol.coin.marketCapUsd === 3.59e10 && sol.coin.circulatingSupply === 5.967e8 && sol.coin.totalSupply === 6.4e8
+        && sol.coin.rank === null && sol.coin.volume24hUsd === null && sol.coin.high24hUsd === null && sol.coin.low24hUsd === null
+        && bonk2 !== undefined && !("coin" in bonk2) && usdt !== undefined && !("coin" in usdt)
+        && made.filter((u) => u.startsWith(JUP + "/")).length === 1 && made.filter((u) => u === RPC).length === 2 && made.length === 5 && !made.some((u) => u.includes(`/solana/${TOKEN_CHECK_WSOL_MINT}`))
+        && tokenCheckSolCoinFrom(null) === null,
+      `calls ${made.length}: 1 Jupiter, 2 DexScreener (none for wrapped SOL), 2 RPC`);
   }
 
   add("TK-17: a verified token has no age line; an unverified one keeps it", (() => {
@@ -258,6 +419,12 @@ export async function runTokenCheckFixtureChecks(): Promise<FixtureCheck[]> {
     return /const checked = subject \? tokenChecks\.get\(subject\.mint\) : undefined;/.test(card) && /\{checked && <TokenCheckChip facts=\{checked\} kind=\{subject\?\.kind\} \/>\}/.test(card)
       && /className: "portfolio-table__row--opens"/.test(card);
   })(), "chip renders from the facts map only");
+
+  add("TK-14b: every checkable row opens its drawer also when no answer came for its token (Ashot, 2026-12-28, D8: \"do the same for all tokens\"), only once the read has ended and only if it was asked about; the drawer says the data could not be loaded, never that the token has no market", (() => {
+    const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8"), drawer = readFileSync(join(process.cwd(), "src/components/TokenCheckDrawer.tsx"), "utf8");
+    return card.includes('const opens = checked != null || (subject != null && tokenChecksUnanswered.has(subject.mint));') && card.includes('unanswered={tokenChecksUnanswered.has(tokenCheckSubject(tokenCheckOpen)?.mint ?? "")}')
+      && drawer.includes("const summary = unanswered && !facts ? TOKEN_CHECK_NO_ANSWER_SUMMARY :");
+  })(), "D8");
 
   add("TK-18: no component or hook calls a hook after an early return — the Portfolio page went blank for real wallets (React #310) when the token check put hooks above Liquid Assets' loading return", (() => {
     const offenders = hooksAfterEarlyReturn(join(process.cwd(), "src"));

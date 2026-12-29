@@ -243,8 +243,9 @@ Cards may include:
 Goal Check: Retire Early?
 Expense Benchmark
 Safety Buffer: 100% Funded
-Strategy: Defensive
 ```
+
+(No market card: "Strategy: Defensive" was removed 2026-12-28, owner decision. Its text was the same for every user and every market.)
 
 Rules:
 
@@ -355,6 +356,39 @@ Action Required: Fund Your Safety Buffer
 Your portfolio is 34% overexposed to volatile assets while your Safety Buffer is underfunded by $7,000.
 Swap BONK to USDC now to secure 3 months of protection.
 ```
+
+## RWA Below Its Target
+
+The monthly plan buys PAXG. A user with RWA on and RWA below its target may also see one of two cards (2026-12-28):
+
+1. **Buy PAXG**, for any user with RWA on, when the wallet has at least $10 of USDC above the Safety Buffer and the stablecoin target on screen, and not reserved by this period's contribution. It swaps up to $500 of it to PAXG and stops at the RWA target. SOL is never swapped to PAXG.
+2. **Add a Monthly Contribution**, only for a user with no contribution at all and no such USDC. Its button opens the Goal page.
+
+**"Can't sell" pauses PAXG purchases** (owner, 2026-12-28). While the token check says PAXG can be bought but not sold, neither card shows, and the monthly plan's PAXG row says "PAXG can’t be bought right now. You can skip it this time."
+
+**Three-part Rebalance, RWA on** (owner, 2026-12-28). The Rebalance card, its review and the Recommended bars count all three parts of the whole portfolio (61% crypto / 35% stablecoins / 4% RWA for Medium, 5 Years), also while RWA is below its target.
+
+- Too much USDC: Rebalance swaps USDC to SOL up to crypto's share of the whole. "Buy PAXG" then uses the USDC still above the stablecoin target.
+- Too much SOL: the amount is the one from before RWA was switched on. SOL is never sold to make room for RWA. The card then says "to move closer to your target"; a SOL to USDC swap that lands on the target says "to reach your target" (2026-12-28).
+- Switching RWA on never makes a Rebalance card appear or disappear. Whether it shows is still decided by crypto's share of the part not held as RWA against the two-way target; only the amounts and percentages on it are three-way.
+
+**Small portfolios, all users** (owner, 2026-12-28). Where the Safety Buffer is more than the stablecoins' percentage of the portfolio, the Rebalance card names the target the Recommended bars show: the buffer in stablecoins first, the rest in crypto (and RWA). Whether the card shows, and its amount with RWA off, are unchanged. With RWA on, a small portfolio whose crypto is already at that target gets no USDC to SOL card: the USDC above the buffer goes to "Buy PAXG".
+
+**The monthly plan's review, RWA on and below its target:** "This moves your portfolio toward your recommended 61% crypto / 35% stablecoin / 4% RWA allocation."
+
+**GLDx and XAUt0 count as RWA** (owner, 2026-12-28), by exact token address: in the charts, the Dashboard, Rebalance and the monthly plan. Only PAXG is ever bought or sold. When GLDx or XAUt0 fills the RWA target, no PAXG purchase is suggested; when they push RWA to 10% or more, only the PAXG held can be offered for sale, "to move closer to your target". While one of them is held with no price, PAXG purchases pause. When RWA is over 10% only because of them, the three information cards show if there is nothing else to do. Neither is ever in Trim, Sell or Burn. Tokenized stocks stay in crypto until the owner decides.
+
+**RWA off, PAXG held.** Rebalance leaves the PAXG out of its percentages, as before, and its sentence is the usual one. (The words "Not counting RWA" were added and removed on 2026-12-28.) Trim always counts the whole portfolio, PAXG included.
+
+Both cards wait while a crypto or stablecoin Rebalance card can be acted on, and while an earlier purchase is being confirmed. A "Buy PAXG" card whose own purchase is being confirmed stays, its button
+spinning; on hover it says "Your PAXG purchase was sent and is being confirmed." (owner, 2026-12-28).
+The PAXG sale card does the same: "Your PAXG sale was sent and is being confirmed."
+
+When a PAXG sale would be suggested but the PAXG cannot be moved, the sale card shows greyed, never as Top Pick, with the reason (owner, 2026-12-28): frozen by its issuer, blocked for another reason, or not possible to check. Other cards show as usual.
+
+---
+
+## Dashboard Alert Rules
 
 Rules:
 
@@ -513,11 +547,6 @@ Your plan assumes $3,000/mo in expenses. Is this still accurate, or has your cos
 Safety Buffer: 100% Funded
 You have 3 months of expenses secured in USDC. This protects your growth assets from market volatility.
 Protected
-```
-
-```text
-Strategy: Defensive
-Market conditions are currently in "Greed." We are holding 40% in stables to preserve gains and wait for better entry points.
 ```
 
 Rules:

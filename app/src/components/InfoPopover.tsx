@@ -10,15 +10,20 @@
  * icon's container — for icons inside a scroll container (e.g. a horizontally
  * scrolling table), where an absolutely-positioned popover would extend into the
  * hidden scroll area and look cut off at the visible edge. The popover is placed
- * under the icon, centered, and clamped to the viewport; align/direction are
- * ignored in this mode.
+ * under the icon, centered, and clamped to the viewport; align is ignored in this mode.
+ *
+ * In both modes it opens on the other side when there isn't enough room on the usual
+ * one (popoverPlacement.ts; owner, 2026-12-28).
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { POPOVER_ICON_GAP, POPOVER_VIEWPORT_MARGIN as VIEWPORT_MARGIN, popoverOpensUp } from "./popoverPlacement";
 import infoIconUrl from "../../../assets/icons/ui/info.svg";
 
 /** Matches the .info-popover__popover width rule (min(320px, …)). */
 const POPOVER_WIDTH = 320;
-const VIEWPORT_MARGIN = 8;
+
+/** The page's own height, not innerHeight: a phone reports a taller window for a moment while a popover is wider than the screen. */
+const windowHeight = () => document.documentElement.clientHeight;
 
 interface Props {
   /** Accessible label for the icon button. */
@@ -41,11 +46,13 @@ interface Props {
 export default function InfoPopover({ label, children, align = "left", direction = "down", strategy = "absolute", size = "md" }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [fixedPos, setFixedPos] = useState<{ top: number; left: number } | null>(null);
-  const popoverId = useId();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [fixedPos, setFixedPos] = useState<{ top: number; bottom: number; left: number } | null>(null);
+  const prefersUp = strategy === "absolute" && direction === "up";
+  const [up, setUp] = useState(prefersUp);
   /** "absolute" only: how far the popover is moved sideways to stay inside the window (0 where it fits, as on a desktop). */
   const [shiftX, setShiftX] = useState(0);
+  const popoverId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   // A TAP (2026-12-28): a phone sends hover and focus just before the click, so the click found the popover open and
   // closed it at once. What counts is whether it was open when the finger came down.
   const openAtPress = useRef<boolean | null>(null);
@@ -58,10 +65,14 @@ export default function InfoPopover({ label, children, align = "left", direction
     return () => document.removeEventListener("pointerdown", close, true);
   }, [open]);
 
-  // Runs when the popover is drawn, before it is seen. Read from the icon, so running again gives the same answer.
+  // Runs when the popover is drawn, before it is seen: its height is known only then. Read from the icon, not from where
+  // the popover stands, so running again gives the same answer.
   const placePopover = (popover: HTMLDivElement | null) => {
+    if (!popover || !buttonRef.current) return;
+    const r = buttonRef.current.getBoundingClientRect();
+    setUp(popoverOpensUp({ prefersUp, iconTop: r.top, iconBottom: r.bottom, popoverHeight: popover.offsetHeight, windowHeight: windowHeight() }));
     const root = rootRef.current?.getBoundingClientRect();
-    if (!popover || !root || strategy !== "absolute") return;
+    if (strategy !== "absolute" || !root) return;
     const left = align === "right" ? root.right - popover.offsetWidth : root.left;
     const most = document.documentElement.clientWidth - popover.offsetWidth - VIEWPORT_MARGIN;
     setShiftX(Math.round(Math.max(VIEWPORT_MARGIN, Math.min(left, most)) - left));
@@ -70,9 +81,10 @@ export default function InfoPopover({ label, children, align = "left", direction
   const openPopover = () => {
     if (strategy === "fixed" && buttonRef.current) {
       const r = buttonRef.current.getBoundingClientRect();
+      const sides = { top: r.bottom + POPOVER_ICON_GAP, bottom: windowHeight() - r.top + POPOVER_ICON_GAP };
       if (size === "sm") {
         // Centered under the icon by its OWN width (it fits its text): the icon's center, shifted back by half.
-        setFixedPos({ top: r.bottom + 4, left: r.left + r.width / 2 });
+        setFixedPos({ ...sides, left: r.left + r.width / 2 });
         setOpen(true);
         return;
       }
@@ -81,7 +93,7 @@ export default function InfoPopover({ label, children, align = "left", direction
         Math.max(VIEWPORT_MARGIN, r.left + r.width / 2 - width / 2),
         window.innerWidth - width - VIEWPORT_MARGIN,
       );
-      setFixedPos({ top: r.bottom + 4, left });
+      setFixedPos({ ...sides, left });
     }
     setOpen(true);
   };
@@ -120,8 +132,8 @@ export default function InfoPopover({ label, children, align = "left", direction
           ref={placePopover}
           role="tooltip"
           id={popoverId}
-          className={`info-popover__popover${size === "sm" ? " info-popover__popover--sm" : ""}${align === "right" ? " info-popover__popover--right" : ""}${direction === "up" ? " info-popover__popover--up" : ""}`}
-          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: fixedPos.top, left: fixedPos.left, right: "auto", bottom: "auto", ...(size === "sm" ? { transform: "translateX(-50%)" } : {}) } : shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : undefined}
+          className={`info-popover__popover${size === "sm" ? " info-popover__popover--sm" : ""}${align === "right" ? " info-popover__popover--right" : ""}${up ? " info-popover__popover--up" : ""}`}
+          style={strategy === "fixed" && fixedPos ? { position: "fixed", top: up ? "auto" : fixedPos.top, bottom: up ? fixedPos.bottom : "auto", left: fixedPos.left, right: "auto", ...(size === "sm" ? { transform: "translateX(-50%)" } : {}) } : shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : undefined}
         >
           {children}
         </div>

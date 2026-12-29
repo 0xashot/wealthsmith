@@ -135,6 +135,7 @@ export default function DashboardPage({
           <RealWalletSuggestionsRail
             rail={rail}
             railLabel={s.accessibility.right_rail_label}
+            onNavigate={onNavigate}
             onSwapQuoteGaveUp={() =>
               pushToast(SWAP_CONFIRM_EXPIRED_TOAST)
             }

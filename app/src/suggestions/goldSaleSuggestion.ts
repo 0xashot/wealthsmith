@@ -1,0 +1,131 @@
+/**
+ * goldSaleSuggestion — PURE. The card and the review of the suggested gold sale (RWA target, stage 6, 2026-12-24).
+ *
+ * It is a REBALANCE card (same title, same place, same rank), with its own id and card type, so that nothing that builds
+ * the USDC / SOL swap of the ordinary Rebalance card can ever pick it up (railSwapActions matches the card type, and gives
+ * this one its own PAXG → USDC swap, for exactly the amount that was quoted). Its review ends in the app's Swap button.
+ *
+ * ORDER (owner, 2026-12-28: "suggest whichever is further from its target first" — GOLD_SALE_ORDER_RECORD; it was gold
+ * first, always): `rebalanceGoesFirst`. One of the two cards shows, the other waits for the next wallet read. When no sale
+ * can be suggested, the crypto / stablecoin card shows, so a gold sale that is never possible cannot block it for good.
+ *
+ * PROPOSED, NEEDS OWNER APPROVAL:
+ *   - When the sale cannot be suggested, the card stays, greyed, and says why. On Track is hidden either way (decided).
+ *   - Every sentence (state/approvedCopy.ts, the stage 6 block).
+ */
+import {
+  GOLD_SALE_AFTER_LABEL, GOLD_SALE_BLOCKED_DESCRIPTION, GOLD_SALE_BLOCKED_REASON, GOLD_SALE_FROZEN_REASON, GOLD_SALE_FULL_DESCRIPTION, GOLD_SALE_IMPACT_TEXT,
+  GOLD_SALE_NO_QUOTE_REASON, GOLD_SALE_NOT_CHECKED_REASON, GOLD_SALE_OFF_BLOCKED_DESCRIPTION, GOLD_SALE_OFF_DESCRIPTION, GOLD_SALE_OFF_PARTIAL_DESCRIPTION, GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, GOLD_SALE_OVER_LIMIT_REASON, GOLD_SALE_PARTIAL_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION,
+} from "../state/approvedCopy";
+import { APPROVED_GOLD_TOKEN } from "../wallet/goldClass";
+import type { EngineSuggestion, SuggestionGuardrail } from "./engineTypes";
+import { GUARDRAIL_STATUS_NOT_EVALUATED, SUGGESTION_ENGINE_VERSION } from "./engineThresholds";
+import type { GoldCannotMove, GoldSaleRequest, GoldSaleSizing } from "./goldSaleSizing";
+import { GOLD_SALE_ACTION_ID } from "./goldSaleSizing";
+import { notApplicableProtocolSelection } from "./protocolSelection";
+import { rwaShareShownPct } from "./rwaTargetSharePolicy";
+import { buildReviewDetails, metric } from "./suggestionReviewDetails";
+import { SWAP_USDC } from "./swapQuote/swapActionContext";
+import { SWAP_GOLD_SALE_COST_POLICY } from "./swapQuote/swapQuotePolicy";
+
+export const GOLD_SALE_SUGGESTION_ID = GOLD_SALE_ACTION_ID;
+
+const CANNOT_MOVE_REASON: Record<GoldCannotMove, string> = { frozen: GOLD_SALE_FROZEN_REASON, blocked: GOLD_SALE_BLOCKED_REASON, unknown: GOLD_SALE_NOT_CHECKED_REASON };
+
+const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const pct1 = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)}%`;
+const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? "");
+
+/**
+ * PURE. What this read can say about the sale. `sizing` undefined: this caller asks no quotes (the server's copy of the
+ * engine, a page with no quote server) — nothing is shown and nothing is held back, exactly as before stage 6.
+ */
+export function goldSaleOutcome(request: GoldSaleRequest | null, sizing: GoldSaleSizing | undefined): GoldSaleSizing | null {
+  if (request === null || sizing === undefined) return null;
+  // The wallet read says it cannot be sold: no quote is waited for, and none can say otherwise.
+  if (request.cannotMove) return { forKey: request.key, outcome: "cannot_move", why: request.cannotMove };
+  if (sizing.forKey !== request.key) return { forKey: request.key, outcome: "checking" };
+  // Never past the target, never under the minimum, never over the limit — whatever the host handed over.
+  if (sizing.outcome === "ready") {
+    const ok = /^[1-9][0-9]*$/.test(sizing.amountRaw) && BigInt(sizing.amountRaw) <= BigInt(request.fullRaw) && BigInt(sizing.amountRaw) >= BigInt(request.minRaw)
+      && sizing.costPct <= SWAP_GOLD_SALE_COST_POLICY.maxTotalCostPctInclusive;
+    if (!ok) return { forKey: request.key, outcome: "unavailable" };
+  }
+  return sizing;
+}
+
+/** The crypto / stablecoin Rebalance card waits while a sale is being checked or can be suggested — unless it goes first, below. */
+export function goldSaleHoldsRebalance(outcome: GoldSaleSizing | null): boolean {
+  return outcome?.outcome === "checking" || outcome?.outcome === "ready";
+}
+
+/**
+ * PURE. Crypto is further from its target than RWA (or as far), in percentage points as the two cards state them, and there
+ * is a crypto / stablecoin card the user can act on: that card shows and the gold sale waits. No quote has to come back first.
+ */
+export function rebalanceGoesFirst(request: GoldSaleRequest | null, rebalanceCard: EngineSuggestion | null, rawCryptoDeltaPct: number | null): boolean {
+  return request !== null && rebalanceCard?.is_actionable === true && rawCryptoDeltaPct !== null && Math.abs(rawCryptoDeltaPct) >= request.currentRwaPct - request.targetRwaPct;
+}
+
+/** PURE. The card, or null when there is nothing to say yet. */
+export function buildGoldSaleCard(request: GoldSaleRequest | null, outcome: GoldSaleSizing | null, generatedAt: number): EngineSuggestion | null {
+  if (request === null || outcome === null || outcome.outcome === "checking") return null;
+  const delta = request.currentRwaPct - request.targetRwaPct;
+  const ratio = Math.min(Math.abs(delta) / 100, 1);
+  // The 10% line means nothing with RWA off: its share is simply rounded, and a small one never reads "0.0".
+  const off = request.rwaOff === true;
+  const shown = (pct: number) => (off ? (pct > 0 ? Math.max(0.1, pct) : 0) : rwaShareShownPct(pct)).toFixed(1);
+  const shares = { current: shown(request.currentRwaPct), target: pct1(request.targetRwaPct).slice(0, -1) };
+  const common = {
+    id: GOLD_SALE_SUGGESTION_ID, category: "rebalance" as const, cardTypeOverride: GOLD_SALE_SUGGESTION_ID, reason_codes: ["rwa_above_target" as const],
+    title_key: "suggestion.rebalance.title", description_key: "suggestion.rebalance.gold_sale.description", is_top_pick: false,
+    from: { symbol: APPROVED_GOLD_TOKEN.symbol, mint: APPROVED_GOLD_TOKEN.mint }, to: { symbol: SWAP_USDC.symbol, mint: SWAP_USDC.mint },
+    delta_percent: delta, protocolSelection: notApplicableProtocolSelection("selection_not_required"),
+    scores: { impact: ratio * 0.9, urgency: ratio, efficiency: null }, engine_version: SUGGESTION_ENGINE_VERSION, timestamp: generatedAt,
+  };
+  const checks = (cost: SuggestionGuardrail["status"]): SuggestionGuardrail[] => [
+    { code: "pricing_available", status: "passed" }, { code: "buffer_protection", status: "passed" }, { code: "allocation_delta", status: "passed" }, { code: "min_trade_size", status: "passed" },
+    { code: "cost_available", status: cost },
+    // The pool a sale goes through cannot be read (GOLD_SALE_LANE_POLICY.poolRuleBlindSpot): never claimed as checked.
+    { code: "liquidity_available", status: GUARDRAIL_STATUS_NOT_EVALUATED }, { code: "slippage_available", status: GUARDRAIL_STATUS_NOT_EVALUATED },
+  ];
+  if (outcome.outcome !== "ready") {
+    return {
+      ...common, action_kind: "disabled", is_actionable: false,
+      descriptionOverride: fill(off ? GOLD_SALE_OFF_BLOCKED_DESCRIPTION : GOLD_SALE_BLOCKED_DESCRIPTION, shares),
+      disabledReasonOverride: outcome.outcome === "cannot_move" ? CANNOT_MOVE_REASON[outcome.why] : outcome.outcome === "none_within_limit" ? GOLD_SALE_OVER_LIMIT_REASON : GOLD_SALE_NO_QUOTE_REASON,
+      // The reason is the greyed Review button's tooltip, never a line on the card (owner, 2026-12-29: G5, "same for G6", "same for G12, G13, G14").
+      disabledReasonOnHover: true,
+      guardrails: checks(outcome.outcome === "none_within_limit" ? "failed" : GUARDRAIL_STATUS_NOT_EVALUATED),
+    };
+  }
+  const tokens = Number(outcome.amountRaw) / 10 ** APPROVED_GOLD_TOKEN.decimals;
+  const amountUsd = tokens * request.priceUsd;
+  const amount = usd0(amountUsd);
+  // The whole of one token account, and there is more PAXG in another, or GLDx / XAUt0: the target is not reached, and cost is not why.
+  const reaches = outcome.full && request.reachesTarget;
+  const text = fill(off ? (outcome.limitedByCost ? GOLD_SALE_OFF_PARTIAL_DESCRIPTION : GOLD_SALE_OFF_DESCRIPTION) : reaches ? GOLD_SALE_FULL_DESCRIPTION : outcome.limitedByCost ? GOLD_SALE_PARTIAL_DESCRIPTION : GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, { ...shares, amount });
+  // The review's two RWA shares count every RWA token, as the Dashboard does; the card's own share is what the sale is about.
+  const otherUsd = request.otherRwaUsd ?? 0;
+  const nowText = otherUsd > 0 ? shown(((request.goldUsd + otherUsd) / request.wholeUsd) * 100) : shares.current;
+  const leftUsd = (reaches && off ? 0 : request.goldUsd - amountUsd) + otherUsd;
+  const guardrails = checks("passed");
+  const receive = Number(outcome.receiveUsdc);
+  return {
+    ...common, action_kind: "review_only", is_actionable: true, guardrails,
+    descriptionOverride: text, impactTextOverride: fill(GOLD_SALE_IMPACT_TEXT, { amount }),
+    amount: { valueUsd: amountUsd, label: reaches ? "Suggested rebalance" : "Suggested partial rebalance" },
+    reviewDetails: {
+      ...buildReviewDetails({
+        category: "rebalance", actionKind: "review_only", guardrails, protocolSelection: common.protocolSelection, reason: text, hideMetricsHeading: true, hideGuardrails: true,
+        metrics: [
+          { ...metric("Send", `${tokens.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${APPROVED_GOLD_TOKEN.symbol}`, "count"), subValue: amount },
+          { ...metric("Receive", `~${Math.round(receive).toLocaleString("en-US")} USDC`, "count"), subValue: usd0(receive) },
+          metric(REVIEW_LABEL_CURRENT_RWA_ALLOCATION, `${nowText}%`, "percent"),
+          metric(GOLD_SALE_AFTER_LABEL, `${shown((leftUsd / request.wholeUsd) * 100)}%`, "percent"),
+          // No cost here (owner, 2026-12-28: "remove the estimated cost box from the top"): the Swap Route part below shows the live quote's.
+        ],
+      }),
+    },
+  };
+}

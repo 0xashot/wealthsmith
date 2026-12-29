@@ -326,7 +326,7 @@ import {
   CONTRIBUTION_TARGET_SELECTION_ENABLED as PLAN_TARGET_SELECTION_ENABLED_15G,
 } from "../investmentTargetRegistry";
 import type { FixtureCheck } from "./fixtureCheck";
-import { bufferOverrideFromInputs, onTrackOverrideFromInputs, runSuggestionEngine, runEngineWithLegacyRebalance, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, fxRiskTarget, FIXTURE_GENERATED_AT, goalFixture, bufferFixture, allocationFixture, solPosition, cryptoPosition, stablePosition, inputsFor, mkSug15H, scenBuffer, CONTRIBUTION_PLAN_EXECUTION_ENABLED_15H } from "./engineFixtureHarness";
+import { bufferOverrideFromInputs, onTrackOverrideFromInputs, runSuggestionEngine, synthStableYieldCandidate, runEngineWithLegacyRebalance, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, fxRiskTarget, FIXTURE_GENERATED_AT, goalFixture, bufferFixture, allocationFixture, solPosition, cryptoPosition, stablePosition, inputsFor, mkSug15H, scenBuffer, CONTRIBUTION_PLAN_EXECUTION_ENABLED_15H } from "./engineFixtureHarness";
 
 /* ------------------------------------------------------------------ *
  * Step 9G — DCA (contribution-funded gradual entry) trigger.
@@ -443,7 +443,7 @@ export function runDcaFixtureChecks(): FixtureCheck[] {
       
       positions: [cryptoPosition(400), solPosition(10), stablePosition("USDC", 10000)],
     });
-    const r = runEngineWithLegacyRebalance(inp, FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate());
+    const r = runEngineWithLegacyRebalance(inp, FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate(), synthStableYieldCandidate());
     const staking = r.suggestions.find((s) => s.category === "staking");
     add(
       "9G-I: staking + stable_yield + dca (NO capital_efficiency), staking Top Pick",
@@ -2401,7 +2401,6 @@ export function runContributionIntegrationFixtureChecks(): FixtureCheck[] {
   add("15H-DF: SOL staking output unchanged", staking15H?.protocolSelection?.selectedProtocolId === "jito", "unchanged");
   add("15H-DG: dynamic staking leader unchanged", staking15H?.protocolSelection?.selectedProtocolName === "Jito", "unchanged");
   add("15H-DH: selectedProtocolId remains current legacy behavior", staking15H?.protocolSelection?.selectedProtocolId === "jito", "unchanged");
-  add("15H-DI: stable-yield behavior unchanged", readIf("src/suggestions/stableYieldSuggestion.ts").length > 0, "unchanged");
   add("15H-DJ: rebalance behavior unchanged", readIf("src/suggestions/rebalanceSuggestion.ts").length > 0, "unchanged");
   add("15H-DK: trim behavior unchanged", readIf("src/suggestions/trimSuggestion.ts").length > 0, "unchanged");
   add("15H-DL: Position Optimization unchanged", readIf("src/suggestions/positionOptimizationSuggestion.ts").length > 0, "unchanged");
@@ -2523,7 +2522,6 @@ export function runContributionUiTurnFixtureChecks(): FixtureCheck[] {
   const staking = run.suggestions.find((s) => s.category === "staking");
   add("15H-UI-AQ: existing staking card remains unchanged", staking?.protocolSelection?.selectedProtocolId === "jito", "unchanged");
   add("15H-UI-AR: existing staking modal remains unchanged", modalSrc.includes("selectorPresentation") && modalSrc.includes("SolStakingLeaderExplanation"), "unchanged");
-  add("15H-UI-AS: stable yield remains unchanged", readIf("src/suggestions/stableYieldSuggestion.ts").length > 0, "unchanged");
   add("15H-UI-AT: trim remains unchanged", readIf("src/suggestions/trimSuggestion.ts").length > 0, "unchanged");
 
   // 15H-UI-AU…AZ. Execution invariants (source scans across the touched product/UI files).

@@ -1116,6 +1116,12 @@ td.vetting-scores-table__date {
 .alert--info .alert__title {
   color: var(--color-text-primary);
 }
+.alert--info .alert__icon {
+  /* As tall as the title's first line, the icon in its middle (owner, 2026-12-28: "not aligned"). */
+  align-items: center;
+  height: var(--typography-heading-sm-line-height);
+  padding-top: 0;
+}
 .alert__icon {
   display: inline-flex;
   flex: none;
@@ -1650,6 +1656,9 @@ td.vetting-scores-table__date {
      (vetting-scores-table) must still wrap its body text normally. */
   white-space: normal;
   text-align: left;
+  /* One text style wherever the icon sits (owner, 2026-12-28): plain text took the small grey label's or the table's own. */
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-primary);
   width: min(320px, calc(100vw - 2 * var(--spacing-card-padding-md)));
   display: grid;
   gap: var(--spacing-stack-gap-xs);
@@ -1997,6 +2006,11 @@ td.vetting-scores-table__date {
   background: var(--color-chart-series-3);
 }
 
+/* Gold row — rendered only while the gold class is switched on (wallet/goldClass.ts). */
+.allocation__bar--gold {
+  background: var(--color-chart-series-5);
+}
+
 .allocation__value {
   font: var(--typography-chart-value-font);
   color: var(--color-text-primary);
@@ -2019,7 +2033,8 @@ td.vetting-scores-table__date {
   bottom: calc(100% + var(--spacing-inline-gap-xs));
   transform: translateX(-50%);
   z-index: 20;
-  width: 204px;
+  width: max-content;
+  min-width: 204px;
   display: grid;
   gap: 4px;
   padding: var(--spacing-card-padding-sm);
@@ -2062,6 +2077,7 @@ td.vetting-scores-table__date {
   font: var(--typography-body-sm-font);
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Difference row: a divider above it, since it summarises the two above. */
@@ -2069,6 +2085,15 @@ td.vetting-scores-table__date {
   margin-top: 2px;
   padding-top: 4px;
   border-top: 1px solid var(--color-border-subtle);
+}
+
+/* A sentence under the figures. It wraps to the box's own width and never widens it. */
+.allocation__popover-note {
+  width: 0;
+  min-width: 100%;
+  margin: 2px 0 0;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-secondary);
 }
 
 /* ---------- Donut Allocation Chart (components/donut-allocation-chart.md) ---------- */
@@ -2100,6 +2125,46 @@ td.vetting-scores-table__date {
   pointer-events: none;
 }
 
+/* The "—" in the middle of a donut: its reason, in the same box, on hover and on keyboard focus. */
+.donut__center-why {
+  position: absolute;
+  width: 72px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-surface-md);
+}
+.donut__center-reason {
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 240px;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-primary);
+  visibility: hidden;
+}
+/* The same for the "—" of a table card's total (NoTotal.tsx); it opens to the right, clear of the card's edge. */
+.no-total {
+  position: relative;
+  display: inline-block;
+  min-width: 32px;
+}
+.no-total__reason {
+  left: 0;
+  bottom: calc(100% + 4px);
+  width: max-content;
+  max-width: min(280px, 70vw);
+  font: var(--typography-body-sm-font);
+  letter-spacing: normal;
+  visibility: hidden;
+}
+.no-total:hover .no-total__reason,
+.no-total:focus-visible .no-total__reason,
+.donut__center-why:hover .donut__center-reason,
+.donut__center-why:focus-visible .donut__center-reason {
+  visibility: visible;
+}
+
 .donut__popover-label {
   font: var(--typography-label-md-font);
   color: var(--color-text-primary);
@@ -2114,6 +2179,12 @@ td.vetting-scores-table__date {
 .donut__popover-pct {
   font: var(--typography-body-sm-font);
   color: var(--color-text-secondary);
+}
+
+.donut__popover-members {
+  max-width: 200px;
+  font: var(--typography-body-sm-font);
+  color: var(--color-text-primary);
 }
 
 .donut__svg {
@@ -2132,6 +2203,10 @@ td.vetting-scores-table__date {
   justify-items: center;
   gap: var(--spacing-stack-gap-sm);
   text-align: center;
+}
+.donut__empty-plot {
+  position: relative;
+  max-width: 100%;
 }
 .donut__empty-ring {
   display: block;
@@ -2499,6 +2574,9 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-sm);
 }
 
+.suggestion-card__cta-wrap {
+  justify-self: start;
+}
 .suggestion-card__cta {
   justify-self: start;
   display: inline-flex;
@@ -2528,7 +2606,7 @@ td.vetting-scores-table__date {
   background: currentColor;
 }
 
-.suggestion-card__cta:hover:not(:disabled) {
+.suggestion-card__cta:hover:not(:disabled):not(.suggestion-card__cta--off) {
   background: var(--color-action-secondary-background-hover);
 }
 
@@ -2537,7 +2615,8 @@ td.vetting-scores-table__date {
   box-shadow: var(--shadow-control-focus);
 }
 
-.suggestion-card__cta:disabled {
+.suggestion-card__cta:disabled,
+.suggestion-card__cta--off {
   border-color: var(--color-border-subtle);
   color: var(--color-text-disabled);
   cursor: not-allowed;
@@ -3429,10 +3508,14 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-md);
   min-width: 0;
 }
-/* Always as tall as the row's button (its line, padding and border), so a part that becomes "Allocated" keeps the
-   same row height and the same gap under the asset name (2026-12-07). */
+/* Always as tall as the row's button (its line, padding and border), with a button or without one. A part that is done
+   has no such line: its check and "Allocated" stand beside the amount (2026-12-28). */
 .dca-review__leg-action {
   min-height: calc(var(--typography-button-md-line-height) + 2 * var(--spacing-inline-gap-sm) + 2px);
+}
+/* No note (PAXG that cannot be bought now): the buttons keep their place on the right. */
+.dca-review__leg-action > :only-child:not(.dca-review__note) {
+  margin-left: auto;
 }
 .dca-review__asset {
   display: inline-flex;
@@ -3454,6 +3537,12 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-sm);
   white-space: nowrap;
 }
+.dca-review__amount .info-popover {
+  align-self: center;
+}
+.dca-review__leg--done .dca-review__amount {
+  align-items: center;
+}
 .dca-review__amount-usd {
   font: var(--typography-label-md-font);
   color: var(--color-text-primary);
@@ -3467,6 +3556,42 @@ td.vetting-scores-table__date {
   min-width: 0;
   font: var(--typography-body-sm-font);
   color: var(--color-text-secondary);
+}
+/* "Your last PAXG purchase didn’t go through.": the warning icon before it, both in the error colour (owner, 2026-12-29). */
+.dca-review__note--warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-inline-gap-xs, 6px);
+}
+/* As tall as the text's first line, the icon in its middle: level with the text, also when that wraps. */
+.dca-review__warning {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--typography-body-sm-line-height);
+}
+.dca-review__warning,
+.dca-review__note-failed {
+  color: var(--color-feedback-danger-text-tint);
+}
+/* The purchase just failed: the icon pops in and shakes, once. */
+.dca-review__warning--new > .btn-icon {
+  transform-origin: 50% 60%;
+  animation: dca-warning-shake 720ms ease-out 160ms both;
+}
+@keyframes dca-warning-shake {
+  0% { transform: scale(0.4); opacity: 0; }
+  30% { transform: scale(1.3); opacity: 1; }
+  45% { transform: scale(1.2) rotate(-14deg); }
+  60% { transform: scale(1.12) rotate(12deg); }
+  75% { transform: scale(1.05) rotate(-7deg); }
+  88% { transform: rotate(4deg); }
+  100% { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dca-review__warning--new > .btn-icon {
+    animation: none;
+  }
 }
 /* Each row's own action: the design system's secondary (outlined) button — the footer keeps the primary. */
 .dca-review__button {
@@ -3491,6 +3616,14 @@ td.vetting-scores-table__date {
 .dca-review__button:focus-visible {
   outline: none;
   box-shadow: var(--shadow-control-focus);
+}
+/* Skip: the design system's tertiary button, in the row's own size (2026-12-28). */
+.dca-review__button.dca-review__button--tertiary {
+  border-color: transparent;
+  color: var(--color-action-tertiary-text-default);
+}
+.dca-review__button.dca-review__button--tertiary:hover {
+  background: var(--color-action-tertiary-background-hover);
 }
 /* Busy (a SOL purchase pending, or Buy SOL fetching its route): still the secondary button — the spinner, and for a
    pending purchase the word "Pending" beside it — held at the swap's busy opacity and not pressable. */
@@ -3521,6 +3654,37 @@ td.vetting-scores-table__date {
   display: inline-flex;
   color: var(--color-feedback-success-background-solid);
 }
+/* Just bought or recorded: the check pops in and a soft green ring spreads from it, once. */
+.dca-review__check--new {
+  position: relative;
+  animation: dca-check-pop 560ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
+}
+/* The ring is an OUTLINE: a scaled box would count as content below the last row, and the list would show its "more below" shadow. */
+.dca-review__check--new::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  outline: 2px solid var(--color-feedback-success-background-solid);
+  opacity: 0;
+  animation: dca-check-ring 900ms cubic-bezier(0.22, 1, 0.36, 1) 320ms both;
+  pointer-events: none;
+}
+@keyframes dca-check-pop {
+  0% { transform: scale(0.2); opacity: 0; }
+  60% { transform: scale(1.35); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes dca-check-ring {
+  0% { outline-offset: 0; opacity: 0.55; }
+  100% { outline-offset: 12px; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dca-review__check--new,
+  .dca-review__check--new::after {
+    animation: none;
+  }
+}
 /* Undo a confirmed BTC / ETH buy: an icon-only button, the same size and states as the modal's close control. */
 .dca-review__undo {
   display: inline-flex;
@@ -3545,6 +3709,20 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-xs);
   text-decoration: none;
 }
+/* Phones: beside the banner's icon there is no room for "Buy USDC on Moonpay", which cannot be narrower than its words, and it
+   pushed the banner's text over its right padding too (2026-12-28). There it starts under the icon, and wraps if it must. */
+@media (max-width: 480px) {
+  .review-modal__body .alert__content:has(.dca-review__button--link) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-modal__body .alert__actions:has(.dca-review__button--link) {
+    margin-left: -29px;
+  }
+  .review-modal__body .alert__actions .dca-review__button--link {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
 .dca-review__done {
   flex: none;
   display: inline-flex;
@@ -3560,6 +3738,18 @@ td.vetting-scores-table__date {
   .dca-review__leg-action {
     flex-direction: column;
     align-items: flex-start;
+  }
+  /* Every row's button on the right, with a note above it or without one (2026-12-28). */
+  .dca-review__leg-action > :not(.dca-review__note) {
+    margin-left: auto;
+  }
+  /* No room for both: the amount goes under the name, still on the right, never over it (2026-12-28). */
+  .dca-review__leg-main {
+    flex-wrap: wrap;
+    row-gap: var(--spacing-inline-gap-xs);
+  }
+  .dca-review__amount {
+    margin-left: auto;
   }
 }
 
@@ -3615,20 +3805,31 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-sm);
 }
 
-.asset-identity__icon {
-  flex-shrink: 0;
-  border-radius: var(--radius-control-pill);
+/* THE LOGO FRAME (owner, 2026-12-28: "add a little border to all this icons with protocols/tokens logos", then "add the border
+   there too"): every protocol and token logo — suggestion cards, tables, drawers, reviews — in one small round frame, so that
+   logos of any shape read as one size. A new place that draws a logo joins this list.
+   2026-12-29 (owner: "Keep the grey border, and remove the white by making icon bigger"): the logo fills the frame, no gap. A logo
+   whose own shape would be cut by the circle has the room inside its file (hubble.svg, jito.svg). */
+.asset-identity__icon,
+.asset-identity__pair-icon,
+.dca-review__logo,
+.suggestion-card__logo,
+.swap-confirm__settled-icon,
+.swap-quote__provider-logo,
+.trim-row__icon {
+  box-sizing: border-box;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 50%;
+  background: var(--color-surface-canvas);
 }
 /* A two-token pool position: both icons, overlapping side by side (2026-12-11, "like mastercard"). */
 .asset-identity__pair {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-}
-.asset-identity__pair-icon {
-  border-radius: var(--radius-control-pill);
-  box-shadow: 0 0 0 2px var(--color-surface-canvas);
-  background: var(--color-surface-canvas);
 }
 .asset-identity__pair-icon + .asset-identity__pair-icon {
   margin-left: -7px;
@@ -3707,6 +3908,12 @@ td.vetting-scores-table__date {
 /* A modal mounted ahead of time, still loading behind another one (the DCA's swap review): not drawn at all. */
 .modal-scrim[hidden] {
   display: none;
+}
+
+/* One modal takes the place of another (the plan and its purchase): no fade-in, or the page shows through between them. */
+.modal-scrim[data-instant],
+.modal-scrim[data-instant] > .modal {
+  animation: none;
 }
 
 /* Connect Wallet legal note under the wallet list; labels link out in a new tab. */
@@ -4032,6 +4239,10 @@ td.vetting-scores-table__date {
      the body takes 4px of padding and gives the same 4px back — nothing inside moves (2026-12-04). */
   padding-left: 4px;
   margin-left: -4px;
+  /* The same below, by the modal's own gap: what scrolls is visible right down to the footer, not cut off above an empty
+     strip (owner, 2026-12-29). At the end of the scroll the gap is there as before; the last button's border has room too. */
+  padding-bottom: var(--spacing-stack-gap-md);
+  margin-bottom: calc(-1 * var(--spacing-stack-gap-md));
 }
 
 .review-modal__body > .alert {
@@ -4421,7 +4632,8 @@ td.vetting-scores-table__date {
   position: relative;
 }
 
-.toggle__switch:disabled {
+.toggle__switch:disabled,
+.toggle__switch[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -4710,6 +4922,27 @@ td.vetting-scores-table__date {
   background: var(--color-selection-background-default);
 }
 
+/* An option that cannot be chosen now: visible, greyed, with the reason on hover and keyboard focus. */
+.select-menu__option[aria-disabled="true"] {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+/* Placed by SelectMenu against the viewport. */
+.select-menu__why {
+  position: fixed;
+  z-index: var(--zIndex-menu-tooltip);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+  border-radius: var(--radius-control-sm);
+  background: var(--color-text-primary);
+  color: var(--color-surface-card);
+  font: var(--typography-caption-default-font);
+  line-height: 1.4;
+  pointer-events: none;
+}
+
 .select-menu__check {
   display: inline-flex;
   width: 1rem;
@@ -4757,6 +4990,15 @@ td.vetting-scores-table__date {
   gap: var(--spacing-inline-gap-md);
 }
 
+/* The Goal page's cards share one layer of their own (isolation), so an open Select Menu keeps its token layer over the cards
+   but scrolls UNDER the edit footer and the sticky top bar. Spacing is the page's own. */
+.goal-sections {
+  isolation: isolate;
+  display: grid;
+  gap: inherit;
+  min-width: 0;
+}
+
 /* Goal Edit Mode actions — a footer fixed to the bottom of the screen (full-width
    background) so Discard / Save are always visible. The inner row aligns the
    buttons to the page content; the spacer reserves flow space so the footer
@@ -4778,6 +5020,9 @@ td.vetting-scores-table__date {
   display: flex;
   justify-content: flex-end;
   gap: var(--spacing-inline-gap-md);
+}
+.goal-edit-actions .swap-confirm__approve-wrap {
+  display: flex;
 }
 .goal-edit-actions-spacer {
   height: 80px;
@@ -4822,7 +5067,7 @@ td.vetting-scores-table__date {
   box-shadow: var(--shadow-control-default);
 }
 
-.goal-btn--primary:hover:not(:disabled) {
+.goal-btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--color-action-primary-background-hover);
 }
 
@@ -4846,7 +5091,8 @@ td.vetting-scores-table__date {
    background token, but use the approved muted foreground (color.text.secondary)
    for the label — the disabled-text token is too low-contrast (~1.19:1) on the
    solid disabled fill. No shadow, not-allowed cursor, no opacity. */
-.goal-btn--primary:disabled {
+.goal-btn--primary:disabled,
+.goal-btn--primary[aria-disabled="true"] {
   background: var(--color-disabled-background-default);
   color: var(--color-text-secondary);
   box-shadow: none;
@@ -6261,21 +6507,11 @@ td.vetting-scores-table__date {
   font: var(--typography-body-md-font);
   color: var(--color-text-primary);
 }
-.swap-quote__provider-logo {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-control-sm);
-}
 .swap-quote__route-value {
   display: inline-flex;
   /* Logo sits on the FIRST line of a name that wraps (owner 2026-12-17), not centred on the whole block. */
   align-items: flex-start;
   gap: var(--spacing-inline-gap-sm);
-}
-.swap-quote__route-value > .swap-quote__provider-logo {
-  /* Centred within the first 24px line: (24 − 20) / 2. Single-line values look exactly as before. */
-  margin-top: 2px;
 }
 .swap-quote__alternatives > summary {
   cursor: pointer;
@@ -6426,7 +6662,7 @@ td.vetting-scores-table__date {
   pointer-events: none;
   transition: opacity 120ms ease;
 }
-/* For a button at the LEFT of a dialog (Discard Plan / Skip Remaining): the tip grows rightward from the button's left edge.
+/* For a button at the LEFT of its box (a suggestion card's): the tip grows rightward from the button's left edge.
    Anchored to the right edge, as the others are, it ran past the dialog's left edge and was cut off. */
 .swap-confirm__approve-tip--start {
   right: auto;
@@ -6439,6 +6675,20 @@ td.vetting-scores-table__date {
 }
 @media (prefers-reduced-motion: reduce) {
   .swap-confirm__approve-tip { transition: none; }
+}
+/* The plan review's buttons stand together, on the right: Discard Plan / Skip Remaining, then Close (owner, 2026-12-29). */
+.dca-review__footer-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+  margin-left: auto;
+}
+/* On a phone the tip is measured from both buttons: from the first alone it ran past the dialog's left edge. */
+@media (max-width: 480px) {
+  .dca-review__footer-actions .swap-confirm__approve-wrap {
+    position: static;
+  }
 }
 
 /* The review's body while the confirm step is open. HIDDEN rather than
@@ -6698,10 +6948,6 @@ td.vetting-scores-table__date {
 
 .swap-confirm__settled-icon {
   display: block;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  flex: none;
 }
 
 /* What was given up. Context, not the headline, and typeset to say so. */
@@ -6986,12 +7232,6 @@ td.vetting-scores-table__date {
   outline: none;
   box-shadow: var(--shadow-control-focus);
 }
-.trim-row__icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-}
 .trim-row__main {
   display: flex;
   flex-direction: column;
@@ -7105,8 +7345,9 @@ td.vetting-scores-table__date {
 }
 
 /* A SCROLLING MODAL'S FOOTER CASTS A SHADOW (Ashot, 2026-12-07, every review modal): whenever the content scrolls, the
-   footer lifts with a soft shadow up over it — so it reads as "there is more under here" — and it stays at the bottom
-   too, as he asked. A modal that does not scroll has none. Driven by the scroll itself (scroll-driven animation): an
+   footer lifts with a soft shadow up over it — so it reads as "there is more under here". AMENDED (Ashot, 2026-12-28:
+   "when i scroll down to a very bottom, the shadow showing scrollable area should disappear"; until then it stayed at the
+   bottom too, as he had asked): it fades over the last 16px and is gone at the end. A modal that does not scroll has none. Driven by the scroll itself (scroll-driven animation): an
    animation on a scroll timeline only runs while that box can scroll. The review's body and the confirm step each
    name their scroll, and the footer follows whichever is on screen. A browser without scroll-driven animations
    simply shows no shadow. */
@@ -7127,10 +7368,13 @@ td.vetting-scores-table__date {
   .review-modal .review-modal__footer {
     animation: review-modal-more-below linear both, review-modal-more-below linear both;
     animation-timeline: --review-body-scroll, --review-step-scroll;
+    /* 1px short of the end: a zoomed page can stop a fraction of a pixel before it. */
+    animation-range: calc(100% - 17px) calc(100% - 1px);
   }
 }
 @keyframes review-modal-more-below {
-  from, to { box-shadow: 0 -12px 12px -12px rgba(16, 24, 40, 0.22); }
+  from { box-shadow: 0 -12px 12px -12px rgba(16, 24, 40, 0.22); }
+  to { box-shadow: 0 -12px 12px -12px rgba(16, 24, 40, 0); }
 }
 
 /* A Meteora LP row's APY cell: the unclaimed fees, with an info icon beside them (2026-12-11). */
@@ -7139,13 +7383,7 @@ td.vetting-scores-table__date {
   align-items: center;
   gap: var(--spacing-inline-gap-xs, 4px);
 }
-/* Its popover reads like the suggestion reviews' (which inherit the metric label's style): small, regular, grey, left
-   aligned — not the cell's bold figure style (Ashot, 2026-12-11). */
-.portfolio-table__fees .info-popover__popover {
-  font: var(--typography-label-sm-font);
-  color: var(--color-text-secondary);
-  text-align: left;
-}
+/* Its popover reads like the suggestion reviews' (Ashot, 2026-12-11): the shared style on .info-popover__popover. */
 
 /* Meteora Withdraw (2026-12-11): 25% / 50% / 75% / Max INSIDE the field, the same chips as Min / Max, side by side
    at the right; the "%" and the field's right-hand room move over for them. */
@@ -7184,10 +7422,6 @@ td.vetting-scores-table__date {
 }
 .lend-amount--quick .lend-amount__input {
   padding-right: 15rem;
-}
-
-.suggestion-card__icon--round {
-  border-radius: 50%;
 }
 
 /* Orca and Meteora Add, out of range (2026-12-15): the greyed field of the token that cannot go in carries the reason

@@ -31,6 +31,8 @@
  *   Hubble        — hubbleRubricV1Assessment (USDH borrowing, 2026-12-15: 4.05, not passed; the audit blockers apply,
  *                   the score is shown by decision, like Jupiter Lend)
  *   JUP staking   — jupStakingRubricV1Assessment (2026-12-17: 5.62, not passed)
+ *   PAXG          — paxgTokenRubricAssessment (2026-12-28: 4.80 on the 6-part TOKEN rubric, under the pass mark; passed by
+ *                   the owner's ruling; shown only while the gold class is on)
  * Results mirror the recorded governance conclusions (approvals, signoffs,
  * reviews). Update this file whenever a governance record changes; it is
  * display copy, not a live read — the page imports no scoring module.
@@ -39,6 +41,8 @@
  * reopen conditions) lives in each assessment module's decision record; the page
  * shows the score reasoning through the drawer's per-dimension details.
  */
+
+import { isGoldClassEnabled } from "../wallet/goldClass";
 
 export const VETTING_TITLE = "Vetting";
 export const VETTING_DESCRIPTION =
@@ -106,7 +110,20 @@ export const SECURITY_SCORE_DIMENSIONS: readonly { id: string; label: string; we
   },
 ];
 
+/** The six parts of the TOKEN rubric (shape approved 2026-12-22), for a token rather than a protocol's product.
+ *  Labels and explanations: APPROVED by Ashot (2026-12-28). */
+export const TOKEN_SCORE_DIMENSIONS: readonly { id: string; label: string; weight: number; info?: string }[] = [
+  { id: "backing", label: "Backing", weight: 25, info: "What stands behind one token, and whether a holder can get to it." },
+  { id: "keys", label: "Keys", weight: 20, info: "Who can create, freeze, move or change the token, and how well those powers are held." },
+  { id: "selling", label: "Selling", weight: 20, info: "Whether you can buy and sell near the fair price at ordinary sizes." },
+  { id: "price_tracking", label: "Price tracking", weight: 10, info: "Whether the token’s price follows what it claims to be worth." },
+  { id: "code", label: "Code", weight: 10, info: "How well the programs that create and move the token have been checked." },
+  { id: "record", label: "Record", weight: 15, info: "How long the token has worked on Solana, and whether we can keep checking it." },
+];
+
 export interface SecurityScoreRow {
+  /** Which rubric scored the row: absent = the 12-part product rubric; "token" = the 6-part token rubric. */
+  rubric?: "token";
   protocol: string;
   icon: string;
   /** The exact product that was vetted — vetting is per product, not per brand. */
@@ -355,6 +372,26 @@ export const VETTING_SCORE_ROWS: readonly SecurityScoreRow[] = [
       "This group falls short of our vetting standard. We reviewed the shared staking software and used BNSOL, the group’s largest token, to assess how an individual pool works.\n\nA single Binance key manages the BNSOL pool and must approve instant SOL withdrawals. About 75% of the pool’s stake is with one validator, and Binance’s documentation omits the pool’s 10% commission. Upgrades to the shared software require approval from 6 of 10 signers and can take effect immediately.",
   },
 ];
+
+/**
+ * PAXG, the first row under the token rubric (suggestions/paxgTokenRubricAssessment.ts holds the record). "passed" is the
+ * owner's ruling, not the score's: 4.80 is under the pass mark of 7, and the reason says so.
+ * The reason is Ashot's text, sent word for word on 2026-12-28 ("update the text, to:"). Scores and part texts APPROVED by him the same day.
+ */
+const PAXG_VETTING_ROW: SecurityScoreRow = {
+  protocol: "Paxos", icon: "paxg", product: "PAXG tokenized gold", rubric: "token",
+  scores: { backing: 8, keys: 3, selling: 5, price_tracking: 3, code: 3, record: 4 },
+  total: "4.80", result: "passed", vettedOn: "Dec 28, 2026",
+  resultReason:
+    "PAXG passed as the most reliable of six gold-linked tokens we reviewed on Solana, with 1:1 gold backing confirmed by KPMG.\n\nIts score of 4.80 falls below our usual threshold of 7 due to centralized control, limited code transparency and low liquidity.\n\nTokens are scored on 6 criteria instead of 12, so scores aren’t directly comparable.",
+};
+
+/** The rows the page shows. PAXG is on it only on a build where the gold class is on, in its alphabetical place. */
+export function visibleVettingRows(): readonly SecurityScoreRow[] {
+  if (!isGoldClassEnabled()) return VETTING_SCORE_ROWS;
+  const at = VETTING_SCORE_ROWS.findIndex((r) => r.protocol.localeCompare(PAXG_VETTING_ROW.protocol) > 0);
+  return [...VETTING_SCORE_ROWS.slice(0, at), PAXG_VETTING_ROW, ...VETTING_SCORE_ROWS.slice(at)];
+}
 
 /* ---------- Search and pages (2026-12-14) ---------- */
 

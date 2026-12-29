@@ -42,7 +42,6 @@ import { isProtocolPositionRemovedFromSafetyBuffer } from "../safetyBufferAssets
 import { freshSnapshotOrNull, klendMarketHookStateFrom } from "../useKlendDirectUsdcMarketSnapshot";
 import { DEMO_LIVE_MARKET_FIGURES } from "../marketData/demoMarketFigures";
 import { WALKTHROUGH_KAMINO_MARKET_READ, WALKTHROUGH_KAMINO_MARKET_READ_SLOT } from "../../pages/kaminoWalkthroughMarketRead";
-import { STABLE_YIELD_SUGGESTION_ID } from "../stableYieldSuggestion";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
@@ -74,8 +73,8 @@ const multi = (id: string, symbol: string, legs: NonNullable<WalletPosition["leg
   ({ id, source: "orca", type: "protocol", symbol, name: `${symbol} position`, protocol: "Orca", amount: "1", uiAmount: 1, detection: "protocol_api", legs, valueUsd: usd }) as unknown as WalletPosition;
 
 /**
- * The rail while the Kamino reserve is in emergency mode — the one state where the Kamino deposit card cannot show and
- * the older "Put Stablecoins to Work" card does (KLR-9). Built like the Kamino card gallery builds it, for any wallet.
+ * The rail while the Kamino reserve is in emergency mode — the one state where the Kamino deposit card cannot show, so the
+ * USDC has no card at all (KLR-9; until 2026-12-25 "Put Stablecoins to Work" showed instead). Built like the Kamino card gallery builds it, for any wallet.
  */
 const railWithoutKaminoCard = (positions: WalletPosition[]) => {
   const kaminoUsdcLending = {
@@ -266,26 +265,14 @@ export function runDecisions20261222FixtureChecks(): FixtureCheck[] {
     classifyPositionCoverage({ ...lent(USDT, 2500), side: "borrowed" } as WalletPosition).exclusionReason === "debt does not add buffer coverage",
     [lent(USDC, 2500), usdtUsdcPool, solUsdtPool, usdcLoanOwingUsdt].map((p) => cover([usdc(1000), p]).coverageState).join(","));
 
-  /* ---- D22-10 "PUT STABLECOINS TO WORK" ---- */
-  const cardRail = railWithoutKaminoCard([sol(9000), usdc(3000), usdt(4000)]);
-  const card = cardRail.cards.find((c) => c.id === STABLE_YIELD_SUGGESTION_ID);
-  const review = cardRail.reviewDetailsById?.[STABLE_YIELD_SUGGESTION_ID];
-  const metricOf = (label: string) => review?.metrics.find((m) => m.label === label)?.value;
-  add("D22-10: \"Put Stablecoins to Work\" counts wallet USDC only — USDC $3,000 + USDT $4,000 reviews $3,000 of one stablecoin, USDC (was: $7,000 of two), and the reserve it shows is the same $3,000",
-    card?.title === "Put Stablecoins to Work" && card?.impact_text === "Eligible stablecoins to review: $3,000" &&
-    card?.description === "You have liquid stablecoins that may be eligible for conservative yield options while still supporting your Safety Buffer." &&
-    metricOf("Liquid stablecoins to review") === 3000 && metricOf("Stablecoin count") === 1 && metricOf("Safety Buffer reserve") === 3000 &&
-    (review?.involvedAssets ?? []).map((a) => a.symbol).join(",") === "USDC" && !/\bUSDT\b/.test(JSON.stringify([cardRail.cards, review])),
-    `${card?.impact_text} | ${(review?.involvedAssets ?? []).map((a) => a.symbol).join(",")}`);
-  const noUsdc = railWithoutKaminoCard([sol(9000), kaminoUsdc(3000), usdt(4000)]);
-  const littleUsdc = railWithoutKaminoCard([sol(9000), kaminoUsdc(3000), usdc(50), usdt(4000)]);
-  const usdtOnly = railWithoutKaminoCard([sol(9000), usdt(7000)]);
-  add("D22-10: a wallet with no USDC to review gets no such card rather than one for $0 — USDT alone (buffer short), USDT beside a buffer lent in Kamino SOL/BTC, or with only $50 of USDC (under the $100 minimum)",
-    [noUsdc, littleUsdc, usdtOnly].every((x) => !x.cards.some((c) => c.id === STABLE_YIELD_SUGGESTION_ID) && !/\bUSDT\b/.test(JSON.stringify(x.cards))) &&
-    usdtOnly.cards.map((c) => c.id).join(",") === "top_up_buffer" && noUsdc.cards.length > 0 &&
-    // USDC alone is as before.
-    railWithoutKaminoCard([sol(9000), usdc(3000)]).cards.find((c) => c.id === STABLE_YIELD_SUGGESTION_ID)?.impact_text === "Eligible stablecoins to review: $3,000",
-    [noUsdc, littleUsdc, usdtOnly].map((x) => x.cards.map((c) => c.id).join(",")).join(" | "));
+  /* ---- D22-10 WALLET USDT NEVER GETS A CARD ----
+     AMENDED 2026-12-25 (owner: "remove the old card"): these checked that "Put Stablecoins to Work" counted USDC only.
+     The card is gone; what still matters is that no wallet is told anything about its USDT. */
+  const usdtWallets = [[sol(9000), usdc(3000), usdt(4000)], [sol(9000), kaminoUsdc(3000), usdt(4000)], [sol(9000), kaminoUsdc(3000), usdc(50), usdt(4000)], [sol(9000), usdt(7000)]].map(railWithoutKaminoCard);
+  add("D22-10: while Kamino is refused, no wallet gets a stablecoin card, and none is told about its USDT; every wallet still gets a card, and USDT alone leaves the buffer short",
+    usdtWallets.every((x) => x.cards.length > 0 && !x.cards.some((c) => c.type === "deploy_idle_stablecoins") && !/\bUSDT\b/.test(JSON.stringify(x.cards))) &&
+    usdtWallets[3].cards.map((c) => c.id).join(",") === "top_up_buffer",
+    usdtWallets.map((x) => x.cards.map((c) => c.id).join(",")).join(" | "));
 
   /* ---- D22-11 USDC EQUAL TO THE BUFFER, PLUS USDT ---- */
   const exact = rail([sol(5400), usdc(3000), usdt(20000)]);

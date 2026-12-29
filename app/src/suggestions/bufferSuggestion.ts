@@ -111,7 +111,7 @@ export function buildSafetyBufferCardFromAssessment(a: SafetyBufferAssessment, g
       `We found ${detected} in ${r.product} on ${r.protocol}. This lending position has not yet passed ` +
       `WealthSmith's vetting for Safety Buffer use, so we do not currently count it toward your buffer.`;
     // AMENDED 2026-12-17: the last sentence was "Move the funds to {token} lending in {destination}, which is currently
-    // approved for your Safety Buffer." — owner decision 2026-12-16 (Kamino SOL/BTC is for Medium/High only).
+    // approved for your Safety Buffer." — owner decision 2026-12-16 (Kamino SOL/BTC is for Medium and High, and Very High since 2026-12-25).
     const move = opts?.move ?? null;
     // ANY REVIEW THAT CANNOT MOVE IS A WITHDRAWAL (2026-12-17): the USDC counts once it is in the wallet. The older
     // "Move to SOL/BTC Market" link is gone — a profile that may lend puts it into Kamino SOL/BTC from Earn Yield later.

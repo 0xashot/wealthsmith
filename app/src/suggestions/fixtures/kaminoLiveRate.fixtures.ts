@@ -418,7 +418,9 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       // AN INCOMPLETE BUFFER IS NEVER LENT: no amount at all, whatever the balance.
       cap(2500, 2500, false, "medium") === null && cap(3500, 3500, false, "high") === null &&
       // No recognized profile → nothing. A profile the review did not find compatible gets no buffer share.
-      cap(3500, 3500, true, null) === null && same(cap(3500, 3500, true, "low"), 500, 500, 0) && getEffectiveBufferSharePct("low") === 0 && getEffectiveBufferSharePct("very_high") === 0 &&
+      cap(3500, 3500, true, null) === null && same(cap(3500, 3500, true, "low"), 500, 500, 0) && getEffectiveBufferSharePct("low") === 0 &&
+      // AMENDED 2026-12-25: Very High was 0 — now the same as High.
+      getEffectiveBufferSharePct("very_high") === getEffectiveBufferSharePct("high") && same(cap(3500, 3500, true, "very_high"), 3500, 500, 3000) &&
       // The July decision is QUOTED by the amendment, not rewritten; lending still may not fill a buffer shortfall.
       rec.amendsDecisionManifest === DIRECT_USDC_LENDING_PRODUCT_DECISION_MANIFEST_HASH && rec.amendedClauses.safetyBufferExclusion === DIRECT_USDC_LENDING_PRODUCT_DECISION.safetyBufferExclusion &&
       rec.approverId === "ws_product_owner" && rec.approverActorKind === "human" && rec.authoredByAutomatedAgent === false && rec.optionChosen === "Part of the buffer" &&
@@ -430,7 +432,8 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
       /review\.fromBufferRaw != null && review\.staysInWalletRaw != null && \(/.test(modal) && /LEND_FROM_BUFFER_LABEL/.test(modal) && /LEND_STAYS_IN_WALLET_LABEL/.test(modal);
   })(), "buffer share");
 
-  add("KLR-9: when the Kamino deposit card shows, the older \"Put Stablecoins to Work\" card steps aside — and comes back whenever the deposit card cannot be shown", (() => {
+  // AMENDED 2026-12-25 (owner: "remove the old card"): it came back whenever the deposit card could not be shown.
+  add("KLR-9: the Kamino deposit card is the only card for idle USDC — the older \"Put Stablecoins to Work\" card never shows, also when Kamino is refused", (() => {
     const now = Date.parse("2026-12-01T09:00:00.000Z");
     const rail = (kind: "fresh" | "no_measurement" | "disagree" | "stale" | "emergency") => buildKaminoCardWalkthroughRail(kind, now);
     const ids = (r: ReturnType<typeof rail>) => r.cards.map((c) => c.id);
@@ -442,16 +445,17 @@ export async function runKaminoLiveRateFixtureChecks(): Promise<FixtureCheck[]> 
     return ids(fresh).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(fresh).includes(OLD) &&
       // The card without a rate is still the card for this USDC: the older one stays aside (no rate yet, disputed, too old).
       (["no_measurement", "disagree", "stale"] as const).every((k) => ids(rail(k)).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(rail(k)).includes(OLD)) &&
-      // No Kamino card at all (a fresh read says emergency mode) → the older review is there, as before.
-      !ids(rail("emergency")).includes(KAMINO_DEPOSIT_CARD_ID) && ids(rail("emergency")).includes(OLD) && topPicks(rail("emergency")) === 1 &&
+      // No Kamino card at all (a fresh read says emergency mode) → nothing about the USDC; the other cards are the same.
+      !ids(rail("emergency")).includes(KAMINO_DEPOSIT_CARD_ID) && !ids(rail("emergency")).includes(OLD) && !rail("emergency").cards.some((c) => c.type === "deploy_idle_stablecoins") &&
+      ids(rail("emergency")).join(",") === ids(fresh).filter((id) => id !== KAMINO_DEPOSIT_CARD_ID).join(",") && ids(rail("emergency")).length > 0 && topPicks(rail("emergency")) === 1 &&
       // Hiding it never leaves the rail without a Top Pick or puts "On Track" in its place, and the deposit card is never the Top Pick.
       topPicks(fresh) === 1 && fresh.cards.find((c) => c.id === KAMINO_DEPOSIT_CARD_ID)?.is_top_pick !== true && !fresh.cards.some((c) => /on_track/.test(c.id)) &&
-      // The engine drops it BEFORE choosing the Top Pick, and still counts it as an open opportunity (On Track is keyed on the unfiltered list).
+      // Demo's card, when the rail lists it, is dropped BEFORE choosing the Top Pick.
       engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") > 0 &&
       engine.indexOf("candidates.filter((c) => c.category !== \"stable_yield\")") < engine.indexOf("const ranked = selectTopPick(suggestions);") &&
       /if \(candidates\.length > 0\) \{/.test(engine) &&
-      // AMENDED 2026-12-07: also while a DCA is showing — the rail then lists the older card itself, below the DCA.
-      /\{ stableYieldReplacedByInAppDeposit: directLending\?\.shows === true \|\| stableYieldBelowDca \}/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8"));
+      // The rail tells the engine about both cards it lists itself, so On Track never stands beside them.
+      /\{ inAppDepositShows: directLending\?\.shows === true, stableYieldListedByRail: stableYieldBelowDca \}/.test(readFileSync(join(root, "suggestions/useRailSuggestions.ts"), "utf8"));
   })(), "one card for the wallet's USDC");
 
   return checks;

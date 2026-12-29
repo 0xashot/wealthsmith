@@ -68,7 +68,14 @@ export function roundToExactTotal(amounts: readonly number[], total: number, uni
 }
 
 /** Stable destination + the growth assets a contribution can be split across. */
-export type ContributionLegTargetId = "usdc" | GrowthSubAllocationTargetId;
+export type ContributionLegTargetId = "usdc" | GrowthSubAllocationTargetId | GoldPlanLegId;
+
+/**
+ * RWA TARGET, STAGE 5 (2026-12-24) — the gold part of a contribution (PAXG). It is neither crypto nor stables: it comes
+ * off the top, and only what is left is split by this file (goldPlanPolicy.ts, `splitWithGoldPart`). Only a user with an
+ * RWA target ever has one; `computeContributionAllocationSplit` below never makes it.
+ */
+export type GoldPlanLegId = "paxg";
 
 export interface ContributionLeg {
   targetId: ContributionLegTargetId;
@@ -105,6 +112,11 @@ export interface ContributionAllocationSplit {
    * arrived in the wallet, or an amount the user typed. The copy then names no frequency.
    */
   occasionalSource?: "new_usdc" | "manual";
+  /**
+   * RWA TARGET, STAGE 5 — ONLY for a user with an RWA target: his three shares of the whole portfolio, for the review's
+   * words. `targetCryptoPct` / `targetStablePct` above stay the two-way split.
+   */
+  rwa?: { targetRwaPct: number; portfolioCryptoPct: number; portfolioStablePct: number; /** RWA has reached its target on this read. */ reached: boolean };
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);

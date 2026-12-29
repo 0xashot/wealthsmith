@@ -1,7 +1,7 @@
 /**
  * RealWalletPortfolio — the Portfolio page body when a REAL wallet is connected.
  *
- * Structure: Balance Overview + Crypto Assets Allocation donuts, then the Asset
+ * Structure: Balance Overview + Asset Allocation donuts, then the Asset
  * Deployment Overview section with its three category tables (Liquid Assets /
  * Staked Assets / Yield Strategies), populated entirely from live read-only
  * positions. Value-based fields show honest unavailable states; empty categories
@@ -54,7 +54,7 @@ interface Props {
 }
 
 export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, onReadFailedChange }: Props) {
-  const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, refresh } = useWalletPortfolio();
+  const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();
   // The wallet could not be read and there is nothing earlier to show: the page becomes its own error page
   // (WalletReadErrorPage, 2026-12-14). It stays up while "Try again" reads again, and goes once a read works.
   const [readFailed, setReadFailed] = useState(false);
@@ -84,7 +84,7 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, on
   // SAME shared hook + engine the Dashboard uses — no Portfolio-specific
   // suggestion logic. It reuses THIS component's single wallet read.
   const klendMarket = useKlendDirectUsdcMarketSnapshot();
-  const rail = useRailSuggestions({ positions, pricedAsOf, goal, loading: railLoading, onSuggestions, klendMarketSnapshot: freshSnapshotOrNull(klendMarket), externalMeasurementPositions: manual.positions, leftOutPositions: leftOutTokens });
+  const rail = useRailSuggestions({ positions, pricedAsOf, goal, loading: railLoading, onSuggestions, klendMarketSnapshot: freshSnapshotOrNull(klendMarket), externalMeasurementPositions: manual.positions, leftOutPositions: leftOutTokens, walletReadPartial: partialRead, walletUsdcMissing: usdcMissing });
 
   // These join the DISPLAY arrays below; the rail above receives them only as an
   // allocation MEASUREMENT input (never as positions, never as a sell source).
@@ -131,8 +131,8 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, on
               {warning}
             </p>
           )}
-          {/* Balance Overview + Crypto Assets Allocation composition donuts. */}
-          <PortfolioAllocationDonuts positions={displayPositions} loading={!settled} completeness={rail.portfolioCompleteness} />
+          {/* Balance Overview + Asset Allocation composition donuts. */}
+          <PortfolioAllocationDonuts positions={displayPositions} loading={!settled} completeness={rail.portfolioCompleteness} goal={goal} />
 
           {/* Asset Deployment Overview — the three category tables under one section
               heading. Every card skeletons until the read + pricing settle, so no

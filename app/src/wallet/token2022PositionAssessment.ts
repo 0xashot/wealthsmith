@@ -9,13 +9,14 @@
  *   transferableRaw — the amount the owner can move NOW, source-backed (net of a deterministic fee).
  *   unavailableRaw  — frozen / non-transferable / paused (definitely cannot move now).
  *   withheldRaw     — authority-controlled withheld transfer fees (TransferFeeAmount) — NOT the user's.
- *   unresolvedRaw   — transferability cannot be safely established read-only (hook / confidential /
+ *   unresolvedRaw   — transferability cannot be safely established read-only (live hook / confidential /
  *                     unsupported extension / unread pause / stale). null ≠ 0: unresolved is never zero.
  *
  * FAIL-CLOSED. An extension is blocking/unresolved only from source-backed semantics (installed
  * @solana/spl-token 0.4.14), never from its name; an unknown extension fails closed to unresolved rather
- * than being assumed harmless; a hook/confidential/unread-pause makes transferable NULL, never a favorable
- * guess. Restricted/unresolved balances stay VISIBLE and are never valued at zero or removed. Classic SPL
+ * than being assumed harmless; a hook WITH A PROGRAM SET / confidential / unread-pause makes transferable NULL,
+ * never a favorable guess. A hook slot with NO program set is not a hook (v1.1.0, owner decision 2026-12-22 —
+ * TOKEN_2022_EMPTY_HOOK_SLOT_DECISION below). Restricted/unresolved balances stay VISIBLE and are never valued at zero or removed. Classic SPL
  * (TOKEN_PROGRAM_ID) positions are out of scope here and unchanged.
  *
  * The DECODING (unpackMint / unpackAccount / getExtensionTypes / getTransferFeeConfig / getTransferFeeAmount
@@ -25,16 +26,31 @@
  */
 import type { WalletPosition } from "./walletPosition";
 
-export const TOKEN_2022_ASSESSMENT_VERSION = "1.0.0" as const;
+/**
+ * 1.1.0 (2026-12-22) — the Paxos mint layout (PAXG, PYUSD): extensions 16 and 17 entered the table with
+ * their own meaning, and a transfer-hook slot with no program set no longer reads as a hook. Nothing else
+ * changed: an unknown extension, a hook with a program, a non-zero fee, a frozen account, a paused or
+ * non-transferable mint all read exactly as in 1.0.0.
+ */
+export const TOKEN_2022_ASSESSMENT_VERSION = "1.1.0" as const;
 export const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" as const;
 export const TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as const;
 
-/** Installed @solana/spl-token 0.4.14 ExtensionType numeric ids (bound to the enum in fixtures). */
+/**
+ * Installed @solana/spl-token 0.4.14 ExtensionType numeric ids (bound to the enum in fixtures).
+ * 16 and 17 are NOT in the installed enum: the library leaves them as the two commented-out entries between
+ * TransferHookAccount (15) and MetadataPointer (18) — "ConfidentialTransferFee", "ConfidentialTransferFeeAmount"
+ * (extensions/extensionType.ts). 16 is confirmed on chain: the PAXG mint's raw extension list reads
+ * 3, 12, 1, 4, 16, 14, 18, 19 and the RPC node names the same list mintCloseAuthority, permanentDelegate,
+ * transferFeeConfig, confidentialTransferMint, confidentialTransferFeeConfig, transferHook, metadataPointer,
+ * tokenMetadata (public RPC, 2026-12-22). 17 was not seen on chain; its id comes from the library's order.
+ */
 export const EXT = {
   Uninitialized: 0, TransferFeeConfig: 1, TransferFeeAmount: 2, MintCloseAuthority: 3,
   ConfidentialTransferMint: 4, ConfidentialTransferAccount: 5, DefaultAccountState: 6, ImmutableOwner: 7,
   MemoTransfer: 8, NonTransferable: 9, InterestBearingConfig: 10, CpiGuard: 11, PermanentDelegate: 12,
-  NonTransferableAccount: 13, TransferHook: 14, TransferHookAccount: 15, MetadataPointer: 18,
+  NonTransferableAccount: 13, TransferHook: 14, TransferHookAccount: 15,
+  ConfidentialTransferFeeConfig: 16, ConfidentialTransferFeeAmount: 17, MetadataPointer: 18,
   TokenMetadata: 19, GroupPointer: 20, TokenGroup: 21, GroupMemberPointer: 22, TokenGroupMember: 23,
   ScaledUiAmountConfig: 25, PausableConfig: 26, PausableAccount: 27,
 } as const;
@@ -69,8 +85,10 @@ export const EXTENSION_IMPACT_MATRIX: Record<number, { name: string; scope: "min
   [EXT.CpiGuard]: { name: "CpiGuard", scope: "account", impact: "no_liquidity_effect", note: "Restricts certain CPI actions; does not prevent a direct owner-authorized wallet transfer (§11)." },
   [EXT.PermanentDelegate]: { name: "PermanentDelegate", scope: "mint", impact: "no_liquidity_effect", note: "A permanent delegate is a CONTROL risk (can move tokens) but does not reduce the owner's own current transferable balance (§12). Recorded as authority metadata, not a balance restriction." },
   [EXT.NonTransferableAccount]: { name: "NonTransferableAccount", scope: "account", impact: "explicitly_unavailable", note: "Account marker for a non-transferable mint → transferable 0." },
-  [EXT.TransferHook]: { name: "TransferHook", scope: "mint", impact: "unresolved_without_tx_context", note: "A hook program may permit/reject/condition transfers on hook logic + extra accounts; not evaluable read-only → transferable null (hook_unresolved). Existence ≠ blocked, but also ≠ liquid (§10)." },
-  [EXT.TransferHookAccount]: { name: "TransferHookAccount", scope: "account", impact: "unresolved_without_tx_context", note: "Account marker paired with a mint transfer hook; transferability follows the mint hook resolution." },
+  [EXT.TransferHook]: { name: "TransferHook", scope: "mint", impact: "unresolved_without_tx_context", note: "A hook program may permit/reject/condition transfers on hook logic + extra accounts; not evaluable read-only → transferable null (hook_unresolved). Existence ≠ blocked, but also ≠ liquid (§10). v1.1.0: this applies when a hook PROGRAM is set. A slot with no program set runs nothing on a transfer and is not a hook; it remains an issuer POWER (the hook authority can set a program later), re-read on every wallet read." },
+  [EXT.TransferHookAccount]: { name: "TransferHookAccount", scope: "account", impact: "unresolved_without_tx_context", note: "Account marker paired with a mint transfer hook; transferability follows the mint hook resolution. Every account of a mint that has a hook slot carries it, program set or not; it is inert only when the mint's slot was read and its program is empty." },
+  [EXT.ConfidentialTransferFeeConfig]: { name: "ConfidentialTransferFeeConfig", scope: "mint", impact: "no_liquidity_effect", note: "Mint-level setting for fees withheld from CONFIDENTIAL transfers: an authority, the key those withheld fees are encrypted to, and whether they may be harvested to the mint. It sets no fee rate (the rate is TransferFeeConfig, read separately) and does not touch a holder's public balance. An issuer power over confidential-fee handling, not a balance restriction." },
+  [EXT.ConfidentialTransferFeeAmount]: { name: "ConfidentialTransferFeeAmount", scope: "account", impact: "unresolved_without_tx_context", note: "Account-level encrypted amount of fees withheld from confidential transfers — the authority's, not the owner's. It exists only on an account set up for confidential transfers, whose balance is not observable read-only → transferable null (confidential_unresolved)." },
   [EXT.MetadataPointer]: { name: "MetadataPointer", scope: "mint", impact: "no_liquidity_effect", note: "Metadata location only." },
   [EXT.TokenMetadata]: { name: "TokenMetadata", scope: "mint", impact: "no_liquidity_effect", note: "On-mint metadata; no transfer effect." },
   [EXT.GroupPointer]: { name: "GroupPointer", scope: "mint", impact: "no_liquidity_effect", note: "Group metadata pointer." },
@@ -81,6 +99,47 @@ export const EXTENSION_IMPACT_MATRIX: Record<number, { name: string; scope: "min
   [EXT.PausableConfig]: { name: "PausableConfig", scope: "mint", impact: "conditional_resolvable", note: "If paused==true, transfers are blocked → unavailable; if paused==false, no effect; if the flag cannot be read → unresolved." },
   [EXT.PausableAccount]: { name: "PausableAccount", scope: "account", impact: "conditional_resolvable", note: "Account marker for a pausable mint; actual pause is the mint-level PausableConfig.paused flag." },
 };
+
+/** Length of the TransferHook extension data: authority (32 bytes) + program id (32 bytes). Bound to the installed TRANSFER_HOOK_SIZE in fixtures. */
+const TRANSFER_HOOK_EXTENSION_LENGTH = 64;
+
+/**
+ * Is a transfer-hook PROGRAM set on this mint? Input: the raw data of the mint's TransferHook extension, or
+ * null when the mint has no such extension.
+ *   - no extension                      → false (no hook)
+ *   - 64 bytes, program half all zero   → false (the slot exists, no program is set — the token program stores
+ *                                         "no program" as 32 zero bytes and then runs nothing on a transfer)
+ *   - program half has any non-zero byte → true
+ *   - any other length                  → true (cannot be read as the known layout → fail closed)
+ * The authority half does not decide anything here: it is the key that may set a program later.
+ */
+export function transferHookProgramIsSet(hookExtensionData: Uint8Array | null): boolean {
+  if (hookExtensionData === null) return false;
+  if (hookExtensionData.length !== TRANSFER_HOOK_EXTENSION_LENGTH) return true;
+  for (let i = 32; i < TRANSFER_HOOK_EXTENSION_LENGTH; i++) if (hookExtensionData[i] !== 0) return true;
+  return false;
+}
+
+/**
+ * OWNER DECISION, 2026-12-22 (ws_product_owner, Ashot Gyulzatyan) — encoded, not authored, by the preparer.
+ * His answer, verbatim, to question 2 of the PAXG build brief (wealthsmith-port/tools/paxg-build-prep-2026-12-22/
+ * build_brief.md). It covers the reader only: nothing here approves PAXG, a gold class, a purchase or any wording.
+ */
+export const TOKEN_2022_EMPTY_HOOK_SLOT_DECISION = {
+  id: "token_2022_empty_hook_slot_is_no_hook_v1",
+  decidedAt: "2026-12-22",
+  decidedByRole: "ws_product_owner",
+  ownerWords: [
+    { question: "Ship the reader fix now, with \"empty hook slot = no hook\"?", answer: "Yes" },
+  ],
+  rule: "A Token-2022 mint whose transfer-hook slot has no program set is read as having no hook. A slot with a program set still makes the balance unresolved.",
+  whatDidNotChange: [
+    "An extension that is not in the table still fails closed (extension_unsupported, transferable unknown).",
+    "A hook slot WITH a program set still reads hook_unresolved.",
+    "A non-zero transfer fee, a frozen account, a paused mint and a non-transferable mint read exactly as before.",
+    "The mint is re-read on every wallet read, so a program set later by the hook authority is seen on the next read.",
+  ],
+} as const;
 
 export function classifyExtension(id: number): { impact: ExtensionImpact; name: string } {
   const m = EXTENSION_IMPACT_MATRIX[id];
@@ -109,6 +168,10 @@ export interface Token2022MintFacts {
   nonTransferable: boolean;
   /** PausableConfig.paused; null = pausable present but flag unread. undefined = not pausable. */
   paused?: boolean | null;
+  /**
+   * True when a transfer-hook PROGRAM is set (transferHookProgramIsSet). False both when the mint has no hook
+   * slot and when its slot has no program set — `mintExtensionTypes` tells the two apart.
+   */
   hasTransferHook: boolean;
   hasConfidentialMint: boolean;
   /** Current-epoch transfer fee, resolved by the mount via getEpochFee, or null = no fee config. */
@@ -162,10 +225,22 @@ function unsupportedExtensions(ids: number[]): number[] {
 }
 
 /**
+ * An extension id that appears more than once in one list. The token program creates each extension once, so a
+ * repeated id is a layout this decoder does not know — and the getters read only the FIRST entry, so a second
+ * one would go unread (an empty hook slot followed by one with a program). Fail closed, like an unknown id.
+ */
+function repeatedExtensions(ids: number[]): number[] {
+  const seen = new Set<number>(), repeated = new Set<number>();
+  for (const id of ids) { if (id === EXT.Uninitialized) continue; if (seen.has(id)) repeated.add(id); else seen.add(id); }
+  return [...repeated];
+}
+
+/**
  * Assess ONE Token-2022 account against its mint facts. Precedence (fail-closed): wrong program/owner or
- * closed/zero → skip; malformed/stale → unresolved; unsupported extension → unresolved; mint
+ * closed/zero → skip; malformed/stale → unresolved; unsupported or repeated extension → unresolved; mint
  * non-transferable → unavailable; account frozen → unavailable; mint paused==true → unavailable;
- * pause unread / hook / confidential → unresolved (null); transfer fee → deterministic net; else full.
+ * pause unread / hook with a program / confidential → unresolved (null); transfer fee → deterministic net;
+ * else full.
  */
 export function assessToken2022Account(acc: Token2022AccountFacts, mint: Token2022MintFacts): Token2022AccountAssessment {
   const reasons: string[] = [];
@@ -193,6 +268,9 @@ export function assessToken2022Account(acc: Token2022AccountFacts, mint: Token20
   // Unsupported extension (either scope) → fail closed.
   const unsupported = [...unsupportedExtensions(acc.accountExtensionTypes), ...unsupportedExtensions(mint.mintExtensionTypes)];
   if (unsupported.length > 0) { reasons.push(`unsupported extension(s): ${unsupported.join(",")}`); return mk("extension_unsupported", null, 0n, nominal, "none", null); }
+  // The same extension twice in one list (either scope) → fail closed (review 2026-12-23, note N1; fixture PX-25).
+  const repeated = [...repeatedExtensions(acc.accountExtensionTypes), ...repeatedExtensions(mint.mintExtensionTypes)];
+  if (repeated.length > 0) { reasons.push(`repeated extension(s): ${repeated.join(",")}`); return mk("extension_unsupported", null, 0n, nominal, "none", null); }
 
   // Definite-unavailable (0), most restrictive first.
   if (mint.nonTransferable || acc.accountExtensionTypes.includes(EXT.NonTransferableAccount)) { reasons.push("non-transferable mint"); return mk("non_transferable", 0n, nominal, 0n, "none", null); }
@@ -201,8 +279,12 @@ export function assessToken2022Account(acc: Token2022AccountFacts, mint: Token20
 
   // Unresolved (null) — cannot be proven read-only.
   if (mint.paused === null) { reasons.push("pause state unresolved"); return mk("unresolved", null, 0n, nominal, "none", null); }
-  if (mint.hasTransferHook || acc.accountExtensionTypes.includes(EXT.TransferHookAccount)) { reasons.push("transfer hook not evaluable read-only"); return mk("hook_unresolved", null, 0n, nominal, "none", null); }
-  if (mint.hasConfidentialMint && acc.accountExtensionTypes.includes(EXT.ConfidentialTransferAccount)) { reasons.push("confidential balance not observable"); return mk("confidential_unresolved", null, 0n, nominal, "none", null); }
+  // A hook blocks when the mint has a hook PROGRAM set. The account-side marker is carried by every account of
+  // a mint with a hook slot, so on its own it still blocks — except when this mint's slot was read and its
+  // program is empty (slot present, hasTransferHook false). A marker with no slot on the mint stays unresolved.
+  const hookSlotReadEmpty = mint.mintExtensionTypes.includes(EXT.TransferHook) && !mint.hasTransferHook;
+  if (mint.hasTransferHook || (acc.accountExtensionTypes.includes(EXT.TransferHookAccount) && !hookSlotReadEmpty)) { reasons.push("transfer hook not evaluable read-only"); return mk("hook_unresolved", null, 0n, nominal, "none", null); }
+  if (acc.accountExtensionTypes.includes(EXT.ConfidentialTransferFeeAmount) || (mint.hasConfidentialMint && acc.accountExtensionTypes.includes(EXT.ConfidentialTransferAccount))) { reasons.push("confidential balance not observable"); return mk("confidential_unresolved", null, 0n, nominal, "none", null); }
 
   // Deterministic transfer fee.
   if (mint.transferFee !== null) {

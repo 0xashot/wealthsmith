@@ -60,6 +60,13 @@ export function createConnectionSimulationRpc(connection: Connection): Simulatio
       return { addresses: res.value.state.addresses.map((a) => a.toBase58()) };
     },
 
+    async getOutputHeldTotalRaw({ takerPublicKey, outputMint }) {
+      const held = await connection.getParsedTokenAccountsByOwner(new PublicKey(takerPublicKey), { mint: new PublicKey(outputMint) }, "confirmed");
+      let sum = 0n;
+      for (const { account } of held.value) sum += BigInt((account.data as { parsed: { info: { tokenAmount: { amount: string } } } }).parsed.info.tokenAmount.amount);
+      return sum;
+    },
+
     async getOutputBalanceRaw({ takerPublicKey, outputMint, native }) {
       if (native) {
         return BigInt(await connection.getBalance(new PublicKey(takerPublicKey), "confirmed"));

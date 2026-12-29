@@ -212,12 +212,16 @@ export function runSolSwapSettlingFixtureChecks(): FixtureCheck[] {
     const ok = [
       /if \(walletBeingAsked\(key, step\) \|\| getSolPurchasesSent\(step\.periodScope\)\.length > 0 \|\| solAlreadyBought\(step\.periodScope\)\) \{ closeDcaStep\(\); return [^\n]*\n\s*const answered = walletAsked\(key, step\);\n\s*try \{\n\s*const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) \{\n\s*noteSolSent\(step, \{ signature: outcome\.signature, lastValidBlockHeight: plan\.lastValidBlockHeight \}\);/.test(host),
       /if \(progress === "failed" && solSentRef\.current\?\.step === dcaStep\) solSentRef\.current\.signatures\.forEach\(\(s\) => endSolPurchase\(dcaStep\.periodScope, s, "over"\)\);/.test(host),
+      // One that landed in its open review is no longer followed either: the plan's own buttons are back at once, not at the next poll.
+      /if \(progress === "landed"\) \{\s*recordSolBoughtInApp\([^]*?if \(solSentRef\.current\?\.step === dcaStep\) solSentRef\.current\.signatures\.forEach\(\(s\) => endSolPurchase\(dcaStep\.periodScope, s, "landed"\)\);\s*\}\s*\/\/ Back to the plan at once, as for PAXG/.test(host),
       /noteSolPurchaseSent\(step\.periodScope, tx, \{ walletUsdcRawBefore: step\.walletUsdcRaw, [^\n]*\}, Date\.now\(\)\);/.test(host), /const solBuyStands = useSolPurchaseWatch\(rail\?\.dcaPeriodScope \?\? rebalanceScope, requestWalletPortfolioRefresh, mayReadWallet, /.test(host),
       /const solBuyAsked = useWalletBeingAsked\(solPurchaseKey\(rail\?\.dcaPeriodScope \?\? rebalanceScope\), lastWalletRead\(\)\?\.readAtMs, /.test(host),
-      /busyTargetId=\{dcaBusy \?\? \(solBuyAsked \|\| solBuyStands \? "sol" : null\)\}/.test(host),
+      // (With the RWA target a PAXG purchase on its way is named first; SOL's own condition is unchanged.)
+      /busyTargetId=\{dcaBusy \?\? \((?:goldBuyAsked \|\| topUpUnsettled \? "paxg" : )?solBuyAsked \|\| solBuyStands \? "sol" : null\)\}/.test(host),
       // A review never claims a newer read than the one it was opened from, and none is reopened in the middle of a read.
       /rebalanceFrom: rail\.rebalanceWallet \?\? lastWalletRead\(\) \?\? \{ readAtMs: 0 \}/.test(host), /if \(!rail \|\| rail\.loading \|\| !rail\.available\) return;\n\s*const card = rail\.cards\.find\(\(c\) => c\.id === resumeId\);/.test(host),
-      (host.match(/swapAroundWallet=\{opened && rebalanceInput\(opened\.swapAction\) \? aroundRebalanceWallet\(opened\) : undefined\}/g) ?? []).length === 2,
+      // Both reviews a Rebalance can open in; the details review may name the PAXG sale and the one-off PAXG purchase before it.
+      (host.match(/swapAroundWallet=\{(?:opened\?\.id === GOLD_SALE_SUGGESTION_ID \? aroundSaleWallet\(opened\) : opened\?\.id === GOLD_TOP_UP_SUGGESTION_ID \? aroundTopUpWallet\(opened\) : )?opened && rebalanceInput\(opened\.swapAction\) \? aroundRebalanceWallet\(opened\) : undefined\}/g) ?? []).length === 2,
       /if \(walletBeingAsked\(key, review\) \|\| rebalanceRefused\([^\n]*\{ close\(\); return [^\n]*\n\s*const answered = walletAsked\(key, review\);[^]*?rebalanceSentFrom\(input, from, \{ signature: outcome\.signature, lastValidBlockHeight: plan\.lastValidBlockHeight \}, Date\.now\(\)\)\);[^]*?\} finally \{ answered\(\); \}/.test(host),
       /if \(progress === "landed"\) markRebalanceLanded\([^\n]*\n\s*if \(progress === "failed"\) clearRebalanceSent\(rebalanceScope, rebalanceSignatureRef\.current\);/.test(host),
       /\(rebalanceOnItsWay && isRebalance\(card\.id\)\)\) return;/.test(host), /useRebalanceWatch\(rebalanceScope, lastWalletRead\(\), requestWalletPortfolioRefresh, mayReadWallet, /.test(host),

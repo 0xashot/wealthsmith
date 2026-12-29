@@ -22,6 +22,7 @@
  */
 import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { APPROVED_GOLD_MINT } from "../../wallet/goldClass";
 
 export const SWAP_EXECUTION_VERIFICATION_VERSION = "swap_execution_verification_1.0.0" as const;
 
@@ -283,7 +284,9 @@ export type ValueFailure =
   | "simulation_failed"
   | "output_account_not_found"
   | "below_promised_minimum"
-  | "lookup_table_unresolved";
+  | "lookup_table_unresolved"
+  // The wallet holds more of the output token than the purchase was suggested from (goldTopUpSuggestion, 2026-12-28).
+  | "output_already_held";
 
 export interface SimulatedBalances {
   /** The taker's output-token balance before and after, in base units. */
@@ -397,13 +400,19 @@ export function lookupTableAddresses(tx: VersionedTransaction): string[] {
   return tx.message.addressTableLookups.map((l) => l.accountKey.toBase58());
 }
 
-/** The taker's associated token account for a mint — where a swap's output lands. */
+/** The tokens a swap here can deliver that live in Token-2022. PAXG only (2026-12-24); every other output is a classic SPL token. */
+const TOKEN_2022_OUTPUT_MINTS: readonly string[] = [APPROVED_GOLD_MINT];
+
+/**
+ * The taker's associated token account for a mint — where a swap's output lands. The token program is part of the address:
+ * with the wrong one the simulation would read an account that does not exist, and every PAXG purchase would be refused.
+ */
 export function associatedTokenAddress(ownerBase58: string, mintBase58: string): string | null {
   try {
     const owner = new PublicKey(ownerBase58);
     const mint = new PublicKey(mintBase58);
     const [ata] = PublicKey.findProgramAddressSync(
-      [owner.toBuffer(), new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").toBuffer(), mint.toBuffer()],
+      [owner.toBuffer(), new PublicKey(TOKEN_2022_OUTPUT_MINTS.includes(mintBase58) ? "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" : "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").toBuffer(), mint.toBuffer()],
       new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
     );
     return ata.toBase58();

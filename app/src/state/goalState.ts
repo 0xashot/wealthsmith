@@ -67,6 +67,24 @@ export const initialSavedGoal: SavedGoal = {
   monthly_saving_goal: g.monthly_saving_goal_usd ?? null,
 };
 
+/**
+ * RWA TARGET, STAGE 1 (2026-12-23) — the saved "Include RWA" answer, as stored. Absent = off (the default for
+ * every saved goal: `initialSavedGoal` above does not carry the field). Only a stored `true` is on. This is the STORED
+ * answer only; whether the engine may act on it is `userSwitchedGoldOn` (wallet/goldClass.ts), which adds the build switch.
+ */
+export function savedRwaOptIn(goal: Pick<SavedGoal, "rwa_opt_in"> | null | undefined): boolean {
+  return goal?.rwa_opt_in === true;
+}
+
+/**
+ * The stored "Include RWA" answer, carried over when the goal is saved again (the Goal page rebuilds the saved
+ * goal from its own fields, and its Investments card is hidden while the gold class is off — without this, editing the risk level would silently switch RWA
+ * off). Nothing stored → nothing added: the saved goal is then exactly the object it was before this field existed.
+ */
+export function carryRwaOptIn(from: Pick<SavedGoal, "rwa_opt_in"> | null | undefined): Pick<SavedGoal, "rwa_opt_in"> {
+  return typeof from?.rwa_opt_in === "boolean" ? { rwa_opt_in: from.rwa_opt_in } : {};
+}
+
 /** Display label for an option value (falls back to the raw value). */
 export function labelFor(options: GoalOption[], value: string): string {
   return options.find((o) => o.value === value)?.label ?? value;

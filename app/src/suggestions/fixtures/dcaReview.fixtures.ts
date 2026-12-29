@@ -25,7 +25,7 @@ import { deriveRailSuggestions } from "../useRailSuggestions";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import { cancelManualBuy, confirmManualBuy, detectLegCompletions, markLegCompleted, markSolBoughtInApp, openContributionPeriod, contributionPeriodAt, pendingSwapSpendUsd, periodNeedsReopening, type ContributionPeriodRecord } from "../contributionSchedule";
-import { buildDcaReview, dcaSolPurchaseFunded, DCA_SOL_PREPARING_LABEL, withDcaPartsDone, withDcaReviewPaused, DCA_SOL_ACTION_ID, DCA_PAUSED_BUFFER, DCA_PAUSED_OTHER, type DcaReview } from "../dcaReview";
+import { buildDcaReview, dcaSolPurchaseFunded, DCA_SOL_PREPARING_LABEL, withDcaPartsDone, withDcaReviewPaused, DCA_SOL_ACTION_ID, DCA_PAUSED_BUFFER, DCA_PAUSED_OTHER, DCA_PAUSED_PRICES, type DcaReview } from "../dcaReview";
 import { CONTRIBUTION_DCA_CARD_ID } from "../contributionSplitSuggestion";
 import { GET_USDC_CARD_ID, computeDcaUsdcFunding } from "../dcaUsdcFunding";
 import { DCA_REVIEW_LEG_DONE } from "../../state/approvedCopy";
@@ -78,7 +78,7 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       !("progressText" in d) && d.completed === false && d.paused === null &&
       // The review opens with the card's own sentence (2026-12-07).
       d.intro === card.description && d.intro === "Split your $1,000 monthly contribution as shown below to move your portfolio toward your target allocation." &&
-      code("src/suggestions/dcaReview.ts").includes("note: `Swap ${usd(l.usd)} of USDC for SOL`") &&
+      code("src/suggestions/dcaReview.ts").includes("const solNote = args.solLastFailed ? DCA_SOL_LAST_FAILED_NOTE : \"\";") &&
       DCA_REVIEW_LEG_DONE === "Allocated" &&
       !/progressText/.test(code("src/components/DcaReviewModal.tsx")) &&
       // A part that is done keeps its amount in the same colour as the rest.
@@ -185,6 +185,26 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       reviewOf(rail({ positions: [sol(2200), usdc(3100)], record: dropped.contributionPeriod?.record ?? null }))?.paused === null;
   })(), "buffer re-check");
 
+  const pricesMissing = (() => {
+    if (!rec || !d) return "no record";
+    const bare = (p: WalletPosition) => ({ ...p, priceUsd: undefined, valueUsd: undefined }) as WalletPosition;
+    const noUsdcPrice = rail({ positions: [sol(2200), bare(usdc(3100))], record: rec }), p = reviewOf(noUsdcPrice);
+    // No price at all: the app asks nothing about the period, and the rail says why.
+    const none = deriveRailSuggestions({ positions: [sol(2200), usdc(3100)].map(bare), goal: DEMO_GOAL, dataMode: "real_wallet" });
+    const held = withDcaReviewPaused(d, "prices"), modal = code("src/components/DcaReviewModal.tsx"), host = code("src/components/RealWalletSuggestionsRail.tsx"), hook = code("src/suggestions/useRailSuggestions.ts");
+    const got = {
+      says: p?.paused?.description === "We couldn\u2019t load some prices. You can continue once they load." && p.paused.title === "This contribution is on hold" && p.paused.refresh === true,
+      withheld: p?.legs.every((l) => l.action == null || l.action.disabledReason === DCA_PAUSED_PRICES.title) === true && noUsdcPrice.swapActionById?.[DCA_SOL_ACTION_ID] === undefined,
+      kept: noUsdcPrice.contributionPeriod?.record?.legs.length === 4,
+      missing: none.pricesMissing === true && reviewOf(none) === undefined && short.pricesMissing === undefined,
+      overlay: held.paused === DCA_PAUSED_PRICES && held.legs.every((l) => l.action?.disabledReason === DCA_PAUSED_PRICES.title),
+      others: !("refresh" in DCA_PAUSED_BUFFER) && !("refresh" in DCA_PAUSED_OTHER),
+      wired: modal.includes("canRefresh && onRefresh") && host.includes("onRefresh={refreshWallet}") && host.includes("refreshWallet = requestWalletPortfolioRefresh") && host.includes("rail.pricesMissing === true") && (hook.match(/pricesMissing \? \{ pricesMissing \}/g) ?? []).length === 2,
+    };
+    return Object.values(got).every(Boolean) || JSON.stringify(got);
+  })();
+  add("DRV-6b: prices that did not load are not a portfolio that changed — the review says so and offers Refresh; a real shortfall still says \"Top up\"", pricesMissing === true, String(pricesMissing));
+
   add("DRV-7: a finished period keeps its review — every part done, nothing to press — and shows no card", (() => {
     if (!rec) return false;
     const done = (["sol", "btc", "eth", "usdc"] as const).reduce((r, id) => markLegCompleted(r, id, id === "sol" ? "in_app_swap" : id === "usdc" ? "usdc_arrived" : "manual_entry", NOW), rec);
@@ -192,6 +212,8 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
     const f = reviewOf(after);
     return !after.cards.some((c) => c.type === "dca_buy" || c.id === GET_USDC_CARD_ID) && f != null && f.completed === true && f.paused === null &&
       f.legs.every((l) => l.state === "done" && l.action === null) && f.fundingNotice === null &&
+      // The USDC row says nothing under its amount, done or not ("let's remove 'Keep $132 in USDC in your wallet.'", 2026-12-29).
+      legOf(f, "usdc")?.note === "" && legOf(d, "usdc")?.note === "" &&
       // No schedule, no record: nothing to review once the card is gone.
       reviewOf(rail({ positions: [sol(2200), usdc(2500)], scheduled: false })) === undefined;
   })(), "finished");
@@ -235,7 +257,7 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /const dcaReview = rail\.dcaReviewById\?\.\[card\.id\];\s*if \(dcaReview\) \{\s*setOpened\(\{ id: card\.id, card, dcaReview \}\);\s*return;/.test(rl) &&
       // The review on screen is the rail's CURRENT one; each action reads the rail as it is now.
       /const liveDcaReview = opened\?\.dcaReview \? rail\?\.dcaReviewById\?\.\[opened\.id\] : undefined;/.test(rl) &&
-      /const review = rail\.contributionReviewById\[DCA_SOL_ACTION_ID\];\s*const swapAction = rail\.swapActionById\?\.\[DCA_SOL_ACTION_ID\];\s*if \(!review \|\| swapAction\?\.status !== "ready"\) return;/.test(rl) &&
+      /const actionId = target === "sol" \? DCA_SOL_ACTION_ID : DCA_GOLD_ACTION_ID;\s*const review = rail\.contributionReviewById\[actionId\];\s*const swapAction = rail\.swapActionById\?\.\[actionId\];\s*if \(!review \|\| swapAction\?\.status !== "ready"\) return;/.test(rl) &&
       // Get USDC is no longer a step inside the DCA review: its row is a link to MoonPay (2026-12-07).
       !/GET_USDC_CARD_ID|kind: "get_usdc"/.test(rl) &&
       // BTC / ETH: the EXISTING editor and the existing store — nothing new records an amount.
@@ -243,23 +265,25 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /if \(isClearingAmount\(amount\)\) clearManualAmount\(dcaStep\.chain\);\s*else setManualAmount\(dcaStep\.chain, amount\);/.test(rl) &&
       // The SOL purchase is recorded on the rail's period AS IT IS REPORTED (sent, then landed) — done at once when it
       // lands; the wallet is read again when the step closes back to the review.
-      /if \(progress === "sent"\) recordSolSwapSent\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);[^]{0,400}?if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*setDcaDoneAhead\(/.test(rl) &&
-      /if \(dcaStep\?\.kind === "sol" && progress != null\) requestWalletPortfolioRefresh\(\);/.test(rl) &&
+      /if \(progress === "sent"\) recordSolSwapSent\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);[^]*?if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(dcaStep\.periodScope, dcaStep\.walletUsdcRaw, spentUsd\);\s*setDcaDoneAhead\(/.test(rl) &&
+      /if \(\(dcaStep\?\.kind === "sol" \|\| dcaStep\?\.kind === "paxg"\) && progress != null\) requestWalletPortfolioRefresh\(\);/.test(rl) &&
       /onClose=\{closeDcaStep\}/.test(rl) && // AMENDED 2026-12-08: the review also carries Discard Plan / Skip Remaining (occasional contributions only — OCC-13).
-      /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy \?\? \(solBuyAsked \|\| solBuyStands \? "sol" : null\)\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onCancelInvestment=\{onCancelInvestment\} onClose=\{close\} \/>/.test(rl) &&
+      // MERGED 2026-12-29 (gold + main's SOL fixes): the plan's review is busy for PAXG (gold) AND for SOL (main: the wallet is
+      // asked, or a sent purchase is still followed), in either order; and the plan cannot be ended while the wallet is asked.
+      /<DcaReviewModal review=\{shownDcaReview\} busyTargetId=\{dcaBusy \?\? \((?=[^{}\n]*goldBuyAsked \|\| topUpUnsettled \? "paxg" : )(?=[^{}\n]*solBuyAsked \|\| solBuyStands \? "sol" : )[^{}\n]*\)\} onLegAction=\{onDcaLegAction\} onLegUndo=\{onDcaLegUndo\} onCancelInvestment=\{solBuyAsked [^{}\n]*\? undefined : onCancelInvestment\} cancelDisabled=\{!rail\?\.dcaPeriodScope\} onRefresh=\{refreshWallet\} refreshing=\{rail\?\.loading === true\} instant=\{dcaStepSeenRef\.current\} justEndedTargetId=\{dcaJustEnded\} onClose=\{close\} \/>/.test(rl) && (rl.match(/setDcaJustEnded\((?:"paxg"|"sol"|chain)\);/g) ?? []).length === 6 && /justEndedTargetId === leg\.targetId \? " dca-review__warning--new" : ""/.test(modal) && /justEndedTargetId === leg\.targetId \? " dca-review__check--new" : ""/.test(modal) && /\.dca-review__check--new,\s*\.dca-review__check--new::after \{\s*animation: none;/.test(code("src/styles/dashboard.css")) &&
       // "Confirm BTC Buy": recorded first, then the holding raised; Cancel takes the same amount back off (2026-12-07).
       /recordManualBuyConfirmed\(rail\.dcaPeriodScope, chain, \{ addAmount: leg\.confirm\.addAmount, newTotal, valueUsd: leg\.confirm\.valueUsd \}\);\s*setManualAmount\(chain, newTotal\);/.test(rl) &&
       /recordManualBuyCancelled\(rail\.dcaPeriodScope, chain, restored\);\s*if \(restored\) setManualAmount\(chain, restored\); else clearManualAmount\(chain\);/.test(rl) &&
       // "Buy USDC on Moonpay" is a link, straight to MoonPay in a new tab.
       /href=\{leg\.action\.href\} target="_blank" rel="noopener noreferrer"/.test(modal) &&
       // A SOL purchase being confirmed: the SECONDARY button with the swap's spinner and the word "Pending".
-      /if \(leg\.state === "confirming"\) \{\s*return \(\s*<button type="button" className="dca-review__button dca-review__button--busy"[\s\S]{0,200}?preventDefault\(\)\}>\s*<span className="swap-confirm__spinner" aria-hidden="true" \/>\s*<span>\{DCA_SOL_PENDING_LABEL\}<\/span>/.test(modal) &&
+      /if \(leg\.state === "confirming"\) \{\s*return \(\s*<span className="swap-confirm__approve-wrap">\s*<button type="button" className="dca-review__button dca-review__button--busy"[\s\S]{0,360}?preventDefault\(\)\}>\s*<span className="swap-confirm__spinner" aria-hidden="true" \/>\s*<span>\{DCA_SOL_PENDING_LABEL\}<\/span>\s*<\/button>[\s\S]{0,120}?\{!leg\.note && <span className="swap-confirm__approve-tip" role="tooltip"[^>]*>\{leg\.action\.disabledReason\}/.test(modal) &&
       // Getting Review Swap ready: the same secondary button, the spinner and "Preparing Swap" (2026-12-07).
       DCA_SOL_PREPARING_LABEL === "Preparing Swap" &&
       /if \(busyTargetId === leg\.targetId\) \{\s*return \(\s*<button type="button" className="dca-review__button dca-review__button--busy"[\s\S]{0,200}?preventDefault\(\)\}>\s*<span className="swap-confirm__spinner" aria-hidden="true" \/>\s*<span role="status" aria-live="polite">\{DCA_SOL_PREPARING_LABEL\}<\/span>/.test(modal) &&
       !/review-modal__primary-action--busy/.test(modal) &&
       // Undo is icon only: the undo-2 icon, an accessible name, and "Undo" in a tooltip.
-      /<ButtonIcon src=\{undoUrl\} size=\{16\} \/>/.test(modal) && /aria-label=\{`\$\{leg\.undo\.label\} \$\{leg\.symbol\} buy`\}/.test(modal) &&
+      /<ButtonIcon src=\{undoUrl\} size=\{16\} \/>/.test(modal) && /aria-label=\{`\$\{leg\.undo\.label\} \$\{leg\.symbol\} \$\{leg\.undo\.addAmount == null \? "skip" : "buy"\}`\}/.test(modal) &&
       /role="tooltip" id=\{`\$\{tipBase\}-\$\{leg\.targetId\}-undo`\}>\{leg\.undo\.label\}<\/span>/.test(modal) &&
       // The hook lifts the review with the cards, and keeps the period only on a settled, priced read of a connected wallet.
       /\.\.\.\(dcaReviewById \? \{ dcaReviewById \} : \{\}\)/.test(hook) &&
@@ -342,7 +366,7 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       confirmManualBuy(confirmed, "btc", { addAmount: "1", newTotal: "9", valueUsd: 1, nowMs: NOW + 1 }) === confirmed &&
       // On the next read it stays done — the raised holding is not taken for a second purchase.
       after.contributionPeriod?.changed === false && doneRow?.state === "done" && doneRow.undo?.label === "Undo" && doneRow.undo.addAmount === btcRow.confirm.addAmount &&
-      doneRow.note === "Added to your BTC holdings." &&
+      doneRow.note === "" &&
       cancelled.legs.find((l) => l.targetId === "btc")?.completedAtMs === null && cancelled.legs.find((l) => l.targetId === "btc")?.executedUsd === null &&
       cancelled.legs.find((l) => l.targetId === "btc")?.addedAmount === null && cancelled.baseline.manualBtc === String(before) && cancelled.status === "pending" &&
       backRow?.state === "open" && backRow.action?.kind === "confirm_buy" && back.contributionPeriod?.changed === false &&
@@ -384,8 +408,8 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
     return (rl.match(/swapStartsAtConfirm/g) ?? []).length === 1 &&
       /swapQuoteFetcher=\{dcaStep\.swapQuoteFetcher\}\s*swapStartsAtConfirm\s*onSwapStartShown=\{\(\) => setDcaBusy\(null\)\}/.test(rl) &&
       // While it loads: the DCA review stays, its button busy; the swap review is mounted hidden, never shown empty.
-      /\(dcaStep == null \|\| \(dcaStep\.kind === "sol" && dcaBusy === "sol"\)\) && \(\s*<DcaReviewModal/.test(rl) &&
-      /onClose\(\); \}\} hidden=\{startHidden\}>/.test(m) && /\.modal-scrim\[hidden\] \{\s*display: none;/.test(css) &&
+      /\(dcaStep == null \|\| \(dcaStep\.kind !== "manual" && dcaBusy === dcaStep\.kind\)\) && \(\s*<DcaReviewModal/.test(rl) &&
+      /onClose\(\); \}\} hidden=\{startHidden\} data-instant=\{swapStartsAtConfirm === true \|\| undefined\}>/.test(m) && /\.modal-scrim\[data-instant\],\s*\.modal-scrim\[data-instant\] > \.modal \{\s*animation: none;/.test(css) && /instant=\{dcaStepSeenRef\.current\}/.test(rl) && /\.modal-scrim\[hidden\] \{\s*display: none;/.test(css) &&
       /const SWAP_START_SHOW_ANYWAY_MS = 15_000;/.test(m) &&
       // Both asset names alike, done or not.
       !/\.dca-review__leg--done \.dca-review__symbol/.test(css) &&
@@ -397,7 +421,7 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /if \(!startHidden \|\| \(!swapStepActive && quoteState\?\.notice == null && swapStep\?\.waitsForUser !== true\)\) return;/.test(m);
   })(), "straight to the swap review");
 
-  add("DRV-16: BTC / ETH say \"Buy BTC elsewhere, then record your purchase here.\"; the USDC banner has its own Buy USDC on Moonpay; recording a buy keeps the row's height", (() => {
+  add("DRV-16: BTC / ETH say \"Buy BTC elsewhere, then record your purchase here.\"; the USDC banner has its own Buy USDC on Moonpay", (() => {
     const css = readFileSync(join(process.cwd(), "src/styles/dashboard.css"), "utf8");
     const modal = code("src/components/DcaReviewModal.tsx");
     return legOf(d, "btc")?.note === "Buy BTC elsewhere, then record your purchase here." && legOf(d, "eth")?.note === "Buy ETH elsewhere, then record your purchase here." &&
@@ -416,6 +440,19 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /const observations = visible\.filter\(\(c\) => c\.actionability === "observation" && !isCompletedDca\(c\)\);/.test(v) &&
       v.indexOf("{observations.map(renderCard)}") > 0 && v.indexOf("{last.map(renderCard)}") > v.indexOf("{observations.map(renderCard)}");
   })(), "completed last");
+
+  add("DRV-18: a part that is done says \"Allocated\" beside its amount (Ashot, 2026-12-28); one bought or recorded has no second line", (() => {
+    const modal = code("src/components/DcaReviewModal.tsx");
+    const all = buildDcaReview({ cardId: "x", contributionUsd: 1000, funding: null, solSwapReady: true, prices: {}, gold: { block: null, swapReady: true, skipped: false },
+      legs: (["sol", "btc", "paxg"] as const).map((targetId) => ({ targetId, usd: 300, open: false })) });
+    const open = buildDcaReview({ cardId: "x", contributionUsd: 1000, funding: null, solSwapReady: true, prices: {}, gold: { block: null, swapReady: true, skipped: false },
+      legs: (["sol", "btc", "paxg"] as const).map((targetId) => ({ targetId, usd: 300, open: true })) });
+    const notes = (r: DcaReview | null) => ["sol", "btc", "paxg"].map((id) => legOf(r ?? undefined, id)?.note).join("|");
+    const ahead = open && withDcaPartsDone(open, ["sol", "btc", "paxg"]);
+    return notes(all) === "||" && notes(ahead) === notes(all) && ahead?.completed === true &&
+      /<span className="dca-review__amount">\s*\{leg\.state === "done" && doneMark\(leg\)\}\s*<span className="dca-review__amount-usd">/.test(modal) &&
+      /\{leg\.state === "done" \? leg\.note && <p className="dca-review__note">/.test(modal);
+  })(), "allocated beside the amount");
 
   return checks;
 }

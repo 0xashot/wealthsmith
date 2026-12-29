@@ -24,6 +24,7 @@ import {
   type ContributionPlanReviewDetails,
   CONTRIBUTION_PLAN_READ_ONLY_NOTICE,
 } from "./contributionPlanReviewDetails";
+import { DCA_GOLD_HOW_TEXT, DCA_GOLD_SKIPPED_LABEL, DCA_GOLD_SKIP_TO_FINISH_TEXT, DCA_THREE_SHARES_TEXT, DCA_THREE_SHARES_TOWARD_TEXT } from "../state/approvedCopy";
 
 /** The one DCA card's id. */
 export const CONTRIBUTION_DCA_CARD_ID = "contribution_dca";
@@ -43,16 +44,21 @@ export interface DcaCardProgress {
   percent: number;
   /** The RECORDED value of each fulfilled asset — shown on its row instead of the planned amount. */
   executedUsdById: Partial<Record<ContributionLegTargetId, number>>;
+  /** RWA target only (stage 5): the PAXG part was skipped — it reads "Skipped", with the amount that was planned. */
+  goldSkipped?: boolean;
+  /** Occasional contributions only: RWA is at its target, so the open PAXG part is to be skipped, not bought (a month closes it itself). */
+  goldAtTarget?: boolean;
 }
 
-/** Per-asset presentation, in the order the card lists them: SOL, BTC, ETH, then USDC. */
+/** Per-asset presentation, in the order the card lists them: SOL, BTC, ETH, (PAXG — RWA target only), then USDC. */
 const LEG: Record<ContributionLegTargetId, { symbol: string; icon: string; decimals: number }> = {
   sol: { symbol: "SOL", icon: "sol.svg", decimals: 4 },
   btc: { symbol: "BTC", icon: "btc.svg", decimals: 6 },
   eth: { symbol: "ETH", icon: "eth.svg", decimals: 4 },
   usdc: { symbol: "USDC", icon: "usdc.svg", decimals: 0 },
+  paxg: { symbol: "PAXG", icon: "paxg.svg", decimals: 6 },
 };
-const LEG_ORDER: readonly ContributionLegTargetId[] = ["sol", "btc", "eth", "usdc"];
+const LEG_ORDER: readonly ContributionLegTargetId[] = ["sol", "paxg", "btc", "eth", "usdc"];
 
 // Leg amounts arrive already rounded so they total the contribution (whole dollars; cents only when the
 // contribution itself has cents): a whole amount prints whole, one with cents keeps them.
@@ -112,6 +118,7 @@ function howText(legs: ReadonlyArray<{ targetId: ContributionLegTargetId }>): st
   const others = (["btc", "eth"] as const).filter(has).map((id) => LEG[id].symbol);
   return [
     has("sol") ? "Buy SOL with USDC in your wallet." : null,
+    has("paxg") ? DCA_GOLD_HOW_TEXT : null,
     has("usdc") ? "Keep the USDC part as USDC." : null,
     others.length > 0 ? `Buy ${others.join(" and ")} where you hold ${others.length > 1 ? "them" : "it"}, then update the amount under External Holdings.` : null,
   ].filter(Boolean).join(" ");
@@ -133,7 +140,10 @@ export function buildContributionSplitCards(
   const title = dcaCardTitle(split.cadenceWord, split.schedule?.dueAtMs, occasional);
   // Each asset's share of THIS contribution, in whole percents that total 100 (the amounts are the split's own).
   const shares = roundToExactTotal(legs.map((l) => (C > 0 ? (l.usd / C) * 100 : 0)), 100, 1);
-  const allocation = `${pct1(split.targetCryptoPct)}% crypto / ${pct1(split.targetStablePct)}% stablecoin`;
+  // RWA target (stage 5): the three shares of the whole portfolio, as on the Dashboard card — never the two-way split.
+  const allocation = split.rwa
+    ? DCA_THREE_SHARES_TEXT.replace("{crypto}", pct1(split.rwa.portfolioCryptoPct)).replace("{stable}", pct1(split.rwa.portfolioStablePct)).replace("{rwa}", pct1(split.rwa.targetRwaPct))
+    : `${pct1(split.targetCryptoPct)}% crypto / ${pct1(split.targetStablePct)}% stablecoin`;
   // PARTIALLY COMPLETED (some investment actions are done): the card says what is invested and what remains, shows
   // how far along it is, and its button continues. PENDING: the standard card.
   const partial = progress?.status === "partially_completed";
@@ -143,20 +153,23 @@ export function buildContributionSplitCards(
   const targetWord = cadence === "monthly" && split.schedule
     ? new Date(split.schedule.dueAtMs).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })
     : cadence;
+  // PAXG is all that is left to do (USDC is kept by itself once the rest is done).
+  const onlyGoldLeft = legs.some((l) => l.applies && l.targetId === "paxg") && legs.every((l) => !l.applies || l.targetId === "paxg" || l.targetId === "usdc");
   const description = partial && progress
-    ? `You’ve invested ${usd0(progress.completedUsd)} of your ${usd0(C)} ${occasional ? "contribution" : `${targetWord} target`}. You have ${usd0(progress.remainingUsd)} left to invest in ${remainingList}.`
+    ? `You’ve invested ${usd0(progress.completedUsd)} of your ${usd0(C)} ${occasional ? "contribution" : `${targetWord} target`}. ${progress.goldAtTarget && onlyGoldLeft ? DCA_GOLD_SKIP_TO_FINISH_TEXT : `You have ${usd0(progress.remainingUsd)} left to invest in ${remainingList}.`}`
     : dcaSplitDescription(C, cadence, split.occasionalSource);
   const ctaLabel = partial ? CONTRIBUTION_DCA_CONTINUE_LABEL : CONTRIBUTION_DCA_CTA_LABEL;
 
+  const skipped = (l: { targetId: ContributionLegTargetId; applies: boolean }) => progress?.goldSkipped === true && l.targetId === "paxg" && !l.applies;
   const allRows: SuggestionAllocationRow[] = legs.map((l, i) => ({
     symbol: LEG[l.targetId].symbol,
     icon: LEG[l.targetId].icon,
     shareText: `${shares[i]}%`,
     // A fulfilled asset shows the value RECORDED when it was done; one still to do, its planned amount.
-    amountText: usd0(l.applies ? l.usd : progress?.executedUsdById[l.targetId] ?? l.usd),
+    amountText: usd0(l.applies || skipped(l) ? l.usd : progress?.executedUsdById[l.targetId] ?? l.usd),
     ...(l.applies ? {} : { done: true }),
-    // Once part of the period is done, every row says where it stands (Ashot, 2026-12-07); the card shows no %.
-    ...(partial ? { statusText: l.applies ? "Remaining" : "Completed" } : {}),
+    // Once part of the period is done, or PAXG is skipped (2026-12-28), every row says where it stands (Ashot, 2026-12-07); the card shows no %.
+    ...(skipped(l) ? { statusText: DCA_GOLD_SKIPPED_LABEL } : partial || progress?.goldSkipped === true ? { statusText: l.applies ? "Remaining" : "Completed" } : {}),
   }));
   // What is still to do first; the parts done move to the bottom (Ashot, 2026-12-07).
   const rows = [...allRows.filter((r) => !r.done), ...allRows.filter((r) => r.done)];
@@ -203,7 +216,7 @@ export function buildContributionSplitCards(
         const c = LEG[l.targetId];
         // USDC is a dollar stablecoin — its unit price is 1 by definition, so it never needs a price feed.
         const price = l.targetId === "usdc" ? 1 : prices[l.targetId];
-        const label = `${c.symbol} · ${shares[i]}%${l.applies ? "" : " · Done"}`;
+        const label = `${c.symbol} · ${shares[i]}%${l.applies ? "" : skipped(l) ? ` · ${DCA_GOLD_SKIPPED_LABEL}` : " · Done"}`;
         return price && price > 0
           ? { label, value: `${(l.usd / price).toLocaleString("en-US", { maximumFractionDigits: c.decimals })} ${c.symbol}`, subValue: usd0(l.usd) }
           : { label, value: usd0(l.usd) };
@@ -211,7 +224,7 @@ export function buildContributionSplitCards(
     ],
     whySection: {
       title: "Why this plan",
-      body: `Your ${usd0(C)} ${occasional ? "" : `${cadence} `}contribution is split to match your financial plan: ${legListText(legs)}. This keeps your portfolio at your recommended ${allocation} allocation. ${howText(legs)}`,
+      body: `Your ${usd0(C)} ${occasional ? "" : `${cadence} `}contribution is split to match your financial plan: ${legListText(legs)}. ${split.rwa && !split.rwa.reached ? DCA_THREE_SHARES_TOWARD_TEXT.replace("{shares}", allocation) : `This keeps your portfolio at your recommended ${allocation} allocation.`} ${howText(legs)}`,
     },
     safetyBufferSection: { title: "Safety Buffer", rows: [{ label: "Status", value: "Preserved" }] },
     fundingSection: {

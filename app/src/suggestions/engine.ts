@@ -21,7 +21,6 @@ import type {
   EngineSuggestion,
 } from "./engineTypes";
 import { deriveStakingSuggestion } from "./stakingSuggestion";
-import { deriveStableYieldSuggestion } from "./stableYieldSuggestion";
 import { buildOnTrackCardsFromAssessment } from "./onTrackSuggestion";
 import { deriveOnTrackAssessment, type OnTrackMaterialSignal } from "./onTrackAssessment";
 import type { SafetyBufferAssessment } from "./safetyBufferAssessment";
@@ -63,8 +62,8 @@ export function runSuggestionEngine(
   /**
    * Step 16H-A — an optional pre-built plan-backed Stable Yield suggestion (converted from a Step 16G
    * ready plan by `buildStableYieldPlanSuggestion`). When provided (category `stable_yield`), it takes
-   * the Stable Yield slot and suppresses the legacy "Put Stablecoins to Work" rule (one stable-yield
-   * card). It is merged BEFORE the sort/Top-Pick pass so the frontend receives already-ordered output.
+   * the Stable Yield slot. It is the slot's only source: the older "Put Stablecoins to Work" rule was removed
+   * on 2026-12-25 (owner: "remove the old card"). It is merged BEFORE the sort/Top-Pick pass so the frontend receives already-ordered output.
    */
   stableYieldPlanSuggestion?: EngineSuggestion | null,
   /**
@@ -81,7 +80,24 @@ export function runSuggestionEngine(
    * suppression even when no card is emitted. There is NO legacy bucket fallback: when this is ABSENT the
    * engine produces NO Rebalance candidate (fail closed). The mounted rail always supplies it.
    */
-  rebalanceOverride?: { card: EngineSuggestion | null; material: boolean; materialCryptoToStables?: boolean },
+  rebalanceOverride?: {
+    card: EngineSuggestion | null; material: boolean; materialCryptoToStables?: boolean;
+    /**
+     * RWA target, stage 6 (2026-12-24): the suggested gold sale (goldSaleSuggestion.ts), listed before the Rebalance card.
+     * While it can be acted on the rail hands over no Rebalance card. It suppresses nothing else. Absent for everyone while
+     * its switches are off.
+     */
+    goldSale?: EngineSuggestion | null;
+    /** RWA is switched off (2026-12-25): the sale is listed below the Safety Buffer's card too, since USDC only helps it. PROPOSED. */
+    goldSaleBesideBuffer?: boolean;
+    /**
+     * RWA below its target with no contribution (2026-12-28, goldTopUpSuggestion.ts): at most one of the two. `goldTopUp` is a
+     * swap the user can act on, in the Rebalance card's place (the rail hands it over only while that card does not show).
+     * `goldAddContribution` only points at the Goal page: never a candidate, so On Track still shows below it.
+     */
+    goldTopUp?: EngineSuggestion | null;
+    goldAddContribution?: EngineSuggestion | null;
+  },
   /**
    * Step 19C — the production Trim result. `candidate` (or null) is the ONE authoritative Trim suggestion
    * (built from the canonical TrimAssessment behind `trim_long_tail_assets`). There is NO legacy symbol-based
@@ -120,13 +136,13 @@ export function runSuggestionEngine(
     materialSignals?: OnTrackMaterialSignal[];
   },
   /**
-   * `stableYieldReplacedByInAppDeposit` — the rail is showing the in-app Kamino deposit card for this wallet's
-   * USDC, so the review-only "Put Stablecoins to Work" card (same money, no in-app step) is not shown beside it
-   * (Ashot, 2026-12-01). It NARROWS only: the stable-yield candidate still counts as an open opportunity — so
-   * "On Track" does not appear in its place — but it is left out of the list BEFORE the Top Pick is chosen, so
-   * the badge goes to the best card the user will actually see. Absent or false ⇒ nothing changes.
+   * Cards the RAIL lists itself. Both are something left to do, so "On Track" does not appear beside them.
+   * `inAppDepositShows` — the in-app Kamino deposit card is on the rail (real wallets; appended last).
+   * `stableYieldListedByRail` — the plan-backed stable-yield card goes right below the DCA cards, so it is left
+   * out of this list BEFORE the Top Pick is chosen: the badge goes to a card listed here.
+   * Absent or false ⇒ nothing changes.
    */
-  options?: { stableYieldReplacedByInAppDeposit?: boolean },
+  options?: { inAppDepositShows?: boolean; stableYieldListedByRail?: boolean },
 ): SuggestionEngineResult {
   const warnings: SuggestionReasonCode[] = [];
   if (inputs.value.anyUnpriced) warnings.push("partial_pricing");
@@ -161,7 +177,9 @@ export function runSuggestionEngine(
     // passes the override, so production never depends on this default.
     const rebalance = rebalanceOverride?.card ?? null;
     const rebalanceApplies = rebalanceOverride?.material ?? false;
+    if (rebalanceOverride?.goldSale) candidates.push(rebalanceOverride.goldSale);
     if (rebalance) candidates.push(rebalance);
+    if (rebalanceOverride?.goldTopUp) candidates.push(rebalanceOverride.goldTopUp);
     // Step 24A — the generic "Review Idle Assets" Capital Efficiency candidate was RETIRED here. It
     // aggregated unrelated wallet tokens (BONK/WIF/JUP) into one actionless card with swap-route
     // guardrails, and is no longer approved. Meme/long-tail assets are owned by Trim; JUP by the new
@@ -199,11 +217,10 @@ export function runSuggestionEngine(
     // (rebalanceApplies), not card presence — so crypto_to_stables (or insufficient-USDC) material drift
     // still suppresses conflicting deployment even when no Rebalance card can safely be shown.
     if (!rebalanceApplies) {
-      // Step 16H-A — prefer the plan-backed Stable Yield suggestion; it suppresses the legacy rule
-      // (one stable-yield card per run). Production passes none (no approved product → no ready plan).
+      // Step 16H-A — the plan-backed Stable Yield suggestion is the only one (Demo Mode; a real wallet's idle USDC has
+      // the in-app Kamino deposit card, listed by the rail). A wallet that gets neither has no stablecoin card.
       // 17H.1 — the direct-USDC-lending completeness gate narrows this (never enables it).
-      const stableYield = planStableYield ?? deriveStableYieldSuggestion(inputs, generatedAt);
-      if (stableYield && allows("directLending")) candidates.push(stableYield);
+      if (planStableYield && allows("directLending")) candidates.push(planStableYield);
       // Step 22F (slice 7D) — DCA has ONE source in EVERY mode: the canonical contribution plan (`planDca`). A null
       // `planDca` yields NO DCA (fail closed). The legacy transitional evaluator and its per-mode opt-in were DELETED
       // here — there is no risk-only target and no `??`/`||` fallback; DCA is never inferred from a null plan.
@@ -221,10 +238,11 @@ export function runSuggestionEngine(
 
     if (candidates.length > 0) {
       // Stage A produced a visible actionable candidate → On Track (the final informational fallback) never shows.
-      // A stable-yield candidate the in-app deposit card replaces is an opportunity all the same (so no On Track),
-      // but it is not listed — the deposit card the rail appends is the one card for that USDC.
-      suggestions.push(...(options?.stableYieldReplacedByInAppDeposit === true ? candidates.filter((c) => c.category !== "stable_yield") : candidates));
-    } else if (onTrackOverride) {
+      // A stable-yield candidate the rail lists itself is an opportunity all the same (so no On Track).
+      suggestions.push(...(options?.stableYieldListedByRail === true ? candidates.filter((c) => c.category !== "stable_yield") : candidates));
+    }
+    if (rebalanceOverride?.goldAddContribution) suggestions.push(rebalanceOverride.goldAddContribution);
+    if (candidates.length === 0 && onTrackOverride && options?.inAppDepositShows !== true) {
       // 4) Stage B — the canonical On Track fallback (Step 21E). Build the ACTUAL candidate context from Stage A
       // (empty here), derive ONE OnTrackAssessment, and append the SCOPED informational card only when eligible.
       // Candidate emptiness controls VISIBILITY only; the assessment (Safety Buffer verified complete + canonical
@@ -254,7 +272,7 @@ export function runSuggestionEngine(
       );
       suggestions.push(...onTrackCards);
     }
-  }
+  } else if (rebalanceOverride?.goldSale && rebalanceOverride.goldSaleBesideBuffer) suggestions.push(rebalanceOverride.goldSale);
 
   // Honest unavailability: required inputs missing (no wallet data, no
   // pricing, or no derived Safety Buffer) → "missing_data". A fully funded,

@@ -116,9 +116,21 @@ export function contributionCadenceWord(frequency: ScheduledFrequencyId | "occas
  *   in_app_swap   SOL bought in the app (the swap landed);
  *   manual_entry  the user raised a BTC / ETH amount by hand;
  *   usdc_arrived  USDC came into the wallet after the period opened;
- *   usdc_held     the USDC was simply already in the wallet — fulfilled, but NOT an action of the user's.
+ *   usdc_held     the USDC was simply already in the wallet — fulfilled, but NOT an action of the user's;
+ *   skipped       the PAXG part only (RWA target, stage 5): the user skipped it because it could not be bought, so the
+ *                 period can close. Nothing was invested: its recorded value is $0.
  */
-export type LegCompletionKind = "in_app_swap" | "usdc_arrived" | "usdc_held" | "manual_entry";
+export type LegCompletionKind = "in_app_swap" | "usdc_arrived" | "usdc_held" | "manual_entry" | "skipped";
+
+/**
+ * RWA TARGET, STAGE 5 (2026-12-24) — what the user's gold share has added up to (to the smallest purchase, $10). Kept on the period's
+ * record because one contribution's share can be under the smallest purchase: Medium, 5 Years, $200 a month is $8.
+ *   sharePct   his share when the period was split (4 for Medium, 5 Years);
+ *   beforeUsd  what earlier contributions added up to and no purchase has used yet;
+ *   ownUsd     this contribution's own share (0 while gold may not be bought — nothing adds up then).
+ * The rules are goldPlanPolicy.ts's. Present ONLY on the record of a user with an RWA target.
+ */
+export interface GoldPlanMemory { sharePct: number; beforeUsd: number; ownUsd: number; /** When the page that wrote it had learned the goal's "Include RWA" answer (goldPlanPolicy.goalOlderThanGoldPlan). */ goalAtMs?: number }
 
 /**
  * The consolidated status of a contribution period (Ashot, 2026-12-07):
@@ -176,7 +188,7 @@ export interface ContributionPeriodRecord {
    * wallet's USDC is seen lower than `walletUsdcRawBefore`, these dollars are still in the balance on screen and must
    * not be counted as available — otherwise the USDC just spent on SOL would also "arrive" as the USDC contribution.
    */
-  pendingSwapSpend?: { usd: number; walletUsdcRawBefore: string } | null;
+  pendingSwapSpend?: { usd: number; walletUsdcRawBefore: string; /** Which purchase it was. Absent: SOL (every record before 2026-12-24). */ targetId?: "paxg" } | null;
   /**
    * What the split was made for: the assets eligible then (SOL, plus BTC / ETH if added by hand) and the amount of one
    * contribution. While NOTHING of the period has been done, a change in either re-opens it (periodNeedsReopening) —
@@ -197,12 +209,30 @@ export interface ContributionPeriodRecord {
   /** `sentAtMs` of the SOL purchases the chain said moved nothing (markSolSwapFailed): over in every copy of the record. */
   failedSolAttemptsAtMs?: number[];
   /**
+   * RWA target only (2026-12-24): the PAXG purchase that LEFT THE WALLET and has not been confirmed, exactly as SOL's. It is
+   * settled by the wallet's own PAXG (`walletPaxgRawBefore`, "0" when none was held) — see resolveGoldSwapAttempt. Never on
+   * a record at the same time as an unsettled SOL purchase made on this device: one waits for the other (useRailSuggestions).
+   */
+  goldSwapAttempt?: GoldSwapAttempt | null;
+  /**
+   * `sentAtMs` of the last PAXG purchase a device settled as NOT landed. Without it a copy of the record that simply never
+   * heard of a purchase looks the same as one that settled it, and would let PAXG be bought twice (review 2026-12-24).
+   */
+  settledGoldAttemptAtMs?: number;
+  /**
+   * The PAXG purchase that nobody could say the end of within GOLD_SWAP_UNCLEAR_MS (owner, 2026-12-28). PAXG can be bought again;
+   * while the part is open its row says so, and the blockchain is still asked. `ended`: it answered that nothing was bought.
+   */
+  goldUnclear?: GoldSwapAttempt & { ended?: true };
+  /**
    * OCCASIONAL contributions only (occasionalContribution.ts). `source`: what opened this contribution — USDC that
    * arrived, or an amount the user typed; null while the record only watches (it then has no assets).
    * `watermarkUsdcRaw`: the wallet's USDC "at rest", which arrivals are counted from — set while watching, null
    * while a contribution is open.
    */
   occasional?: { source: "new_usdc" | "manual" | null; watermarkUsdcRaw: string | null };
+  /** RWA target only (stage 5): what the gold share has added up to. Absent on every other record. */
+  goldPlan?: GoldPlanMemory;
 }
 
 /**
@@ -210,6 +240,13 @@ export interface ContributionPeriodRecord {
  * not landed within about a minute and a half never will (its blockhash has expired); this leaves room for a slow read.
  */
 export const SOL_SWAP_CONFIRM_WINDOW_MS = 180_000;
+
+/** One signed PAXG transaction, public figures only. `over`: it can no longer land, or it reverted. */
+export interface GoldTx { signature: string; lastValidBlockHeight: number | null; over?: true }
+/** `txs` (owner, 2026-12-28): its transactions, kept with the plan so that ANY device can ask the blockchain how it ended. */
+export interface GoldSwapAttempt { usd: number; walletUsdcRawBefore: string; walletPaxgRawBefore: string; sentAtMs: number; txs?: GoldTx[] }
+/** More than one only when a second was signed while the first stood. */
+export const GOLD_TXS_MAX = 8;
 
 /** Open the period: its split, frozen, and the balances seen now. Nothing is completed yet. */
 export function openContributionPeriod(args: {
@@ -219,6 +256,8 @@ export function openContributionPeriod(args: {
   baseline: ContributionPeriodBaseline;
   nowMs: number;
   openedFor?: { eligibleGrowthIds: ReadonlyArray<string>; contributionUsd: number };
+  /** RWA target only (stage 5). Absent → the record is exactly what it was. */
+  goldPlan?: GoldPlanMemory;
 }): ContributionPeriodRecord {
   return {
     schemaVersion: 1,
@@ -232,8 +271,12 @@ export function openContributionPeriod(args: {
     baseline: { ...args.baseline },
     openedAtMs: args.nowMs,
     ...(args.openedFor ? { openedFor: { eligibleGrowthIds: [...args.openedFor.eligibleGrowthIds].sort(), contributionUsd: args.openedFor.contributionUsd } } : {}),
+    ...(args.goldPlan ? { goldPlan: { ...args.goldPlan } } : {}),
   };
 }
+
+/** The PAXG part was skipped (stage 5): the user's own answer for this period, so its amounts are fixed from here. */
+export const goldPartSkipped = (record: ContributionPeriodRecord): boolean => record.legs.some((l) => l.completedBy === "skipped");
 
 /**
  * The period was split for a plan that has since changed — other eligible assets, or another contribution amount —
@@ -244,10 +287,22 @@ export function openContributionPeriod(args: {
  */
 export function periodNeedsReopening(record: ContributionPeriodRecord, now: { eligibleGrowthIds: ReadonlyArray<string>; contributionUsd: number | null }): boolean {
   if (record.openedFor == null || now.contributionUsd == null) return false;
-  if (record.pendingSwapSpend != null || record.solSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry")) return false;
+  if (record.pendingSwapSpend != null || record.solSwapAttempt != null || record.goldSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry")) return false;
+  if (goldPartSkipped(record)) return false; // splitting again would bring the skipped part back
   const was = record.openedFor.eligibleGrowthIds.join(",");
   const is = [...now.eligibleGrowthIds].sort().join(",");
   return was !== is || Math.round(record.openedFor.contributionUsd * 100) !== Math.round(now.contributionUsd * 100);
+}
+
+/** Are this period's amounts fixed: something was done in it, its PAXG part was skipped, or its USDC started to arrive (periodSplitMoved)? */
+export function periodAmountsFixed(record: ContributionPeriodRecord, walletUsdcRawNow: string): boolean {
+  if (record.pendingSwapSpend != null || record.solSwapAttempt != null || record.goldSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry" || l.completedBy === "usdc_arrived")) return true;
+  if (goldPartSkipped(record)) return true; // splitting again would bring the skipped part back
+  try {
+    return BigInt(walletUsdcRawNow) - BigInt(record.baseline.walletUsdcRaw) >= 1_000_000n;
+  } catch {
+    return true; // a balance that cannot be read is never a reason to re-split
+  }
 }
 
 /**
@@ -263,13 +318,7 @@ export function periodNeedsReopening(record: ContributionPeriodRecord, now: { el
  * the plan — it becomes part of the portfolio the plan is measured from — the moment it arrived.
  */
 export function periodSplitMoved(record: ContributionPeriodRecord, legsNow: ReadonlyArray<{ targetId: ContributionLegTargetId; usd: number }>, walletUsdcRawNow: string): boolean {
-  if (record.pendingSwapSpend != null || record.solSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry" || l.completedBy === "usdc_arrived")) return false;
-  if (legsNow.length === 0) return false;
-  try {
-    if (BigInt(walletUsdcRawNow) - BigInt(record.baseline.walletUsdcRaw) >= 1_000_000n) return false;
-  } catch {
-    return false; // a balance that cannot be read is never a reason to re-split
-  }
+  if (legsNow.length === 0 || periodAmountsFixed(record, walletUsdcRawNow)) return false;
   const was = new Map(record.legs.map((l) => [l.targetId, l.usd]));
   const is = new Map(legsNow.map((l) => [l.targetId, l.usd]));
   if (was.size !== is.size || [...is.keys()].some((id) => !was.has(id))) return true;
@@ -337,17 +386,6 @@ export function markSolSwapSent(record: ContributionPeriodRecord, args: { wallet
   return withSolAttempts(record, [...standing, { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, sentAtMs }], record.failedSolAttemptsAtMs ?? []);
 }
 
-/**
- * THE CHAIN SAID THAT THE SENT SOL PURCHASE MOVED NOTHING (it reverted, or it can no longer land): over at once, so SOL can be
- * bought again, and a second try is timed from its own start (2026-12-24). Never on a timeout: that one may still land, and only
- * the wallet can say. `sentAtMs` names the purchase that failed: when the record holds another one, that one stands.
- */
-export function markSolSwapFailed(record: ContributionPeriodRecord, sentAtMs: number): ContributionPeriodRecord {
-  const all = solAttemptsOf(record);
-  if (!all.some((a) => a.sentAtMs === sentAtMs)) return record;
-  return withSolAttempts(record, all, [...(record.failedSolAttemptsAtMs ?? []), sentAtMs]);
-}
-
 export interface SolSwapAttempt { usd: number; walletUsdcRawBefore: string; sentAtMs: number }
 type SolAttempts = Pick<ContributionPeriodRecord, "solSwapAttempt" | "otherSolSwapAttempts" | "failedSolAttemptsAtMs">;
 const MAX_OTHER_SOL_ATTEMPTS = 4, MAX_FAILED_SOL_ATTEMPTS = 8;
@@ -395,6 +433,26 @@ export function keepSolPurchases<T extends SolAttempts & { legs: ReadonlyArray<{
 }
 
 /**
+ * THE CHAIN SAID THAT THE SENT SOL PURCHASE MOVED NOTHING (it reverted, or it can no longer land): over at once, so SOL can be
+ * bought again, a second try is timed from its own start (2026-12-24), and the row says it did not go through (owner,
+ * 2026-12-29: "with the immediate failure mark"). Never on a timeout: that one may still land, and only the wallet can say.
+ * `sentAtMs` names the purchase that failed: when the record holds another one, that one stands.
+ */
+export function markSolSwapFailed(record: ContributionPeriodRecord, sentAtMs: number): ContributionPeriodRecord {
+  const all = solAttemptsOf(record);
+  if (!all.some((a) => a.sentAtMs === sentAtMs)) return record;
+  return withSolAttempts(record, all, [...(record.failedSolAttemptsAtMs ?? []), sentAtMs]);
+}
+
+/**
+ * The period's last SOL purchase bought nothing, and is known to have: the row says so until SOL is bought, tried again, or the
+ * next period starts (owner, 2026-12-28). As goldLastFailed.
+ */
+export function solLastFailed(record: ContributionPeriodRecord | null | undefined): boolean {
+  return record != null && (record.failedSolAttemptsAtMs ?? []).some((at) => at >= record.dueAtMs) && record.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null) && !solSwapAwaitingConfirmation(record);
+}
+
+/**
  * "CONFIRM BTC BUY" (Ashot, 2026-12-07): the user says they bought this part of the contribution where they hold BTC
  * or ETH. The part is done — once — at its planned value; `addAmount` is what was added to the hand-entered holding
  * and `newTotal` the holding after it, which becomes what later changes are measured from.
@@ -428,6 +486,153 @@ export function cancelManualBuy(record: ContributionPeriodRecord, targetId: "btc
   });
 }
 
+/**
+ * SKIP THE PAXG PART (RWA target, stage 5): it cannot be bought now, and the user skips it so the period can close. Only
+ * an open PAXG part can be skipped; anything else is left as it is. Nothing was invested, so its recorded value is $0 and
+ * its dollars simply stay the wallet's USDC. What the share had added up to is used up (goldPlanPolicy.goldAddedUpBefore).
+ */
+export function skipGoldPart(record: ContributionPeriodRecord, nowMs: number): ContributionPeriodRecord {
+  // One that has left the wallet may still land: it can be neither skipped nor closed until the wallet says how it ended.
+  if (goldSwapAwaitingConfirmation(record)) return record;
+  return markLegCompleted(record, "paxg", "skipped", nowMs, 0);
+}
+
+/**
+ * UNDO OF A SKIP (owner, 2026-12-28: "let's have undo in E36 as we have for BTC and ETH"): the PAXG part is to do again. Only a
+ * skipped part; a purchase is never taken back. The watermark: as cancelManualBuy.
+ */
+export function unskipGoldPart(record: ContributionPeriodRecord): ContributionPeriodRecord {
+  if (!goldPartSkipped(record)) return record;
+  return withStatus({
+    ...record,
+    legs: record.legs.map((l) => (l.completedBy === "skipped" ? { ...l, completedAtMs: null, completedBy: null, executedUsd: null } : l)),
+    ...(record.occasional ? { occasional: { ...record.occasional, watermarkUsdcRaw: null } } : {}),
+  });
+}
+
+/** PAXG bought in the app: the swap landed. As markSolBoughtInApp: once, at what the swap spent, and the spend remembered. */
+export function markGoldBoughtInApp(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; nowMs: number; executedUsd?: number }): ContributionPeriodRecord {
+  const leg = record.legs.find((l) => l.targetId === "paxg" && l.completedAtMs == null);
+  if (!leg) return record;
+  const spentUsd = toCents(validUsd(args.executedUsd) ? args.executedUsd : leg.usd);
+  const { goldSwapAttempt: _confirmed, ...settled } = record;
+  return { ...markLegCompleted(settled, "paxg", "in_app_swap", args.nowMs, spentUsd), pendingSwapSpend: { usd: spentUsd, walletUsdcRawBefore: args.walletUsdcRawBefore, targetId: "paxg" } };
+}
+
+/** The PAXG purchase LEFT THE WALLET. As markSolSwapSent: from here it cannot be bought again until the wallet settles it. */
+export function markGoldSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; walletPaxgRawBefore: string; nowMs: number; usd?: number; tx?: GoldTx }): ContributionPeriodRecord {
+  const leg = record.legs.find((l) => l.targetId === "paxg" && l.completedAtMs == null);
+  if (!leg) return record;
+  if (record.goldSwapAttempt != null) {
+    const both = args.tx ? withTxsOf(record.goldSwapAttempt, { ...record.goldSwapAttempt, txs: [args.tx] }) : record.goldSwapAttempt;
+    return both === record.goldSwapAttempt ? record : { ...record, goldSwapAttempt: both };
+  }
+  // Later than any purchase already settled, whatever another device's clock said then: only its own end may end this one.
+  const sentAtMs = Math.max(args.nowMs, (record.settledGoldAttemptAtMs ?? 0) + 1);
+  return { ...record, goldSwapAttempt: { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, walletPaxgRawBefore: args.walletPaxgRawBefore, sentAtMs, ...(args.tx ? { txs: [args.tx] } : {}) } };
+}
+
+/**
+ * THE CHAIN SAID THAT THE SENT PAXG PURCHASE MOVED NOTHING (it reverted, or it can no longer land): over at once, so it can be
+ * bought again and SOL no longer waits for it. Written as the wallet would settle it (resolveGoldSwapAttempt), so no other copy
+ * of the record brings it back. Never on a timeout: that one may still land, and only the wallet can say. `sentAtMs` names the
+ * purchase that failed: when the record holds another one, that one may still land and stands.
+ */
+export function markGoldSwapFailed(record: ContributionPeriodRecord, sentAtMs: number): ContributionPeriodRecord {
+  const attempt = record.goldSwapAttempt;
+  if (attempt == null || attempt.sentAtMs !== sentAtMs) return record;
+  const { goldSwapAttempt: _over, ...rest } = record;
+  return { ...rest, settledGoldAttemptAtMs: attempt.sentAtMs };
+}
+
+/** A purchase left unclear, while its part is still open and the blockchain has not said that nothing was bought. */
+export function goldLeftUnclear(record: ContributionPeriodRecord | null | undefined): GoldSwapAttempt | null {
+  const g = record?.goldUnclear;
+  return g != null && !g.ended && record?.legs.some((l) => l.targetId === "paxg" && l.completedAtMs == null) ? g : null;
+}
+/**
+ * The period's last PAXG purchase bought nothing, and is known to have: the row says so until PAXG is bought or skipped, or the
+ * next period starts (owner, 2026-12-28). Nothing new is stored: `settledGoldAttemptAtMs` is written when the chain said so or
+ * when the USDC was still in the wallet. One that ended with its USDC gone is `goldUnclear` until the chain answers, never this.
+ */
+export function goldLastFailed(record: ContributionPeriodRecord | null | undefined): boolean {
+  return record != null && (record.settledGoldAttemptAtMs ?? 0) >= record.dueAtMs && record.legs.some((l) => l.targetId === "paxg" && l.completedAtMs == null)
+    && !goldSwapAwaitingConfirmation(record) && goldLeftUnclear(record) == null;
+}
+/** Every transaction of this record's PAXG purchases that the blockchain has not answered about. */
+export function goldTxsToAsk(record: ContributionPeriodRecord | null | undefined): Array<GoldTx & { sentAtMs: number }> {
+  const sent = goldSwapAwaitingConfirmation(record) ? record?.goldSwapAttempt : null;
+  return [sent, goldLeftUnclear(record)].flatMap((a) => (a?.txs ?? []).filter((t) => !t.over).map((t) => ({ ...t, sentAtMs: a?.sentAtMs ?? 0 })));
+}
+/**
+ * THE BLOCKCHAIN'S ANSWER about one of them, on whichever device heard it. Landed → PAXG is bought, at what it spent. Over →
+ * the purchase is over once ALL of its transactions are. Not one that is still asked about → the very same record.
+ */
+export function markGoldTxEnded(record: ContributionPeriodRecord, signature: string, end: "landed" | "over", nowMs: number): ContributionPeriodRecord {
+  if (!goldTxsToAsk(record).some((t) => t.signature === signature)) return record;
+  const has = (a: GoldSwapAttempt | null | undefined) => a?.txs?.some((t) => t.signature === signature) === true;
+  const sent = record.goldSwapAttempt, left = record.goldUnclear, mine = has(sent) ? sent : left;
+  if (mine == null) return record;
+  if (end === "landed") return markGoldBoughtInApp(record, { walletUsdcRawBefore: mine.walletUsdcRawBefore, nowMs, executedUsd: mine.usd });
+  const txs = (mine.txs ?? []).map((t) => (t.signature === signature ? { ...t, over: true as const } : t)), all = txs.every((t) => t.over);
+  if (mine === sent) return all ? markGoldSwapFailed(record, sent.sentAtMs) : { ...record, goldSwapAttempt: { ...sent, txs } };
+  return { ...record, goldUnclear: { ...mine, txs, ...(all ? { ended: true as const } : {}) } };
+}
+
+/**
+ * A PURCHASE THE APP SENT IS NEVER LOST. While its review is open the period can be split again without a PAXG part (its price
+ * missing on one wallet read, say), and the purchase would then have nowhere to be recorded. The split its review was opened
+ * from is put back. So is a part SKIPPED meanwhile (in another tab, while the wallet was open): its money was spent, and a
+ * purchase outranks a skip. Nothing to put back → the very same record.
+ */
+export function withGoldPartPutBack(record: ContributionPeriodRecord, opened: ContributionPeriodRecord | null | undefined): ContributionPeriodRecord {
+  const now = paxgPart(record);
+  if (opened == null || opened.periodId !== record.periodId || (now != null && now.completedBy !== "skipped") || paxgPart(opened)?.completedAtMs !== null) return record;
+  return onSplitOf(opened, record);
+}
+
+/** A sent PAXG purchase is waiting for the wallet to say how it ended. */
+export function goldSwapAwaitingConfirmation(record: ContributionPeriodRecord | null | undefined): boolean {
+  return record?.goldSwapAttempt != null && record.legs.some((l) => l.targetId === "paxg" && l.completedAtMs == null);
+}
+
+/** The same, some minutes later: nobody can say yet how it ended, and it can now take up to 24 hours (GOLD_SWAP_UNCLEAR_MS). */
+export function goldSwapUnclear(record: ContributionPeriodRecord | null | undefined, nowMs: number): boolean {
+  return goldSwapAwaitingConfirmation(record) && nowMs >= (record?.goldSwapAttempt?.sentAtMs ?? Infinity) + SOL_SWAP_CONFIRM_WINDOW_MS;
+}
+
+/**
+ * The USDC of a sent, unconfirmed PAXG purchase — spoken for until it is settled. 0 when there is none, and 0 once this read
+ * (`walletUsdcRawNow`) shows that USDC gone: it is then no longer in the balance it would be taken off (review 2026-12-24).
+ */
+export function goldSwapAttemptUsd(record: ContributionPeriodRecord | null | undefined, walletUsdcRawNow?: string): number {
+  const attempt = record?.goldSwapAttempt;
+  if (attempt == null || !goldSwapAwaitingConfirmation(record)) return 0;
+  return goldAttemptUsdcGone(attempt, walletUsdcRawNow) ? 0 : attempt.usd;
+}
+
+const usdRaw = (usd: number): bigint => BigInt(Math.round(usd * 100)) * 10_000n;
+const lessRaw = (raw: string, spent: bigint): string => { const was = rawOf(raw) ?? 0n; return (was > spent ? was - spent : 0n).toString(); };
+/** The wallet's USDC is down by the purchase's amount. Within 2%, as for SOL (resolveSolSwapAttempt). */
+function goldAttemptUsdcGone(attempt: { usd: number; walletUsdcRawBefore: string }, walletUsdcRawNow: string | undefined): boolean {
+  const before = rawOf(attempt.walletUsdcRawBefore), after = rawOf(walletUsdcRawNow);
+  return before != null && after != null && before - after >= (usdRaw(attempt.usd) * 98n) / 100n;
+}
+
+/**
+ * ONE PURCHASE AT A TIME: an in-app purchase of `target` is not settled yet — sent and unconfirmed, or landed and not in the
+ * wallet read. Until it is, the other one waits: both are told apart by the wallet's USDC, so two at once could be mistaken
+ * for each other. One that landed holds the other back for the confirmation window at most: the wallet's USDC may never read
+ * lower (more was added meanwhile), and a purchase that is known to have landed must not block anything for good.
+ */
+export function inAppPurchaseUnsettled(record: ContributionPeriodRecord | null | undefined, target: "sol" | "paxg", nowMs: number): boolean {
+  if (!record) return false;
+  if (target === "sol" ? solSwapAwaitingConfirmation(record) : goldSwapAwaitingConfirmation(record)) return true;
+  if (record.pendingSwapSpend == null || (record.pendingSwapSpend.targetId ?? "sol") !== target) return false;
+  const landedAtMs = record.legs.find((l) => l.targetId === target)?.completedAtMs;
+  return landedAtMs != null && nowMs < landedAtMs + SOL_SWAP_CONFIRM_WINDOW_MS;
+}
+
 /** A sent SOL purchase is waiting for the wallet's balance to say how it ended. */
 export function solSwapAwaitingConfirmation(record: ContributionPeriodRecord | null | undefined): boolean {
   return record?.solSwapAttempt != null && record.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null);
@@ -455,7 +660,8 @@ const amountOf = (s: string | null | undefined): number | null => {
  * What the wallet shows NOW, against what it showed when the period opened:
  *   USDC  arrived when the wallet's USDC is up by at least the USDC amount (to the cent, rounded down);
  *   BTC / ETH  added when the manually entered amount is higher than it was.
- * SOL is never inferred from balances — only the in-app swap completes it (markLegCompleted).
+ * SOL is never inferred from balances — only the in-app swap completes it (markLegCompleted). Nor is PAXG: its balance is
+ * read only to settle a purchase the app itself sent (resolveGoldSwapAttempt).
  * Returns the same record when nothing new is complete.
  */
 export function detectLegCompletions(
@@ -466,11 +672,12 @@ export function detectLegCompletions(
    * `btc` / `eth`: the sourced prices right now — what an amount added by hand is valued at, once, as it is confirmed.
    * `readAtMs`: when this wallet read was taken — what a sent, unconfirmed SOL purchase is settled against.
    */
-  prices: { btc?: number | null; eth?: number | null; readAtMs?: number | null } = {},
+  prices: { btc?: number | null; eth?: number | null; readAtMs?: number | null; /** The wallet's PAXG on this read, raw ("0": none). Read only for a record with a sent PAXG purchase. */ walletPaxgRaw?: string } = {},
 ): ContributionPeriodRecord {
   // First, the in-app SOL purchase: one the read now shows, and one that was sent and is still to be settled.
   // "Arrived" is then measured from the balance after it.
-  const start = resolveSolSwapAttempt(settlePendingSwapSpend(record, now), now, prices.readAtMs ?? null, nowMs);
+  const settledGold = resolveGoldSwapAttempt(settlePendingSwapSpend(record, now), now, prices.walletPaxgRaw, prices.readAtMs ?? null, nowMs);
+  const start = resolveSolSwapAttempt(settledGold, now, prices.readAtMs ?? null, nowMs);
   let next = start;
   for (const leg of start.legs) {
     if (leg.completedAtMs != null) continue;
@@ -504,9 +711,18 @@ function settlePendingSwapSpend(record: ContributionPeriodRecord, now: Contribut
   const after = rawOf(now.walletUsdcRaw);
   if (before == null || after == null || !(after < before)) return record;
   const opened = rawOf(record.baseline.walletUsdcRaw) ?? 0n;
-  const spentRaw = BigInt(Math.round(pending.usd * 100)) * 10_000n;
+  const spentRaw = usdRaw(pending.usd);
   const { pendingSwapSpend: _settled, ...rest } = record;
-  return { ...rest, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() } };
+  // The OTHER purchase, sent from the same read, is measured from the balance after this one: else this spend would read as
+  // that purchase landing (review 2026-12-24). Only with a PAXG part can both be there.
+  // EVERY SOL purchase still standing, an earlier one included: none may later read this PAXG spend as its own landing.
+  const sols = solAttemptsOf(rest), gold = rest.goldSwapAttempt;
+  const lowerSols = pending.targetId === "paxg" && sols.some((a) => a.walletUsdcRawBefore === pending.walletUsdcRawBefore);
+  const measured = lowerSols ? withSolAttempts(rest, sols.map((a) => (a.walletUsdcRawBefore === pending.walletUsdcRawBefore ? { ...a, walletUsdcRawBefore: lessRaw(a.walletUsdcRawBefore, spentRaw) } : a)), rest.failedSolAttemptsAtMs ?? []) : rest;
+  return {
+    ...measured, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() },
+    ...(gold && pending.targetId !== "paxg" && gold.walletUsdcRawBefore === pending.walletUsdcRawBefore ? { goldSwapAttempt: { ...gold, walletUsdcRawBefore: lessRaw(gold.walletUsdcRawBefore, spentRaw) } } : {}),
+  };
 }
 
 /**
@@ -518,6 +734,8 @@ function settlePendingSwapSpend(record: ContributionPeriodRecord, now: Contribut
 function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, readAtMs: number | null, nowMs: number): ContributionPeriodRecord {
   const all = solAttemptsOf(record);
   if (all.length === 0) return record;
+  // A PAXG purchase sent on another device is still unsettled: a lower USDC balance could be either one. It is settled first.
+  if (goldSwapAwaitingConfirmation(record)) return record;
   const { solSwapAttempt: _settled, otherSolSwapAttempts: _others, ...rest } = record;
   if (!record.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null)) return rest;
   const after = rawOf(now.walletUsdcRaw);
@@ -532,8 +750,46 @@ function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: Contributi
     return markLegCompleted({ ...rest, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() } }, "sol", "in_app_swap", nowMs, landed.usd);
   }
   // Each has its own window; one whose time is up does not take the others with it.
-  const standing = all.filter((a) => !(typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS));
-  return standing.length === all.length ? record : withSolAttempts(record, standing, record.failedSolAttemptsAtMs ?? []);
+  const timeUp = (a: SolSwapAttempt) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS;
+  const standing = all.filter((a) => !timeUp(a));
+  if (standing.length === all.length) return record;
+  // Known to have failed only when the USDC is exactly what it was: other USDC that arrived could hide a purchase that landed.
+  const failed = all.filter((a) => timeUp(a) && after != null && rawOf(a.walletUsdcRawBefore) === after).map((a) => a.sentAtMs);
+  return withSolAttempts(record, standing, [...(record.failedSolAttemptsAtMs ?? []), ...failed]);
+}
+
+/** How long a PAXG purchase whose USDC is gone, with no PAXG to show for it, may stay "being confirmed" (below). */
+export const GOLD_SWAP_UNCLEAR_MS = 24 * 3_600_000;
+
+/**
+ * A SENT, UNCONFIRMED PAXG PURCHASE, settled by the wallet itself, never by assuming how it ended. TWO balances are asked:
+ *   more PAXG and less USDC                    → it landed: PAXG is done, at what the swap spent;
+ *   more PAXG, the USDC not down               → a read a moment too early waits; after the confirmation window it landed
+ *                                                (USDC was added meanwhile);
+ *   no more PAXG, the USDC still there, after the window → it did not land: PAXG can be bought again;
+ *   no more PAXG, but the USDC is gone         → UNCLEAR. PAXG lives in Token-2022, which the wallet read asks for on its
+ *     own, so that part of a read can be missing while the USDC is right. "Buy it again" would then be a second purchase:
+ *     it stays "being confirmed" for a day, then can be bought again (the USDC was spent on something else).
+ * A SOL purchase still unsettled beside it (sent on another device) is then measured from the balance after this one.
+ */
+function resolveGoldSwapAttempt(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, walletPaxgRaw: string | undefined, readAtMs: number | null, nowMs: number): ContributionPeriodRecord {
+  const attempt = record.goldSwapAttempt;
+  if (attempt == null) return record;
+  const { goldSwapAttempt: _settled, ...rest } = record;
+  if (!record.legs.some((l) => l.targetId === "paxg" && l.completedAtMs == null)) return rest;
+  const goldBefore = rawOf(attempt.walletPaxgRawBefore), goldAfter = rawOf(walletPaxgRaw);
+  const usdcBefore = rawOf(attempt.walletUsdcRawBefore), usdcAfter = rawOf(now.walletUsdcRaw);
+  if (goldBefore == null || goldAfter == null || usdcBefore == null || usdcAfter == null) return record;
+  const spentRaw = usdRaw(attempt.usd);
+  const spent = goldAttemptUsdcGone(attempt, now.walletUsdcRaw);
+  const readAfter = (ms: number) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= attempt.sentAtMs + ms;
+  if (goldAfter > goldBefore && (spent || readAfter(SOL_SWAP_CONFIRM_WINDOW_MS))) {
+    // EVERY SOL purchase still standing, an earlier one included: none may later read this PAXG spend as its own landing.
+    const sols = solAttemptsOf(rest);
+    const measured = sols.length > 0 ? withSolAttempts(rest, sols.map((a) => ({ ...a, walletUsdcRawBefore: lessRaw(a.walletUsdcRawBefore, spentRaw) })), rest.failedSolAttemptsAtMs ?? []) : rest;
+    return { ...markLegCompleted(measured, "paxg", "in_app_swap", nowMs, attempt.usd), baseline: { ...record.baseline, walletUsdcRaw: lessRaw(record.baseline.walletUsdcRaw, spentRaw) } };
+  }
+  return goldAfter <= goldBefore && readAfter(spent ? GOLD_SWAP_UNCLEAR_MS : SOL_SWAP_CONFIRM_WINDOW_MS) ? { ...rest, settledGoldAttemptAtMs: attempt.sentAtMs, ...(spent ? { goldUnclear: attempt } : {}) } : record;
 }
 
 /** The assets of the period still to do. */
@@ -549,7 +805,8 @@ export function periodCompleted(record: ContributionPeriodRecord): boolean {
 /** The consolidated status, read from the assets' own records (never from a stored word alone). */
 export function contributionPeriodStatus(record: ContributionPeriodRecord): ContributionPeriodStatus {
   if (periodCompleted(record)) return "completed";
-  return record.legs.some((l) => l.completedAtMs != null && l.completedBy !== "usdc_held") ? "partially_completed" : "pending";
+  // Skipping the PAXG part invests nothing: like USDC that was already there, it leaves the period pending.
+  return record.legs.some((l) => l.completedAtMs != null && l.completedBy !== "usdc_held" && l.completedBy !== "skipped") ? "partially_completed" : "pending";
 }
 
 export interface ContributionPeriodProgress {
@@ -578,7 +835,87 @@ export function contributionPeriodProgress(record: ContributionPeriodRecord): Co
   return { status: contributionPeriodStatus(record), completedUsd, remainingUsd, totalUsd, percent, completedIds: done.map((l) => l.targetId), remainingIds: open.map((l) => l.targetId) };
 }
 
-const USER_ACTIONS: ReadonlyArray<LegCompletionKind | null> = ["in_app_swap", "manual_entry"];
+/** What a stale copy can never undo: the user's own steps, a skipped PAXG part included. */
+const USER_ACTIONS: ReadonlyArray<LegCompletionKind | null> = ["in_app_swap", "manual_entry", "skipped"];
+
+const paxgPart = (r: ContributionPeriodRecord) => r.legs.find((l) => l.targetId === "paxg");
+
+/**
+ * ONE COPY KNOWS OF A PAXG PURCHASE, THE OTHER DOES NOT (RWA target only; both merges use it, the browser's and the server's).
+ * Before two copies of the same period are merged:
+ *   - a purchase either copy has settled as not landed (`settledGoldAttemptAtMs`) is over in both;
+ *   - one that was sent and not settled, or that landed, is NOT erased by a copy that never heard of it, however long ago it was:
+ *     only a wallet read ends it (resolveGoldSwapAttempt). Its split stands too: a copy split again without PAXG would erase it;
+ *   - one that was sent outranks a skip made elsewhere, as one that landed does: its money may be spent.
+ * Nothing about gold in either copy → the very same two objects.
+ */
+export function alignGoldPurchases(stored: ContributionPeriodRecord, incoming: ContributionPeriodRecord): { stored: ContributionPeriodRecord; incoming: ContributionPeriodRecord } {
+  const settledAtMs = Math.max(stored.settledGoldAttemptAtMs ?? 0, incoming.settledGoldAttemptAtMs ?? 0);
+  if (settledAtMs > 0) {
+    const over = (r: ContributionPeriodRecord): ContributionPeriodRecord => {
+      if (r.goldSwapAttempt == null || r.goldSwapAttempt.sentAtMs > settledAtMs) return r;
+      const { goldSwapAttempt: _over, ...rest } = r;
+      return rest;
+    };
+    stored = over(stored);
+    incoming = over(incoming);
+    if (incoming.settledGoldAttemptAtMs !== settledAtMs) incoming = { ...incoming, settledGoldAttemptAtMs: settledAtMs };
+  }
+  incoming = withGoldTxsKnown(stored, incoming);
+  const was = paxgPart(stored), is = paxgPart(incoming);
+  const stands = goldSwapAwaitingConfirmation(stored) && incoming.goldSwapAttempt == null && is?.completedBy !== "in_app_swap";
+  if (stands || (was?.completedBy === "in_app_swap" && is == null)) return { stored, incoming: onSplitOf(stored, incoming) };
+  if (was?.completedBy === "skipped" && goldSwapAwaitingConfirmation(incoming)) {
+    stored = { ...stored, legs: stored.legs.map((l) => (l.targetId === "paxg" ? { targetId: l.targetId, usd: l.usd, completedAtMs: null, completedBy: null, executedUsd: null } : l)) };
+  }
+  return { stored, incoming };
+}
+
+/** Both copies' transactions of one purchase. One that is over in either is over. */
+function withTxsOf<T extends GoldSwapAttempt>(a: T, b: GoldSwapAttempt): T {
+  const more = (b.txs ?? []).filter((t) => !a.txs?.some((x) => x.signature === t.signature));
+  const txs = [...(a.txs ?? []).map((t) => (!t.over && b.txs?.some((x) => x.signature === t.signature && x.over) ? { ...t, over: true as const } : t)), ...more].slice(0, GOLD_TXS_MAX);
+  return more.length === 0 && txs.every((t, i) => t === a.txs?.[i]) ? a : { ...a, txs };
+}
+/** What `incoming` does not say yet about the transactions of a purchase, and about one left unclear, added to it. Nothing new → the very same object. */
+function withGoldTxsKnown(stored: ContributionPeriodRecord, incoming: ContributionPeriodRecord): ContributionPeriodRecord {
+  const was = stored.goldSwapAttempt, is = incoming.goldSwapAttempt;
+  if (was && is && was.sentAtMs === is.sentAtMs) {
+    const both = withTxsOf(is, was);
+    if (both !== is) incoming = { ...incoming, goldSwapAttempt: both };
+  }
+  const a = stored.goldUnclear, b = incoming.goldUnclear;
+  if (a == null || (b != null && b.sentAtMs > a.sentAtMs)) return incoming;
+  if (b == null || b.sentAtMs < a.sentAtMs) return { ...incoming, goldUnclear: a };
+  const known = withTxsOf(b, a), both = a.ended && !known.ended ? { ...known, ended: true as const } : known;
+  return both === b ? incoming : { ...incoming, goldUnclear: both };
+}
+
+/** `other`, on the split and with the PAXG part of the copy that knows of the purchase. Whatever else `other` shows done stays done. */
+function onSplitOf(holder: ContributionPeriodRecord, other: ContributionPeriodRecord): ContributionPeriodRecord {
+  const sameSplit = holder.legs.length === other.legs.length && holder.legs.every((l) => other.legs.some((o) => o.targetId === l.targetId && o.usd === l.usd));
+  const baseline = sameSplit ? { ...other.baseline } : { ...holder.baseline };
+  const legs = holder.legs.map((l) => {
+    const o = other.legs.find((x) => x.targetId === l.targetId);
+    if (l.targetId === "paxg" || o == null) return l;
+    if (o.completedAtMs == null) return USER_ACTIONS.includes(l.completedBy) ? l : { ...o, usd: l.usd };
+    if (o.targetId === "btc") baseline.manualBtc = other.baseline.manualBtc;
+    if (o.targetId === "eth") baseline.manualEth = other.baseline.manualEth;
+    return { ...o, usd: l.usd };
+  });
+  const pending = other.pendingSwapSpend ?? holder.pendingSwapSpend;
+  const from = sameSplit ? other : holder;
+  // The SOL purchases of BOTH copies, the newest first and each once; one that failed according to either is over.
+  const sols = [...solAttemptsOf(other), ...solAttemptsOf(holder)], solsFailed = [...(other.failedSolAttemptsAtMs ?? []), ...(holder.failedSolAttemptsAtMs ?? [])];
+  return withStatus({
+    ...(sols.length > 0 || solsFailed.length > 0 ? withSolAttempts(from, sols, solsFailed) : from), legs, baseline,
+    // An open occasional contribution holds no watermark (cancelManualBuy): the server cannot read one that does.
+    ...(from.occasional && legs.some((l) => l.completedAtMs == null) ? { occasional: { ...from.occasional, watermarkUsdcRaw: null } } : {}),
+    ...(pending ? { pendingSwapSpend: pending } : {}), ...(holder.goldSwapAttempt ? { goldSwapAttempt: holder.goldSwapAttempt } : {}),
+    ...(other.settledGoldAttemptAtMs ? { settledGoldAttemptAtMs: other.settledGoldAttemptAtMs } : {}),
+    ...(other.goldUnclear ? { goldUnclear: other.goldUnclear } : {}),
+  });
+}
 
 /**
  * Two copies of the SAME period's record (two tabs, a stale read): an action the user completed is never lost. Every
@@ -588,12 +925,16 @@ const USER_ACTIONS: ReadonlyArray<LegCompletionKind | null> = ["in_app_swap", "m
  */
 export function mergeContributionPeriodRecords(stored: ContributionPeriodRecord | null | undefined, incoming: ContributionPeriodRecord): ContributionPeriodRecord {
   if (stored == null || stored.periodId !== incoming.periodId) return withStatus(incoming);
-  ({ stored, incoming } = endFailedSolPurchase(stored, incoming));
-  const storedLegs = stored.legs;
+  // What either copy knows of a PAXG purchase holds in the result. The server's merge does the same.
+  const met = endFailedSolPurchase(stored, incoming), aligned = alignGoldPurchases(met.stored, met.incoming);
+  const known = aligned.stored;
+  incoming = aligned.incoming;
   let kept = false;
   const legs = incoming.legs.map((l) => {
-    const was = storedLegs.find((s) => s.targetId === l.targetId);
-    if (l.completedAtMs == null && was != null && was.completedAtMs != null && USER_ACTIONS.includes(was.completedBy)) {
+    const was = known.legs.find((s) => s.targetId === l.targetId);
+    // A PAXG purchase outranks a skip of the same part made elsewhere: the money was spent.
+    const boughtNotSkipped = l.completedBy === "skipped" && was?.completedBy === "in_app_swap";
+    if ((l.completedAtMs == null || boughtNotSkipped) && was != null && was.completedAtMs != null && USER_ACTIONS.includes(was.completedBy)) {
       kept = true;
       return { ...l, completedAtMs: was.completedAtMs, completedBy: was.completedBy, executedUsd: was.executedUsd, ...(was.addedAmount ? { addedAmount: was.addedAmount } : {}) }; // addedAmount: Undo stays possible
     }
@@ -601,7 +942,7 @@ export function mergeContributionPeriodRecords(stored: ContributionPeriodRecord 
   });
   if (!kept) return withStatus(incoming);
   // The purchase the stale copy did not know about may still be on its way to the wallet read.
-  const pending = incoming.pendingSwapSpend ?? stored.pendingSwapSpend;
+  const pending = incoming.pendingSwapSpend ?? known.pendingSwapSpend;
   return withStatus({ ...incoming, legs, ...(pending ? { pendingSwapSpend: pending } : {}) });
 }
 
@@ -643,19 +984,23 @@ export function reconcileWithRemote(
     return local.dueAtMs > remote.dueAtMs ? { record: local, push: true } : { record: remote, push: false };
   }
   const since = remoteSavedAtMs ?? 0;
-  const met = endFailedSolPurchase(local, remote);
-  let push = met.incoming !== remote;
-  const mineAll = (local = met.stored);
-  remote = met.incoming;
+  // A PAXG purchase this device knows of and the server does not, whenever the server's last write was: that write may be
+  // another device's, which never heard of it.
+  const met = endFailedSolPurchase(local, remote), aligned = alignGoldPurchases(met.stored, met.incoming);
+  let push = aligned.incoming !== remote;
+  local = aligned.stored;
+  remote = aligned.incoming;
+  const mineAll = local;
   let baseline = remote.baseline;
   let pendingSwapSpend = remote.pendingSwapSpend;
   const legs = remote.legs.map((r) => {
     const mine = mineAll.legs.find((l) => l.targetId === r.targetId);
-    if (r.completedAtMs != null || mine == null || mine.completedAtMs == null || !USER_ACTIONS.includes(mine.completedBy) || !(mine.completedAtMs > since)) return r;
+    const boughtNotSkipped = r.completedBy === "skipped" && mine?.completedBy === "in_app_swap"; // the money was spent
+    if ((r.completedAtMs != null && !boughtNotSkipped) || mine == null || mine.completedAtMs == null || !USER_ACTIONS.includes(mine.completedBy) || !(mine.completedAtMs > since || (mine.targetId === "paxg" && mine.completedBy === "in_app_swap"))) return r; // a PAXG purchase has no Undo
     push = true;
     if (mine.targetId === "btc") baseline = { ...baseline, manualBtc: mineAll.baseline.manualBtc };
     if (mine.targetId === "eth") baseline = { ...baseline, manualEth: mineAll.baseline.manualEth };
-    if (mine.targetId === "sol" && mineAll.pendingSwapSpend) pendingSwapSpend = mineAll.pendingSwapSpend;
+    if ((mine.targetId === "sol" || mine.targetId === "paxg") && mineAll.pendingSwapSpend && (mineAll.pendingSwapSpend.targetId ?? "sol") === mine.targetId) pendingSwapSpend = mineAll.pendingSwapSpend;
     return { ...mine, usd: r.usd };
   });
   // SOL purchases the server has not heard of: sent after its last write — or that may still land, whatever the clocks say.
@@ -685,11 +1030,16 @@ export function parseContributionPeriodRecord(raw: unknown): ContributionPeriodR
     if (o.watermarkUsdcRaw != null && !(typeof o.watermarkUsdcRaw === "string" && /^[0-9]+$/.test(o.watermarkUsdcRaw))) return null;
     if (r.legs.length === 0 && o.watermarkUsdcRaw == null) return null;
   }
-  const ids = ["sol", "usdc", "btc", "eth"];
+  // "paxg" (RWA target, stage 5): accepted whatever the gold switch says. No build opens such a part while the switch is
+  // off, so no record of today's carries one; refusing it would drop the WHOLE record, and a SOL purchase already made
+  // in that period would be offered again.
+  const ids = ["sol", "usdc", "btc", "eth", "paxg"];
   const legs: ContributionPeriodLeg[] = [];
   for (const l of r.legs as Partial<ContributionPeriodLeg>[]) {
     if (l == null || typeof l.targetId !== "string" || !ids.includes(l.targetId) || !validUsd(l.usd)) return null;
     const done = typeof l.completedAtMs === "number";
+    // PAXG is bought in the app or skipped, and nothing but PAXG is ever skipped.
+    if (done && (l.targetId === "paxg" ? l.completedBy !== "in_app_swap" && l.completedBy !== "skipped" : l.completedBy === "skipped")) return null;
     legs.push({
       targetId: l.targetId as ContributionLegTargetId, usd: l.usd,
       completedAtMs: done ? (l.completedAtMs as number) : null,
@@ -698,7 +1048,24 @@ export function parseContributionPeriodRecord(raw: unknown): ContributionPeriodR
       ...(done && typeof l.addedAmount === "string" ? { addedAmount: l.addedAmount } : {}),
     });
   }
-  return withStatus({ ...(r as ContributionPeriodRecord), legs });
+  const { goldPlan: rawGoldPlan, goldSwapAttempt, goldUnclear, ...rest } = r as ContributionPeriodRecord;
+  const goldPlan = parseGoldPlanMemory(rawGoldPlan);
+  return withStatus({ ...rest, legs, ...(goldPlan ? { goldPlan } : {}), ...(goldSwapAttempt ? { goldSwapAttempt: withReadableTxs(goldSwapAttempt) } : {}), ...(goldUnclear && Number.isFinite(goldUnclear.sentAtMs) ? { goldUnclear: withReadableTxs(goldUnclear) } : {}) });
+}
+
+/** Transactions that cannot be read are dropped: the purchase itself stands, and the wallet settles it. */
+function withReadableTxs<T extends GoldSwapAttempt>(attempt: T): T {
+  if (attempt.txs === undefined) return attempt;
+  const { txs, ...rest } = attempt;
+  const good = (Array.isArray(txs) ? txs : []).filter((t) => t != null && typeof t.signature === "string" && t.signature !== "" && (t.lastValidBlockHeight === null || Number.isFinite(t.lastValidBlockHeight)));
+  return { ...rest, ...(good.length > 0 ? { txs: good } : {}) } as T;
+}
+
+/** What the gold share has added up to, read back. Anything malformed counts as nothing added up — never a guessed amount. */
+function parseGoldPlanMemory(raw: unknown): GoldPlanMemory | null {
+  if (raw == null || typeof raw !== "object") return null;
+  const g = raw as Partial<GoldPlanMemory>;
+  return validUsd(g.sharePct) && g.sharePct <= 100 && validUsd(g.beforeUsd) && validUsd(g.ownUsd) ? { sharePct: g.sharePct, beforeUsd: g.beforeUsd, ownUsd: g.ownUsd, ...(typeof g.goalAtMs === "number" && Number.isFinite(g.goalAtMs) ? { goalAtMs: g.goalAtMs } : {}) } : null;
 }
 
 /* ------------------------------------------------------------------ *

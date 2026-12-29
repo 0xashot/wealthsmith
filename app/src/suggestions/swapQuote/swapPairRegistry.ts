@@ -16,6 +16,7 @@
  */
 import type { SwapPairClass } from "./swapQuoteContracts";
 import { sanctumListApproves, type SanctumListAllowance } from "./sanctumListSwapRule";
+import { GOLD_PURCHASE_LANE_POLICY, goldPurchaseApproves, type GoldPurchaseAllowance } from "./goldPurchaseSwapRule";
 
 /** 1.3.0 (2026-12-14): the Sanctum-list rule (sanctumListSwapRule) — SOL ↔ a held list token, read by the server. */
 export const SWAP_PAIR_REGISTRY_VERSION = "swap_pair_registry_1.3.0" as const;
@@ -106,8 +107,14 @@ export const SELL_TO_USDC_RULE = {
  * (direction-AWARE), then — only when the server passes one — the Sanctum-list allowance it read for this request's
  * token (sanctumListSwapRule; MINOR). Returns `unresolved` for anything else — the caller must treat `unresolved` as
  * no-valid-route (`pair_classification_unresolved`), never guess. Without an allowance, nothing changes.
+ *
+ * ADDED 2026-12-24: `goldPurchase` — the same way, the monthly plan's USDC -> PAXG purchase (goldPurchaseSwapRule; MINOR,
+ * one way, behind its own switch, off). Only the quote route ever passes one; the execute route does not.
+ *
+ * NOTED 2026-12-24: PAXG -> USDC needs nothing here. "Any token -> USDC" has always covered it, as a minor pair (0.50%).
+ * The suggested sale's 1% is given by its own allowance (swapQuotePolicy.ts), never by this classification.
  */
-export function classifySwapPair(inputMint: string, outputMint: string, sanctumList?: SanctumListAllowance | null): SwapPairClass {
+export function classifySwapPair(inputMint: string, outputMint: string, sanctumList?: SanctumListAllowance | null, goldPurchase?: GoldPurchaseAllowance | null): SwapPairClass {
   if (!inputMint || !outputMint || inputMint === outputMint) return "unresolved";
   for (const e of SWAP_PAIR_REGISTRY) {
     if (!e.enabled) continue;
@@ -116,5 +123,6 @@ export function classifySwapPair(inputMint: string, outputMint: string, sanctumL
   }
   if (SELL_TO_USDC_RULE.enabled && outputMint === SELL_TO_USDC_RULE.outputMint) return SELL_TO_USDC_RULE.pairClass;
   if (sanctumListApproves(inputMint, outputMint, sanctumList)) return "minor";
+  if (goldPurchaseApproves(inputMint, outputMint, goldPurchase)) return GOLD_PURCHASE_LANE_POLICY.pairClass;
   return "unresolved";
 }

@@ -17,7 +17,7 @@ import { positionDisplaySymbol } from "../wallet/walletPosition";
 import { buildTrimSwapAction } from "../suggestions/swapQuote/swapActionContext";
 import { fetchSwapQuoteComparison, type SwapQuoteClientResult, type SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient";
 import { deriveExecutionOffer } from "../suggestions/swapExecution/executionOffer";
-import { isCleanupCandidate, type LeftOutDisposition } from "./leftOutCleanupRail";
+import { isBurnCandidate, isCleanupCandidate, type LeftOutDisposition } from "./leftOutCleanupRail";
 
 /** How many tokens are quoted per wallet read. Most valuable first; the rest wait for a later read. */
 export const LEFT_OUT_QUOTE_LIMIT = 12;
@@ -48,7 +48,7 @@ export function leftOutSaleLeg(p: WalletPosition, generatedAt: string) {
 }
 
 /** PURE. A quote's answer → sell, burn, or nothing (undefined: the quote could not be had). */
-export function dispositionFromQuote(_p: WalletPosition, leg: NonNullable<ReturnType<typeof leftOutSaleLeg>>, result: SwapQuoteClientResult, nowMs: number): LeftOutDisposition | undefined {
+export function dispositionFromQuote(p: WalletPosition, leg: NonNullable<ReturnType<typeof leftOutSaleLeg>>, result: SwapQuoteClientResult, nowMs: number): LeftOutDisposition | undefined {
   if (!result.ok) return undefined;
   const a = result.assessment;
   const offer = deriveExecutionOffer({ action: leg, assessment: a, nowMs, perLegApproval: true });
@@ -58,6 +58,8 @@ export function dispositionFromQuote(_p: WalletPosition, leg: NonNullable<Return
     return { kind: "sell", expectedUsd: Number.isFinite(out) ? out : null };
   }
   if (a.status === "not_ready_for_quote" || a.status === "not_required" || a.status === "unresolved") return undefined;
+  // A token that is never burned (PAXG, gold class on or off) has only the sale: with no sale worth making, no suggestion.
+  if (!isBurnCandidate(p)) return undefined;
   // What the best route would actually return, refused or not.
   const values = a.candidates.map((c) => c.expectedOutputUsd).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   if (values.length === 0) return { kind: "burn", reason: "no_route", valueUsd: null };

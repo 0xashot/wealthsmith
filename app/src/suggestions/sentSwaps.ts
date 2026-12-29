@@ -1,9 +1,12 @@
 /**
  * sentSwaps — what a swap that LEFT THE WALLET needs once nobody may be looking at it (2026-12-24): it is remembered in this
  * browser (also by a reloaded page and by another tab), and followed by its signature to its end. Used by the two swaps that
- * would otherwise be offered a second time: the Rebalance (rebalanceSent) and the plan's SOL purchase (solPurchaseSent).
+ * would otherwise be offered a second time: the Rebalance (rebalanceSent) and the plan's SOL purchase (solPurchaseSent), and by
+ * the PAXG purchases (goldPurchaseSent, 2026-12-28).
  *
  * And the moment before: a request the wallet HAS NOT ANSWERED yet (walletAsked) counts as a swap on its way too.
+ *
+ * `keepAsking` (askAgainMs, useFollowSentSwaps) is the PAXG purchases' own: for them, no answer yet is not the end of it.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { SOL_SWAP_CONFIRM_WINDOW_MS } from "./contributionSchedule";
@@ -59,10 +62,10 @@ export function sentSwapOutcome(sent: SentSwap, answer: ConfirmationFetchResult,
   return nowMs >= sent.sentAtMs + 2 * SOL_SWAP_CONFIRM_WINDOW_MS ? "unknown" : "wait";
 }
 /** How often the chain is asked about a sent swap: often while it can still land, then now and then. */
-export const askAgainMs = (sent: SentSwap, nowMs: number): number => (nowMs < sent.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS ? 4_000 : 20_000);
+export const askAgainMs = (sent: SentSwap, nowMs: number): number => (nowMs < sent.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS ? 4_000 : nowMs < sent.sentAtMs + 2 * SOL_SWAP_CONFIRM_WINDOW_MS ? 20_000 : 300_000);
 
 /** Follows each of these swaps to its end, its review open or closed, and after a reload. `onEnd` is told once per swap. */
-export function useFollowSentSwaps(scope: string | null | undefined, sent: SentSwap[], onEnd: (sent: SentSwap, end: "landed" | "over" | "unknown") => void, ask: typeof fetchConfirmationState = fetchConfirmationState): void {
+export function useFollowSentSwaps(scope: string | null | undefined, sent: SentSwap[], onEnd: (sent: SentSwap, end: "landed" | "over" | "unknown") => void, ask: typeof fetchConfirmationState = fetchConfirmationState, keepAsking = false): void {
   const live = useRef({ sent, onEnd, ask });
   live.current = { sent, onEnd, ask };
   const signatures = sent.map((s) => s.signature).join();
@@ -73,13 +76,14 @@ export function useFollowSentSwaps(scope: string | null | undefined, sent: SentS
       const answer = await live.current.ask(one.signature, { lastValidBlockHeight: one.lastValidBlockHeight, signal: stop.signal }).catch(() => ({ ok: false }) as const);
       if (stop.signal.aborted) return;
       const end = sentSwapOutcome(one, answer, Date.now());
-      if (end !== "wait") { live.current.onEnd(one, end); return; }
+      // `keepAsking`: no answer yet is not the end of it. Asked again every few minutes, for as long as it is in `sent`.
+      if (end !== "wait" && !(keepAsking && end === "unknown")) { live.current.onEnd(one, end); return; }
       const t = setTimeout(() => { timers.delete(t); void follow(one); }, askAgainMs(one, Date.now()));
       timers.add(t);
     };
     live.current.sent.forEach((s) => void follow(s));
     return () => { stop.abort(); timers.forEach(clearTimeout); };
-  }, [scope, signatures]);
+  }, [scope, signatures, keepAsking]);
 }
 
 /* THE WALLET IS BEING ASKED — for a Rebalance, or for the plan's SOL purchase. Each under its own key. */
@@ -118,6 +122,14 @@ export function walletAsked(key: string | null, by: object): () => void {
   asked.set(key, mine);
   writeText(askedText(key), JSON.stringify({ id: mine.id, untilMs: mine.untilMs }));
   return end;
+}
+/** The review page starts each of its cases from nothing: no unanswered request, of this page or another, for the SOL purchase or the Rebalance. */
+export function forgetWalletAsked(scope: string): void {
+  for (const key of [solPurchaseKey(scope), rebalanceKey(scope)]) {
+    if (key == null) continue;
+    asked.delete(key);
+    writeText(askedText(key), null);
+  }
 }
 /** Is the wallet still holding such a request — from another review than this one, when one is given? */
 export function walletBeingAsked(key: string | null, exceptBy?: object): boolean {

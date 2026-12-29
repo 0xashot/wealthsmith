@@ -553,7 +553,7 @@ Portfolio can show:
 
 ```text
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 Asset Deployment Overview
 ```
 
@@ -562,7 +562,7 @@ Smith AI can explain the portfolio structure:
 ```text
 Here’s your full Portfolio Overview.
 • Balance Overview — all wallets and holdings in one view
-• Crypto Assets Allocation — how your crypto is balanced
+• Asset Allocation — how your crypto is balanced
 • Assets Deployment Overview — where your funds are working right now
 ```
 

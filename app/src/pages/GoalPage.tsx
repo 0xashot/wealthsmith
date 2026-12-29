@@ -21,6 +21,7 @@ import { dashboardState as connected } from "../state/dashboardState";
 import { goalSmithAiContent } from "../state/goalSmithAi";
 import { ASK_SMITH_LABEL_GOAL } from "../state/approvedCopy";
 import type { SavedGoal } from "../types/goal";
+import { isGoldClassEnabled } from "../wallet/goldClass";
 import GlobalNav from "../components/GlobalNav";
 import DemoHeader from "../components/DemoHeader";
 import GoalSettings from "../components/GoalSettings";
@@ -94,7 +95,7 @@ export default function GoalPage({
 
       <div className={"dashboard" + (smithOpen ? "" : " dashboard--single")}>
         <main className="dashboard__main">
-          <GoalSettings savedGoal={savedGoal} onSaveGoal={onSaveGoal} pushToast={pushToast} onDirtyChange={onDirtyChange} />
+          <GoalSettings savedGoal={savedGoal} onSaveGoal={onSaveGoal} pushToast={pushToast} onDirtyChange={onDirtyChange} rwaAvailable={!isDemo && isGoldClassEnabled()} />
         </main>
 
         {smithOpen && (

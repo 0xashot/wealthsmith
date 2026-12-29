@@ -15,6 +15,7 @@
  * never requests a wallet signature, and never marks the suggestion
  * complete (the card's state is untouched by the click).
  */
+import { useId } from "react";
 import Badge from "./Badge";
 import ButtonIcon from "./ButtonIcon";
 import SolStakingComparisonSummary from "./SolStakingComparisonSummary";
@@ -27,7 +28,6 @@ import circleCheckUrl from "../../../assets/icons/ui/circle-check.svg";
 import shieldUrl from "../../../assets/icons/ui/shield.svg";
 import fundBufferUrl from "../../../assets/icons/ui/fund-buffer.svg";
 import goalUrl from "../../../assets/icons/ui/goal.svg";
-import chessKnightUrl from "../../../assets/icons/ui/chess-knight.svg";
 import chartPieUrl from "../../../assets/icons/ui/chart-pie.svg";
 import coinsUrl from "../../../assets/icons/ui/coins.svg";
 import listFilterUrl from "../../../assets/icons/ui/list-filter.svg";
@@ -47,6 +47,7 @@ import ondoUrl from "../../../assets/icons/protocol/ondo.svg";
 import orcaUrl from "../../../assets/icons/protocol/orca.svg";
 import raydiumUrl from "../../../assets/icons/protocol/raydium.svg";
 import sanctumUrl from "../../../assets/icons/protocol/sanctum.svg";
+import paxgUrl from "../../../assets/icons/token/paxg.svg";
 import blazestakeUrl from "../../../assets/icons/protocol/blazestake.png";
 
 /**
@@ -93,11 +94,12 @@ const GENERIC_ICONS_BY_TYPE: Record<string, string> = {
   burn_left_out: flameUrl, // Burn tokens we do not count that cannot be sold
   review_yield_strategy: slidersHorizontalUrl, // Position Optimization
   dca_completed: circleCheckUrl, // the completed DCA's compact card
+  buy_paxg: paxgUrl, // The token itself (owner, 2026-12-28: "let's use paxg icon instead of current icon")
   // On Track multi-card set: goal check / expense benchmark / safety buffer status.
+  add_monthly_contribution: calendarSyncUrl, // RWA below its target, no contribution (goldTopUpSuggestion)
   on_track_goal_check: goalUrl,
   on_track_expense_benchmark: coinsUrl,
   on_track_safety_buffer: shieldUrl,
-  on_track_market_conditions: chessKnightUrl, // informational market-stance card
 };
 
 function resolveCardIcon(card: SuggestionCardState): string | undefined {
@@ -128,8 +130,9 @@ function resolveCardIcon(card: SuggestionCardState): string | undefined {
   return GENERIC_ICONS_BY_TYPE[card.type] ?? GENERIC_ICONS_BY_CATEGORY[card.category];
 }
 
-/* BlazeStake's logo is a square image; shown round on the card (2026-12-15). */
-const ROUND_ICONS: ReadonlySet<string> = new Set([blazestakeUrl]);
+/* Protocol and token logos stand in a small round frame (owner, 2026-12-28: "add a little border"), so that logos of every shape
+   read as one size. The plain line icons have none. */
+const LOGOS: ReadonlySet<string> = new Set([...Object.values(PROTOCOL_ICONS), paxgUrl]);
 
 const BADGE_TONES: Record<string, "info" | "warning" | "danger" | "success" | "neutral"> = {
   "Top Pick": "info",
@@ -152,6 +155,8 @@ interface Props {
    * and place and shows a spinner; the review opens complete rather than filling in.
    */
   busy?: boolean;
+  /** Why the button is spinning, when that is worth saying: shown on hover and on focus (owner, 2026-12-28), not on the card. */
+  busyReason?: string;
   /**
    * Step 14Z — the current SOL staking comparison presentation. Rendered as a compact read-only
    * "Top protocol to review right now" summary on the SOL staking card only. Never changes the
@@ -165,7 +170,9 @@ function isSolStakingCard(card: SuggestionCardState): boolean {
   return card.type === "stake_idle_sol" || card.category === "staked_assets";
 }
 
-export default function SuggestionCard({ card, onExternalHandoff, onReview, busy = false, stakingPresentation }: Props) {
+export default function SuggestionCard({ card, onExternalHandoff, onReview, busy = false, busyReason, stakingPresentation }: Props) {
+  const busyTipId = useId();
+  const reasonOnHover = card.disabled_reason_on_hover === true && !!card.disabled_reason_text;
   const isLocked = card.status === "locked";
   // A below-minimum engine suggestion maps to status "disabled": render it the
   // same non-actionable way as a locked card (dimmed, disabled button, reason
@@ -206,7 +213,9 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
       </div>
 
       <div className="suggestion-card__header">
-        {icon && <img src={icon} alt="" width={20} height={20} aria-hidden="true" className={ROUND_ICONS.has(icon) || icon === card.iconUrl ? "suggestion-card__icon--round" : undefined} />}
+        {icon && (LOGOS.has(icon) || icon === card.iconUrl
+          ? <img src={icon} alt="" width={24} height={24} aria-hidden="true" className="suggestion-card__logo" />
+          : <img src={icon} alt="" width={20} height={20} aria-hidden="true" />)}
         <h3 className="suggestion-card__title">{card.title}</h3>
       </div>
 
@@ -244,7 +253,7 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
           {card.allocationRows.map((row) => (
             <li key={row.symbol} className={row.done ? "suggestion-card__allocation-row suggestion-card__allocation-row--done" : "suggestion-card__allocation-row"}>
               <span className="suggestion-card__allocation-asset">
-                <img src={resolveTokenIcon(row.icon).url} alt="" width={20} height={20} aria-hidden="true" />
+                <img src={resolveTokenIcon(row.icon).url} alt="" width={24} height={24} aria-hidden="true" className="suggestion-card__logo" />
                 <span>{row.symbol}</span>
               </span>
               <span className="suggestion-card__allocation-amount">{row.amountText}</span>
@@ -269,7 +278,7 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
           available state only). Read-only; never changes the title/action or the CTA. */}
       {isSolStakingCard(card) && <SolStakingComparisonSummary presentation={stakingPresentation} />}
 
-      {nonActionable && card.disabled_reason_text && (
+      {nonActionable && card.disabled_reason_text && !reasonOnHover && (
         <p className="suggestion-card__locked-reason">{card.disabled_reason_text}</p>
       )}
 
@@ -294,7 +303,15 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
         </p>
       )}
 
-      {nonActionable ? (
+      {nonActionable && reasonOnHover ? (
+        // `aria-disabled`, not `disabled`: the button takes focus, so the reason is there for a keyboard and a tap too.
+        <span className="swap-confirm__approve-wrap suggestion-card__cta-wrap">
+          <button type="button" className="suggestion-card__cta suggestion-card__cta--off" aria-disabled="true" aria-describedby={busyTipId}>
+            {card.cta.label}
+          </button>
+          <span className="swap-confirm__approve-tip swap-confirm__approve-tip--start" role="tooltip" id={busyTipId}>{card.disabled_reason_text}</span>
+        </span>
+      ) : nonActionable ? (
         <button type="button" className="suggestion-card__cta" disabled>
           {card.cta.label}
         </button>
@@ -312,6 +329,7 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
         </a>
       ) : card.cta.label ? (
         // Informational cards (On Track) have an empty CTA label → no button.
+        <span className="swap-confirm__approve-wrap suggestion-card__cta-wrap">
         <button
           type="button"
           className={busy ? "suggestion-card__cta cta-hold" : "suggestion-card__cta"}
@@ -320,6 +338,7 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
           // dropped to the top of the page while the review loads.
           aria-disabled={busy || undefined}
           aria-busy={busy || undefined}
+          aria-describedby={busy && busyReason ? busyTipId : undefined}
           onClick={() => { if (!busy) onReview?.(card); }}
         >
           {busy ? (
@@ -330,6 +349,8 @@ export default function SuggestionCard({ card, onExternalHandoff, onReview, busy
             </>
           ) : card.cta.label}
         </button>
+        {busy && busyReason && <span className="swap-confirm__approve-tip swap-confirm__approve-tip--start" role="tooltip" id={busyTipId}>{busyReason}</span>}
+        </span>
       ) : null}
     </article>
   );

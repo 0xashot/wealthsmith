@@ -40,6 +40,8 @@ import { runVettingTableFixtureChecks } from "./fixtures/vettingTable.fixtures";
 import { runStakingVettingReviewFixtureChecks } from "./fixtures/stakingVettingReview.fixtures";
 import { runHubbleVettingFixtureChecks } from "./fixtures/hubbleVetting.fixtures";
 import { runJupStakingVettingFixtureChecks } from "./fixtures/jupStakingVetting.fixtures";
+import { runPopoverPlacementFixtureChecks } from "./fixtures/popoverPlacement.fixtures";
+import { runPaxgVettingFixtureChecks } from "./fixtures/paxgVetting.fixtures";
 import { runStsolExitFixtureChecks } from "./fixtures/stsolExit.fixtures";
 import { runJupStakeFixtureChecks } from "./fixtures/jupStake.fixtures";
 import { runJupStakeExecutionFixtureChecks } from "./fixtures/jupStakeExecution.fixtures";
@@ -78,6 +80,16 @@ import { runStableYieldIdentityResolutionFixtureChecks, runStableYieldPolicyFixt
 import { runKvaultCapacitySemanticsFixtureChecks, runBsolRubricV1AssessmentFixtureChecks, runJitosolRubricV1AssessmentFixtureChecks, runJupsolRubricV1AssessmentFixtureChecks, runMeteoraRubricV1AssessmentFixtureChecks, runOrcaRubricV1AssessmentFixtureChecks, runRaydiumRubricV1AssessmentFixtureChecks, runInfRubricV1AssessmentFixtureChecks, runJupiterLendIncidentAmendmentFixtureChecks, runNativeStakingRubricV1AssessmentFixtureChecks, runMsolRubricV1AssessmentFixtureChecks, runRiskEvidencePackageFixtureChecks, runRiskGovernanceDecisionFixtureChecks, runRiskGovernanceFixtureChecks, runSteakhouseBlockCtokenFixtureChecks, runSteakhouseCapacityReconciliationFixtureChecks, runSteakhouseEvidenceClosureFixtureChecks, runSteakhouseExistingPositionFixtureChecks, runSteakhouseGateFixtureChecks, runSteakhouseRiskEvidenceFixtureChecks } from "./fixtures/steakhouseRiskGovernance.fixtures";
 import { runAllocationMethodologyCopyFixtureChecks, runCanonicalTargetAdapterFixtureChecks, runCoinMarketCapMarketConditionFixtureChecks, runDashboardTargetMountFixtureChecks, runDemoMarketMigrationFixtureChecks, runMarketConditionFixtureChecks, runRailTargetContextFixtureChecks, runTargetAllocationAssessmentFixtureChecks, runTargetAllocationPolicyFixtureChecks } from "./fixtures/targetAllocationMarket.fixtures";
 import { runCompletenessGalleryFixtureChecks, runCompletenessUiFixtureChecks, runLstNormalizationFixtureChecks, runMeasuredSlotDurationApyFixtureChecks, runNativeStakeFixtureChecks, runNftExclusionFixtureChecks, runPortfolioCompletenessFixtureChecks, runSafetyBufferCoverageFixtureChecks, runToken2022FixtureChecks } from "./fixtures/walletPositionAssessment.fixtures";
+import { runToken2022PaxosLayoutFixtureChecks, runToken2022PaxosReadPathFixtureChecks } from "./fixtures/token2022PaxosLayout.fixtures";
+import { runGoldClassFixtureChecks } from "./fixtures/goldClass.fixtures";
+import { runRwaTargetFixtureChecks } from "./fixtures/rwaTarget.fixtures";
+import { runRwaSurfacesFixtureChecks } from "./fixtures/rwaSurfaces.fixtures";
+import { runRwaPlanFixtureChecks } from "./fixtures/rwaPlan.fixtures";
+import { runGoldTopUpFixtureChecks } from "./fixtures/goldTopUp.fixtures";
+import { runGoldSaleFixtureChecks } from "./fixtures/goldSale.fixtures";
+import { runGoldTradeFixtureChecks } from "./fixtures/goldTrade.fixtures";
+import { runRwaOptInFixtureChecks } from "./fixtures/rwaOptIn.fixtures";
+import { runOnboardingRwaFixtureChecks } from "./fixtures/onboardingRwa.fixtures";
 import { runRailSwapActionFixtureChecks, runSwapQuoteFixtureChecks, runSwapQuoteUiFixtureChecks } from "./swapQuote/swapQuoteFixtures";
 export { runRecordedObligationFixtureChecks, runObservationDismissalFixtureChecks };
 // Step 17C.2 — source-backed binding: the INSTALLED KLend codegen decoder + config-update enum, so the
@@ -173,6 +185,8 @@ export async function printFixtureResults(): Promise<void> {
     ...runStakingVettingReviewFixtureChecks(),
     ...runHubbleVettingFixtureChecks(),
     ...runJupStakingVettingFixtureChecks(),
+    ...runPaxgVettingFixtureChecks(),
+    ...runPopoverPlacementFixtureChecks(),
     ...(await runStsolExitFixtureChecks()),
     ...(await runJupStakeFixtureChecks()),
     ...(await runJupStakeExecutionFixtureChecks()),
@@ -227,6 +241,17 @@ export async function printFixtureResults(): Promise<void> {
     ...runJupiterLendExistingPositionFixtureChecks(),
     ...runJupiterLendShareAccountingFixtureChecks(),
     ...runToken2022FixtureChecks(),
+    ...runToken2022PaxosLayoutFixtureChecks(),
+    ...(await runToken2022PaxosReadPathFixtureChecks()),
+    ...runGoldClassFixtureChecks(),
+    ...runRwaTargetFixtureChecks(),
+    ...runRwaSurfacesFixtureChecks(),
+    ...(await runRwaPlanFixtureChecks()),
+    ...(await runGoldSaleFixtureChecks()),
+    ...(await runGoldTopUpFixtureChecks()),
+    ...(await runGoldTradeFixtureChecks()),
+    ...runRwaOptInFixtureChecks(),
+    ...runOnboardingRwaFixtureChecks(),
     ...runNftExclusionFixtureChecks(),
     ...runNativeStakeFixtureChecks(),
     ...runLstNormalizationFixtureChecks(),

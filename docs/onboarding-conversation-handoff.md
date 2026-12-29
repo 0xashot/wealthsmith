@@ -126,7 +126,7 @@ You can review every detail and fine-tune it anytime.
 20. Let’s take a closer look at your portfolio — to see how your assets are currently positioned. (Add quick actions here: Open Portfolio, Finish Onboarding)
 
 21. If user clicks on Open Portfolio - direct him to the Portfolio page. text should be: Here’s your full Portfolio Overview.
-• Balance Overview — all wallets and holdings in one view  • Crypto Assets Allocation — how your crypto is balanced  • Assets Deployment Overview — where your funds are working right now
+• Balance Overview — all wallets and holdings in one view  • Asset Allocation — how your crypto is balanced  • Assets Deployment Overview — where your funds are working right now
 As you start investing or rebalancing, I’ll keep these updated automatically.
 Now let’s visit your Goal Page, where you can see how everything connects. (2 quick actions here: Open Goal, Finish Onboarding)
 
@@ -212,7 +212,7 @@ exist to make the claim true. (Transcript line numbers in parentheses.)
 ### Portfolio page tour (lines 20, 21)
 - Onboarding quick actions ("Open Portfolio," "Finish Onboarding"), an onboarding
   → Portfolio navigation handoff, and a Portfolio-page Smith message describing
-  Balance Overview, Crypto Assets Allocation, and Assets Deployment Overview,
+  Balance Overview, Asset Allocation, and Assets Deployment Overview,
   with "keep these updated automatically" backed by real refresh logic.
 
 ### Goal page tour (line 22)

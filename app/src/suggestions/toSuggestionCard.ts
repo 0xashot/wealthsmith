@@ -17,8 +17,7 @@
  */
 import type { SuggestionCardState, CardCategory } from "../types/dashboard";
 import type { EngineSuggestion, SuggestionCategory } from "./engineTypes";
-import { SUGGESTION_COPY, SUGGESTIONS_PARTIAL_PRICING, SUGGESTION_STAKING_SELECTED_TITLE, SUGGESTION_STAKING_SELECTED_DESCRIPTION } from "../state/approvedCopy";
-import type { SuggestionReasonCode } from "./engineTypes";
+import { SUGGESTION_COPY, SUGGESTION_STAKING_SELECTED_TITLE, SUGGESTION_STAKING_SELECTED_DESCRIPTION } from "../state/approvedCopy";
 import type { ContributionPlanSuggestion } from "./contributionIntegrationTypes";
 import { buildContributionPlanCardPresentation } from "./contributionPlanPresentation";
 import { buildStableYieldPlanPresentation, cardProtocolName } from "./yieldStrategyPlanPresentation";
@@ -241,7 +240,8 @@ export function toSuggestionCard(s: EngineSuggestion): SuggestionCardState {
     severity,
     description,
     impact_text,
-    disabled_reason_text: disabled ? BELOW_MIN_REASON : undefined,
+    disabled_reason_text: disabled ? s.disabledReasonOverride ?? BELOW_MIN_REASON : undefined,
+    ...(disabled && s.disabledReasonOverride && s.disabledReasonOnHover ? { disabled_reason_on_hover: true } : {}),
     cta,
     ...(s.statusChip ? { statusChip: s.statusChip } : {}),
     ...(s.apyIncomeChip ? { apyIncomeChip: s.apyIncomeChip } : {}),
@@ -257,10 +257,3 @@ export function toSuggestionCards(suggestions: EngineSuggestion[]): SuggestionCa
   return suggestions.map(toSuggestionCard);
 }
 
-/**
- * Map engine warnings to an optional rail-level notice string. Step 7A defines
- * the mapping only; the rail (Step 7B) decides whether/where to show it.
- */
-export function warningsToNotice(warnings: SuggestionReasonCode[]): string | undefined {
-  return warnings.includes("partial_pricing") ? SUGGESTIONS_PARTIAL_PRICING : undefined;
-}

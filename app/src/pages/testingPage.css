@@ -140,3 +140,73 @@
 .testing-page__contrib-diag dd { margin: 0; color: var(--color-text-primary); text-align: right; word-break: break-word; }
 .testing-page__contrib-planid { font-family: monospace; font-size: 11px; }
 .testing-page__contrib-noplan { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
+
+/* /testing/gold — the list of cases, the case's explanation, and its own frame below it. */
+.gold-testing {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  height: 100vh;
+  background: var(--color-surface-canvas);
+  color: var(--color-text-primary);
+  font: var(--typography-body-sm-font);
+}
+.gold-testing__list {
+  overflow-y: auto;
+  padding: var(--spacing-inline-gap-md);
+  border-right: 1px solid var(--color-border-subtle);
+}
+.gold-testing__title { margin: 0; font: var(--typography-heading-md-font); }
+.gold-testing__count { margin: 0 0 var(--spacing-inline-gap-md); color: var(--color-text-secondary); }
+.gold-testing__list summary { padding: var(--spacing-inline-gap-xs) 0; cursor: pointer; font-weight: 600; }
+.gold-testing__item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: var(--spacing-inline-gap-xs);
+  width: 100%;
+  padding: 6px var(--spacing-inline-gap-xs);
+  border: 0;
+  border-radius: var(--radius-control-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  font: var(--typography-body-sm-font);
+  text-align: left;
+  cursor: pointer;
+}
+.gold-testing__item:hover { background: var(--color-action-secondary-background-hover); }
+.gold-testing__item[aria-current="page"] { background: var(--color-surface-card); color: var(--color-text-primary); font-weight: 600; }
+.gold-testing__case { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.gold-testing__about {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: var(--spacing-inline-gap-md) var(--spacing-inline-gap-lg);
+  background: var(--color-surface-card);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.gold-testing__about p { margin: var(--spacing-inline-gap-xs) 0; }
+.gold-testing__bar { display: flex; align-items: center; gap: var(--spacing-inline-gap-sm); }
+.gold-testing__bar h2 { flex: 1; margin: 0; font: var(--typography-heading-md-font); }
+.gold-testing__bar button:disabled { opacity: 0.4; cursor: not-allowed; }
+.gold-testing__notes { display: flex; flex-wrap: wrap; gap: var(--spacing-inline-gap-xs) 48px; }
+.gold-testing__notes ol, .gold-testing__notes ul { margin: 0; padding-left: 20px; }
+.gold-testing__problem {
+  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-sm);
+  color: var(--color-feedback-warning-text-tint);
+  background: var(--color-feedback-warning-background-tint);
+  border-radius: var(--radius-control-sm);
+}
+.gold-testing__stage { min-width: 0; min-height: 0; overflow: hidden; }
+.gold-testing__frame { display: block; border: 0; transform-origin: 0 0; }
+.gold-testing__screen { min-height: 100vh; background: var(--color-surface-canvas); }
+.gold-testing__pretend {
+  position: sticky;
+  top: 0;
+  z-index: 2000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-inline-gap-sm);
+  padding: var(--spacing-inline-gap-xs) var(--spacing-inline-gap-lg);
+  font: var(--typography-body-sm-font);
+  background: var(--color-surface-main);
+  border-bottom: 1px dashed var(--color-border-subtle);
+}

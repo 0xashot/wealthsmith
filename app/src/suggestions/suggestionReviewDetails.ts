@@ -34,7 +34,6 @@ import {
   SUGGESTION_CAPITAL_EFFICIENCY_TITLE,
   SUGGESTION_TRIM_TITLE,
   SUGGESTION_STAKING_TITLE,
-  SUGGESTION_STABLE_YIELD_TITLE,
   SUGGESTION_DCA_TITLE,
   SUGGESTION_POSITION_OPTIMIZATION_TITLE, LST_EXIT_CATEGORY_TITLE, LST_EXIT_DEFAULT_REASON, METEORA_EXIT_CATEGORY_TITLE, METEORA_EXIT_DEFAULT_REASON, HUBBLE_EXIT_CATEGORY_TITLE, HUBBLE_EXIT_DEFAULT_REASON, ORCA_EXIT_CATEGORY_TITLE, ORCA_EXIT_DEFAULT_REASON,
   SUGGESTION_ON_TRACK_TITLE,
@@ -100,7 +99,7 @@ const TITLE_BY_CATEGORY: Record<SuggestionCategory, string> = {
   capital_efficiency: SUGGESTION_CAPITAL_EFFICIENCY_TITLE,
   trim: SUGGESTION_TRIM_TITLE,
   staking: SUGGESTION_STAKING_TITLE,
-  stable_yield: SUGGESTION_STABLE_YIELD_TITLE,
+  stable_yield: "Earn Yield on USDC", // the plan-backed card brings its own title; no rule falls back to this one
   dca: SUGGESTION_DCA_TITLE,
   position_optimization: SUGGESTION_POSITION_OPTIMIZATION_TITLE,
   lst_exit: LST_EXIT_CATEGORY_TITLE,
@@ -117,8 +116,7 @@ const DEFAULT_REASON: Record<SuggestionCategory, string> = {
   capital_efficiency: "Some assets are not currently contributing to your plan and may be worth reviewing.",
   trim: "Some non-core assets may deserve review.",
   staking: "You have liquid SOL that could earn staking rewards",
-  stable_yield:
-    "You have liquid stablecoins that may be eligible for conservative yield review.",
+  stable_yield: "You have USDC that could earn yield.",
   dca: "Your crypto allocation is below target; future contributions may build exposure gradually.",
   position_optimization: "Some existing positions may need review.",
   lst_exit: LST_EXIT_DEFAULT_REASON,

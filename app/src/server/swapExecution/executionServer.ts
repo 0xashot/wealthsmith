@@ -207,7 +207,7 @@ export function createExecutionRequestListener(opts: ExecutionServerOptions = {}
   // first visitor. Skipped under a supplied clock — that is a test driving time by hand.
   if (!opts.now) marketData.startBackground();
   const checkConfirmation = createConfirmationChecker({ env, solUsdPrice });
-  // TOKEN CHECK: public CoinGecko facts per token. Off unless TOKEN_CHECK_ENABLED="true" and COINGECKO_API_KEY set.
+  // TOKEN CHECK: public facts per token from Jupiter, DexScreener and our RPC. Off unless TOKEN_CHECK_ENABLED="true".
   const tokenCheckHandler = createTokenCheckHandler({ env, service: createTokenCheckService({ env, fetchImpl: opts.fetchImpl, now: opts.now }) });
   const limiter = new SwapRateLimiter();
 

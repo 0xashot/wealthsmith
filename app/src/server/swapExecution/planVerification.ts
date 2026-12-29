@@ -56,6 +56,8 @@ export interface VerifyPlanInput {
   providerId?: ExecutionProviderId;
   /** The exact input amount requested, in base units. Required for Raydium's rule set. */
   inputAmountRaw?: string;
+  /** The one-off PAXG purchase: refuse when the wallet holds more of the output than this, in base units. */
+  outputHeldAtMostRaw?: string;
 }
 
 export interface VerifyPlanDeps {
@@ -114,6 +116,7 @@ export async function verifyPlanBeforeOffering(
       outputMint: input.outputMint,
       promisedMinimumRaw,
       lookupTableAddresses: lookupTableAddresses(structural.transaction),
+      ...(input.outputHeldAtMostRaw !== undefined ? { outputHeldAtMostRaw: BigInt(input.outputHeldAtMostRaw) } : {}),
     },
     rpc,
   );

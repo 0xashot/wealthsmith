@@ -91,7 +91,7 @@ export function occasionalSourceOf(record: ContributionPeriodRecord | null | und
 
 /** The user has acted on it: SOL bought (or sent) in the app, or a BTC / ETH buy recorded. Its amounts are then fixed. */
 export function occasionalActedOn(record: ContributionPeriodRecord): boolean {
-  return record.pendingSwapSpend != null || record.solSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry");
+  return record.pendingSwapSpend != null || record.solSwapAttempt != null || record.goldSwapAttempt != null || record.legs.some((l) => l.completedBy === "in_app_swap" || l.completedBy === "manual_entry" || l.completedBy === "skipped");
 }
 
 /** A record that only watches, from this wallet read: no assets, and the wallet's USDC as the watermark. */
@@ -174,20 +174,35 @@ export function occasionalNewUsdcUsd(record: ContributionPeriodRecord, walletUsd
  *   manual    the wallet as it is now: USDC added for a typed amount was added for it.
  * A record already watching, or not finished, is returned as it is.
  */
-export function settleFinishedOccasional(record: ContributionPeriodRecord, walletUsdcRawNow: string): ContributionPeriodRecord {
+export function settleFinishedOccasional(record: ContributionPeriodRecord, walletUsdcRawNow: string, olderRead = false): ContributionPeriodRecord {
   if (!isOccasionalRecord(record) || record.legs.length === 0 || !periodCompleted(record)) return record;
   if (rawOf(record.occasional?.watermarkUsdcRaw) != null) return record;
   const now = rawOf(walletUsdcRawNow);
   if (now == null) return record;
-  let mark = now;
-  if (record.occasional?.source === "new_usdc") {
-    const opened = rawOf(record.baseline.walletUsdcRaw);
-    // A purchase the wallet read does not show yet is still in the opening balance: take it off here.
-    const pending = record.pendingSwapSpend ? usdToRaw(record.pendingSwapSpend.usd) : 0n;
-    const expected = opened != null ? (opened > pending ? opened - pending : 0n) : now;
-    mark = expected < now ? expected : now;
-  }
-  return { ...record, occasional: { source: record.occasional?.source ?? null, watermarkUsdcRaw: mark.toString() } };
+  return { ...record, occasional: { source: record.occasional?.source ?? null, watermarkUsdcRaw: levelAfter(record, now, olderRead).toString() } };
+}
+
+/**
+ * The wallet's USDC with this contribution over and nothing new in it (settleFinishedOccasional, cancelOccasionalContribution).
+ * `olderRead`: `now` was read before the record's last change, so a lower balance in it is not money that went.
+ */
+function levelAfter(record: ContributionPeriodRecord, now: bigint, olderRead: boolean): bigint {
+  if (record.occasional?.source !== "new_usdc") return now;
+  const opened = rawOf(record.baseline.walletUsdcRaw);
+  // A purchase the wallet read does not show yet is still in the opening balance: take it off here.
+  const pending = record.pendingSwapSpend ? usdToRaw(record.pendingSwapSpend.usd) : 0n;
+  const expected = opened != null ? (opened > pending ? opened - pending : 0n) : now;
+  return olderRead || expected < now ? expected : now;
+}
+
+/**
+ * WAS THIS WALLET READ MADE BEFORE THE RECORD'S LAST CHANGE? (2026-12-29) A second tab may hold an older balance: USDC spent or
+ * discarded since then would look new to it. Such a read says nothing about new USDC; the next one does. A record from a clock ahead
+ * of this one is not waited for.
+ */
+export function readBeforeOccasionalRecord(record: ContributionPeriodRecord, readAtMs: number | null | undefined, nowMs: number): boolean {
+  const changedAtMs = record.legs.reduce((latest, l) => Math.max(latest, l.completedAtMs ?? 0), record.openedAtMs);
+  return typeof readAtMs === "number" && readAtMs < changedAtMs && changedAtMs <= nowMs;
 }
 
 /**
@@ -217,8 +232,10 @@ export function occasionalNewUsdcMoved(record: ContributionPeriodRecord, now: Co
   return openOccasionalWatch({ baseline: now, nowMs, watermarkUsdcRaw: (level < current ? level : current).toString() });
 }
 
-/** END the open contribution ("Discard Plan / Skip Remaining"): what was done stays done on the chain; the record watches from now. */
-export function cancelOccasionalContribution(now: ContributionPeriodBaseline, nowMs: number): ContributionPeriodRecord {
-  return openOccasionalWatch({ baseline: now, nowMs });
+/** END the open contribution ("Discard Plan / Skip Remaining"): what was done stays done on the chain; the record watches from
+ *  now. USDC that arrived while a "new USDC" one was open is still new (2026-12-29), as after one that was finished. */
+export function cancelOccasionalContribution(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, nowMs: number, olderRead = false): ContributionPeriodRecord {
+  const current = rawOf(now.walletUsdcRaw);
+  return openOccasionalWatch({ baseline: now, nowMs, ...(current != null ? { watermarkUsdcRaw: levelAfter(record, current, olderRead).toString() } : {}) });
 }
 

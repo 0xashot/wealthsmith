@@ -1,7 +1,7 @@
 /**
  * PortfolioTestingPage — a HIDDEN, fixture-only design surface at `/portfolio-testing`.
  *
- * Renders every Portfolio section (Balance Overview + Crypto Assets Allocation donuts,
+ * Renders every Portfolio section (Balance Overview + Asset Allocation donuts,
  * and the Asset Deployment Overview tables — Liquid / Staked / Yield) in its
  * non-populated states — EMPTY and LOADING — using the SAME production components the
  * real Portfolio uses, driven by empty props. So refining an empty/loading state here
@@ -23,6 +23,8 @@ import {
 } from "../state/approvedCopy";
 import type { WalletPosition } from "../wallet/walletPosition";
 import { splitCountedPositions } from "../wallet/verifiedTokenIdentity";
+import { APPROVED_GOLD_MINT, withGoldClass } from "../wallet/goldClass";
+import { applyPrice, toTokenPosition } from "../wallet/portfolioPositionDerivation";
 import "../styles/dashboard.css";
 import "./testingPage.css";
 
@@ -58,6 +60,30 @@ const LISTED_TOKEN_POSITIONS: WalletPosition[] = [
 ];
 // The same split the wallet hook makes: what counts, and what is left out (shown with no value).
 const LISTED_SPLIT = splitCountedPositions(LISTED_TOKEN_POSITIONS);
+
+/**
+ * Gold as its own asset class (wallet/goldClass.ts) — how a PAXG holder's Portfolio would read with the switch ON.
+ * The switch is OFF in the product; this page builds the row inside `withGoldClass(true, …)`, by the wallet read's
+ * own naming and pricing steps. Fixture figures only ($3,600 is a round number, not a quote).
+ */
+const GOLD_ROW: WalletPosition | null = withGoldClass(true, () => {
+  const row = toTokenPosition({ pubkey: "gold-preview", account: { data: { parsed: { info: { mint: APPROVED_GOLD_MINT, tokenAmount: { amount: "500000", decimals: 6, uiAmount: 0.5 } } } } } } as never);
+  return row ? applyPrice(row, new Map([[APPROVED_GOLD_MINT, { priceUsd: 3600 }]])) : null;
+});
+const GOLD_PREVIEW_POSITIONS: WalletPosition[] = [
+  { id: "gold-sol", source: "wallet", type: "native", symbol: "SOL", name: "Solana", icon: "assets/icons/token/sol.svg", amount: "36000000000", uiAmount: 36, decimals: 9, detection: "direct_wallet_balance", priceUsd: 150, valueUsd: 5400, apy: null },
+  { ...LISTED_TOKEN_POSITIONS[0], id: "gold-usdc", amount: "4200000000", uiAmount: 4200, valueUsd: 4200 },
+  ...(GOLD_ROW ? [GOLD_ROW] : []),
+];
+
+/**
+ * The Balance Overview donuts with the gold class ON. `isGoldPosition` asks the switch (off in the product), so the
+ * preview calls the real component's own function inside `withGoldClass(true, …)`: the slices are worked out there, in
+ * one synchronous pass. The chart it returns only draws the slices it is handed and never asks the switch.
+ */
+function GoldPreviewDonuts() {
+  return withGoldClass(true, () => PortfolioAllocationDonuts({ positions: GOLD_PREVIEW_POSITIONS, completeness: null }));
+}
 
 /** The three Asset Deployment category tables, driven by the same components as the real page. */
 function DeploymentSection({ loading }: { loading?: boolean }) {
@@ -115,6 +141,18 @@ export default function PortfolioTestingPage() {
         <div className="portfolio-testing__stage">
           <PortfolioAllocationDonuts positions={LISTED_SPLIT.counted} completeness={null} />
           <LiquidAssetsCard positions={LISTED_SPLIT.counted} leftOut={LISTED_SPLIT.leftOut} completeness={null} />
+        </div>
+      </section>
+
+      <section className="portfolio-testing__group">
+        <h2 className="portfolio-testing__group-title">Gold as its own class (switched off in the product)</h2>
+        <p className="testing-page__subtext">
+          Internal preview of the gold class with its switch on: $5,400 SOL, $4,200 USDC and 0.5 PAXG.
+          Gold is a third slice, outside Crypto and Stables. The label, colour and icon are proposals.
+        </p>
+        <div className="portfolio-testing__stage">
+          <GoldPreviewDonuts />
+          <LiquidAssetsCard positions={GOLD_PREVIEW_POSITIONS} completeness={null} />
         </div>
       </section>
 

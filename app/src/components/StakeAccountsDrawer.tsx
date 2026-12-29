@@ -24,7 +24,7 @@ import AssetIdentity from "./AssetIdentity";
 import ButtonIcon from "./ButtonIcon";
 import RowActionsMenu from "./RowActionsMenu";
 import { useScrollLock } from "./useScrollLock";
-import { usd0 } from "./deployTable";
+import { usdValue } from "./deployTable";
 import { formatFeeUsd } from "./swapExecution/swapConfirmPresentation";
 import { lamportsToUsd } from "../suggestions/lendExecution/lendFlow";
 import { formatSolAmount } from "../suggestions/stakeExecution/stakeFlow";
@@ -124,7 +124,7 @@ export default function StakeAccountsDrawer({ position, stakes, endsIn, within, 
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_VALUE_LABEL}</dt>
-            <dd className="stake-drawer__card-value">{typeof position.valueUsd === "number" ? usd0(position.valueUsd) : "—"}</dd>
+            <dd className="stake-drawer__card-value">{typeof position.valueUsd === "number" ? usdValue(position.valueUsd) : "—"}</dd>
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_APY_LABEL}</dt>

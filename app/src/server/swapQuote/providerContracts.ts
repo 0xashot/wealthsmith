@@ -53,7 +53,11 @@ export interface ProviderRuntimeConfig {
 }
 
 /** Route legs a client extracted from the raw route, for the orchestrator to resolve fresh liquidity against. */
-export type ProviderRouteLeg = Pick<RouteLegLiquidityInput, "poolId" | "venue" | "legKind">;
+export type ProviderRouteLeg = Pick<RouteLegLiquidityInput, "poolId" | "venue" | "legKind"> & {
+  /** The tokens this step swaps, when the provider names them. Read only by the PAXG lanes (goldRouteAllowed). */
+  inputMint?: string;
+  outputMint?: string;
+};
 
 /**
  * A provider's quote outcome. Every non-success case is DISTINCT so the orchestrator can categorize

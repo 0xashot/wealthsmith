@@ -46,7 +46,7 @@ export default function AssetIdentity({ iconUrl, iconFallbackUrl, pairIconUrls, 
         // A pool position of two tokens: both icons, overlapping (Ashot, 2026-12-11: "like mastercard").
         <span className="asset-identity__pair" aria-hidden="true">
           {pairIconUrls.map((url, i) => (
-            <img key={i} className="asset-identity__pair-icon" src={url} referrerPolicy="no-referrer" alt="" width={20} height={20} />
+            <img key={i} className="asset-identity__pair-icon" src={url} referrerPolicy="no-referrer" alt="" width={24} height={24} />
           ))}
         </span>
       ) : shownIcon && (

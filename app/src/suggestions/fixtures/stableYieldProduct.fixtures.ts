@@ -69,216 +69,48 @@ import { deriveSafetyBuffer as SY_deriveBuffer } from "../../wallet/walletSummar
 import { getSafetyBufferTargetMonths as SY_bufferMonths } from "../../wallet/safetyBufferTarget";
 import type { YieldStrategyRegistryEntry as ELIG_Entry } from "../yieldStrategyRegistryTypes";
 import type { FixtureCheck } from "./fixtureCheck";
-import { runSuggestionEngine, runEngineWithLegacyRebalance, FIXTURE_GENERATED_AT, bufferFixture, allocationFixture, solPosition, cryptoPosition, stablePosition, yieldPosition, inputsFor } from "./engineFixtureHarness";
+import { runSuggestionEngine, synthStableYieldCandidate, runEngineWithLegacyRebalance, FIXTURE_GENERATED_AT, bufferFixture, allocationFixture, solPosition, cryptoPosition, stablePosition, yieldPosition, inputsFor } from "./engineFixtureHarness";
 
 /* ------------------------------------------------------------------ *
- * Step 9C (corrected) — stablecoin yield trigger. Eligible amount is the FULL
- * liquid wallet stable value (approved yield stays Safety-Buffer-eligible, so
- * it is NOT reduced by the buffer or allocation target). Funded buffer + no
- * Rebalance + liquid wallet stables ≥ $100.
+ * Step 9C — idle wallet stablecoins get NO card from the engine itself.
+ * AMENDED 2026-12-25 (owner: "remove the old card"). "Put Stablecoins to Work"
+ * was a review with no in-app step. What is left: Demo's plan-backed card
+ * (passed in), and for a real wallet the in-app Kamino deposit card, which the
+ * rail lists. With neither, and nothing else to suggest, the user sees On Track.
  * ------------------------------------------------------------------ */
 export function runStableYieldFixtureChecks(): FixtureCheck[] {
   const checks: FixtureCheck[] = [];
   const add = (name: string, pass: boolean, detail: string) =>
     checks.push({ name, pass, detail });
-  const cats = (r: ReturnType<typeof runSuggestionEngine>) =>
-    r.suggestions.map((s) => s.category).join(",") || "none";
-  const has = (r: ReturnType<typeof runSuggestionEngine>, c: string) =>
-    r.suggestions.some((s) => s.category === c);
+  const cats = (r: ReturnType<typeof runSuggestionEngine>) => r.suggestions.map((s) => s.category).join(",") || "none";
+  const onlyOnTrack = (r: ReturnType<typeof runSuggestionEngine>) => cats(r) !== "none" && r.suggestions.every((s) => s.category === "on_track");
+  const run = (allocation: ReturnType<typeof allocationFixture>, stableUsd: number, positions: ReturnType<typeof stablePosition>[], anyUnpriced = false) =>
+    runEngineWithLegacyRebalance(inputsFor({ allocation, safetyBuffer: bufferFixture(stableUsd, 1000, 3), positions, anyUnpriced }), FIXTURE_GENERATED_AT);
+  const aligned = allocationFixture(15000, 62, 2); // no rebalance
+  const usdc = stablePosition("USDC", 10000);
 
-  const funded = () => bufferFixture(5000, 1000, 3); // funded (target $3,000)
-  const aligned = () => allocationFixture(15000, 62, 2); // no rebalance
-  const offTarget = () => allocationFixture(15000, 75, 15); // rebalance applies
+  const short = run(aligned, 800, [usdc]);
+  add("9C-A: underfunded buffer + liquid USDC → buffer only", cats(short) === "buffer", cats(short));
+  const idle = run(aligned, 5000, [usdc]);
+  add("9C-B: funded + no rebalance + $10,000 of idle USDC → no stablecoin card; nothing else to suggest, so On Track", onlyOnTrack(idle), cats(idle));
+  const off = run(allocationFixture(15000, 75, 15), 5000, [usdc]);
+  add("9C-C: funded + rebalance + liquid USDC → rebalance only", cats(off) === "rebalance", cats(off));
+  const staking = run(aligned, 5000, [solPosition(10), usdc]);
+  add("9C-D: idle SOL + idle USDC → staking only, and it is the Top Pick", cats(staking) === "staking" && staking.suggestions[0].is_top_pick, cats(staking));
+  const others = [stablePosition("USDC", 50), stablePosition("USDC", 10000, { type: "protocol", source: "kamino" }), stablePosition("USDX", 10000), stablePosition("USDC", 10000, { priced: false })];
+  add("9C-E: a little USDC, USDC in a protocol, an unknown stablecoin, an unpriced one → no stablecoin card either",
+    others.every((p) => !cats(run(aligned, 5000, [p])).includes("stable_yield")), others.map((p) => cats(run(aligned, 5000, [p]))).join(" | "));
+  const partial = run(aligned, 5000, [usdc], true);
+  add("9C-F: partial pricing still warns", partial.warnings.includes("partial_pricing") && !cats(partial).includes("stable_yield"), partial.warnings.join(","));
 
-  // 9C-A. Underfunded buffer + liquid USDC → Buffer only.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: bufferFixture(800, 1000, 3),
-        
-        positions: [stablePosition("USDC", 10000)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-A: underfunded buffer + liquid USDC → buffer only",
-      cats(r) === "buffer" && !has(r, "stable_yield"),
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-B. Funded + no rebalance + liquid USDC ≥ $100 → stable_yield Top Pick,
-  //       amount = FULL liquid wallet stable value (no buffer subtraction).
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    const sy = r.suggestions.find((s) => s.category === "stable_yield");
-    add(
-      "9C-B: funded + no rebalance + liquid USDC → stable_yield Top Pick, full amount",
-      cats(r) === "stable_yield" &&
-        sy?.is_top_pick === true &&
-        sy?.amount?.valueUsd === 10000 &&
-        !has(r, "on_track"),
-      `categories=${cats(r)} topPick=${sy?.is_top_pick} amount=${sy?.amount?.valueUsd}`
-    );
-  }
-
-  // 9C-C. Funded + Rebalance applies + liquid USDC → Rebalance only, no stable_yield.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: offTarget(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-C: funded + rebalance + liquid USDC → rebalance only, no stable_yield",
-      has(r, "rebalance") && !has(r, "stable_yield"),
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-D. Funded + Staking + Stable Yield + no Rebalance → Staking first (Top Pick), stable_yield second.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [solPosition(10), stablePosition("USDC", 10000)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    const stk = r.suggestions.find((s) => s.category === "staking");
-    const sy = r.suggestions.find((s) => s.category === "stable_yield");
-    add(
-      "9C-D: staking + stable_yield → staking first/Top Pick, stable_yield second",
-      cats(r) === "staking,stable_yield" &&
-        stk?.is_top_pick === true &&
-        sy?.is_top_pick === false,
-      `categories=${cats(r)} stkTop=${stk?.is_top_pick} syTop=${sy?.is_top_pick}`
-    );
-  }
-
-  // 9C-E. Funded + liquid stable value < $100 → no stable_yield → On Track.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 50)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-E: funded + liquid stable < $100 → no stable_yield, On Track",
-      !has(r, "stable_yield") && cats(r).split(",").every((c) => c === "on_track") && cats(r) !== "none",
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-F. Stables held in a PROTOCOL position (not liquid wallet) → no new stable_yield.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000, { type: "protocol", source: "kamino" })],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-F: stables only in protocol positions → no stable_yield",
-      !has(r, "stable_yield"),
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-G. Unknown stable-like wallet token (not in approved set) → no stable_yield.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDX", 10000)], // USDX not in STABLE_SYMBOLS
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-G: unknown stable-like token → no stable_yield",
-      !has(r, "stable_yield"),
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-H. Stable price/value missing → no stable_yield, no invented amount.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000, { priced: false })],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-H: unpriced stable → no stable_yield",
-      !has(r, "stable_yield"),
-      `categories=${cats(r)}`
-    );
-  }
-
-  // 9C-I. Partial pricing + priced wallet USDC → stable_yield still emits + warning.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000)],
-        anyUnpriced: true,
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    add(
-      "9C-I: partial pricing + priced USDC → stable_yield + warning",
-      has(r, "stable_yield") && r.warnings.includes("partial_pricing"),
-      `categories=${cats(r)} warnings=${r.warnings.join(",")}`
-    );
-  }
-
-  // 9C-J. Mapper renders the stable_yield card safely.
-  {
-    const r = runEngineWithLegacyRebalance(
-      inputsFor({ allocation: aligned(),
-        safetyBuffer: funded(),
-        
-        positions: [stablePosition("USDC", 10000)],
-      }),
-      FIXTURE_GENERATED_AT
-    );
-    const s = r.suggestions.find((x) => x.category === "stable_yield");
-    const card = s ? toSuggestionCard(s) : undefined;
-    add(
-      "9C-J: stable_yield card maps safely (copy, amount, review-only, non-transactional)",
-      card?.title === "Put Stablecoins to Work" &&
-        card?.description ===
-          "You have liquid stablecoins that may be eligible for conservative yield options while still supporting your Safety Buffer." &&
-        card?.impact_text.includes("Eligible stablecoins to review") === true &&
-        card?.cta.label === "Review" &&
-        card?.cta.executes_transaction === false &&
-        card?.cta.requires_wallet_signature === false &&
-        card?.cta.action === null,
-      `title="${card?.title}" impact="${card?.impact_text}" cta="${card?.cta.label}"`
-    );
-  }
-
+  // The options the rail passes: a card it lists itself is something left to do, so On Track does not stand beside it.
+  const inputs = inputsFor({ allocation: aligned, safetyBuffer: bufferFixture(5000, 1000, 3), positions: [usdc] });
+  const withOptions = (plan: ReturnType<typeof synthStableYieldCandidate> | null, options?: Parameters<typeof runSuggestionEngine>[10]) =>
+    cats(runSuggestionEngine(inputs, FIXTURE_GENERATED_AT, null, plan, undefined, undefined, undefined, undefined, undefined, undefined, options));
+  add("9C-G: the in-app deposit card on the rail → no On Track beside it; Demo's card listed by the rail → left out here, still no On Track",
+    withOptions(null, { inAppDepositShows: true }) === "none" && withOptions(synthStableYieldCandidate(), { stableYieldListedByRail: true }) === "none" &&
+    withOptions(synthStableYieldCandidate()) === "stable_yield" && withOptions(null, { inAppDepositShows: false }).startsWith("on_track"),
+    [withOptions(null, { inAppDepositShows: true }), withOptions(synthStableYieldCandidate(), { stableYieldListedByRail: true }), withOptions(synthStableYieldCandidate()), withOptions(null)].join(" | "));
   return checks;
 }
 
@@ -348,7 +180,7 @@ export function runCapitalEfficiencyFixtureChecks(): FixtureCheck[] {
   }
 
   // 9E-D. Step 24A TEARDOWN — a non-core crypto token + liquid SOL + stablecoins no longer yields a
-  // generic capital_efficiency card; only Staking + Stable Yield fire (Staking Top Pick).
+  // generic capital_efficiency card; only Staking fires (Top Pick).
   {
     const r = runEngineWithLegacyRebalance(
       inputsFor({ allocation: aligned(),
@@ -360,8 +192,8 @@ export function runCapitalEfficiencyFixtureChecks(): FixtureCheck[] {
     );
     const staking = r.suggestions.find((s) => s.category === "staking");
     add(
-      "9E-D: staking + stable_yield only (NO capital_efficiency), staking Top Pick",
-      !has(r, "capital_efficiency") && has(r, "staking") && has(r, "stable_yield") && staking?.is_top_pick === true,
+      "9E-D: staking only (NO capital_efficiency, no stablecoin card since 2026-12-25), staking Top Pick",
+      cats(r) === "staking" && staking?.is_top_pick === true,
       `categories=${cats(r)} stakingTop=${staking?.is_top_pick}`
     );
   }
@@ -707,7 +539,7 @@ export function runStableYieldProductIntegrationFixtureChecks(): FixtureCheck[] 
   // ---- Demo rail: rendered through the SAME shared engine → shared card ----
   const demoRail = buildDemoStableYieldRail();
   const demoSyCards = demoRail.cards.filter((c) => c.type === "deploy_idle_stablecoins");
-  add("16H-D-I: the demo rail renders exactly one stable-yield card (legacy 'Put Stablecoins to Work' suppressed)", demoSyCards.length === 1, `${demoSyCards.length}`);
+  add("16H-D-I: the demo rail renders exactly one stable-yield card (the older 'Put Stablecoins to Work' card was removed 2026-12-25)", demoSyCards.length === 1, `${demoSyCards.length}`);
   add("16H-D-J: the demo card is the plan-backed presentation (title/tag/amount from 16H-B)", demoSyCards[0]?.title === "Earn Yield on USDC" && demoSyCards[0]?.tag === "USDC Yield" && demoSyCards[0]?.impact_text === "Deposit $2,600.00 USDC on Kamino" && demoSyCards[0]?.description === "Deposit $2,600 of your USDC on Kamino to earn an estimated 5.15% APY. $2,100 of it comes from your Safety Buffer; $900 stays in your wallet.", `${demoSyCards[0]?.title}`);
   add("16H-D-K: the demo card CTA is read-only 'Review Strategy' (no transaction/signature/completion)", demoSyCards[0]?.cta.label === "Review" && demoSyCards[0]?.cta.action === null && demoSyCards[0]?.cta.executes_transaction === false && demoSyCards[0]?.cta.requires_wallet_signature === false && demoSyCards[0]?.cta.completion_on_click === false, "read-only");
   add("16H-D-L: the demo rail keys the review by the SAME id the card uses (shared modal opens)", demoSyCards[0] != null && demoRail.stableYieldReviewById[demoSyCards[0].id] != null && Object.keys(demoRail.stableYieldReviewById).length === 1, `keys=${Object.keys(demoRail.stableYieldReviewById).length}`);

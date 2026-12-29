@@ -19,9 +19,10 @@
  *
  * It stores and returns records; every decision about them is contributionSchedule's.
  */
+import type { GoldNotOpenedWhy } from "../state/approvedCopy";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { OccasionalRequest } from "./occasionalContribution";
-import { SOL_SWAP_CONFIRM_WINDOW_MS, cancelManualBuy, confirmManualBuy, endFailedSolPurchase, keepSolPurchases, markSolBoughtInApp, markSolSwapFailed, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, solSwapAwaitingConfirmation, type ContributionPeriodRecord } from "./contributionSchedule";
+import { occasionalActedOn, type OccasionalRequest } from "./occasionalContribution";
+import { SOL_SWAP_CONFIRM_WINDOW_MS, cancelManualBuy, goldSwapAwaitingConfirmation, inAppPurchaseUnsettled, solSwapAwaitingConfirmation, withGoldPartPutBack, confirmManualBuy, endFailedSolPurchase, keepSolPurchases, markSolBoughtInApp, markSolSwapFailed, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, reconcileWithRemote, sameContributionPeriodRecord, skipGoldPart, unskipGoldPart, markGoldBoughtInApp, markGoldSwapFailed, markGoldTxEnded, type GoldTx, markGoldSwapSent, type ContributionPeriodRecord } from "./contributionSchedule";
 
 /** The scope Demo Mode keeps its record under — never a wallet address, and never written to storage. */
 export const DEMO_CONTRIBUTION_SCOPE = "demo";
@@ -80,6 +81,9 @@ function writeStored(scope: string, record: ContributionPeriodRecord): void {
 /** What a server answers with: the record it holds (or none) and its clock at the last write. */
 export interface ContributionPeriodRemoteAnswer { record: ContributionPeriodRecord | null; savedAtMs: number | null }
 
+/** What the user may take back: a BTC / ETH buy recorded by hand, or a skipped PAXG part. */
+type ReopenTarget = "btc" | "eth" | "paxg";
+
 /**
  * A host's load and save for the signed-in wallet's record.
  *   load  → the server's answer; `null` when this scope is not kept on a server (it is not the signed-in wallet, or
@@ -87,11 +91,11 @@ export interface ContributionPeriodRemoteAnswer { record: ContributionPeriodReco
  *           not be reached: the DCA stays withheld and the load is tried again.
  *   save  → what the server now holds (it merges: a completed action is never lost there either); `null` as above;
  *           "refused" when the server will not take this record (retrying would change nothing). Rejects when it
- *           could not be reached: sent again later. `reopen` is the Undo of a BTC / ETH buy recorded by hand.
+ *           could not be reached: sent again later. `reopen` is the user's Undo: of a BTC / ETH buy recorded by hand, or of a skipped PAXG part.
  */
 export interface ContributionPeriodRemote {
   load(scope: string): Promise<ContributionPeriodRemoteAnswer | null>;
-  save(scope: string, record: ContributionPeriodRecord, opts: { reopen?: "btc" | "eth" }): Promise<ContributionPeriodRemoteAnswer | "refused" | null>;
+  save(scope: string, record: ContributionPeriodRecord, opts: { reopen?: ReopenTarget }): Promise<ContributionPeriodRemoteAnswer | "refused" | null>;
 }
 
 /** loading: asked, not answered · ready: in step with the server · local: browser only · failed: will ask again. */
@@ -102,7 +106,39 @@ let remoteState: Record<string, RemoteState> = {};
 /** Bumped whenever the remote is replaced or reset: an answer to an older question is dropped. */
 let remoteEpoch = 0;
 const sending = new Set<string>();
-const sendAgain = new Map<string, { reopen?: "btc" | "eth" }>();
+const sendAgain = new Map<string, { reopen?: ReopenTarget }>();
+/** What the server is known to hold, from its last answer. */
+let serverHas: Record<string, ContributionPeriodRecord | null> = {};
+/**
+ * RWA TARGET ONLY (review 2026-12-24): contributions that were replaced by the next one before the server had heard how they
+ * ended (offline, or a save still on its way). The server works out what the gold share has added up to from them, so
+ * they are sent first, oldest first — and kept in storage, so a reload does not lose them. Never used without a goldPlan.
+ */
+let unsent: Record<string, ContributionPeriodRecord[]> = {};
+const UNSENT_PREFIX = "wealthsmith.dcaPeriod.unsent.v1:";
+const UNSENT_MAX = 6;
+function setUnsent(scope: string, list: ContributionPeriodRecord[]): void {
+  unsent = { ...unsent, [scope]: list };
+  try {
+    if (list.length > 0) storage()?.setItem(UNSENT_PREFIX + scope, JSON.stringify(list));
+    else storage()?.removeItem?.(UNSENT_PREFIX + scope);
+  } catch {
+    // Storage full or refused: kept for this session.
+  }
+}
+function readUnsent(scope: string): ContributionPeriodRecord[] {
+  try {
+    const raw: unknown = JSON.parse(storage()?.getItem(UNSENT_PREFIX + scope) ?? "[]");
+    return Array.isArray(raw) ? raw.map(parseContributionPeriodRecord).filter((r): r is ContributionPeriodRecord => r != null) : [];
+  } catch {
+    return [];
+  }
+}
+/** Raised by every change made here and every save that ended: a read of the server that overlapped one is out of date. */
+let changes: Record<string, number> = {};
+const changed = (scope: string): void => { changes = { ...changes, [scope]: (changes[scope] ?? 0) + 1 }; };
+/** BTC / ETH buys and PAXG skips taken back here (Undo) that the server has not been told of yet: its copy must not bring them back. */
+const undoing = new Map<string, Set<ReopenTarget>>();
 const RETRY_LOAD_MS = 15_000;
 const RETRY_SAVE_MS = 10_000;
 
@@ -121,10 +157,11 @@ function loadRemote(scope: string): void {
     if (answer == null) {
       remoteState = { ...remoteState, [scope]: "local" };
     } else {
+      serverHas = { ...serverHas, [scope]: answer.record };
       const met = reconcileWithRemote(records[scope] ?? null, answer.record, answer.savedAtMs);
       adopt(scope, met.record);
       remoteState = { ...remoteState, [scope]: "ready" };
-      if (met.push) sendRemote(scope);
+      if (met.push || (unsent[scope]?.length ?? 0) > 0) sendRemote(scope);
     }
     emit();
   }).catch(() => {
@@ -136,19 +173,31 @@ function loadRemote(scope: string): void {
 }
 
 /** Send this scope's record to the server — one request at a time; a change made meanwhile is sent right after. */
-function sendRemote(scope: string, reopen?: "btc" | "eth"): void {
+function sendRemote(scope: string, reopen?: ReopenTarget): void {
   if (!remote || !persists(scope) || remoteState[scope] !== "ready") return;
   if (sending.has(scope)) {
     sendAgain.set(scope, { ...(reopen ?? sendAgain.get(scope)?.reopen ? { reopen: reopen ?? sendAgain.get(scope)?.reopen } : {}) });
     return;
   }
-  const sent = records[scope];
+  const earlier = unsent[scope]?.[0];
+  const sent = earlier ?? records[scope];
   if (!sent) return;
   const epoch = remoteEpoch;
   sending.add(scope);
-  remote.save(scope, sent, reopen ? { reopen } : {}).then((answer) => {
+  remote.save(scope, sent, reopen && !earlier ? { reopen } : {}).then((answer) => {
     sending.delete(scope);
     if (epoch !== remoteEpoch) return;
+    changed(scope);
+    if (reopen && !earlier) undoing.get(scope)?.delete(reopen);
+    if (answer != null && answer !== "refused") serverHas = { ...serverHas, [scope]: answer.record };
+    if (earlier && answer != null) {
+      // Taken, or refused because the server has moved on: either way it is not sent again. Now the current record.
+      setUnsent(scope, (unsent[scope] ?? []).filter((r) => r !== earlier));
+      const next = sendAgain.get(scope)?.reopen ?? reopen;
+      sendAgain.delete(scope);
+      sendRemote(scope, next);
+      return;
+    }
     const again = sendAgain.get(scope);
     sendAgain.delete(scope);
     if (answer == null) { remoteState = { ...remoteState, [scope]: "local" }; emit(); return; }
@@ -186,8 +235,10 @@ export function setContributionPeriodRemote(next: ContributionPeriodRemote | nul
 export function resetContributionPeriodRemote(): void {
   remoteEpoch += 1;
   remoteState = {};
+  serverHas = {};
   sending.clear();
   sendAgain.clear();
+  undoing.clear();
   emit();
 }
 
@@ -214,6 +265,8 @@ function ensureLoaded(scope: string): void {
     loaded.add(scope);
     const stored = readStored(scope);
     if (stored) records = { ...records, [scope]: stored };
+    const waiting = readUnsent(scope);
+    if (waiting.length > 0) unsent = { ...unsent, [scope]: waiting };
   }
   if (remote && remoteState[scope] == null) loadRemote(scope);
 }
@@ -258,12 +311,49 @@ export function saveContributionPeriodRecord(scope: string | null | undefined, r
     const { [scope]: _done, ...rest } = occasionalRequests;
     occasionalRequests = rest;
   }
-  const next = mergeContributionPeriodRecords(records[scope], record);
-  if (JSON.stringify(records[scope] ?? null) === JSON.stringify(next)) return;
+  const was = records[scope];
+  const next = mergeContributionPeriodRecords(was, record);
+  if (JSON.stringify(was ?? null) === JSON.stringify(next)) return;
+  if (remote && persists(scope) && remoteState[scope] !== "local" && was?.goldPlan && was.periodId !== next.periodId && !sameContributionPeriodRecord(was, serverHas[scope])) {
+    setUnsent(scope, [...(unsent[scope] ?? []), was].slice(-UNSENT_MAX));
+  }
   records = { ...records, [scope]: next };
+  changed(scope);
   if (persists(scope)) writeStored(scope, next);
   sendRemote(scope);
   emit();
+}
+
+/**
+ * When this page received the goal it works with. Every sign-in, session check and saved goal brings a NEW goal object from the
+ * server, so its first sight is the moment its "Include RWA" answer was known to be right, changed or not. The host calls this
+ * when the goal ARRIVES (WealthSmithApp), not only when a rail first uses it: the Goal page has no rail.
+ */
+let goalsSeen = new WeakMap<object, number>();
+export function goalKnownAt(goal: object, nowMs: number = Date.now()): number {
+  const seen = goalsSeen.get(goal);
+  if (seen != null) return seen;
+  goalsSeen.set(goal, nowMs);
+  return nowMs;
+}
+
+/**
+ * THE RAIL'S OWN SAVE. Until the user acts, each page splits the period from what IT sees. Two open tabs that see different
+ * things (one without a PAXG price, one with an older goal) would put each other's split back without end, each time on the
+ * server too. So with a gold plan in it, a page writes one split once per wallet read and goal (`derivedFrom`): put back by
+ * another page since, it is left. So too for an occasional plan (2026-12-29: two tabs with different USDC). Every other
+ * record without a gold plan is saved as before.
+ */
+let splitsWritten: Record<string, { from: string; splits: string[] }> = {};
+export function saveDerivedContributionPeriodRecord(scope: string, record: ContributionPeriodRecord, derivedFrom: string): void {
+  const was = getContributionPeriodRecord(scope);
+  const splitOf = (r: ContributionPeriodRecord) => JSON.stringify([r.legs.map((l) => [l.targetId, l.usd]), r.goldPlan ? [r.goldPlan.sharePct, r.goldPlan.beforeUsd, r.goldPlan.ownUsd] : null]);
+  if (was && was.periodId === record.periodId && (was.goldPlan || record.goldPlan || record.frequency === "occasional") && !occasionalActedOn(was) && !occasionalActedOn(record) && splitOf(was) !== splitOf(record)) {
+    const before = splitsWritten[scope]?.from === derivedFrom ? splitsWritten[scope].splits : [];
+    if (before.includes(splitOf(record))) return;
+    splitsWritten = { ...splitsWritten, [scope]: { from: derivedFrom, splits: [...before, splitOf(record)] } };
+  }
+  saveContributionPeriodRecord(scope, record);
 }
 
 /**
@@ -293,12 +383,17 @@ export function recordSolSwapSent(scope: string | null | undefined, walletUsdcRa
   saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, ...(usd != null ? { usd } : {}) }));
 }
 
-/** The same, for a purchase known by its signature: it stands beside any other. Answers its name in the record (sentAtMs); null when SOL is done or there is no record. */
-export function recordOwnSolSwapSent(scope: string, walletUsdcRawBefore: string, usd: number | undefined, nowMs: number): number | null {
+/**
+ * The same, for the purchase THIS call records. Answers its name in the record (sentAtMs); null when nothing new was recorded:
+ * SOL is done, there is no record, or another purchase already stands, which is then not this one's to end.
+ * `beside`: the purchase is known by its signature (solPurchaseSent), so it stands beside any other.
+ * Without it one is recorded only when none stands: the same purchase is never there twice.
+ */
+export function recordOwnSolSwapSent(scope: string | null | undefined, walletUsdcRawBefore: string, usd?: number, nowMs: number = Date.now(), beside = false): number | null {
   const names = () => { const r = getContributionPeriodRecord(scope); return r?.solSwapAttempt == null ? [] : [r.solSwapAttempt, ...(r.otherSolSwapAttempts ?? [])].map((a) => a.sentAtMs); };
   const record = getContributionPeriodRecord(scope), before = names();
-  if (!record) return null;
-  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, beside: true, ...(usd != null ? { usd } : {}) }));
+  if (!scope || !record) return null;
+  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, beside, ...(usd != null ? { usd } : {}) }));
   return names().find((n) => !before.includes(n)) ?? null;
 }
 
@@ -307,6 +402,121 @@ export function recordSolSwapFailed(scope: string | null | undefined, sentAtMs: 
   const record = getContributionPeriodRecord(scope);
   if (!scope || !record) return;
   saveContributionPeriodRecord(scope, markSolSwapFailed(record, sentAtMs));
+}
+
+/**
+ * The PAXG purchase landed (RWA target): done for this period, once, at what the swap spent. As recordSolBoughtInApp. `opened`:
+ * the record its review was opened from, so a purchase is recorded even if the period was split again without PAXG meanwhile.
+ */
+export function recordGoldBoughtInApp(scope: string | null | undefined, opened: ContributionPeriodRecord | null, walletUsdcRawBefore: string, executedUsd?: number, nowMs: number = Date.now()): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  // Another period by now: this purchase was settled on its own (it holds its period open until then), unless it is the one on its way here.
+  if (opened && opened.periodId !== record.periodId && !goldSwapAwaitingConfirmation(record)) return;
+  saveContributionPeriodRecord(scope, markGoldBoughtInApp(withGoldPartPutBack(record, opened), { walletUsdcRawBefore, nowMs, ...(executedUsd != null ? { executedUsd } : {}) }));
+}
+
+/** The PAXG purchase LEFT THE WALLET and is not confirmed yet. As recordSolSwapSent. `walletPaxgRaw`: "0" when none was held; `opened`: as above. */
+export function recordGoldSwapSent(scope: string | null | undefined, opened: ContributionPeriodRecord | null, before: { walletUsdcRaw: string; walletPaxgRaw: string }, usd?: number, nowMs: number = Date.now(), tx?: GoldTx): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  saveContributionPeriodRecord(scope, markGoldSwapSent(withGoldPartPutBack(record, opened), { walletUsdcRawBefore: before.walletUsdcRaw, walletPaxgRawBefore: before.walletPaxgRaw, nowMs, ...(usd != null ? { usd } : {}), ...(tx ? { tx } : {}) }));
+}
+
+/** The blockchain said how one of the PAXG transactions ended (markGoldTxEnded). Told twice, it changes nothing. */
+export function recordGoldTxEnded(scope: string | null | undefined, signature: string, end: "landed" | "over", nowMs: number = Date.now()): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  const next = markGoldTxEnded(record, signature, end, nowMs);
+  if (next !== record) saveContributionPeriodRecord(scope, next);
+}
+
+/** The chain said that the sent PAXG purchase moved nothing: it can be bought again at once. See markGoldSwapFailed. */
+export function recordGoldSwapFailed(scope: string | null | undefined, sentAtMs: number): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  saveContributionPeriodRecord(scope, markGoldSwapFailed(record, sentAtMs));
+}
+
+/* THE SERVER'S RECORD, READ AGAIN (RWA target only; review 2026-12-24). An open page is loaded once: a PAXG purchase made on
+ * another device would stay unknown to it, and nothing in the wallet's balance says "already bought". So a record with a gold
+ * part is read again when the user comes back to the page, and always before the PAXG purchase opens and before it is signed. */
+const REFRESH_TIMEOUT_MS = 5_000;
+const REFRESH_MIN_INTERVAL_MS = 30_000;
+let refreshedAtMs: Record<string, number> = {};
+
+/** true: this device is in step with the server (or no server keeps the record). false: it could not be asked just now. */
+async function refreshContributionPeriodRecord(scope: string, again = true): Promise<boolean> {
+  if (!remote || !persists(scope) || remoteState[scope] === "local") return true;
+  if (remoteState[scope] !== "ready") return false;
+  const epoch = remoteEpoch, changesBefore = changes[scope] ?? 0;
+  refreshedAtMs = { ...refreshedAtMs, [scope]: Date.now() };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const answer = await Promise.race([remote.load(scope), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), REFRESH_TIMEOUT_MS); })]);
+    if (epoch !== remoteEpoch) return false;
+    if (answer == null) return true;
+    // Something changed here, or a save ended, while this was on its way: it may be from before that. Asked once more.
+    if ((changes[scope] ?? 0) !== changesBefore) return again ? await refreshContributionPeriodRecord(scope, false) : false;
+    const mine = records[scope] ?? null;
+    let theirs = answer.record;
+    // The plan's frequency was changed, on another device or here: neither record may replace the other from here. Changed
+    // there, this page still has the old goal and takes the new plan when it is loaded again. Changed here (the server still
+    // holds what it last told us), it has not heard of the new plan yet: that is sent again.
+    if (mine && theirs && mine.frequency !== theirs.frequency) {
+      if (sameContributionPeriodRecord(theirs, serverHas[scope])) sendRemote(scope);
+      return false;
+    }
+    // Something done here is still on its way to the server: both copies' actions stand, and that save will tell it.
+    const unsaved = mine != null && theirs != null && mine.periodId === theirs.periodId && !sameContributionPeriodRecord(mine, serverHas[scope]);
+    serverHas = { ...serverHas, [scope]: theirs };
+    if (unsaved && theirs) for (const id of undoing.get(scope) ?? []) theirs = id === "paxg" ? unskipGoldPart(theirs) : cancelManualBuy(theirs, id, (id === "btc" ? mine.baseline.manualBtc : mine.baseline.manualEth) ?? null);
+    const met = unsaved && theirs ? { record: mergeContributionPeriodRecords(theirs, mine), push: false } : reconcileWithRemote(mine, theirs, answer.savedAtMs);
+    adopt(scope, met.record);
+    if (met.push) sendRemote(scope);
+    emit();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Asked right before the PAXG purchase opens, and again before it is signed: is it still to be bought, also by what the server
+ * knows? "open": yes, on the period it was offered for (`periodId`), and no SOL purchase is on its way. "changed": no.
+ * "unchecked": the server could not be asked, so nobody knows. Only "open" may go on.
+ */
+export async function goldPartStillOpen(scope: string | null | undefined, periodId: string | null | undefined): Promise<"open" | "changed" | "unchecked"> {
+  if (!scope || !(await refreshContributionPeriodRecord(scope))) return "unchecked";
+  const record = getContributionPeriodRecord(scope);
+  return record != null && record.periodId === periodId && !goldSwapAwaitingConfirmation(record) && !inAppPurchaseUnsettled(record, "sol", Date.now())
+    && record.legs.some((l) => l.targetId === "paxg" && l.completedAtMs == null) ? "open" : "changed";
+}
+
+/** After goldPartStillOpen said "changed": what happened, as the record says now. `changed`: anything the others do not name. */
+export function goldNotOpenedWhy(scope: string | null | undefined, periodId: string | null | undefined): GoldNotOpenedWhy {
+  const record = getContributionPeriodRecord(scope);
+  if (record == null || record.periodId !== periodId) return "changed";
+  const leg = record.legs.find((l) => l.targetId === "paxg");
+  if (leg?.completedAtMs != null) return leg.completedBy === "skipped" ? "skipped" : "bought";
+  return goldSwapAwaitingConfirmation(record) || solSwapAwaitingConfirmation(record) ? "confirming" : "changed";
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("focus", () => {
+    for (const scope of loaded) {
+      if (records[scope]?.goldPlan && Date.now() - (refreshedAtMs[scope] ?? 0) >= REFRESH_MIN_INTERVAL_MS) void refreshContributionPeriodRecord(scope);
+    }
+  });
+}
+
+/** The PAXG part cannot be bought now and the user skips it (RWA target, stage 5): the period can then close. */
+export function recordGoldPartSkipped(scope: string | null | undefined, nowMs: number = Date.now()): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  saveContributionPeriodRecord(scope, skipGoldPart(record, nowMs));
 }
 
 /** "Confirm BTC Buy": this part is done, at its planned value; `addAmount` is what Cancel takes away again. */
@@ -323,9 +533,21 @@ export function recordManualBuyConfirmed(scope: string | null | undefined, targe
 export function recordManualBuyCancelled(scope: string | null | undefined, targetId: "btc" | "eth", restoredTotal: string | null): void {
   const record = getContributionPeriodRecord(scope);
   if (!scope || !record) return;
-  const next = cancelManualBuy(record, targetId, restoredTotal);
+  takeBack(scope, record, cancelManualBuy(record, targetId, restoredTotal), targetId);
+}
+
+/** UNDO of "Skip" on the PAXG part: written exactly, and told to the server, as a cancelled BTC / ETH buy. */
+export function recordGoldPartUnskipped(scope: string | null | undefined): void {
+  const record = getContributionPeriodRecord(scope);
+  if (!scope || !record) return;
+  takeBack(scope, record, unskipGoldPart(record), "paxg");
+}
+
+function takeBack(scope: string, record: ContributionPeriodRecord, next: ContributionPeriodRecord, targetId: ReopenTarget): void {
   if (next === record) return;
   records = { ...records, [scope]: next };
+  changed(scope);
+  if (remote && persists(scope)) undoing.set(scope, new Set([...(undoing.get(scope) ?? []), targetId]));
   if (persists(scope)) writeStored(scope, next);
   // The server keeps a completed action against every stale copy; "reopen" tells it this one is the user's Undo.
   sendRemote(scope, targetId);
@@ -404,6 +626,13 @@ export function resetContributionPeriodRecords(testStorage?: ContributionPeriodS
   loaded.clear();
   remoteEpoch += 1;
   remoteState = {};
+  serverHas = {};
+  refreshedAtMs = {};
+  changes = {};
+  goalsSeen = new WeakMap();
+  splitsWritten = {};
+  undoing.clear();
+  unsent = {};
   sending.clear();
   sendAgain.clear();
   if (testStorage !== undefined) injectedStorage = testStorage;
@@ -438,21 +667,39 @@ export function useContributionDueTick(dueAtMs: number | null | undefined): numb
 }
 
 /** After a purchase left the wallet: about when it is usually there, once more, and when one that never landed can be told. */
-const FOLLOW_UP_MS = [15_000, 45_000, SOL_SWAP_CONFIRM_WINDOW_MS + 5_000];
+const GOLD_FOLLOW_UP_MS = [15_000, 45_000, SOL_SWAP_CONFIRM_WINDOW_MS + 5_000];
+const unsettledAttempt = (record: ContributionPeriodRecord | null) =>
+  record == null ? null : goldSwapAwaitingConfirmation(record) ? record.goldSwapAttempt : solSwapAwaitingConfirmation(record) ? record.solSwapAttempt : null;
 /** How long from now each of those wallet reads is due; none once it is settled, or when there is no purchase. */
-export function solFollowUpDelays(record: ContributionPeriodRecord | null, nowMs: number): number[] {
-  const attempt = record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt : null;
-  return attempt ? FOLLOW_UP_MS.map((ms) => attempt.sentAtMs + ms - nowMs).filter((ms) => ms > 0) : [];
+export function goldFollowUpDelays(record: ContributionPeriodRecord | null, nowMs: number): number[] {
+  const attempt = unsettledAttempt(record);
+  return attempt ? followUpDelays(attempt.sentAtMs, nowMs) : [];
+}
+function followUpDelays(sentAtMs: number, nowMs: number): number[] {
+  return GOLD_FOLLOW_UP_MS.map((ms) => sentAtMs + ms - nowMs).filter((ms) => ms > 0);
 }
 
 /**
- * A SOL PURCHASE NOBODY FOLLOWS (its review was closed before the user signed) is settled only by the wallet's next read. The
- * wallet is read again a few times by itself, then no more. Never under a dialog that would lose what is typed in it (`mayRead`
- * says no): that read waits until the dialog is closed.
+ * A PURCHASE NOBODY FOLLOWS (PAXG or SOL; its review was closed before the user signed) is settled only by the wallet's next
+ * read, and until then nothing else can be bought. The wallet is read again a few times by itself, then no more. Never under a
+ * dialog that would lose what is typed in it (`mayRead` says no): that read waits until the dialog is closed.
  */
+export function useGoldSwapFollowUp(scope: string | null | undefined, readWallet: () => void, mayRead: () => boolean): void {
+  const record = useContributionPeriodRecord(scope);
+  useWalletReadsAfterSend(unsettledAttempt(record)?.sentAtMs ?? null, readWallet, mayRead);
+}
+/** How long from now each of those wallet reads is due for the SOL purchase alone; none once it is settled, or when there is none. */
+export function solFollowUpDelays(record: ContributionPeriodRecord | null, nowMs: number): number[] {
+  const attempt = record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt : null;
+  return attempt ? followUpDelays(attempt.sentAtMs, nowMs) : [];
+}
+/** The same reads, for the SOL purchase alone (useGoldSwapFollowUp follows either one). */
 export function useSolSwapFollowUp(scope: string | null | undefined, readWallet: () => void, mayRead: () => boolean): void {
   const record = useContributionPeriodRecord(scope);
-  const sentAtMs = record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt?.sentAtMs ?? null : null;
+  useWalletReadsAfterSend(record && solSwapAwaitingConfirmation(record) ? record.solSwapAttempt?.sentAtMs ?? null : null, readWallet, mayRead);
+}
+/** The reads themselves; a sent PAXG sale has the same ones (goldSaleSent), and goes on asking every `thenEveryMs` while it is unsettled. */
+export function useWalletReadsAfterSend(sentAtMs: number | null, readWallet: () => void, mayRead: () => boolean, thenEveryMs?: number): void {
   useEffect(() => {
     if (sentAtMs == null) return;
     let waiting: ReturnType<typeof setTimeout> | null = null;
@@ -462,7 +709,12 @@ export function useSolSwapFollowUp(scope: string | null | undefined, readWallet:
       if (mayRead()) readWallet();
       else waiting = setTimeout(read, 2_000);
     };
-    const timers = solFollowUpDelays(getContributionPeriodRecord(scope), Date.now()).map((ms) => setTimeout(read, ms));
-    return () => { timers.forEach(clearTimeout); if (waiting) clearTimeout(waiting); };
-  }, [scope, sentAtMs, readWallet, mayRead]);
+    const delays = followUpDelays(sentAtMs, Date.now()), timers = delays.map((ms) => setTimeout(read, ms));
+    let later: ReturnType<typeof setTimeout> | null = null;
+    if (thenEveryMs != null) {
+      const again = () => { read(); later = setTimeout(again, thenEveryMs); };
+      later = setTimeout(again, Math.max(0, ...delays) + thenEveryMs);
+    }
+    return () => { timers.forEach(clearTimeout); if (waiting) clearTimeout(waiting); if (later) clearTimeout(later); };
+  }, [sentAtMs, readWallet, mayRead, thenEveryMs]);
 }

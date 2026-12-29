@@ -17,7 +17,8 @@
  */
 import { Buffer } from "buffer"; // explicit: production's host app sets no global Buffer (2026-12-03)
 import { ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { TOKEN_REGISTRY } from "../../wallet/walletPosition";
+import { lookupMint } from "../../wallet/walletPosition";
+import { APPROVED_GOLD_MINT, isCountedRwaMint } from "../../wallet/goldClass";
 import { TOKEN_CLEANUP_MAX_MINTS, type TokenCleanupAccount, type TokenCleanupKind } from "./tokenCleanupContracts";
 import {
   SPL_TOKEN_INSTRUCTION,
@@ -67,9 +68,12 @@ const PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const unavailable = (reason: string): TokenCleanupBuildResult => ({ kind: "unavailable", reason });
 const refused = (reason: TokenCleanupRefusal): TokenCleanupBuildResult => ({ kind: "refused", reason });
 
-/** Tokens that are never burned: our approved list and wrapped SOL. */
+/**
+ * Tokens that are never burned: our approved list, wrapped SOL, and the gold mint (PAXG) — the last one whether the gold
+ * class is switched on or off (owner, 2026-12-23, question 5: "Yes"; wallet/goldClass.ts).
+ */
 export function isProtectedFromBurn(mint: string): boolean {
-  return mint === WSOL_MINT || TOKEN_REGISTRY[mint] != null;
+  return mint === WSOL_MINT || mint === APPROVED_GOLD_MINT || isCountedRwaMint(mint) || lookupMint(mint) != null;
 }
 
 export async function buildTokenCleanupTransaction(

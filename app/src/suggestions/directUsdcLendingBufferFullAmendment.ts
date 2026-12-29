@@ -22,13 +22,17 @@
  *   - `safetyBufferFundingEligible` in the category policy (inside a manifest hash) stays false.
  *   - Every other profile: no Kamino lending at all (Low, Very Low, Very High, unknown).
  *   - The single reserve, market freshness, trusted-rate, capacity and existing-position gates.
+ *
+ * EXTENDED 2026-12-25 (directUsdcLendingVeryHighAmendment): the owner gave Very High the same rules as High. This record
+ * and its quotes are not rewritten; the accessors below add that record's profiles.
  */
 import { authorizeReviewerAction, PRODUCT_OWNER_REVIEWER_ID, getReviewer } from "./riskReviewerRegistry";
 import { DIRECT_USDC_LENDING_PRODUCT_DECISION, DIRECT_USDC_LENDING_PRODUCT_DECISION_MANIFEST_HASH } from "./directUsdcLendingProductDecision";
 import {
   BUFFER_SHARE_AMENDMENT_RECORD, BUFFER_SHARE_AMENDMENT_VALIDATION, DIRECT_USDC_LENDING_BUFFER_SHARE_AMENDMENT_ID, getEffectiveBufferSharePct,
 } from "./directUsdcLendingBufferShareAmendment";
-import { getEffectiveCompatibleRiskProfileIds, isRiskProfileCompatible } from "./directUsdcLendingHumanReviewAmendment";
+import { COMPATIBLE_RISK_PROFILE_IDS, getEffectiveCompatibleRiskProfileIds, isRiskProfileCompatible } from "./directUsdcLendingHumanReviewAmendment";
+import { getProfilesAddedToLending } from "./directUsdcLendingVeryHighAmendment";
 import { KLEND_DIRECT_USDC_IDENTITY } from "./klendDirectUsdcMarketData";
 
 export const DIRECT_USDC_LENDING_BUFFER_FULL_AMENDMENT_ID = "direct_usdc_lending_product_decision_amendment_buffer_full_v1" as const;
@@ -129,10 +133,10 @@ export function isBufferFullInForce(): boolean {
   return BUFFER_FULL_AMENDMENT_RECORD.approverAuthorized === true && BUFFER_FULL_AMENDMENT_RECORD.decision === "buffer_full_eligible";
 }
 
-/** Medium or High, compatible under the human review, while this amendment is in force. */
+/** Medium, High, or (since 2026-12-25) Very High, compatible under the human review, while this amendment is in force. */
 export function isBufferFullProfile(userRiskProfileId: string | null | undefined): boolean {
   return isBufferFullInForce() && typeof userRiskProfileId === "string" &&
-    BUFFER_FULL_AMENDMENT_RECORD.profiles.includes(userRiskProfileId) && isRiskProfileCompatible(userRiskProfileId);
+    (BUFFER_FULL_AMENDMENT_RECORD.profiles.includes(userRiskProfileId) || getProfilesAddedToLending().includes(userRiskProfileId)) && isRiskProfileCompatible(userRiskProfileId);
 }
 
 /**
@@ -159,10 +163,9 @@ export function validateBufferFullAmendment(): { valid: boolean; errors: string[
   // The Dec 1 record is quoted, not rewritten: its own flags and validation still hold.
   if (BUFFER_SHARE_AMENDMENT_RECORD.bufferMustBeCompleteFirst !== true || BUFFER_SHARE_AMENDMENT_RECORD.lendingMayFillABufferShortfall !== false) errors.push("the Dec 1 record was rewritten");
   if (!BUFFER_SHARE_AMENDMENT_VALIDATION.valid) errors.push("the Dec 1 record no longer validates");
-  const compatible = getEffectiveCompatibleRiskProfileIds();
-  if (r.profiles.length !== compatible.length || r.profiles.some((p) => !compatible.includes(p))) errors.push("profiles must be exactly the compatible set (Medium, High)");
-  for (const id of r.profiles) if (getEffectiveKaminoDirectBufferSharePct(id) !== 1) errors.push(`share for '${id}' must be 100%`);
-  for (const id of ["very_low", "low", "very_high", "unknown", "", null, undefined]) {
+  if (r.profiles.length !== COMPATIBLE_RISK_PROFILE_IDS.length || r.profiles.some((p) => !COMPATIBLE_RISK_PROFILE_IDS.includes(p))) errors.push("this record's profiles must be exactly the 2026-07-18 set (Medium, High)");
+  for (const id of getEffectiveCompatibleRiskProfileIds()) if (getEffectiveKaminoDirectBufferSharePct(id) !== 1) errors.push(`share for '${id}' must be 100%`);
+  for (const id of ["very_low", "low", "unknown", "", null, undefined]) {
     if (getEffectiveKaminoDirectBufferSharePct(id) !== 0) errors.push(`incompatible profile '${String(id)}' was given a buffer share`);
     if (mayLendingFillBufferGap(id)) errors.push(`incompatible profile '${String(id)}' may fill a buffer gap`);
   }

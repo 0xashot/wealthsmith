@@ -1,5 +1,5 @@
 /**
- * deriveAssetAllocation — builds the Crypto Assets Allocation donut segments from
+ * deriveAssetAllocation — builds the Asset Allocation donut segments from
  * live priced positions, implementing the APPROVED slice-selection rule in
  * components/donut-allocation-chart.md / rules/financial-logic-boundaries.md
  * (Composition (Donut) Allocation Boundary → Slice selection and `Other` grouping).
@@ -10,6 +10,7 @@
 import { positionDisplaySymbol, type WalletPosition } from "./walletPosition";
 import { STABLE_SYMBOLS } from "./walletSummary";
 import { isVerifiedStableToken } from "./verifiedTokenIdentity";
+import { isGoldPosition, isRwaPosition } from "./goldClass";
 import type { DonutSegment } from "../components/DonutAllocationChart";
 
 /** Non-stable asset palette (descending value). Skips series 3 (near-teal) and 4
@@ -28,10 +29,12 @@ const CRYPTO_PALETTE = [
 ];
 const STABLE_COLOR = "--color-chart-series-4";
 const OTHER_COLOR = "--color-border-strong";
+/** RWA's own colour: light purple (2026-12-25, Ashot: the amber before it "looks like warning"). While gold is held it leaves the rotating palette, so it means RWA only. */
+export const GOLD_COLOR = "--color-chart-series-5";
 
 export interface AssetAllocation {
   segments: DonutSegment[];
-  /** Total of the displayed slices (center value). */
+  /** Total of every priced asset (center value): the slices add up to it. */
   totalUsd: number | null;
   /** True when a real holding has no sourced price (excluded from the donut). */
   anyUnpriced: boolean;
@@ -39,7 +42,7 @@ export interface AssetAllocation {
 
 export function deriveAssetAllocation(positions: WalletPosition[]): AssetAllocation {
   // Aggregate priced positions by symbol.
-  const bySymbol = new Map<string, { valueUsd: number; isStable: boolean; label: string }>();
+  const bySymbol = new Map<string, { valueUsd: number; isStable: boolean; isGold: boolean; label: string }>();
   let anyUnpriced = false;
   for (const p of positions) {
     if (typeof p.valueUsd === "number" && p.valueUsd > 0) {
@@ -47,7 +50,7 @@ export function deriveAssetAllocation(positions: WalletPosition[]): AssetAllocat
       // Color a stablecoin teal regardless of where it sits (wallet-held or supplied).
       const isStable = STABLE_SYMBOLS.has(p.symbol) || isVerifiedStableToken(p);
       // Grouped and coloured by the engine's own symbol; a verified listing changes only the label.
-      const cur = bySymbol.get(key) ?? { valueUsd: 0, isStable, label: p.listing ? positionDisplaySymbol(p) : key };
+      const cur = bySymbol.get(key) ?? { valueUsd: 0, isStable, isGold: isGoldPosition(p), label: p.listing ? positionDisplaySymbol(p) : key };
       cur.valueUsd += p.valueUsd;
       bySymbol.set(key, cur);
     } else if (typeof p.uiAmount === "number" && p.valueUsd == null) {
@@ -56,7 +59,7 @@ export function deriveAssetAllocation(positions: WalletPosition[]): AssetAllocat
   }
 
   const assets = [...bySymbol.entries()]
-    .map(([symbol, v]) => ({ symbol, label: v.label, valueUsd: v.valueUsd, isStable: v.isStable }))
+    .map(([symbol, v]) => ({ symbol, label: v.label, valueUsd: v.valueUsd, isStable: v.isStable, isGold: v.isGold }))
     .sort((a, b) => b.valueUsd - a.valueUsd);
   const total = assets.reduce((s, a) => s + a.valueUsd, 0);
   if (assets.length === 0 || total <= 0) return { segments: [], totalUsd: null, anyUnpriced };
@@ -70,15 +73,16 @@ export function deriveAssetAllocation(positions: WalletPosition[]): AssetAllocat
     else rest.push(a);
   });
   const otherUsd = rest.reduce((s, a) => s + a.valueUsd, 0);
-  const otherPct = (otherUsd / total) * 100;
-  // `rest` is only non-empty when there are more than 5 priced assets; show `Other`
-  // when the grouped remainder is at least 2%, otherwise hide it (drop the tiny
-  // remainder and base the visible percentages on the displayed assets).
-  const showOther = rest.length > 0 && otherPct >= 2;
+  // `rest` is only non-empty when there are more than 5 priced assets; it is ALWAYS shown, as `Other`, with what is in it on
+  // hover (Ashot, 2026-12-28, D12: "yes, always show Other with the hover list"). Under 2% it used to be dropped, from the
+  // total too: this chart said $30,650 under one that said $31,010.
+  const showOther = rest.length > 0;
 
-  const displayed: Array<{ symbol: string; label: string; valueUsd: number; isStable: boolean; other?: boolean }> =
-    showOther ? [...shown, { symbol: "Other", label: "Other", valueUsd: otherUsd, isStable: false, other: true }] : shown;
-  const displayedTotal = displayed.reduce((s, a) => s + a.valueUsd, 0);
+  const displayed: Array<{ symbol: string; label: string; valueUsd: number; isStable: boolean; isGold: boolean; other?: boolean }> =
+    showOther ? [...shown, { symbol: "Other", label: "Other", valueUsd: otherUsd, isStable: false, isGold: false, other: true }] : shown;
+  // No RWA held (always, while the gold class is off) → the palette exactly as it was. Held but inside `Other`, or with no
+  // price: its colour is still nobody else's ("fix the color", D12: WIF was drawn in the colour RWA has in the chart above).
+  const palette = positions.some(isRwaPosition) ? CRYPTO_PALETTE.filter((c) => c !== GOLD_COLOR) : CRYPTO_PALETTE;
 
   let paletteIdx = 0;
   const segments: DonutSegment[] = displayed.map((a) => {
@@ -86,16 +90,19 @@ export function deriveAssetAllocation(positions: WalletPosition[]): AssetAllocat
       ? OTHER_COLOR
       : a.isStable
         ? STABLE_COLOR
-        : CRYPTO_PALETTE[paletteIdx++ % CRYPTO_PALETTE.length];
+        : a.isGold
+          ? GOLD_COLOR
+          : palette[paletteIdx++ % palette.length];
     return {
       id: a.symbol.toLowerCase(),
       label: a.label,
       valueUsd: a.valueUsd,
-      percent: (a.valueUsd / displayedTotal) * 100,
+      percent: (a.valueUsd / total) * 100,
       colorToken,
       callout: true,
+      ...(a.other ? { members: rest.map((r) => r.label) } : {}),
     };
   });
 
-  return { segments, totalUsd: displayedTotal, anyUnpriced };
+  return { segments, totalUsd: total, anyUnpriced };
 }

@@ -122,6 +122,7 @@ export default function DemoDashboardPage({
             // The Kamino card opens the SAME in-app deposit review as the real one; `demo` disables only its last button.
             rail={{ ...withDemoKaminoLendReview(withDemoLeftOutCleanup(demoContributionRail, demoWalletPositions)), swapQuoteFetcher: demoSwapQuoteFetcher }}
             railLabel={d.accessibility.right_rail_label}
+            onNavigate={onNavigate}
             demo
           />
         )}

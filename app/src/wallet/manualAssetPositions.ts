@@ -1,7 +1,7 @@
 /**
  * manualAssetPositions — owns the user's manually added External Holdings
  * (BTC / ETH amounts) and exposes them as `WalletPosition`s for the Portfolio's
- * DISPLAY surfaces (Balance Overview, Crypto Assets Allocation, Liquid Assets,
+ * DISPLAY surfaces (Balance Overview, Asset Allocation, Liquid Assets,
  * and the Manually Added Assets table).
  *
  * Boundary: these positions are merged into the Portfolio's display arrays ONLY.

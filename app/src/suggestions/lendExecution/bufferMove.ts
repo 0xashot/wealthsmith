@@ -1,6 +1,6 @@
 /**
  * bufferMove — PURE. The in-app Safety Buffer "Move" (product decision 2026-12-16, directUsdcLendingBufferFullAmendment):
- * for a Medium/High profile whose buffer is short and whose USDC sits in a Kamino vault that has not passed WealthSmith's
+ * for a Medium, High or (since 2026-12-25) Very High profile whose buffer is short and whose USDC sits in a Kamino vault that has not passed WealthSmith's
  * vetting, the Safety Buffer card offers two steps, each approved in the wallet:
  *
  *   Step 1 — withdraw EVERYTHING from that vault (the existing Kamino Vault lane, amount "all").
@@ -62,7 +62,7 @@ export function bufferMoveDepositRaw(a: { gapRaw: string; arrivedRaw: string | n
 
 /**
  * The move this Safety Buffer card can run in-app, or null (→ the review-only card). Every gate must hold:
- * a real wallet; a Medium/High profile under the 2026-12-16 amendment; the review's position is a Kamino USDC vault row
+ * a real wallet; a Medium, High or Very High profile under the 2026-12-16 and 2026-12-25 amendments; the review's position is a Kamino USDC vault row
  * with a value an in-app withdrawal can be asked for; a gap of at least 1 USDC; and a FRESH Kamino SOL/BTC read with
  * deposits on, no emergency, a trusted measured rate and capacity for the planned deposit.
  */
@@ -123,7 +123,7 @@ export function deriveBufferWithdrawAction(i: {
   buffer?: { nowUsd: number | null; targetUsd: number | null; targetMonths: number | null };
   generatedAt: string;
 }): BufferWithdrawAction | null {
-  // Any profile (2026-12-17): Medium/High get it whenever the two-step move cannot run (no trusted rate, deposits off…).
+  // Any profile (2026-12-17): Medium, High and Very High get it whenever the two-step move cannot run (no trusted rate, deposits off…).
   if (i.dataMode !== "real_wallet" || i.review == null) return null;
   const position = i.positions.find((p) => p.id === i.review?.positionId);
   const row = position ? kaminoVaultRow(position) : null;

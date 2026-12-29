@@ -16,6 +16,10 @@ WealthSmith reads a wallet, explains what's in it, and recommends what to do nex
 1 December 2026. It is a separate feature on top of the existing app, with its own files and its own off switches
 (listed at the end of this section).
 
+*Update, 29 December 2026: the hackathon entry read CoinGecko's onchain API. Since then the token check reads free
+sources instead — Jupiter, DexScreener and the chain itself — and needs no API key. This section describes it as it
+works now; the entry as submitted is at commit `c89fe82`.*
+
 ### The problem
 
 A Solana wallet fills up with tokens nobody vetted: airdrops, memecoins, a token a friend sent. Until now WealthSmith
@@ -30,16 +34,15 @@ a drawer with the facts behind it, one line each, in plain words:
 
 | Fact | Example | Counts against the token when |
 |---|---|---|
-| Main pool | $620 — "Almost any sale moves the price." | under $1,000 → High risk; under $50,000 → Use caution |
+| Main pool | $620 — "Almost any sale moves the price." | none found or under $1,000 → High risk; under $50,000 → Use caution |
 | First traded | Less than a day ago | under 7 days → Use caution |
 | Top 10 holders | 88% of supply | over 50% → Use caution |
 | Last 24h | 22 buys · 20 sells | sells more than 2× buys (20+ trades) → Use caution |
 | New supply / Freezing | Creator can add / Not possible | an unverified token whose creator can still mint or freeze → High risk |
-| CoinGecko trust score | 43/100 | under 50 → Use caution |
-| Selling | May be blocked | flagged as a honeypot → Can't sell |
+| Selling | Not possible now | no route to sell it for USDC → Can't sell (tested for PAXG only) |
 
-SOL, USDC and USDT never get a verdict; their drawers show the coin's market value, 24-hour volume, supply (SOL) or its
-24-hour range around $1 (stablecoins).
+A token with no pool anywhere reads "Main pool — None found" and is High risk. SOL and stablecoins never get a verdict:
+SOL's drawer shows the coin's market value and supply, a stablecoin's its issuer facts, main pool and 24-hour trades.
 
 **2. Trim and Burn.** For the tokens WealthSmith doesn't count, a live quote decides what to suggest:
 
@@ -50,23 +53,27 @@ SOL, USDC and USDT never get a verdict; their drawers show the coin's market val
 Either way the emptied token accounts are closed in one more transaction, and the SOL each one holds as rent
 (about 0.002 SOL) comes back to the wallet. A token's drawer has the same action as a button: **Trim** or **Burn**.
 
-### How the CoinGecko API is used
+### Where the data comes from
 
-CoinGecko's onchain data is the whole of the token check. Three endpoints, all called **server-side** (the API key
-never reaches the browser; it is sent only to `pro-api.coingecko.com` in the `x-cg-pro-api-key` header):
+Three free sources, all read **server-side** (the browser asks only our own server):
 
-| Endpoint | What we take from it |
+| Source | What we take from it |
 |---|---|
-| `GET /onchain/networks/solana/tokens/{address}/info` | mint and freeze authority, honeypot flag, holder count, top-10 holder share, GeckoTerminal trust score, verified flag |
-| `GET /onchain/networks/solana/tokens/{address}/pools` | the main pool's liquidity, when it started trading, last-24h buys, sells and volume |
-| `GET /coins/markets?vs_currency=usd&ids=solana,usd-coin,tether` | market rank and value, 24h volume, supply, 24h high/low — one call for all three |
+| Jupiter `GET /tokens/v2/search?query={addresses}` — one call for the whole wallet | verified flag, mint and freeze authority, holder count, when the first pool opened, last-24h buys and sells |
+| DexScreener `GET /token-pairs/v1/solana/{address}` | the size of the token's largest pool |
+| Solana RPC `getTokenLargestAccounts` | the share of the supply in the ten largest accounts |
+| Jupiter `GET /swap/v1/quote` (PAXG only) | whether about $50 of it can be sold for USDC right now |
 
 - **Only pools paired with SOL, USDC or USDT count.** Without that rule a token can point at a pool against a
-  worthless token of its own and look liquid (wrapped SOL's "main pool" came back as a $2.3B pool against a junk token).
-- Each token's answer is kept **10 minutes** in memory; at most 25 tokens per request, 4 at a time, 8-second timeout.
+  worthless token of its own and look liquid (wrapped SOL's "main pool" once came back as a $2.3B pool against a junk
+  token).
+- A complete answer is kept **10 minutes** in memory, an incomplete one a minute; at most 25 tokens per request.
   A failed read shows nothing rather than a guess.
-- Every drawer shows **"Data by CoinGecko API"**, linked, per CoinGecko's attribution guide.
-- **Demo Mode** shows real CoinGecko answers recorded on 3 December 2026, so it works with no key at all.
+- Jupiter counts these calls in the same allowance as swaps, so the token check spaces its own calls apart and gives
+  up rather than queue.
+- Every drawer shows **"Data by Jupiter and DexScreener"**, linked.
+- **Demo Mode** shows answers recorded on 3 December 2026 (from CoinGecko, the source at the time), so it works with
+  no server at all.
 
 Code: [`app/src/server/tokenCheck/tokenCheckService.ts`](app/src/server/tokenCheck/tokenCheckService.ts) (the calls),
 [`app/src/suggestions/tokenCheck/tokenCheckRules.ts`](app/src/suggestions/tokenCheck/tokenCheckRules.ts) (the verdict),
@@ -75,7 +82,7 @@ Code: [`app/src/server/tokenCheck/tokenCheckService.ts`](app/src/server/tokenChe
 ### How Solana is used
 
 - **Reading the wallet** — native SOL, SPL Token and Token-2022 balances over Solana RPC; every token is identified
-  by its mint address, which is also what we ask CoinGecko about.
+  by its mint address, which is also what the token check asks about.
 - **Trim** — swaps to USDC through Jupiter. The server prepares an unsigned transaction, the app verifies and
   simulates it, and the user signs it in their own wallet.
 - **Burn and close** — the server reads the wallet's own token accounts, builds an unsigned transaction of
@@ -93,7 +100,7 @@ Code: [`app/src/server/tokenCleanup/`](app/src/server/tokenCleanup/),
 **Live** — [app.wealthsmith.ai](https://app.wealthsmith.ai): connect a wallet, open **Portfolio → Liquid Assets**, and
 click any token row. *(Or press **Try Demo Mode** on the first screen — no wallet needed.)*
 
-**Locally, no keys** — Demo Mode has three real long-tail tokens ($CAT, $AURA, Chubby) with recorded CoinGecko
+**Locally, no server** — Demo Mode has three real long-tail tokens ($CAT, $AURA, Chubby) with recorded
 answers, plus a placeholder address that shows the "No market data" case:
 
 ```bash
@@ -102,34 +109,36 @@ npm install
 npm run dev            # http://localhost:5173 → Try Demo Mode → Portfolio
 ```
 
-On page 2 of *Liquid Assets*: **$CAT** and **$AURA** (High risk), **Chubby** (Use caution), and a token CoinGecko
-doesn't know (No market data). The Smith AI rail shows the Trim and Burn suggestions for them.
+On page 2 of *Liquid Assets*: **$CAT** and **$AURA** (High risk), **Chubby** (Use caution), and a token no source
+knows (No market data). The Smith AI rail shows the Trim and Burn suggestions for them.
 
-**Locally, live CoinGecko data** — run the server with your own key (it reads the shell's environment):
+**Locally, live data** — run the server (it reads the shell's environment; no key is needed):
 
 ```bash
 cd app
-TOKEN_CHECK_ENABLED=true COINGECKO_API_KEY=<your key> npm run swap:serve-execute    # :8788
+TOKEN_CHECK_ENABLED=true npm run swap:serve-execute    # :8788
 
 # in another terminal
 curl "http://localhost:8788/api/token-check?mints=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
 ```
 
 With `npm run dev` running too, a connected wallet's tokens are checked live (the dev server forwards
-`/api/token-check` to `:8788`). Burn needs `BURN_EXECUTION_ENABLED=true` and `SOLANA_RPC_URL` on the same server.
+`/api/token-check` to `:8788`). With `SOLANA_RPC_URL` set the drawer also shows the top-10 holders' share. Burn needs `BURN_EXECUTION_ENABLED=true` and `SOLANA_RPC_URL` on the same server.
 
 **Every screen and edge case** (development builds only):
 
 - `http://localhost:5173/swap-walkthrough` → *Trim and Burn of uncounted tokens* — the real flows on a pretend wallet,
   server and chain: a burn that lands, one declined, a token frozen by its issuer, a Trim joined by an uncounted token…
 - `http://localhost:5173/testing` → *Uncounted Tokens* — every state side by side.
+- `http://localhost:5173/testing/token-check` — every token check verdict and drawer, one case at a time.
 
 ### Screenshots
 
-*Screenshots are from Demo Mode: a sample wallet, with CoinGecko data recorded on 3 December 2026.*
+*Screenshots are from Demo Mode as submitted: a sample wallet, with CoinGecko data recorded on 3 December 2026. The
+drawer no longer has the trust score line, and its footer now names Jupiter and DexScreener.*
 
 **The token check.** Each uncounted token in *Liquid Assets* carries its verdict; $CAT's drawer shows why it is High
-risk, with every fact from CoinGecko and a Burn button.
+risk, with every fact and a Burn button.
 
 ![Liquid Assets with verdict chips and $CAT's token check drawer](docs/long-tail/token-check-drawer.png)
 
@@ -149,7 +158,7 @@ risk, with every fact from CoinGecko and a Burn button.
 
 | Switch | Where | Off means |
 |---|---|---|
-| `TOKEN_CHECK_ENABLED` | server env, must be `"true"` | `/api/token-check` answers 503 and makes no CoinGecko call |
+| `TOKEN_CHECK_ENABLED` | server env, must be `"true"` | `/api/token-check` answers 503 and makes no outside call |
 | `BURN_EXECUTION_ENABLED` | server env, must be `"true"` | `/api/burn-execute` answers 503; nothing is built |
 | `TOKEN_CHECK_ENABLED` | `app/src/suggestions/tokenCheck/tokenCheckContracts.ts` | no chips, no drawers |
 | `TOKEN_CLEANUP_SUGGESTIONS_ENABLED` | `app/src/suggestions/tokenCleanup/tokenCleanupContracts.ts` | no Trim/Burn of uncounted tokens |

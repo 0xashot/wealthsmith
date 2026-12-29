@@ -47,7 +47,7 @@ import {
 } from "../../suggestions/swapExecution/swapExecutionClient";
 import { eventsForPlanResult } from "../../suggestions/swapExecution/planResolution";
 import { decideOnExpiry, expiryDeadlineMs } from "../../suggestions/swapExecution/quoteRefresh";
-import { eventsForSubmitOutcome, type SubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
+import { eventsForSubmitOutcome, type SwapSubmitOutcome } from "../../suggestions/swapExecution/submitResolution";
 import {
   swapEventForTransition,
   type SwapExecutionEmitter,
@@ -68,7 +68,7 @@ import {
  * Submits a plan through the user's wallet. Null when no wallet can — `approve` is then
  * undefined and the sheet renders no button, rather than one that fails when pressed.
  */
-export type SwapPlanSubmitter = (plan: SwapExecutionPlan) => Promise<SubmitOutcome>;
+export type SwapPlanSubmitter = (plan: SwapExecutionPlan) => Promise<SwapSubmitOutcome>;
 
 export interface UseSwapExecutionPlanOptions {
   action: SwapActionContext;

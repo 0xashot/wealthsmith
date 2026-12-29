@@ -27,7 +27,7 @@ import {
   type SubmitOutcome,
 } from "../../suggestions/swapExecution/submitResolution";
 
-export type SwapPlanSubmitter = (plan: SwapExecutionPlan) => Promise<SubmitOutcome>;
+type WalletSwapSubmitter = (plan: SwapExecutionPlan) => Promise<SubmitOutcome>;
 
 /**
  * Build the submitter, or null when no wallet can submit.
@@ -35,11 +35,11 @@ export type SwapPlanSubmitter = (plan: SwapExecutionPlan) => Promise<SubmitOutco
  * Null rather than a function that fails: the confirm sheet renders Approve only when a
  * submitter exists, so an unusable wallet means no button rather than a button that errors.
  */
-export function useWalletSwapSubmitter(): SwapPlanSubmitter | null {
+export function useWalletSwapSubmitter(): WalletSwapSubmitter | null {
   const { connection } = useConnection();
   const { publicKey, sendTransaction, connected } = useWallet();
 
-  const submit = useCallback<SwapPlanSubmitter>(
+  const submit = useCallback<WalletSwapSubmitter>(
     async (plan) => {
       if (!connected || publicKey == null) return { kind: "failed", detail: "wallet_disconnected" };
 

@@ -30,7 +30,7 @@ import {
   SOL_SWAP_CONFIRM_WINDOW_MS, type ContributionPeriodRecord,
 } from "../contributionSchedule";
 import { dcaCountdownText, CONTRIBUTION_DCA_CARD_ID, CONTRIBUTION_DCA_COMPLETED_CARD_ID } from "../contributionSplitSuggestion";
-import { DCA_PAUSED_BUFFER, DCA_SOL_ACTION_ID, DCA_SOL_CONFIRMING_REASON } from "../dcaReview";
+import { DCA_PAUSED_BUFFER, DCA_SOL_ACTION_ID, DCA_SOL_CONFIRMING_NOTE } from "../dcaReview";
 import { dcaCanUseWalletUsdc, dcaCommittedUsd, GET_USDC_CARD_ID } from "../dcaUsdcFunding";
 import { getContributionPeriodRecord, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, solAlreadyBought, solFollowUpDelays, type ContributionPeriodStorage } from "../contributionPeriodStore";
 import { CATEGORY_PRIORITY } from "../topPick";
@@ -434,7 +434,7 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
     return rec(untouched)?.status === "pending" && untouched.contributionPeriod?.changed === false && untouched.swapActionById?.[DCA_SOL_ACTION_ID]?.status === "ready" &&
       // While it is being confirmed: not done, not counted, no second swap, and its USDC is not offered again.
       solSwapAwaitingConfirmation(rec(pending)) && rec(pending)?.status === "pending" && contributionPeriodProgress(rec(pending) as ContributionPeriodRecord).completedUsd === 0 &&
-      row(pending, "sol")?.state === "confirming" && row(pending, "sol")?.action?.disabledReason === DCA_SOL_CONFIRMING_REASON &&
+      row(pending, "sol")?.state === "confirming" && row(pending, "sol")?.action?.disabledReason === DCA_SOL_CONFIRMING_NOTE && row(pending, "sol")?.note === "" &&
       pending.swapActionById?.[DCA_SOL_ACTION_ID] === undefined && pending.contributionReviewById[DCA_SOL_ACTION_ID] === undefined &&
       getUsdc(pending) === undefined && pending.dcaUsdcFunding?.reservedForDcaUsd === solLeg && dca(pending)?.cta.label === "Review" &&
       markSolSwapSent(sent, { walletUsdcRawBefore: "1", nowMs: NOW + 5 }) === sent &&
@@ -446,8 +446,8 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       // Landed: done once, at what the swap spent.
       leg(rec(landed), "sol")?.completedBy === "in_app_swap" && leg(rec(landed), "sol")?.executedUsd === solLeg && !solSwapAwaitingConfirmation(rec(landed)) &&
       row(landed, "sol")?.state === "done" && landed.swapActionById?.[DCA_SOL_ACTION_ID] === undefined && rec(landed)?.status === "partially_completed" &&
-      // Only "sent" and "landed" are ever recorded — as they are reported, not when the review closes.
-      /if \(progress === "sent"\) recordSolSwapSent\(/.test(rail_) && /if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(/.test(rail_) && /onSwapProgress=\{onDcaSwapProgress\}/.test(rail_);
+      // "Sent" and "landed" are recorded as they are reported, not when the review closes. AMENDED 2026-12-29: so is a failure the chain reports.
+      /if \(progress === "sent"\) recordSolSwapSent\(/.test(rail_) && /if \(progress === "failed" && solSentRef\.current\?\.step === dcaStep\) solSentRef\.current\.signatures\.forEach\(\(s\) => endSolPurchase\(dcaStep\.periodScope, s, "over"\)\);/.test(rail_) && /if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(/.test(rail_) && /onSwapProgress=\{onDcaSwapProgress\}/.test(rail_);
   })(), "failed / pending swap");
 
   add("DAC-14: user partially completes the contribution → invested, remaining, progress and Review", (() => {

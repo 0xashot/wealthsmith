@@ -53,7 +53,8 @@ export function eventsForPlanResult(
     if (result.error === "invalid_plan" || result.error === "forbidden_field_in_plan") {
       return [{ type: "verification_failed", detail: result.error }];
     }
-    return [{ type: "plan_failed", detail: result.error }];
+    const overLimit = result.error === "gold_sale_over_limit" || result.error === "gold_purchase_over_limit" ? result.error : null;
+    return [{ type: "plan_failed", detail: result.error, ...(overLimit ? { failure: overLimit } : {}) }];
   }
 
   const plan = result.plan;

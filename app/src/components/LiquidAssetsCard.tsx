@@ -14,8 +14,8 @@ import { useId, useRef, useState } from "react";
 import { TrendIcon } from "./TrendBadge";
 import { positionDisplayName, positionDisplaySymbol, type WalletPosition } from "../wallet/walletPosition";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
-import { positionCompletenessNote } from "./portfolioCompletenessUi";
-import { usd0, formatAmount, explorerUrl } from "./deployTable";
+import { liquidRowNote } from "./portfolioCompletenessUi";
+import { usdValue, formatAmount, explorerUrl } from "./deployTable";
 import { resolveTokenIcon } from "../state/iconRegistry";
 import fallbackTokenUrl from "../../../assets/icons/fallback/fallback-token.svg";
 import SkeletonDeployCard from "./SkeletonDeployCard";
@@ -25,17 +25,19 @@ import {
   PORT_LIQUID_TITLE,
   PORT_LIQUID_CAPTION,
   VALUE_EXCLUDES_UNPRICED,
+  totalNotPricedReason,
   leftOutTokensNote,
 } from "../state/approvedCopy";
 // TOKEN CHECK (hackathon feature, removable): the verdict chip on each checked row, and its drawer.
 import { useTokenChecks } from "../suggestions/tokenCheck/useTokenChecks";
 import { tokenCheckSubject } from "../suggestions/tokenCheck/tokenCheckRules";
+import NoTotal from "./NoTotal";
 import { TokenCheckChip, TokenCheckDrawer, tokenCheckRowName } from "./TokenCheckDrawer";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import SuggestionReviewModal from "./SuggestionReviewModal";
 import { TOKEN_CLEANUP_SUGGESTIONS_ENABLED } from "../suggestions/tokenCleanup/tokenCleanupContracts";
 import { useLeftOutDispositions } from "../tokenCleanup/leftOutDispositions";
-import { SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, burnReviewForToken, solPriceFromPositions } from "../tokenCleanup/leftOutCleanupRail";
+import { SELL_LEFT_OUT_SUGGESTION_ID, buildLeftOutCleanupRail, burnReviewForToken, leftOutDrawerAction, solPriceFromPositions } from "../tokenCleanup/leftOutCleanupRail";
 import { BURN_ACTION_LABEL, SELL_ACTION_LABEL } from "../suggestions/tokenCleanup/tokenCleanupCopy";
 import { demoSwapQuoteFetcher } from "../suggestions/swapQuote/demoSwapQuote";
 import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
@@ -82,8 +84,8 @@ const NO_POSITIONS: WalletPosition[] = [];
 
 export default function LiquidAssetsCard({ positions, loading, completeness, leftOut = [], tokenCheckDemo, cleanupOnSeam }: Props) {
   // TOKEN CHECK — before the loading return, so the hooks run in the same order on every render. A row gets a chip
-  // only once its facts are in (a token CoinGecko does not know comes back as such; a failed read shows nothing).
-  const tokenChecks = useTokenChecks(loading ? NO_POSITIONS : [...positions, ...leftOut], { demo: tokenCheckDemo });
+  // only once its facts are in (a token no source knows comes back as such; a failed read shows nothing).
+  const { facts: tokenChecks, unanswered: tokenChecksUnanswered, retry: retryTokenChecks, retrying: tokenChecksRetrying } = useTokenChecks(loading ? NO_POSITIONS : [...positions, ...leftOut], { demo: tokenCheckDemo });
   const [tokenCheckOpen, setTokenCheckOpen] = useState<WalletPosition | null>(null);
   const tokenCheckTriggerRef = useRef<HTMLElement | null>(null);
   // SELL / BURN from a drawer: the same live answer the Smith AI cards use (shared, so it is asked once).
@@ -132,11 +134,11 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
         {PORT_LIQUID_TITLE}
       </h3>
       <p className="deploy-card__total">
-        {counted.length === 0 ? "$0" : totalUsd != null ? usd0(totalUsd) : "—"}
+        {counted.length === 0 ? "$0" : totalUsd != null ? usdValue(totalUsd) : <NoTotal reason={totalNotPricedReason([...new Set(counted.map((p) => positionDisplaySymbol(p)))])} />}
       </p>
       <p className="card__caption">
         {PORT_LIQUID_CAPTION}
-        {anyUnpriced ? ` ${VALUE_EXCLUDES_UNPRICED}` : ""}
+        {anyUnpriced && totalUsd != null ? ` ${VALUE_EXCLUDES_UNPRICED}` : ""}
         {leftOut.length > 0 ? ` ${leftOutTokensNote(leftOut.length)}` : ""}
       </p>
 
@@ -179,6 +181,9 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                   const url = explorerUrl(p);
                   const subject = tokenCheckSubject(p);
                   const checked = subject ? tokenChecks.get(subject.mint) : undefined;
+                  // A row opens its drawer also when no answer came for its token (Ashot, 2026-12-28, D8: PAXG first, then "do the
+                  // same for all tokens"); without a chip on the row.
+                  const opens = checked != null || (subject != null && tokenChecksUnanswered.has(subject.mint));
                   // TOKEN CHECK: a checked row opens its drawer — the whole row, hover and keyboard, as a Staked
                   // Assets row opens its stake list. The asset's Solscan link keeps its own click.
                   const openCheck = (trigger: HTMLElement) => {
@@ -188,7 +193,7 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                   return (
                     <tr
                       key={p.id}
-                      {...(checked
+                      {...(opens
                         ? {
                             className: "portfolio-table__row--opens",
                             tabIndex: 0,
@@ -217,7 +222,7 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                             // An uncounted token has no note on its row (Ashot, 2026-12-02): its "—" value and the caption
                             // above the table ("N tokens we couldn't verify aren't included in your totals") say it.
                             if (leftOutIds.has(p.id)) return {};
-                            const note = positionCompletenessNote(completeness, p.id);
+                            const note = liquidRowNote(completeness, p);
                             return note ? { note } : {};
                           })()}
                         />
@@ -229,7 +234,7 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
                       </td>
                       <td className="portfolio-table__cell portfolio-table__cell--right">
                         <span className="portfolio-table__value">
-                          {typeof p.valueUsd === "number" ? usd0(p.valueUsd) : "—"}
+                          {typeof p.valueUsd === "number" ? usdValue(p.valueUsd) : "—"}
                         </span>
                       </td>
                       <td className="portfolio-table__cell portfolio-table__cell--right">
@@ -269,13 +274,17 @@ export default function LiquidAssetsCard({ positions, loading, completeness, lef
             return s ? tokenChecks.get(s.mint) : undefined;
           })()}
           kind={tokenCheckSubject(tokenCheckOpen)?.kind}
+          unanswered={tokenChecksUnanswered.has(tokenCheckSubject(tokenCheckOpen)?.mint ?? "")}
+          onRetry={retryTokenChecks}
+          retrying={tokenChecksRetrying}
           verified={!leftOutIds.has(tokenCheckOpen.id)}
           action={(() => {
             if (!TOKEN_CLEANUP_SUGGESTIONS_ENABLED || !leftOutIds.has(tokenCheckOpen.id) || typeof tokenCheckOpen.mint !== "string") return undefined;
-            const d = dispositions.get(tokenCheckOpen.mint);
-            if (d == null) return undefined;
             const position = tokenCheckOpen;
-            return { label: d.kind === "sell" ? SELL_ACTION_LABEL : BURN_ACTION_LABEL, onClick: () => { setTokenCheckOpen(null); setCleanupOpen({ kind: d.kind, position }); } };
+            // Sell, Burn, or no button: never Burn for a token that may not be burned (PAXG) — leftOutDrawerAction.
+            const kind = leftOutDrawerAction(position, dispositions.get(tokenCheckOpen.mint));
+            if (kind == null) return undefined;
+            return { label: kind === "sell" ? SELL_ACTION_LABEL : BURN_ACTION_LABEL, onClick: () => { setTokenCheckOpen(null); setCleanupOpen({ kind, position }); } };
           })()}
           onClose={() => {
             setTokenCheckOpen(null);

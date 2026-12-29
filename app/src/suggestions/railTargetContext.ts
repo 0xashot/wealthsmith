@@ -14,12 +14,12 @@ import {
   deriveMarketConditionAssessmentFromCache,
 } from "./marketConditionCacheLoader";
 import {
-  blockedMarketConditionAssessment,
   unresolvedMarketConditionAssessment,
   type MarketConditionAssessment,
 } from "./marketConditionAssessment";
 import { deriveTargetAllocationAssessment, type TargetAllocationAssessment } from "./targetAllocationAssessment";
 import { buildCanonicalTargetAllocation, type CanonicalTargetAllocation } from "./canonicalTargetAllocation";
+import { deriveRwaTargetShare } from "./rwaTargetSharePolicy";
 
 /** The ingestion state the component-layer cache hook reports for the same-origin artifact. */
 export type MarketConditionsCacheState = "loading" | "loaded" | "missing" | "malformed" | "failed";
@@ -37,9 +37,15 @@ export interface RailTargetContext {
 }
 
 /**
- * Map a cache ingestion state → one governed MarketConditionAssessment via the canonical loader. `loading`/`failed`
- * are transient → unresolved (never Neutral, never risk-only); `missing` → excluded_unavailable; `malformed` →
- * blocked; `loaded` → the loader classifies full/stale/blocked from `observedAt` (never `retrievedAt`).
+ * Map a cache ingestion state → one governed MarketConditionAssessment via the canonical loader. Only `loading` is
+ * unresolved (no target yet). `loaded` → the loader classifies full/stale from `observedAt` (never `retrievedAt`).
+ *
+ * A FILE THAT CANNOT BE USED IS A FILE THAT IS NOT THERE (owner, 2026-12-28: "yes, include the rule change"; said of
+ * the gallery case where the target could not be worked out). `missing`, `failed` (after the hook's own retries) and
+ * `malformed`, and a loaded file whose content is refused (blocked or unresolved), all give the target WITHOUT market
+ * data (rules/target-allocation.md §12: the other four factors renormalized). Nothing is read from the refused file,
+ * and Neutral is never put in its place. Before, `failed` left the target unresolved and `malformed` blocked it, so
+ * Recommended, Rebalance and the monthly plan stayed away until the page was reloaded.
  */
 export function mapCacheStateToMarketAssessment(
   cacheState: MarketConditionsCacheState,
@@ -50,14 +56,15 @@ export function mapCacheStateToMarketAssessment(
     case "loading":
       return unresolvedMarketConditionAssessment(generatedAt, ["market_cache_loading"]);
     case "failed":
-      return unresolvedMarketConditionAssessment(generatedAt, ["market_cache_fetch_failed"]);
     case "missing":
-      return deriveMarketConditionAssessmentFromCache(null, { generatedAt }).assessment;
     case "malformed":
-      return blockedMarketConditionAssessment(generatedAt, ["market_cache_malformed"]);
+      return deriveMarketConditionAssessmentFromCache(null, { generatedAt }).assessment;
     case "loaded":
-    default:
-      return deriveMarketConditionAssessmentFromCache(cacheInput, { generatedAt }).assessment;
+    default: {
+      const own = deriveMarketConditionAssessmentFromCache(cacheInput, { generatedAt }).assessment;
+      const usable = own.overallReadiness === "full" || own.overallReadiness.startsWith("excluded_");
+      return usable ? own : deriveMarketConditionAssessmentFromCache(null, { generatedAt }).assessment;
+    }
   }
 }
 
@@ -78,6 +85,11 @@ export function buildRailTargetContext(args: {
   generatedAt: number;
   /** Canonical portfolio denominator for target dollar amounts; null when not priced. */
   totalPricedUsd: number | null;
+  /**
+   * RWA target (stage 2): the value of the WHOLE portfolio, gold included — what the three shares' dollar amounts are
+   * a share of. Read only for a user who has an RWA target; optional, so every existing caller is unchanged.
+   */
+  wholePortfolioUsd?: number | null;
 }): RailTargetContext {
   const market = mapCacheStateToMarketAssessment(args.cacheState, args.cacheInput, args.generatedAt);
   const target = deriveTargetAllocationAssessment({
@@ -89,7 +101,12 @@ export function buildRailTargetContext(args: {
     marketConditionAssessment: market,
     generatedAt: args.generatedAt,
   });
-  const canonicalTargetAllocation = buildCanonicalTargetAllocation(target, { totalPricedUsd: args.totalPricedUsd });
+  // RWA target (decision 3, "A"): only a user who switched gold on, on a build with the gold class on, with a table
+  // cell above 0. Everyone else: `rwaShare.hasTarget` is false and the canonical target is built exactly as before.
+  const rwaShare = deriveRwaTargetShare(args.goal);
+  const canonicalTargetAllocation = buildCanonicalTargetAllocation(target, rwaShare.hasTarget
+    ? { totalPricedUsd: args.totalPricedUsd, rwa: { targetRwaPct: rwaShare.targetRwaPct, wholePortfolioUsd: args.wholePortfolioUsd ?? null, policyId: rwaShare.policyId, policyVersion: rwaShare.policyVersion } }
+    : { totalPricedUsd: args.totalPricedUsd });
   return {
     marketConditionAssessment: market,
     targetAllocationAssessment: target,

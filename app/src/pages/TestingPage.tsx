@@ -43,6 +43,7 @@ import { getStakingTestingFixtures } from "./capitalEfficiencyStakingTestingFixt
 import { LEFT_OUT_GALLERY_CASES } from "./leftOutTestingFixtures";
 import { WALLET_READ_GALLERY_CASES } from "./walletReadTestingFixtures";
 import { HUBBLE_GALLERY_CASES } from "./hubbleTestingFixtures";
+import { RWA_TARGET_GALLERY_CASES } from "./rwaTargetTestingFixtures";
 import LendReviewModal from "../components/lend/LendReviewModal";
 import { yieldPositionMenuItems } from "../components/yieldPositionActions";
 import type { LendReviewModelData } from "../suggestions/lendExecution/lendReviewModels";
@@ -75,6 +76,9 @@ const TABS = [
   // Every route-comparison state, as the Review modal's route section draws it — including a Rebalance with several
   // swaps where one finds no route (2026-12-14). Open directly: /testing?tab=routes
   { id: "routes", label: "Routes" },
+  // The Dashboard allocation card in every RWA-target state (2026-12-23), drawn with the gold class on for the preview
+  // only — the product's switch stays off. Open directly: /testing?tab=rwa_target
+  { id: "rwa_target", label: "RWA Target" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -312,6 +316,8 @@ export default function TestingPage() {
     wallet_read: [],
     hubble: [],
     routes: [],
+    // RWA Target renders whole Dashboard bodies, likewise no gallery cards.
+    rwa_target: [],
     safety_buffer: safetyBufferEntries,
     rebalance: rebalanceEntries,
     trim: trimEntries,
@@ -392,8 +398,8 @@ export default function TestingPage() {
         tabIndex={0}
         className="testing-page__grid testing-page__tabpanel"
       >
-        {active === "wallet_read" || active === "hubble" ? (
-          (active === "hubble" ? HUBBLE_GALLERY_CASES : WALLET_READ_GALLERY_CASES).map((c) => (
+        {active === "wallet_read" || active === "hubble" || active === "rwa_target" ? (
+          (active === "hubble" ? HUBBLE_GALLERY_CASES : active === "rwa_target" ? RWA_TARGET_GALLERY_CASES : WALLET_READ_GALLERY_CASES).map((c) => (
             <div key={c.key} className="testing-page__cell" style={{ gridColumn: "1 / -1" }}>
               <p className="testing-page__cell-label"><strong>{c.label}</strong></p>
               <p className="testing-page__cell-label">{c.when}</p>

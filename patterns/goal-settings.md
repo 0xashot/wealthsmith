@@ -136,6 +136,7 @@ Recommended order:
 1. Goal & Risk Tolerance
 2. Finances
 3. Contribution and Timeline
+4. Real-World Assets (RWA) (only while RWA is available)
 ```
 
 Reason:
@@ -143,6 +144,14 @@ Reason:
 - Goal and risk define the plan direction.
 - Finances define capacity and safety buffer.
 - Contribution and timeline define cadence and projection horizon.
+
+Real-World Assets (RWA) card (2026-12-24, not yet available to users):
+
+- One switch, off by default. It is changed in Edit Mode and saved with Save Changes, like every field here.
+- The user never picks a percentage. The card names the share for the risk level, timeline, and goal on screen, read from the approved table. This is a preview, not a recalculation: until it is saved, the card says what the target will be, never what it is.
+- RWA and a timeline of 1 year or less exclude each other. With such a timeline the switch stays visible, disabled, with the reason on hover. While RWA is on, 6 Months and 1 Year stay in the Timeline menu, disabled, with the reason on hover. The same holds for a big purchase with a timeline under 5 years.
+- Switching off is always possible and asks for no extra confirmation.
+- Not shown in Demo Mode or onboarding.
 
 ---
 
@@ -478,7 +487,7 @@ Rules:
 
 - Toggle on: enter draft editing state.
 - Toggle off with no unsaved changes: return to View Mode.
-- Toggle off with unsaved changes: either prompt to save/discard or keep user in Edit Mode.
+- Toggle off with unsaved changes: show the same "Discard Changes?" modal as the Discard Changes button. Cancel keeps the user in Edit Mode with the changes; Discard Changes restores the saved plan and turns Edit Mode off.
 - Do not silently discard unsaved changes.
 - Do not silently save unsaved changes.
 - Toggle should have accessible label.

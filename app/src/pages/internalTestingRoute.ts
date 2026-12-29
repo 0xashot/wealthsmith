@@ -23,6 +23,15 @@ export const TESTING_PAGE_ROUTE = "/testing";
 /** Internal Portfolio empty/loading-states design surface. Same build-time gate as `/testing`. */
 export const PORTFOLIO_TESTING_PAGE_ROUTE = "/portfolio-testing";
 
+/** Every tokenized-gold (PAXG / RWA) case, one at a time (2026-12-24). Same build-time gate as `/testing`. */
+export const GOLD_TESTING_PAGE_ROUTE = "/testing/gold";
+
+/** Every token check case, one at a time (2026-12-29, after the move to free data sources). Same build-time gate as `/testing`. */
+export const TOKEN_CHECK_TESTING_PAGE_ROUTE = "/testing/token-check";
+
+/** Every Onboarding case with the RWA question, one at a time (2026-12-29). Same build-time gate as `/testing`. */
+export const ONBOARDING_TESTING_PAGE_ROUTE = "/testing/onboarding";
+
 /**
  * The swap confirm flow end to end, in the app rather than as gallery stills. Same build-time
  * gate: it drives the real review modal and confirm sheet, so it is internal tooling.

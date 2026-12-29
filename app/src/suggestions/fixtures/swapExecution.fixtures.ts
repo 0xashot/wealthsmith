@@ -1826,16 +1826,25 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
       return over.every((e) => second(go(late, [e, ...other])) && second(go(late, [...other, e]))) && go(late, [...other, { type: "confirmed" }]).signature === "lateSig"
         && go(late, [{ type: "confirm_timeout" }, ...other]).signature === "lateSig" && go(late, [...sentLate, { type: "not_landed" }]).failure === "not_landed";
     })(), "the one that counts");
-    add("SWLS-4: not signed → as before: a decline is a decline, one after the flow gave up stays \"expired\", and both may be tried again", (() => {
+    add("SWLS-7: A REQUEST THE WALLET COULD NOT SEND NEVER ENDS ONE IT DID SEND — the first is signed late and is confirming, a second ends with a wallet error: still confirming, the same signature; the chain's own rejection ends it as before; with nothing sent, the error reads as before", (() => {
+      const late = play([...atSigning, { type: "expire" }, { type: "prepare" }, { type: "plan_received", plan: newer }, { type: "verified" }, { type: "sign" }, ...sentLate]);
+      const walletError = eventsForSubmitOutcome({ kind: "failed", detail: "wallet_error" }, newer);
+      const after = walletError.reduce(executionReducer, late), done = walletError.reduce(executionReducer, executionReducer(late, { type: "confirmed" }));
+      return late.phase === "confirming" && after === late && done.phase === "confirmed"
+        && executionReducer(late, { type: "submit_failed" }).failure === "submit_failed"
+        && play([...atSigning, ...walletError]).failure === "submit_failed";
+    })(), "the sent one stands");
+    add("SWLS-4: not signed → as before: a decline is a decline, one after the flow gave up stays \"expired\", and both may be tried again; terms that ran out before the wallet was asked read \"expired\"", (() => {
       const no = eventsForSubmitOutcome({ kind: "declined" }, signingPlan);
       return play([...atSigning, ...no]).failure === "declined" && play([...atSigning, { type: "expire" }, ...no]).failure === "expired"
-        && play([...atSigning, { type: "expire" }, { type: "prepare" }]).phase === "preparing"
+        && play([...atSigning, ...eventsForSubmitOutcome({ kind: "expired" })]).failure === "expired" && play([...atSigning, { type: "expire" }, { type: "prepare" }]).phase === "preparing"
         && /eventsForSubmitOutcome\(outcome, plan\)/.test(readSrc("src/components/swapExecution/useSwapExecutionPlan.ts"));
     })(), "nothing sent");
     add("SWLS-5: the SOL purchase signed after its review was closed is still recorded as sent and the wallet read again (never under another dialog); a review opened before that does not ask the wallet for SOL a second time", (() => {
       const rail = readSrc("src/components/RealWalletSuggestionsRail.tsx");
       return rail === "" || (/\|\| solAlreadyBought\(step\.periodScope\)\) \{ closeDcaStep\(\); return [^\n]*\n[^]{0,120}?const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) \{\n\s*noteSolSent\(step, [^\n]*\);/.test(rail) // AMENDED 2026-12-24 (SST-6)
-        && /swapAroundWallet=\{aroundSolWallet\(dcaStep\)\}/.test(rail) && /useSolSwapFollowUp\(rail\?\.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet\);/.test(rail)
+        && /const answered = walletAsked\((?:key|solPurchaseKey\(step\.periodScope\)), step\);/.test(rail)
+        && /swapAroundWallet=\{(?:dcaStep\.kind === "paxg" \? aroundGoldWallet\(dcaStep\) : )?aroundSolWallet\(dcaStep\)\}/.test(rail) && /useSolSwapFollowUp\(rail\?\.dcaPeriodScope, requestWalletPortfolioRefresh, mayReadWallet\);/.test(rail)
         && /submit && aroundWallet \? \(plan\) => aroundWallet\(plan, \(\) => submit\(plan\)\) : submit;/.test(readSrc("src/components/swapExecution/SwapExecutionSection.tsx")) && /aroundWallet=\{swapAroundWallet\}/.test(readSrc("src/components/SuggestionReviewModal.tsx"))
         && /noteSolSent\(step, [^\n]*\);\n\s*if \(dcaStepRef\.current !== step && mayReadWallet\(\)\) requestWalletPortfolioRefresh\(\);/.test(rail));
     })(), "SOL is not offered twice");
@@ -2771,19 +2780,24 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
       SWAP_IN_APP_PROVIDER_IDS.every((id) => EXECUTABLE_PROVIDER_IDS.includes(id));
   })(), "one list in effect");
 
-  add("SWXE-21: the live-simulation seam REPLACES the wallet — it is provided by the walkthrough only, and nothing in it can reach a real one", (() => {
+  add("SWXE-21: the live-simulation seam REPLACES the wallet — it is provided by the internal review pages only, and nothing in it can reach a real one", (() => {
     const section = stripComments(readSrc("src/components/swapExecution/SwapExecutionSection.tsx"));
     const sim = stripComments(readSrc("src/pages/swapLiveSimulation.ts"));
     // With a seam present, neither the adapter's key nor its submitter is used.
     const replaces = /const submit = seam \? seam\.submit : walletSubmit;/.test(section) &&
       /const takerPublicKey = seam \? seam\.takerPublicKey : publicKey\?\.toBase58\(\) \?\? null;/.test(section);
-    // Exactly one file provides it, and it is the walkthrough — never a product page.
+    // Only the internal review pages provide it — the walkthrough and, since 2026-12-24, the gold cases (/testing/gold) —
+    // never a product page. Both are lazy and behind the same build-time gate in App.
     const providers = tsFilesUnder(["src/components", "src/pages"])
-      .filter((f) => /SwapExecutionSeamContext\.Provider/.test(stripComments(readSrc(f))));
-    const onlyWalkthrough = providers.length === 1 && providers[0].endsWith("SwapWalkthroughPage.tsx");
+      .filter((f) => /SwapExecutionSeamContext\.Provider/.test(stripComments(readSrc(f)))).sort();
+    const onlyReviewPages = providers.length === 2 && providers[0].endsWith("SwapWalkthroughPage.tsx") && providers[1].endsWith("goldTesting/GoldRailStage.tsx");
+    const app = stripComments(readSrc("src/App.tsx"));
+    const gated = ["SWAP_WALKTHROUGH_ROUTE", "GOLD_TESTING_PAGE_ROUTE"].every((route) =>
+      new RegExp(`isTestingPageEnabled\\(\\) &&\\s*typeof window !== "undefined" &&\\s*window\\.location\\.pathname === ${route}\\b`).test(app));
     // The stand-ins import no wallet code and make no request: the "wallet" is a timer.
-    const inert = !/wallet-adapter|useWallet|useWalletSwapSubmitter|sendTransaction|signTransaction|fetch\(/.test(sim);
-    return replaces && onlyWalkthrough && inert;
+    const inert = [sim, stripComments(readSrc("src/pages/goldTesting/goldEdges.ts"))]
+      .every((code) => !/wallet-adapter|useWallet|useWalletSwapSubmitter|sendTransaction|signTransaction|fetch\(/.test(code));
+    return replaces && onlyReviewPages && gated && inert;
   })(), "simulation cannot sign");
 
   /* ---- Trim: choose tokens, then one at a time (SWTR-1..12) ----
@@ -2817,7 +2831,7 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // Amended 2026-12-10: LST Add / Convert to SOL join the list (one route is enough, as for every swap).
     const lstAdd = deriveExecutionOffer({ action: { ...action(), suggestionCategory: "lst_add", totalLegs: 1 }, assessment: onlyRoute(), nowMs: NOW });
     return trim.offered === true && rebalance.offered === true && dca.offered === true && lstAdd.offered === true && other.offered === false &&
-      [...SINGLE_ROUTE_EXECUTION_CATEGORIES].sort().join(",") === "dca,lst_add,lst_convert,rebalance,trim";
+      [...SINGLE_ROUTE_EXECUTION_CATEGORIES].sort().join(",") === "dca,gold_sale,lst_add,lst_convert,rebalance,trim"; // gold_sale: amended 2026-12-24
   })(), "one route is enough");
   add("SWTR-2: a lone route is still held to every OTHER check — a blocked one stays blocked", (() => {
     const noRoute = deriveExecutionOffer({ action: trimLeg(0, BONK, "BONK", 300, 1), assessment: impactBlocked(), nowMs: NOW });

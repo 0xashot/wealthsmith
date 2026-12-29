@@ -705,6 +705,22 @@
         "Do not imply token recommendation from icon presence."
       ]
     },
+    "paxg": {
+      "category": "token",
+      "path": "assets/icons/token/paxg.svg",
+      "defaultSize": "md",
+      "labelRequired": true,
+      "decorativeAllowed": false,
+      "colorSource": "asset-original-color",
+      "fallback": "assets/icons/fallback/fallback-token.svg",
+      "usage": "Token icon for PAXG (PAX Gold). Paxos's logo, from web3icons on GitHub (Ashot, 2026-12-25).",
+      "rules": [
+        "Always pair with visible token symbol or token name.",
+        "Do not use icon alone as token identity.",
+        "Use fallback-token.svg if this icon is missing or fails to load.",
+        "Do not imply token recommendation from icon presence."
+      ]
+    },
     "ray": {
       "category": "token",
       "path": "assets/icons/token/ray.svg",

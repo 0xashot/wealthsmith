@@ -171,7 +171,7 @@ the model — `not_evaluated → not_evaluated`, `not_applicable → not_applica
 drift. It is never `passed` without a real `selected` selection.
 
 **Not on cards:** the mapper drops `protocolSelection` (and all guardrails), so
-cards keep saying "Put Idle SOL to Work" / "Put Stablecoins to Work" / "Review
+cards keep saying "Put Idle SOL to Work" / "Review
 Existing Yield Positions" — never "use Kamino/Jupiter/Marinade/Jito", "best
 protocol", "highest APY", or "safest vault".
 
@@ -292,6 +292,10 @@ Mode uses `SuggestionRail` directly and is untouched.
   (`safetyBufferAssetsAmendment`), and the card says its stablecoins support the
   buffer. The buffer's own rule is `safetyBufferCoverage`, not
   `walletSummary.stableValueOf` as the sentence above says. Fixtures D22-10.
+  **REMOVED 2026-12-25 (owner: "remove the old card").** The rule and its copy are deleted. It was a review
+  with no in-app step, and showed only where the in-app Kamino deposit card could not: Low, Very Low and (until
+  that day) Very High profiles, or while Kamino was refused. Idle USDC now has one card, "Earn Yield on USDC"; a
+  wallet that may not have it has no stablecoin card, and sees On Track when nothing else is left. Fixtures 9C-A…G.
 - Step 9D (done): **position-optimization review trigger**
   (`derivePositionOptimizationSuggestion`, category `position_optimization`,
   "Review Existing Yield Positions"). Reviews only EXISTING DEPLOYED positions
@@ -1807,8 +1811,8 @@ recalculates no amount, infers no APY/capacity/minimum, and preserves the plan i
 projection / capacity verbatim in a `stableYieldPlan` metadata block on `EngineSuggestion`. Emits **only**
 for a ready decision; every suppressed case returns `null` + a structured diagnostic (stage + reason).
 Uses the canonical **`stable_yield` category (priority 6)** for both lanes (lane in metadata), so
-buffer corrections and rebalance still outrank yield, and it occupies the `!rebalance` slot, suppressing
-the legacy "Put Stablecoins to Work" rule (one stable-yield card). `runSuggestionEngine` gains an
+buffer corrections and rebalance still outrank yield, and it occupies the `!rebalance` slot
+(its only source since 2026-12-25). `runSuggestionEngine` gains an
 optional 4th param; `selectTopPick` marks ≤1 winner. Read-only / non-custodial (`review_only`,
 `externalManagementRequired`, all execution/transaction/signature flags false); no UI/Smith-AI. Production
 still emits none (no approved product → `no_plan`). Flags: `STABLE_YIELD_SUGGESTIONS_EXIST` +
@@ -1869,8 +1873,7 @@ registry (never `listYieldStrategies()`) to one ready excess-lane plan ($500, `d
 `deriveRailSuggestions` merges the suggestion into the engine before its sort/Top-Pick pass (never marked
 Top Pick in the UI), lifts a `stableYieldReviewById` map keyed by the SAME suggestion id the card uses, and
 `RealWalletSuggestionsRail` opens the shared `SuggestionReviewModal` via `stableYieldReview` — no separate
-Demo/Real components. Legacy "Put Stablecoins to Work" is suppressed when the plan-backed suggestion is
-present (one plan → one card; buffer/excess maxima never summed). `DemoDashboardPage` gains a **"Stable
+Demo/Real components. (One plan → one card; buffer/excess maxima never summed.) `DemoDashboardPage` gains a **"Stable
 Yield Demo"** scenario button rendering `buildDemoStableYieldRail()`. Read-only throughout: only "Review
 Strategy"; no Smith AI, execution, transaction, signature, or external protocol navigation. Verified
 in-browser (Demo, desktop + 320px): one "Put Excess USDC to Work" card ($500, APY 5.15%), the six-section

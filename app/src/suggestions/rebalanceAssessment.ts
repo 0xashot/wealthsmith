@@ -17,6 +17,9 @@
  */
 import type { WalletPosition } from "../wallet/walletPosition";
 import { isVerifiedStableToken } from "../wallet/verifiedTokenIdentity";
+import { deriveGoldValue, isGoldPosition, isRwaPosition, isUnpricedGold } from "../wallet/goldClass";
+import { RWA_SALE_LINE_PCT, rwaShareReachedTarget } from "./rwaTargetSharePolicy";
+import { recommendedAllocation } from "./recommendedAllocationDisplay";
 import type { CanonicalTargetAllocation } from "./canonicalTargetAllocation";
 import { TARGET_ALLOCATION_ASSESSMENT_VERSION } from "./targetAllocationAssessment";
 import { REBALANCE_DELTA_THRESHOLD_PCT, MIN_SUGGESTION_AMOUNT_USD } from "./engineThresholds";
@@ -107,6 +110,104 @@ export interface RebalanceInput {
   targetState?: RebalanceTargetState;
   requiredBufferUsd?: number;
   generatedAt?: number;
+  /**
+   * RWA target (stage 3): the caller left PAXG WITH NO PRICE out of `positions` (the rail does — withoutUnpricedGold).
+   * Read ONLY when the target carries an RWA block: RWA is then measured as unknown (decision 7). Optional.
+   */
+  goldUnpriced?: boolean;
+}
+
+/**
+ * RWA TARGET, STAGE 3 (2026-12-23) — gold measured against its own target. Present ONLY when the target carries an RWA
+ * block (a user with an RWA target). MEASUREMENT ONLY: it produces no card, no amount and no swap. The cost and size
+ * of a suggested gold sale were not decided when this was built (owner, decision 2: "Why we need to sell $500 at a
+ * time?"); he answered later the same day ("no fixed size, cost limit decides, 1% is ok" — GOLD_RWA_ANSWERS_RECORD in
+ * wallet/goldClass.ts). That answer is RECORDED ONLY: no sale is built here.
+ * AMENDED 2026-12-24 (stage 6): still true of this file. The suggested sale is worked out from this measurement in
+ * goldSaleSizing.ts, behind its own switches, off.
+ */
+export interface RebalanceRwaMeasurement {
+  /**
+   * What this assessment's currentCryptoPct / currentStablePct are a share of, and which targets they are held against.
+   *   "whole_portfolio"       — ALWAYS, since 2026-12-28 (GOLD_THREE_PART_RECORD): shares of the whole portfolio, gold
+   *                             included, against the three-way targets. See `reached` below.
+   *   "part_not_held_as_rwa"  — NO LONGER PRODUCED. Until 2026-12-28: RWA UNDER its target, not held, or no price ("Ok" —
+   *                             GOLD_RWA_ANSWERS_RECORD): shares of (whole portfolio − gold held), against the two-way
+   *                             target. Exactly the measurement the same wallet has before gold is switched on.
+   * The test is `rwaShareReachedTarget` (rwaTargetSharePolicy.ts) — the arithmetic is written out there.
+   */
+  base: "whole_portfolio" | "part_not_held_as_rwa";
+  /**
+   * AMENDED 2026-12-28 (GOLD_THREE_PART_RECORD): `base` is "whole_portfolio" for EVERY user with an RWA target, under the
+   * target too (PAXG with no price is simply not in the whole). `reached` is the old test (rwaShareReachedTarget): RWA at or above its
+   * target. While it is false, whether a Rebalance card shows is still decided by the measurement from before RWA was
+   * switched on (the assessment's rawCryptoDeltaPct), and a SOL to USDC amount is the one from before.
+   */
+  reached: boolean;
+  /** The Dashboard card's own Recommended stablecoin amount (buffer first), beside `recommendedRwaUsd`. null as that one. */
+  recommendedStableUsd: number | null;
+  /** What currentCryptoPct / currentStablePct are a share of (see `base`). */
+  basePortfolioValueUsd: number;
+  goldValueUsd: number;
+  targetRwaPct: number;
+  /**
+   * The RWA share of the WHOLE portfolio, gold included — always, whatever `base` is.
+   * null: PAXG is held with no price (decision 7 — no RWA percentage), or there is nothing to measure against.
+   */
+  currentRwaPct: number | null;
+  /** currentRwaPct − targetRwaPct, full precision. null when RWA is not measured. */
+  rawRwaDeltaPct: number | null;
+  /** Display rounding (2dp) of rawRwaDeltaPct. Never gate on it. */
+  rwaDeltaPct: number | null;
+  goldPriced: boolean;
+  /**
+   * Decision 1 ("C"): true ONLY when RWA is 10% of the portfolio or more AND above its target. Between the target and
+   * 10% it is false: nothing is bought and nothing is sold. A FLAG — no sale card, amount or lane exists (decision 2).
+   * On Track does not show while it is true (decision 7).
+   */
+  goldSaleIndicated: boolean;
+  /**
+   * RWA is over the same line, but only because of GLDx or XAUt0: no PAXG worth selling ($50) is held, so nothing can be suggested
+   * about it (owner, 2026-12-28: "yes, all OK, show the three information cards", COUNTED_RWA_RECORD). Then
+   * `goldSaleIndicated` is false and On Track may show. Always false for a wallet with no GLDx or XAUt0.
+   */
+  overLineNothingToSell: boolean;
+  /**
+   * The Dashboard card's own Recommended RWA amount and share for this wallet — "buffer first" (decision 6;
+   * recommendedAllocationDisplay.ts, the very function the card calls, with the same Safety Buffer target). On a large
+   * portfolio it is the plain table share; on a small one it is smaller ($5,000 with a $3,000 buffer → $123.15, 2.46%).
+   * null when the three shares do not fit or there is nothing to measure against.
+   */
+  recommendedRwaUsd: number | null;
+  recommendedRwaPct: number | null;
+  /**
+   * What the RWA share is a share of: everything counted, LESS WHAT IS BORROWED — the Dashboard card's own total (its
+   * bars take a loan off). With no loan it is the gross value, the very same number. His "Yes" names the card's figure as
+   * where the plan stops, so the engine reads the card's total. PROPOSED, NEEDS OWNER APPROVAL: that a loan is taken off
+   * for RWA at all (review of stages 5 and 6, 2026-12-24). Crypto and stables are still measured without the loan, as before.
+   */
+  rwaShareOfUsd: number;
+  /**
+   * Whether the MONTHLY PLAN may buy gold on this read (stage 5, built 2026-12-24: goldPlanPolicy.ts, read by the rail):
+   * RWA is priced and BELOW its target ("stop at the target"), and the Safety Buffer is complete ("no gold is bought
+   * while the buffer is incomplete"). Rebalance itself never buys gold ("agree"). AMENDED 2026-12-28: with no contribution at
+   * all, the "Buy PAXG" card may buy on the same flag (goldTopUpSuggestion.ts). The Rebalance card still never does.
+   *
+   * WHICH TARGET (owner, 2026-12-23, "Yes" — GOLD_RWA_ANSWERS_RECORD): on a small portfolio the plan stops buying at
+   * the CARD'S BUFFER-FIRST FIGURE (`recommendedRwaUsd` above), not at the plain table share. $5,000 with a complete
+   * $3,000 Safety Buffer: the card recommends RWA $123.15, so with $150 of PAXG held this flag is false, although $150
+   * is 3% against a table share of 4% (fixture RT-31). Before his answer this flag used the plain table share.
+   */
+  monthlyPlanMayBuyGold: boolean;
+  /**
+   * Stables above their own target share of the whole portfolio, in USD (0 when at or under it; under the RWA target with
+   * a USDC to SOL correction never less than that correction). For every user with an
+   * RWA target (AMENDED 2026-12-28, GOLD_THREE_PART_RECORD; before, only once RWA had reached its target).
+   * PROPOSED, NEEDS OWNER APPROVAL: a rebalance that moves USDC into crypto is limited to this amount ("only a share
+   * that is over its own target may be a source" was proposed to the owner, never answered in his words). Without it a
+   * gold-heavy wallet would be told to move stablecoins into crypto while its stablecoins are themselves under target.
+   */
+  stableExcessOverTargetUsd: number;
 }
 
 export interface RebalanceAssessment {
@@ -129,7 +230,9 @@ export interface RebalanceAssessment {
   marketAdjustmentVsProfileOnlyPct: number | null;
   profileOnlyTargetStablePct: number | null;
   /**
-   * Step 22F (slice 3.1) — RAW, full-precision drift: currentCryptoPct − targetCryptoPct, NEVER rounded.
+   * Step 22F (slice 3.1) — RAW, full-precision drift, NEVER rounded: the crypto share minus the PLAIN target percentage.
+   * SINCE 2026-12-28 NOT ALWAYS currentCryptoPct − targetCryptoPct: `targetCryptoPct` is the buffer-first figure on a small
+   * portfolio, and under the RWA target this is the two-way measurement from before RWA was switched on.
    * This is the CANONICAL eligibility value. Materiality, direction, trigger eligibility, amount, On Track
    * compatibility, and conflict suppression MUST all compare `rawCryptoDeltaPct` against the ±threshold —
    * a raw ±9.999 stays inside the review range and must not round up to ±10 before the comparison.
@@ -161,6 +264,8 @@ export interface RebalanceAssessment {
   methodologyVersion: string;
   targetSource: string;
   thresholdSource: string;
+  /** OPTIONAL — only for a user with an RWA target (the target carries an RWA block). Absent for everyone else. */
+  rwa?: RebalanceRwaMeasurement;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -276,10 +381,14 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
   // is the SHARED canonical helper (also consumed by Trim); only the crypto↔stable SPLIT is Rebalance-specific. ---
   const accounting = derivePortfolioAssetAccounting(input.positions, completeness);
   const byId = new Map(input.positions.map((p) => [p.id, p]));
-  let crypto = 0, stable = 0;
+  // RWA (`gold` below: PAXG, and since 2026-12-28 GLDx and XAUt0 — wallet/goldClass.ts; only ever present while the gold class is switched on): its own class — neither crypto nor
+  // stables. It stays in gross assets and net worth. For a user with NO RWA target it is left OUT of what the percentages
+  // are a share of; for a user WITH one the percentages are shares of the whole portfolio, gold included (see below).
+  let crypto = 0, stable = 0, gold = 0;
   for (const a of accounting.authoritativeAssetValues) {
     const p = byId.get(a.positionId);
-    if (p && isStableAsset(p)) stable += a.valueUsd; else crypto += a.valueUsd;
+    if (p && isRwaPosition(p)) gold += a.valueUsd;
+    else if (p && isStableAsset(p)) stable += a.valueUsd; else crypto += a.valueUsd;
   }
   const unresolvedAsset = accounting.unresolvedAssetPositions.length > 0;
   const liabilityUnresolved = accounting.unresolvedLiabilityPositions.length > 0;
@@ -287,34 +396,128 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
   const grossAssetValueUsd = accounting.grossAssetValueUsd;
   const recognizedLiabilitiesUsd = accounting.recognizedLiabilitiesUsd;
   const netWorthUsd = accounting.netWorthUsd;
-  const allocatableAssetValueUsd = accounting.grossAssetValueUsd;
-  const otherClassifiedAssetValueUsd = 0; // MVP two-bucket: every fresh-valued asset is crypto or stable.
+  // No gold held → the very same number as before (never a recomputed one).
+  const allocatableAssetValueUsd = gold > 0 ? round2(Math.max(0, accounting.grossAssetValueUsd - gold)) : accounting.grossAssetValueUsd;
+  const otherClassifiedAssetValueUsd = gold > 0 ? round2(gold) : 0; // Gold only; every other fresh-valued asset is crypto or stable.
+  // RWA TARGET (stage 3; owner decision 5, "A"; AMENDED by his "Ok" of 2026-12-23 — GOLD_RWA_ANSWERS_RECORD).
+  // `rwaTarget` is null for everyone with no RWA target (always, while the gold class is off) and then `measureBaseUsd`
+  // IS `allocatableAssetValueUsd` — the very same number, so nothing below changes for them.
+  // (AMENDED 2026-12-28 — see `threeWay` below: the two cases now differ only in the trigger and the SOL to USDC amount.)
+  // For a user WITH an RWA target there were two cases, decided by `rwaShareReachedTarget` (rwaTargetSharePolicy.ts):
+  //   REACHED (priced gold at or above his table share of the whole): every percentage is a share of the WHOLE
+  //     portfolio, gold included, against the three-way targets.
+  //   UNDER (no gold, a smaller share, or PAXG with no price): crypto and stables are measured over the part NOT held
+  //     as RWA — `allocatableAssetValueUsd`, the same number a user with no RWA target is measured over — against the
+  //     two-way target. That is the measurement this wallet had before gold was switched on, so no card changes.
+  // `allocatableAssetValueUsd` itself stays crypto + stables for everyone: it is what the monthly plan measures over.
+  const rwaTarget = input.targetAllocation?.rwa ?? null;
+  // PAXG with no price (decision 7): no RWA percentage, no gold sale or purchase indicated; crypto and stables are
+  // worked out as if it were not held (the row carries no value, so it is in neither the base nor a bucket).
+  const goldPriced = !(input.goldUnpriced === true || input.positions.some(isUnpricedGold));
+  // The RWA share's own total: a loan taken off, as on the Dashboard card (RebalanceRwaMeasurement.rwaShareOfUsd).
+  const rwaShareOfUsd = recognizedLiabilitiesUsd > 0 ? Math.max(0, netWorthUsd) : grossAssetValueUsd;
+  // The Dashboard card's own buffer-first Recommended RWA figure (decision 6) — the same function, the same Safety
+  // Buffer target (the rail hands both the same `requiredBufferUsd`). The monthly plan stops buying THERE (his "Yes").
+  const cardRecommended = rwaTarget && rwaShareOfUsd > 0
+    ? recommendedAllocation({ totalUsd: rwaShareOfUsd, targetStablePct: rwaTarget.portfolioStablePct, bufferTargetUsd: requiredBufferUsd, targetRwaPct: rwaTarget.targetRwaPct })
+    : null;
+  const recommendedRwaUsd = cardRecommended && cardRecommended.rwaUsd !== undefined ? cardRecommended.rwaUsd : null;
+  // "At target" is that same figure for the cards too (owner, 2026-12-24: "all recommended").
+  const rwaReached = rwaTarget !== null && rwaShareReachedTarget({ goldUsd: gold, wholePortfolioUsd: rwaShareOfUsd, targetRwaPct: rwaTarget.targetRwaPct, goldPriced, recommendedRwaUsd });
+  // AMENDED 2026-12-28 (owner: "yes, build the three-part Rebalance now, wording ok" — GOLD_THREE_PART_RECORD in
+  // wallet/goldClass.ts). A user with an RWA target whose PAXG is priced (or not held) is ALWAYS measured over the whole
+  // portfolio against the three-way targets — what the card, its review and the Dashboard bars say. Only WHETHER a card
+  // shows, and in which direction, is still decided as before while RWA is under its target (`rawCryptoDeltaPct` below),
+  // so switching RWA on never adds or removes a Rebalance card. PAXG with no price is in no figure here (decision 7): the
+  // user reads exactly as with RWA on and no PAXG held.
+  const threeWay = rwaTarget !== null;
+  const underTrigger = threeWay && !rwaReached;
+  const measureBaseUsd = threeWay ? accounting.grossAssetValueUsd : allocatableAssetValueUsd;
   // Slice 3.1 — keep a RAW (full-precision) current % for eligibility; the public currentCryptoPct stays display-rounded.
-  const rawCurrentCryptoPct = allocatableAssetValueUsd > 0 ? (crypto / allocatableAssetValueUsd) * 100 : null;
+  const rawCurrentCryptoPct = measureBaseUsd > 0 ? (crypto / measureBaseUsd) * 100 : null;
   const currentCryptoPct = rawCurrentCryptoPct !== null ? round2(rawCurrentCryptoPct) : null;
-  const currentStablePct = allocatableAssetValueUsd > 0 ? round2((stable / allocatableAssetValueUsd) * 100) : null;
+  const currentStablePct = measureBaseUsd > 0 ? round2((stable / measureBaseUsd) * 100) : null;
 
   // --- Target (Step 22F — the CANONICAL five-factor target is CONSUMED here; the assessment derives no target). ---
-  const targetCryptoPct = input.targetAllocation?.targetCryptoPct ?? null;
-  const targetStablePct = input.targetAllocation?.targetStablePct ?? null;
+  // RWA share REACHED: the crypto and stables shares OF THE WHOLE PORTFOLIO (the three add up to 100).
+  // RWA share UNDER its target: the same three-way shares since 2026-12-28 (GOLD_THREE_PART_RECORD). Until then (owner,
+  // 2026-12-23, "Ok") the two-way target, as before gold was switched on — still what decides WHETHER a card shows. Before
+  // his answer the three-way targets applied from the moment he switched gold on, and switching gold on alone could add
+  // a "swap SOL to USDC" card (Medium, 5 Years, SOL $36,000 + USDC $14,000: "Swap $5,520") or remove a "USDC into SOL"
+  // one (SOL $26,000 + USDC $24,000: "Swap $5,750"). Fixture RT-30 now proves neither wallet changes.
+  const policyTargetCryptoPct = rwaTarget && threeWay ? rwaTarget.portfolioCryptoPct : input.targetAllocation?.targetCryptoPct ?? null;
+  const policyTargetStablePct = rwaTarget && threeWay ? rwaTarget.portfolioStablePct : input.targetAllocation?.targetStablePct ?? null;
+  // THE SAFETY BUFFER FIRST, FOR EVERYONE (owner, 2026-12-28: "Can we do it now?" — REBALANCE_BUFFER_FIRST_RECORD in
+  // wallet/goldClass.ts). Where the Safety Buffer is more than the stablecoins' percentage of this portfolio, the targets the
+  // card NAMES are the ones the Dashboard card shows (recommendedAllocationDisplay.ts, the very function): the buffer in
+  // stablecoins, the rest in crypto (and RWA, in proportion). Until then the card named the plain percentage, which the
+  // Safety Buffer never lets such a portfolio reach. WHETHER a card shows is still the plain percentage's test
+  // (`rawCryptoDeltaPct`), so no card appears or disappears for a user with no RWA target, and his amount is the same: it was
+  // always held to the USDC above the buffer. On a larger portfolio the function hands the plain percentages back.
+  const bufferFirst = policyTargetStablePct !== null && measureBaseUsd > 0
+    ? recommendedAllocation({ totalUsd: measureBaseUsd, targetStablePct: policyTargetStablePct, bufferTargetUsd: requiredBufferUsd, ...(rwaTarget && threeWay ? { targetRwaPct: rwaTarget.targetRwaPct } : {}) })
+    : null;
+  const targetCryptoPct = bufferFirst?.bufferFloorApplied ? bufferFirst.cryptoPct : policyTargetCryptoPct;
+  const targetStablePct = bufferFirst?.bufferFloorApplied ? bufferFirst.stablePct : policyTargetStablePct;
   const targetConfidence = input.targetAllocation?.targetConfidence ?? null;
   const targetMethodologyVersion = input.targetAllocation?.methodologyVersion ?? null;
   // Market copy shows only for a REAL five-factor full target (transitional Demo/testing targets carry the sentinel).
   const marketIncluded = input.targetAllocation != null && targetConfidence === "full" && targetMethodologyVersion === TARGET_ALLOCATION_ASSESSMENT_VERSION;
   const marketExclusionReason = input.targetAllocation?.marketExclusionReason ?? null;
-  const marketAdjustmentVsProfileOnlyPct = input.targetAllocation?.marketAdjustmentVsProfileOnlyPct ?? null;
-  const profileOnlyTargetStablePct = marketIncluded && targetStablePct != null && marketAdjustmentVsProfileOnlyPct != null
-    ? round2(targetStablePct - marketAdjustmentVsProfileOnlyPct) : null;
+  // The market adjustment is in points of the crypto / stables split; while the targets are the three-way shares (RWA
+  // share reached) it is scaled to the whole portfolio like them (the split is the part of the portfolio that is not
+  // RWA): 6 points at a 4% share read 5.76 (fixture RT-28). PROPOSED, NEEDS OWNER APPROVAL. No screen reads these two
+  // figures for a user with an RWA target today (the monthly plan works out its own from the two-way target).
+  const twoWayMarketAdjustment = input.targetAllocation?.marketAdjustmentVsProfileOnlyPct ?? null;
+  const marketAdjustmentVsProfileOnlyPct = rwaTarget && threeWay && twoWayMarketAdjustment != null ? (twoWayMarketAdjustment * (100 - rwaTarget.targetRwaPct)) / 100 : twoWayMarketAdjustment;
+  const profileOnlyTargetStablePct = marketIncluded && policyTargetStablePct != null && marketAdjustmentVsProfileOnlyPct != null
+    ? round2(policyTargetStablePct - marketAdjustmentVsProfileOnlyPct) : null;
 
   // --- Drift (unchanged ±10pt / $50). Slice 3.1: eligibility compares the RAW, full-precision delta. ---
   // rawCryptoDeltaPct is the CANONICAL value; display rounding (cryptoDeltaPct) can never create/remove a signal.
-  const rawCryptoDeltaPct = rawCurrentCryptoPct !== null && targetCryptoPct !== null ? rawCurrentCryptoPct - targetCryptoPct : null;
+  // While RWA is under its target the TRIGGER is the measurement from before RWA was switched on: crypto's share of the
+  // part not held as RWA against the two-way target. It differs from currentCryptoPct − targetCryptoPct then (GOLD_THREE_PART_RECORD, rule 4).
+  const twoWayTargetCryptoPct = input.targetAllocation?.targetCryptoPct ?? null;
+  const rawCryptoDeltaPct = underTrigger
+    ? (allocatableAssetValueUsd > 0 && twoWayTargetCryptoPct !== null ? (crypto / allocatableAssetValueUsd) * 100 - twoWayTargetCryptoPct : null)
+    : rawCurrentCryptoPct !== null && policyTargetCryptoPct !== null ? rawCurrentCryptoPct - policyTargetCryptoPct : null;
   const cryptoDeltaPct = rawCryptoDeltaPct !== null ? round2(rawCryptoDeltaPct) : null;
   let direction: RebalanceDirection = "unresolved";
   if (rawCryptoDeltaPct !== null) direction = rawCryptoDeltaPct >= REBALANCE_DELTA_THRESHOLD_PCT ? "crypto_to_stables" : rawCryptoDeltaPct <= -REBALANCE_DELTA_THRESHOLD_PCT ? "stables_to_crypto" : "within_threshold";
   // A correction is only required when the drift actually breaches the ±threshold direction — raw magnitude, no pre-rounding.
-  const requiredCorrectionUsd = (direction === "crypto_to_stables" || direction === "stables_to_crypto") && rawCryptoDeltaPct !== null
-    ? round2((allocatableAssetValueUsd * Math.abs(rawCryptoDeltaPct)) / 100) : 0;
+  // RWA under its target (GOLD_THREE_PART_RECORD): USDC into SOL goes up to crypto's three-way share of the whole, and the
+  // USDC left above the stablecoin target is what "Buy PAXG" may use; SOL into USDC is the amount from before RWA was
+  // switched on, never more ("never sell SOL to make room for RWA" — it is always the smaller of the two).
+  const threeWayGapUsd = underTrigger && rawCurrentCryptoPct !== null && policyTargetCryptoPct !== null ? (measureBaseUsd * Math.abs(rawCurrentCryptoPct - policyTargetCryptoPct)) / 100 : 0;
+  // What is missing to the crypto target the card names (the Safety Buffer first). Nothing when crypto is at or over it.
+  const toCryptoGapUsd = rawCurrentCryptoPct !== null && targetCryptoPct !== null && rawCurrentCryptoPct < targetCryptoPct ? (measureBaseUsd * (targetCryptoPct - rawCurrentCryptoPct)) / 100 : 0;
+  const plainUsd = rawCryptoDeltaPct !== null ? ((underTrigger ? allocatableAssetValueUsd : measureBaseUsd) * Math.abs(rawCryptoDeltaPct)) / 100 : 0;
+  // USDC INTO SOL: never past the target the card names. Under the RWA target it is never under the $50 minimum when the
+  // amount from before RWA was switched on reached it, or switching RWA on would remove the card (rule 4; found in review,
+  // 2026-12-28) — except where the Safety Buffer sets the target: the card never swaps past the target it names, so with
+  // less than $50 missing there is none, and the USDC above the buffer is RWA's.
+  // SOL INTO USDC under the RWA target: the amount from before RWA was switched on, never more.
+  const requiredCorrectionUsd = !((direction === "crypto_to_stables" || direction === "stables_to_crypto") && rawCryptoDeltaPct !== null) ? 0
+    : direction === "stables_to_crypto"
+      ? round2(underTrigger ? (bufferFirst?.bufferFloorApplied ? toCryptoGapUsd : Math.max(toCryptoGapUsd, Math.min(plainUsd, MIN_SUGGESTION_AMOUNT_USD))) : bufferFirst?.bufferFloorApplied ? Math.min(plainUsd, toCryptoGapUsd) : plainUsd)
+      : round2(underTrigger ? Math.min(plainUsd, threeWayGapUsd) : plainUsd);
+
+  // --- RWA measured against its own target (only with an RWA target; measurement only — no card, no amount). ---
+  // The RWA share is ALWAYS a share of the whole portfolio, gold included, whichever base crypto and stables use.
+  const wholePortfolioUsd = rwaShareOfUsd;
+  const rawCurrentRwaPct = rwaTarget && goldPriced && wholePortfolioUsd > 0 ? (gold / wholePortfolioUsd) * 100 : null;
+  // By the value that is known: PAXG with no price adds nothing to it.
+  const knownRwaPct = wholePortfolioUsd > 0 ? (gold / wholePortfolioUsd) * 100 : 0;
+  const overSaleLine = rwaTarget !== null && knownRwaPct >= RWA_SALE_LINE_PCT && knownRwaPct > rwaTarget.targetRwaPct;
+  // One PAXG account is sold from (goldSaleSizing), so the largest row decides. Only beside a counted token: with PAXG alone, as before.
+  const largestPaxgUsd = Math.max(0, ...input.positions.filter(isGoldPosition).map((p) => p.valueUsd ?? 0));
+  const nothingToSell = gold > deriveGoldValue(input.positions) + 0.005 && largestPaxgUsd < MIN_SUGGESTION_AMOUNT_USD;
+  const rawRwaDeltaPct = rwaTarget && rawCurrentRwaPct !== null ? rawCurrentRwaPct - rwaTarget.targetRwaPct : null;
+  // What a USDC to SOL card needs under the RWA target is never cut by this limit (the $50 minimum above).
+  const stableTargetUsd = targetStablePct !== null ? (measureBaseUsd * targetStablePct) / 100 : 0;
+  const stableExcessOverTargetUsd = rwaTarget && threeWay && targetStablePct !== null
+    ? round2(Math.max(0, stable - stableTargetUsd, underTrigger && direction === "stables_to_crypto" ? requiredCorrectionUsd : 0)) : 0;
+  const recommendedRwaPct = cardRecommended && cardRecommended.rwaPct !== undefined ? cardRecommended.rwaPct : null;
 
   // --- Calculation gate (§9) — market-value allocation only; NO portfolio-wide liquidity / SOL exposure. ---
   const calcReasons: string[] = [];
@@ -327,7 +530,7 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
     else if (ts === "unavailable") { calcReasons.push("target_unavailable"); calcStatus = "blocked"; }
     else { calcReasons.push("target_unresolved"); calcStatus = "unresolved"; } // loading / unresolved
   }
-  if (allocatableAssetValueUsd <= 0) { calcReasons.push("no_allocatable_assets"); calcStatus = "blocked"; }
+  if (measureBaseUsd <= 0) { calcReasons.push("no_allocatable_assets"); calcStatus = "blocked"; }
   if (malformedNegativeAsset) { calcReasons.push("malformed_asset_value"); calcStatus = "blocked"; }
   if (buffer.coverageState === "incomplete") { calcReasons.push("safety_buffer_incomplete"); calcStatus = "blocked"; }
   if (unresolvedAsset || completeness.hasUnknownMagnitudeValue) { calcReasons.push("unknown_asset_value"); if (calcStatus === "allowed") calcStatus = "unresolved"; }
@@ -340,13 +543,21 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
   // --- Source inventory for the OVERWEIGHT bucket (§6/§7). ---
   const overweightBucket: "crypto" | "stable" | null = direction === "crypto_to_stables" ? "crypto" : direction === "stables_to_crypto" ? "stable" : null;
   const sourceCandidates: RebalanceSourceCandidate[] = overweightBucket === null ? []
-    : input.positions.filter((p) => p.side !== "borrowed" && (overweightBucket === "stable" ? isStableAsset(p) : (typeof p.valueUsd === "number" && p.valueUsd >= 0 && !isStableAsset(p))))
+    // Gold is in neither bucket, so it is never a source for a crypto / stables rebalance, and Rebalance never buys it
+    // (owner, 2026-12-23: "agree"): the destinations are SOL and USDC only (REBALANCE_DESTINATIONS). A gold SALE above
+    // target may be suggested (his "yes", only at 10% or more: "C") — it is only flagged (`rwa.goldSaleIndicated`), never
+    // built here: its cost and size are not decided. For a user with no RWA target gold is never bought or sold (default).
+    : input.positions.filter((p) => p.side !== "borrowed" && !isRwaPosition(p) && (overweightBucket === "stable" ? isStableAsset(p) : (typeof p.valueUsd === "number" && p.valueUsd >= 0 && !isStableAsset(p))))
         .map((p) => buildSourceCandidate(p, overweightBucket));
 
   const sumBy = (pred: (c: RebalanceSourceCandidate) => boolean) => round2(sourceCandidates.filter(pred).reduce((s, c) => s + c.technicallyAvailableValueUsd, 0));
   const eligibleTransferable = sumBy((c) => c.eligibilityState === "eligible");
   // stables_to_crypto: verified capacity is direct-wallet stable ABOVE the required buffer (never protocol / never the buffer).
-  const eligibleSourceCapacityUsd = direction === "stables_to_crypto" ? round2(Math.max(0, eligibleTransferable - requiredBufferUsd)) : round2(eligibleTransferable);
+  const aboveBufferCapacityUsd = direction === "stables_to_crypto" ? round2(Math.max(0, eligibleTransferable - requiredBufferUsd)) : round2(eligibleTransferable);
+  // With the RWA share reached (PROPOSED, NEEDS OWNER APPROVAL — see RebalanceRwaMeasurement.stableExcessOverTargetUsd):
+  // USDC moved into crypto is limited to the stables ABOVE their own target, for every user with an RWA target (AMENDED
+  // 2026-12-28). No RWA target → the very same number as before.
+  const eligibleSourceCapacityUsd = rwaTarget && threeWay && direction === "stables_to_crypto" ? round2(Math.min(aboveBufferCapacityUsd, stableExcessOverTargetUsd)) : aboveBufferCapacityUsd;
   const unresolvedSourceCapacityUsd = sumBy((c) => c.eligibilityState === "technically_available_route_unverified" || c.eligibilityState === "unresolved");
   const excludedSourceValueUsd = sumBy((c) => ["unavailable", "locked", "existing_position_only", "unsupported", "stale", "below_minimum"].includes(c.eligibilityState));
   const verifiedSourceCapacityUsd = eligibleSourceCapacityUsd;
@@ -392,6 +603,33 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
 
   if (direction === "crypto_to_stables" && verifiedSourceCapacityUsd < requiredCorrectionUsd) warnings.push("crypto→stables source capacity requires verified market routing (18C)");
 
+  const rwa: RebalanceRwaMeasurement | null = rwaTarget
+    ? {
+        base: threeWay ? "whole_portfolio" : "part_not_held_as_rwa",
+        reached: rwaReached,
+        recommendedStableUsd: cardRecommended ? cardRecommended.stableUsd : null,
+        basePortfolioValueUsd: measureBaseUsd,
+        goldValueUsd: round2(gold),
+        targetRwaPct: rwaTarget.targetRwaPct,
+        currentRwaPct: rawCurrentRwaPct !== null ? round2(rawCurrentRwaPct) : null,
+        rawRwaDeltaPct,
+        rwaDeltaPct: rawRwaDeltaPct !== null ? round2(rawRwaDeltaPct) : null,
+        goldPriced,
+        // Decision 1 ("C"): 10% of the portfolio or more, AND above target. Raw percentages — rounding never decides.
+        goldSaleIndicated: goldPriced && overSaleLine && !nothingToSell,
+        overLineNothingToSell: overSaleLine && nothingToSell,
+        recommendedRwaUsd,
+        recommendedRwaPct,
+        rwaShareOfUsd,
+        // "stop at the target" — the card's buffer-first figure (his "Yes", 2026-12-23) — + "no gold is bought while
+        // the buffer is incomplete". The monthly plan reads it (goldPlanPolicy.ts, through the rail).
+        // Compared in whole cents, so a wallet exactly AT its figure never reads as a hair under it (4% of $90,000 worked
+        // out through the three shares is 3600.0000000000005).
+        monthlyPlanMayBuyGold: rawCurrentRwaPct !== null && recommendedRwaUsd !== null && Math.round(gold * 100) < Math.round(recommendedRwaUsd * 100) && buffer.coverageState === "complete",
+        stableExcessOverTargetUsd,
+      }
+    : null;
+
   return {
     grossAssetValueUsd, recognizedLiabilitiesUsd, netWorthUsd, cryptoAssetValueUsd: round2(crypto), stableAssetValueUsd: round2(stable),
     otherClassifiedAssetValueUsd, allocatableAssetValueUsd, currentCryptoPct, currentStablePct, targetCryptoPct, targetStablePct,
@@ -401,9 +639,26 @@ export function deriveRebalanceAssessment(input: RebalanceInput): RebalanceAsses
     proposedDestination: dest, calculationGate, sourceActionabilityGate, destinationEligibilityGate, overallReadiness,
     blockingReasons, warnings, observedAt: new Date(input.generatedAt ?? Date.now()).toISOString(),
     methodologyVersion: `rebalance_assessment_${REBALANCE_ASSESSMENT_VERSION}`,
-    targetSource: `canonical five-factor TargetAllocationAssessment (targetAllocationAssessment.ts) — confidence ${targetConfidence ?? "none"}`,
+    // With the RWA share reached the targets above are the three-way shares, so the source names the RWA policy record too.
+    targetSource: `canonical five-factor TargetAllocationAssessment (targetAllocationAssessment.ts) — confidence ${targetConfidence ?? "none"}` + (rwaTarget && threeWay ? `; RWA share off the top of the whole portfolio (${rwaTarget.policyId} ${rwaTarget.policyVersion})` : ""),
     thresholdSource: `REBALANCE_DELTA_THRESHOLD_PCT=${REBALANCE_DELTA_THRESHOLD_PCT}, MIN_SUGGESTION_AMOUNT_USD=${MIN_SUGGESTION_AMOUNT_USD} (engineThresholds.ts) — unchanged`,
+    ...(rwa ? { rwa } : {}),
   };
+}
+
+/**
+ * RWA target only (PROPOSED, NEEDS OWNER APPROVAL — RebalanceRwaMeasurement.stableExcessOverTargetUsd): the USDC a
+ * stables→crypto rebalance may draw is limited to the stables above their own target share of the whole portfolio.
+ * With no RWA target or any other direction the SAME object is handed back — nothing is copied or changed. (AMENDED
+ * 2026-12-28, GOLD_THREE_PART_RECORD: under the RWA target too; a USDC to SOL card's own amount is never cut by it.)
+ */
+export function limitUsdcSourceToStablesAboveTarget(source: RebalanceUsdcSource, assessment: RebalanceAssessment): RebalanceUsdcSource {
+  if (!assessment.rwa || assessment.rwa.base !== "whole_portfolio" || assessment.direction !== "stables_to_crypto" || source.selectionState !== "selected") return source;
+  const limit = assessment.rwa.stableExcessOverTargetUsd;
+  if (source.verifiedExcessValueUsd <= limit) return source;
+  const verifiedExcessValueUsd = round2(Math.max(0, limit));
+  const selectionState: UsdcSourceSelectionState = verifiedExcessValueUsd <= 0 ? "no_excess" : verifiedExcessValueUsd < MIN_SUGGESTION_AMOUNT_USD ? "below_minimum" : "selected";
+  return { ...source, verifiedExcessValueUsd, selectionState, exclusionReasons: [...source.exclusionReasons, "limited to stables above their target share (RWA target)"] };
 }
 
 /* ------------------------------------------------------------------ *

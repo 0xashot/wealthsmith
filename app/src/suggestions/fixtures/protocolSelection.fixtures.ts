@@ -134,7 +134,7 @@ import {
   getQaOnlyJitoRiskScoreAssignmentInput,
 } from "../protocolRiskScoreAssignment";
 import type { FixtureCheck } from "./fixtureCheck";
-import { runSuggestionEngine, runEngineWithLegacyRebalance, synthTrimCandidate, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, FIXTURE_GENERATED_AT, stripReviewAlternatives, bufferFixture, allocationFixture, solPosition, cryptoPosition, nonCoreToken, stablePosition, inputsFor } from "./engineFixtureHarness";
+import { runSuggestionEngine, synthStableYieldCandidate, runEngineWithLegacyRebalance, synthTrimCandidate, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, FIXTURE_GENERATED_AT, stripReviewAlternatives, bufferFixture, allocationFixture, solPosition, cryptoPosition, nonCoreToken, stablePosition, inputsFor } from "./engineFixtureHarness";
 
 /* ------------------------------------------------------------------ *
  * Step 9J — protocol / platform selection contracts.
@@ -154,7 +154,7 @@ export function runProtocolSelectionFixtureChecks(): FixtureCheck[] {
     rebalance: runEngineWithLegacyRebalance(inputsFor({ allocation: allocationFixture(15000, 75, 15), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT),
     trim: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: smallTokens }), FIXTURE_GENERATED_AT, null, null, undefined, synthTrimCandidate()),
     staking: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT),
-    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT),
+    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate()),
     dca: (() => { const inp = inputsFor({ allocation: dcaUnder(3), safetyBuffer: funded(), positions: [cryptoPosition(100)] }); return runEngineWithLegacyRebalance(inp, FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate()); })(),
     position_optimization: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT, null, null, undefined, null, buildSyntheticPositionOptimizationCandidateForFixture()),
     on_track: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT),
@@ -291,7 +291,7 @@ export function runProtocolRegistryFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -404,7 +404,7 @@ export function runProtocolAdapterFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const candidateIds = ["jupiter", "marinade", "jito", "blazestake", "sanctum"];
@@ -519,7 +519,7 @@ export function runProtocolEligibilityFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -660,7 +660,7 @@ export function runRouteGuardrailFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -790,7 +790,7 @@ export function runProtocolScoringFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -953,7 +953,7 @@ export function runProtocolSelectionQaFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -1087,7 +1087,7 @@ export function runProtocolReadinessFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const checklist = getProtocolSelectionReadinessChecklist();
@@ -1180,7 +1180,7 @@ export function runProtocolSelectionGoNoGoFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -1313,7 +1313,7 @@ export function runProtocolRiskRubricFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1425,7 +1425,7 @@ export function runProtocolRiskApprovalDecisionFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1538,7 +1538,7 @@ export function runProtocolRiskScoreAssignmentFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];

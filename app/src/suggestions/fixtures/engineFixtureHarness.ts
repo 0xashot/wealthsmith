@@ -114,7 +114,8 @@ import { buildReviewDetails, usdMetric, pctMetric } from "../suggestionReviewDet
 import { GUARDRAIL_STATUS_NOT_EVALUATED } from "../engineThresholds";
 
 
-import { notApplicableProtocolSelection } from "../protocolSelection";
+import { notApplicableProtocolSelection, notEvaluatedProtocolSelection } from "../protocolSelection";
+import { getProtocolCandidatesForStrategy } from "../protocolRegistry";
 
 
 
@@ -407,13 +408,14 @@ export function runSuggestionEngine(
   positionOptimizationOverride: Parameters<typeof runSuggestionEngineRaw>[7] = undefined,
   bufferOverride?: Parameters<typeof runSuggestionEngineRaw>[8] | null,
   onTrackOverride?: Parameters<typeof runSuggestionEngineRaw>[9] | null,
+  options?: Parameters<typeof runSuggestionEngineRaw>[10],
 ): ReturnType<typeof runSuggestionEngineRaw> {
   const bo = bufferOverride === undefined ? bufferOverrideFromInputs(inputs, generatedAt) : (bufferOverride ?? undefined);
   const oto = onTrackOverride === undefined ? onTrackOverrideFromInputs(inputs, generatedAt, rebalanceOverride) : (onTrackOverride ?? undefined);
   // Step 22F (slice 7D) / 22G — the legacy engine DCA opt-in and evaluator are DELETED. The engine's ONLY DCA source is
   // the canonical contribution plan (`planDca`) in every mode; a null plan yields NO DCA. Engine unit fixtures that need
   // a DCA candidate inject the STATIC test object `buildEngineFixtureDcaCandidate` (no financial evaluator).
-  return runSuggestionEngineRaw(inputs, generatedAt, contribution, stableYield, gates, rebalanceOverride, trimOverride, positionOptimizationOverride, bo, oto);
+  return runSuggestionEngineRaw(inputs, generatedAt, contribution, stableYield, gates, rebalanceOverride, trimOverride, positionOptimizationOverride, bo, oto, options);
 }
 
 
@@ -460,6 +462,38 @@ export function synthTrimCandidate(amountUsd = 160): import("../engineTypes").En
   const card = trimBuildCard(trimAssess({ positions, requiredBufferUsd: 500, generatedAt: FIXTURE_GENERATED_AT }), FIXTURE_GENERATED_AT);
   if (!card) throw new Error("synthTrimCandidate requires amountUsd >= 100");
   return card;
+}
+
+
+/**
+ * A FIXTURE-ONLY `stable_yield` candidate, handed to the engine through its plan-backed argument (the slot's only source
+ * since the "Put Stablecoins to Work" rule was removed, 2026-12-25). Its protocol selection is NOT evaluated, so the
+ * ordering / guardrail / no-leak tests still have a second category to compare staking with. No product rule makes it.
+ */
+export function synthStableYieldCandidate(amountUsd = 10000): EngineSuggestion {
+  const guardrails: EngineSuggestion["guardrails"] = [
+    { code: "pricing_available", status: "passed" },
+    { code: "buffer_protection", status: "passed" },
+    { code: "min_trade_size", status: "passed" },
+    { code: "liquidity_available", status: "not_evaluated" },
+    { code: "slippage_available", status: "not_evaluated" },
+    { code: "cost_available", status: "not_evaluated" },
+  ];
+  const protocolSelection = notEvaluatedProtocolSelection(
+    ["missing_apy_data", "missing_tvl_data", "missing_risk_data", "missing_liquidity_data", "missing_lockup_data"],
+    getProtocolCandidatesForStrategy("lending").filter((c) => c.supportedAssets.includes("USDC")).map((c) => c.id),
+  );
+  return {
+    ...makeCandidate("synth_stable_yield", "stable_yield", 0.5, 0.25, 0.55),
+    amount: { valueUsd: amountUsd, label: "Synthetic stablecoin amount" },
+    protocolSelection,
+    guardrails,
+    reviewDetails: buildReviewDetails({
+      category: "stable_yield", actionKind: "review_only", guardrails, protocolSelection,
+      metrics: [usdMetric("Synthetic stablecoin amount", amountUsd)],
+      involvedAssets: [{ symbol: "USDC", name: "USD Coin", valueUsd: amountUsd, amount: amountUsd, role: "stablecoin" }],
+    }),
+  };
 }
 
 

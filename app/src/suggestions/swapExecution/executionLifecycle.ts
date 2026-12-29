@@ -40,6 +40,9 @@ export type ExecutionPhase =
 /** Why a flow ended badly. Mapped to approved copy by the UI — never shown raw. */
 export type ExecutionFailureKey =
   | "plan_unavailable"
+  /** No plan either, and we know why: the PAXG swap costs more than its limit by now. */
+  | "gold_sale_over_limit"
+  | "gold_purchase_over_limit"
   | "verification_failed"
   | "declined"
   | "expired"
@@ -97,7 +100,7 @@ export const initialExecutionState: ExecutionState = {
 export type ExecutionEvent =
   | { type: "prepare" }
   | { type: "plan_received"; plan: SwapExecutionPlan }
-  | { type: "plan_failed"; detail?: string }
+  | { type: "plan_failed"; detail?: string; /** The reason, when it has its own words. Absent: "plan_unavailable". */ failure?: "gold_sale_over_limit" | "gold_purchase_over_limit" }
   | { type: "verified" }
   | { type: "verification_failed"; detail?: string }
   | { type: "sign" }
@@ -109,7 +112,7 @@ export type ExecutionEvent =
    * a second time (found 2026-12-24).
    */
   | { type: "submitted"; signature: string; plan?: SwapExecutionPlan }
-  | { type: "submit_failed"; detail?: string; feeLamports?: string | null; feeUsd?: number | null }
+  | { type: "submit_failed"; detail?: string; feeLamports?: string | null; feeUsd?: number | null; /** The WALLET could not send this request (not the chain rejecting one that was sent). */ notSent?: boolean }
   | { type: "confirmed"; deliveredRaw?: string | null; feeLamports?: string | null; feeUsd?: number | null }
   /**
    * Figures that arrived AFTER the outcome did.
@@ -187,6 +190,10 @@ export function executionReducer(state: ExecutionState, event: ExecutionEvent): 
     if (state.phase === "confirming" && state.alsoSent == null && event.signature !== state.signature) return { ...state, alsoSent: { signature: event.signature, plan: event.plan } };
     return state;
   }
+  // A SECOND REQUEST THE WALLET COULD NOT SEND SAYS NOTHING ABOUT THE ONE IT DID SEND (review 2026-12-29, slow signing on a
+  // Ledger: the first request is signed and on its way, a later one ends with a wallet error). The transaction being followed
+  // stands until the chain itself answers. Before, this read "Your Swap Failed" for a swap that could still land.
+  if (event.type === "submit_failed" && event.notSent === true && state.signature != null && (state.phase === "confirming" || state.phase === "confirmed")) return state;
   if (state.phase === "confirming" && state.alsoSent != null && (event.type === "not_landed" || event.type === "submit_failed")) {
     return follow(state.alsoSent.signature, state.alsoSent.plan);
   }
@@ -253,7 +260,7 @@ export function executionReducer(state: ExecutionState, event: ExecutionEvent): 
 
     case "preparing":
       if (event.type === "plan_received") return { ...state, phase: "verifying", plan: event.plan };
-      if (event.type === "plan_failed") return fail(state, "plan_unavailable", event.detail ?? null);
+      if (event.type === "plan_failed") return fail(state, event.failure ?? "plan_unavailable", event.detail ?? null);
       // Also accepted here, and only as a FAILURE. The client validates the response before it
       // becomes a plan object — a payload carrying a signature, or whose proof was computed
       // against a different minimum, never reaches `verifying` because there is no plan to carry

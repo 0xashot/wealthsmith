@@ -23,6 +23,7 @@ function extractRouteLegs(raw: JupiterRawQuote): ProviderRouteLeg[] {
     poolId: r.swapInfo?.ammKey ?? "",
     venue: r.swapInfo?.label ?? "unknown",
     legKind: classifyLeg(r.swapInfo?.label),
+    ...(r.swapInfo?.inputMint && r.swapInfo?.outputMint ? { inputMint: r.swapInfo.inputMint, outputMint: r.swapInfo.outputMint } : {}),
   }));
 }
 

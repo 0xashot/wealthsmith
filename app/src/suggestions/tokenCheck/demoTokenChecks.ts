@@ -1,5 +1,5 @@
 /**
- * demoTokenChecks — REAL CoinGecko facts, recorded 2026-12-03 by wealthsmith-port/tools/cg-record-demo.mts
+ * demoTokenChecks — REAL facts, recorded 2026-12-03 from CoinGecko (the source then) by wealthsmith-port/tools/cg-record-demo.mts
  * through the server's own normalizer. Demo Mode shows these instead of asking the server (it has no key).
  * Re-record before the hackathon video so ages and 24h figures are current. The last token is deliberately unknown.
  */
@@ -7,7 +7,7 @@ import type { TokenCheckFacts } from "./tokenCheckContracts";
 
 export const DEMO_TOKEN_CHECK_RECORDED_AT = "2026-12-03T08:23:43.374Z";
 
-export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
+const RECORDED: readonly TokenCheckFacts[] = [
   {
     "mint": "So11111111111111111111111111111111111111112",
     "found": true,
@@ -229,3 +229,14 @@ export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = [
     "observedAt": "2026-12-03T08:23:43.374Z"
   }
 ];
+
+const WSOL = "So11111111111111111111111111111111111111112";
+/**
+ * The recorded facts as our server would answer them TODAY (free sources since 2026-12-29): no trust score; coin facts
+ * for SOL only, without rank, volume across exchanges or the 24h range; none for USDC and USDT.
+ */
+export const DEMO_TOKEN_CHECKS: readonly TokenCheckFacts[] = RECORDED.map((f) => {
+  const { coin, ...rest } = f;
+  const served: TokenCheckFacts = { ...rest, trustScore: null };
+  return f.mint === WSOL && coin ? { ...served, coin: { ...coin, rank: null, volume24hUsd: null, high24hUsd: null, low24hUsd: null } } : served;
+});

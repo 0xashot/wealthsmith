@@ -182,8 +182,7 @@ plan.
 passes it as the engine's 4th arg (never marked Top Pick in the UI; the engine owns ordering). The rail
 lifts a `stableYieldReviewById` map keyed by the SAME suggestion id the card uses. `RealWalletSuggestionsRail`
 opens the shared `SuggestionReviewModal` with `stableYieldReview` — no separate Demo/Real card or modal
-components. Legacy "Put Stablecoins to Work" is suppressed whenever the plan-backed suggestion is present
-(one plan → one Stable Yield card; buffer and excess maxima are never summed).
+components. One plan → one Stable Yield card; buffer and excess maxima are never summed.
 
 **Demo UI.** `DemoDashboardPage` gains a third scenario button, **"Stable Yield Demo"**, rendering
 `buildDemoStableYieldRail()` through the shared rail/card/modal. Default Demo (buffer-incomplete) and SOL

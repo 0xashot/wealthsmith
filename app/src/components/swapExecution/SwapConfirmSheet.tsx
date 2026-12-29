@@ -389,7 +389,7 @@ export default function SwapConfirmSheet(props: SwapConfirmSheetProps) {
             <dt className="review-modal__metric-label">{SWAP_CONFIRM_ROUTE_LABEL}</dt>
             <dd className="review-modal__metric-value swap-quote__route-value">
               {providerIconUrl && (
-                <img className="swap-quote__provider-logo" src={providerIconUrl} alt="" width={20} height={20} aria-hidden="true" />
+                <img className="swap-quote__provider-logo" src={providerIconUrl} alt="" width={24} height={24} aria-hidden="true" />
               )}
               <span>{terms.providerName}</span>
             </dd>

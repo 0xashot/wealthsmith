@@ -21,7 +21,7 @@ import {
   VETTING_TITLE,
   VETTING_DESCRIPTION,
   VETTING_SCORES_TITLE,
-  VETTING_SCORE_ROWS,
+  visibleVettingRows,
   VETTING_SEARCH_LABEL,
   VETTING_SEARCH_PLACEHOLDER,
   VETTING_NO_RESULT,
@@ -57,6 +57,7 @@ import meteoraIconUrl from "../../../assets/icons/protocol/meteora.svg";
 import blazestakeIconUrl from "../../../assets/icons/protocol/blazestake.png";
 import hubbleIconUrl from "../../../assets/icons/protocol/hubble.svg";
 import solIconUrl from "../../../assets/icons/token/sol.svg";
+import paxgIconUrl from "../../../assets/icons/token/paxg.svg";
 
 const PROTOCOL_ICONS: Record<string, string> = {
   blazestake: blazestakeIconUrl,
@@ -70,6 +71,7 @@ const PROTOCOL_ICONS: Record<string, string> = {
   raydium: raydiumIconUrl,
   meteora: meteoraIconUrl,
   sol: solIconUrl,
+  paxg: paxgIconUrl,
 };
 
 /**
@@ -114,7 +116,7 @@ export default function VettingPage({
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState<number>(VETTING_ROWS_PER_PAGE_DEFAULT);
   const [sort, setSort] = useState<VettingSort>(null);
-  const matches = sortVettingRows(filterVettingRows(VETTING_SCORE_ROWS, query), sort);
+  const matches = sortVettingRows(filterVettingRows(visibleVettingRows(), query), sort);
   // A sortable header: the column name and a Lucide arrow (both ways when unsorted). A new sort goes back to page 1.
   const sortHeader = (key: VettingSortKey, label: string, right = false) => {
     const dir = sort?.key === key ? sort.dir : null;

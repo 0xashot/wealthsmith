@@ -69,8 +69,11 @@ import {
  */
 const TestingPage = lazy(() => import("./pages/TestingPage"));
 const PortfolioTestingPage = lazy(() => import("./pages/PortfolioTestingPage"));
+const GoldTestingPage = lazy(() => import("./pages/GoldTestingPage"));
+const TokenCheckTestingPage = lazy(() => import("./pages/TokenCheckTestingPage"));
+const OnboardingTestingPage = lazy(() => import("./pages/OnboardingTestingPage"));
 const SwapWalkthroughPage = lazy(() => import("./pages/SwapWalkthroughPage"));
-import { isTestingPageEnabled, TESTING_PAGE_ROUTE, PORTFOLIO_TESTING_PAGE_ROUTE, SWAP_WALKTHROUGH_ROUTE } from "./pages/internalTestingRoute";
+import { isTestingPageEnabled, TESTING_PAGE_ROUTE, PORTFOLIO_TESTING_PAGE_ROUTE, GOLD_TESTING_PAGE_ROUTE, TOKEN_CHECK_TESTING_PAGE_ROUTE, ONBOARDING_TESTING_PAGE_ROUTE, SWAP_WALKTHROUGH_ROUTE } from "./pages/internalTestingRoute";
 import "./styles/dashboard.css";
 // Mobile/tablet overrides (< 1280px) — loaded last so it wins; every rule is
 // scoped inside a max-width media query, so the desktop design is never affected.
@@ -110,6 +113,42 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <PortfolioTestingPage />
+      </Suspense>
+    );
+  }
+  // Every tokenized-gold case, one at a time — same build-time gate.
+  if (
+    isTestingPageEnabled() &&
+    typeof window !== "undefined" &&
+    window.location.pathname === GOLD_TESTING_PAGE_ROUTE
+  ) {
+    return (
+      <Suspense fallback={null}>
+        <GoldTestingPage />
+      </Suspense>
+    );
+  }
+  // Every token check case, one at a time — same build-time gate.
+  if (
+    isTestingPageEnabled() &&
+    typeof window !== "undefined" &&
+    window.location.pathname === TOKEN_CHECK_TESTING_PAGE_ROUTE
+  ) {
+    return (
+      <Suspense fallback={null}>
+        <TokenCheckTestingPage />
+      </Suspense>
+    );
+  }
+  // Every Onboarding case with the RWA question, one at a time — same build-time gate.
+  if (
+    isTestingPageEnabled() &&
+    typeof window !== "undefined" &&
+    window.location.pathname === ONBOARDING_TESTING_PAGE_ROUTE
+  ) {
+    return (
+      <Suspense fallback={null}>
+        <OnboardingTestingPage />
       </Suspense>
     );
   }

@@ -605,7 +605,8 @@ export async function runJupiterLendExecutionFixtureChecks(): Promise<FixtureChe
   const railIds = (positions: WalletPosition[]) => {
     const r = deriveRailSuggestions({ positions, pricedAsOf: NOW_R, goal: DEMO_GOAL, dataMode: "demo_fixture", externalMeasurementPositions: [],
       marketConditionsCacheInput: buildDemoMarketCacheInput(NOW_R), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW_R, contributionSchedule: { nowMs: NOW_R, record: null } });
-    return r.cards.map((c) => c.id);
+    // AMENDED 2026-12-29: a Rebalance that cannot be sized shows greyed (it says why on its button): held back, as before.
+    return r.cards.filter((c) => !(c.id === "rebalance_to_plan" && c.status === "disabled" && r.swapActionById?.[c.id] == null && r.reviewDetailsById[c.id] == null)).map((c) => c.id);
   };
   const without = railIds(walletLike());
   const withValued = rowFull ? railIds([...walletLike(), rowFull]) : [];

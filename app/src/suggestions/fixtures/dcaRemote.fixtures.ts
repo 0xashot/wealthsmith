@@ -16,10 +16,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FixtureCheck } from "./fixtureCheck";
-import { cancelManualBuy, confirmManualBuy, contributionPeriodAt, markSolBoughtInApp, mergeContributionPeriodRecords, openContributionPeriod, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
+import { cancelManualBuy, markLegCompleted, confirmManualBuy, contributionPeriodAt, markSolBoughtInApp, mergeContributionPeriodRecords, openContributionPeriod, reconcileWithRemote, sameContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
 import {
   contributionPeriodReady, getContributionPeriodRecord, recordManualBuyCancelled, resetContributionPeriodRecords, saveContributionPeriodRecord, setContributionPeriodRemote,
-  type ContributionPeriodRemote, type ContributionPeriodRemoteAnswer, type ContributionPeriodStorage,
+  type ContributionPeriodRemote, type ContributionPeriodRemoteAnswer, type ContributionPeriodStorage, goldPartStillOpen, recordGoldPartSkipped, recordGoldPartUnskipped,
 } from "../contributionPeriodStore";
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -45,7 +45,7 @@ function server(initial: ContributionPeriodRecord | null, savedAtMs: number | nu
       st.saves += 1;
       await tick(1);
       if (opts.reopen) st.reopened.push(opts.reopen);
-      const kept = (st.record?.periodId === record.periodId ? st.record.legs : []).filter((l) => l.completedBy === "in_app_swap" || (l.completedBy === "manual_entry" && l.targetId !== opts.reopen));
+      const kept = (st.record?.periodId === record.periodId ? st.record.legs : []).filter((l) => l.completedBy === "in_app_swap" || ((l.completedBy === "manual_entry" || l.completedBy === "skipped") && l.targetId !== opts.reopen));
       st.record = { ...record, legs: record.legs.map((l) => kept.find((k) => k.targetId === l.targetId) ?? l) };
       st.savedAtMs = Date.now();
       return { record: st.record, savedAtMs: st.savedAtMs };
@@ -108,6 +108,24 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
     add("DRM-4: Undo is sent as the server's reopen; BTC is open on both sides; no request loop follows",
       s.st.reopened.join() === "btc" && leg(s.st.record, "btc")?.completedAtMs == null && leg(getContributionPeriodRecord("W2"), "btc")?.completedAtMs == null && s.st.saves === savesBeforeUndo + 1, "undo");
 
+    // DRM-4f — Undo of a skipped PAXG part (2026-12-28): sent the same way, and the server's copy does not bring the skip back.
+    resetContributionPeriodRecords(memory());
+    const gold = { ...fresh(), legs: [...fresh().legs, { targetId: "paxg" as const, usd: 40, completedAtMs: null, completedBy: null, executedUsd: null }], goldPlan: { sharePct: 4, beforeUsd: 0, ownUsd: 40 } };
+    const g = server(gold, NOW);
+    setContributionPeriodRemote(g.remote);
+    getContributionPeriodRecord("W4");
+    await tick(20);
+    recordGoldPartSkipped("W4", NOW + 1000);
+    await tick(20);
+    const skippedThere = leg(g.st.record, "paxg")?.completedBy;
+    recordGoldPartUnskipped("W4");
+    const asked = await goldPartStillOpen("W4", gold.periodId);
+    await tick(60);
+    add("DRM-4f: Undo of a skipped PAXG part is sent as the server's reopen; PAXG is open on both sides, also when the server is read again meanwhile",
+      skippedThere === "skipped" && g.st.reopened.join() === "paxg" && asked !== "changed" && leg(g.st.record, "paxg")?.completedAtMs == null && leg(getContributionPeriodRecord("W4"), "paxg")?.completedAtMs == null, `${skippedThere} ${g.st.reopened} ${asked}`);
+    resetContributionPeriodRecords(memory());
+    setContributionPeriodRemote(s.remote);
+
     // DRM-4b — Undo of a FINISHED occasional contribution (review 2026-12-24): it is open again, and an open one holds no
     // watermark. The server refuses a record that has both, and the undone buy then came back.
     const btcDone = w2 ? btcBought(w2) : null;
@@ -120,6 +138,37 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
     const otherTab = btcDone && undone ? mergeContributionPeriodRecords(btcDone, undone) : null;
     add("DRM-4e: a completed manual buy kept over an open copy keeps its amount, so it can still be undone",
       leg(otherTab, "btc")?.completedBy === "manual_entry" && leg(otherTab, "btc")?.addedAmount != null && leg(otherTab, "btc")?.addedAmount === leg(btcDone, "btc")?.addedAmount, "addedAmount");
+
+    // DRM-4c / 4d (review 2026-12-24, RWA target only): the save that says how a contribution ended fails, and the next one
+    // opens before the retry (here: after a reload). The server hears of the finished one FIRST. With no goldPlan: as before.
+    for (const withGold of [true, false]) {
+      const store = memory(), order: string[] = [];
+      const jan = contributionPeriodAt("monthly", Date.UTC(2027, 0, 7));
+      const plan = withGold ? { goldPlan: { sharePct: 4, beforeUsd: 0, ownUsd: 40 } } : {};
+      const mode = { down: false }, base = server(null, null);
+      const failing: ContributionPeriodRemote = { load: base.remote.load, save: async (scope, r, o) => { if (mode.down) { await tick(1); throw new Error("unreachable"); } order.push(`${r.periodId} ${r.status}`); return base.remote.save(scope, r, o); } };
+      resetContributionPeriodRecords(store);
+      setContributionPeriodRemote(failing);
+      getContributionPeriodRecord("W9");
+      await tick(20);
+      const opened = { ...fresh(), ...plan };
+      saveContributionPeriodRecord("W9", opened);
+      await tick(20);
+      mode.down = true;
+      const ended = opened.legs.reduce((r, l) => markLegCompleted(r, l.targetId, l.targetId === "btc" ? "manual_entry" : l.targetId === "usdc" ? "usdc_arrived" : "in_app_swap", NOW), opened);
+      saveContributionPeriodRecord("W9", ended);
+      await tick(20);
+      if (jan) saveContributionPeriodRecord("W9", { ...openContributionPeriod({ period: jan, contributionUsd: 1000, legs: [{ targetId: "sol", usd: 1000 }], baseline: opened.baseline, nowMs: Date.UTC(2027, 0, 7) }), ...plan });
+      await tick(20);
+      mode.down = false;
+      resetContributionPeriodRecords(store); // a reload
+      setContributionPeriodRemote(failing);
+      getContributionPeriodRecord("W9");
+      await tick(60);
+      const want = ["monthly:2026-12-01 pending", ...(withGold ? ["monthly:2026-12-01 completed"] : []), "monthly:2027-01-01 pending"];
+      add(withGold ? "DRM-4c: a finished contribution the server never heard of is sent before the next one, after a reload too, and once" : "DRM-4d: with no RWA target nothing extra is ever sent",
+        order.join() === want.join() && getContributionPeriodRecord("W9")?.periodId === "monthly:2027-01-01" && base.st.record?.periodId === "monthly:2027-01-01", order.join(" | "));
+    }
 
     // DRM-5 — the server has no such API.
     resetContributionPeriodRecords(memory());

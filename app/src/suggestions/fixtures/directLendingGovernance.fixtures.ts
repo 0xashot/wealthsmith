@@ -19,6 +19,8 @@ import { BINARY_DATE_CORRECTION_HASH as BD_HASH, CORRECTED_BINARY_FACT as BD_FAC
 import { CANDIDATE_DISPOSITIONS as DL_DISPOS, DISPOSITIONS_MANIFEST as DL_DISPO_MANIFEST, DISPOSITIONS_MANIFEST_HASH as DL_DISPO_HASH, DISPOSITIONS_VALIDATION as DL_DISPO_VALID, EXCLUDED_CANDIDATE_IDS as DL_EXCLUDED, KAMINO_CATEGORY_EVALUATION as DL_KCAT, KAMINO_GOVERNANCE_RESOLUTION as DL_GOV, computeDispositionsManifestHash as dlDispoHashFn, getDisposition as dlGetDispo } from "../directUsdcLendingDispositions";
 import { DIRECT_USDC_LENDING_CATEGORY_MINIMUM as DL_CATMIN, DIRECT_USDC_LENDING_ELIGIBILITY_POLICY_ID as DL_POLICY_ID, DIRECT_USDC_LENDING_POLICY_MANIFEST_HASH as DL_POLICY_HASH, DIRECT_USDC_LENDING_POLICY_VALIDATION as DL_POLICY_VALID, MIN_PROTOCOL_RISK_SCORE as DL_MINPROTO, PASSING_CATEGORY_FLOOR_DOES_NOT_MEAN as DL_DISCLAIMER, UNIVERSAL_MINIMUM as DL_UNIMIN, computeDirectPolicyManifestHash, evaluateCategoryFloor as dlEvalFloor } from "../directUsdcLendingEligibilityPolicy";
 import { ACCEPTED_LIMITATIONS as GR_LIMITS, APPROVER_AUTHORIZATION as GR_APP_AUTH, GOVERNANCE_RECORDS_VALIDATION as GR_VALID, HUMAN_REVIEW_MANIFEST_HASH as GR_REVIEW_HASH, HUMAN_REVIEW_RECORD as GR_REVIEW, PRODUCTION_ACTIVATION as GR_ACTIVATION, PRODUCT_APPROVAL_MANIFEST_HASH as GR_APPROVAL_HASH, PRODUCT_APPROVAL_RECORD as GR_APPROVAL, REVIEWER_AUTHORIZATION as GR_REV_AUTH, RISK_SIGNOFF_MANIFEST_HASH as GR_SIGNOFF_HASH, RISK_SIGNOFF_RECORD as GR_SIGNOFF, SEPARATION_OF_DUTIES_CHECK as GR_SOD, SIGNER_AUTHORIZATION as GR_SIGN_AUTH } from "../directUsdcLendingGovernanceRecords";
+import { getProfilesAddedToLending, VERY_HIGH_LENDING_AMENDMENT_RECORD } from "../directUsdcLendingVeryHighAmendment";
+import { BUFFER_FULL_AMENDMENT_RECORD } from "../directUsdcLendingBufferFullAmendment";
 import { AMENDMENT_REVIEWER_AUTHORIZATION as AM_AUTH, EFFECTIVE_REVIEW_CHAIN as AM_CHAIN, HUMAN_REVIEW_AMENDMENT_MANIFEST_HASH as AM_HASH, HUMAN_REVIEW_AMENDMENT_RECORD as AM_RECORD, REVIEW_AMENDMENT_VALIDATION as AM_VALID, getEffectiveCompatibleRiskProfileIds as amCompatible, isRiskProfileCompatible as amIsCompat } from "../directUsdcLendingHumanReviewAmendment";
 import { DIRECT_LENDING_TESTING_STATES as DL_TESTING, DIRECT_USDC_LENDING_PRODUCT_DECISION as DL_DECISION, DIRECT_USDC_LENDING_PRODUCT_DECISION_MANIFEST_HASH as DL_DECISION_HASH, PRODUCT_DECISION_VALIDATION as DL_DECISION_VALID, computeProductDecisionManifestHash } from "../directUsdcLendingProductDecision";
 import { deriveDirectLendingExcessUsd as scExcess, deriveDirectLendingSuitability as scSuit } from "../directUsdcLendingRailInputs";
@@ -1163,7 +1165,7 @@ export function runDirectLendingRuntimeFixtureChecks(): FixtureCheck[] {
   {
     const r = rtEval(OK);
     add("RT-4: fully-eligible runtime emits a card", r.emit === true && r.card !== null, r.emit ? "emit" : `suppressed:${r.suppressionReason}`);
-    add("RT-5: emitted card is the production card (title/description/CTA, no Top Pick, read-only)", r.emit === true && r.card.title === "Earn Yield on USDC" && r.card.description === "Deposit USDC into Kamino’s SOL/BTC lending market." /* AMENDED 2026-12-11 (Ashot): "Your deposit stays in USDC." removed */ && r.card.is_top_pick === false && r.card.cta.executes_transaction === false && r.card.cta.requires_wallet_signature === false, "prod card");
+    add("RT-5: emitted card is the production card (title/description/CTA, no Top Pick, read-only)", r.emit === true && r.card.badge === "" && r.card.iconProtocolId === "kamino" && r.card.title === "Earn Yield on USDC" && r.card.description === "Deposit USDC into Kamino’s SOL/BTC lending market." /* AMENDED 2026-12-11 (Ashot): "Your deposit stays in USDC." removed */ && r.card.is_top_pick === false && r.card.cta.executes_transaction === false && r.card.cta.requires_wallet_signature === false, "prod card");
     add("RT-6: emitted card APY is ~/variable and dynamic (not hardcoded 6.42)", r.emit === true && !!r.card.apy && r.card.apy.display.startsWith("~") && /variable/i.test(r.card.apy.display) && !/6\.42/.test(r.card.apy.display), r.emit ? r.card.apy?.display ?? "" : "");
     add("RT-7: emitted card exposes no score/threshold", r.emit === true && !/5\.93|5\.5| 7 |dimension|confidence/i.test(JSON.stringify(r.card)), "no leak");
     add("RT-8: eligible path emits analytics suggestion_generated once", r.analytics.event === "suggestion_generated" && r.analytics.suppressionReason === null && r.analytics.candidateId === "kamino_usdc_lending", "analytics");
@@ -1282,10 +1284,16 @@ export function runDirectLendingProfileCompatibilityFixtureChecks(): FixtureChec
   const row = (n: string) => AM_PROFILE_ROWS.find((r) => r.name.startsWith(n))!;
 
   // --- Effective compatible set (canonical IDs, allowlist) ---
-  add("AM-1: effective compatible set is exactly [medium, high]", [...amCompatible()].sort().join(",") === "high,medium", amCompatible().join(","));
-  add("AM-2: canonical Medium and High are compatible", amIsCompat("medium") === true && amIsCompat("high") === true, "medium/high");
-  add("AM-3: Low / very_low / very_high / unknown / incomplete are NOT compatible", !amIsCompat("low") && !amIsCompat("very_low") && !amIsCompat("very_high") && !amIsCompat("unknown") && !amIsCompat(null), "fail-closed");
-  add("AM-4: compatibility is governance-derived (from the amendment record, not hardcoded)", AM_RECORD.compatibleUserRiskProfileIds.join(",") === "medium,high" && amCompatible() === AM_RECORD.compatibleUserRiskProfileIds, "from record");
+  // AMENDED 2026-12-25 (directUsdcLendingVeryHighAmendment): was exactly [medium, high] — the owner added Very High.
+  add("AM-1: effective compatible set is exactly [medium, high, very_high]", amCompatible().join(",") === "medium,high,very_high", amCompatible().join(","));
+  add("AM-2: canonical Medium, High and Very High are compatible", amIsCompat("very_high") === true && amIsCompat("medium") === true && amIsCompat("high") === true, "medium/high");
+  add("AM-3: Low / very_low / unknown / incomplete are NOT compatible", !amIsCompat("low") && !amIsCompat("very_low") && !amIsCompat("unknown") && !amIsCompat(null), "fail-closed");
+  add("AM-4: compatibility is governance-derived: the 2026-07-18 record's own list (not rewritten) plus what the 2026-12-25 record adds", AM_RECORD.compatibleUserRiskProfileIds.join(",") === "medium,high" && AM_RECORD.incompatibleUserRiskProfileIds.includes("very_high") && AM_HASH === "review_amendment_55269b24" && amCompatible().join(",") === [...AM_RECORD.compatibleUserRiskProfileIds, ...getProfilesAddedToLending()].join(","), AM_HASH);
+  const vh = VERY_HIGH_LENDING_AMENDMENT_RECORD;
+  add("AM-24: the 2026-12-25 record is the owner's own answer, adds Very High only, names the two records it adds to, and the owner is authorized for both roles",
+    vh.productOwnerWords.answer === "yes for Very High" && vh.productOwnerWords.question.includes("same rules as High") && vh.addedProfiles.join(",") === "very_high" && vh.sameRulesAs === "high" &&
+    vh.approverId === "ws_product_owner" && vh.approverActorKind === "human" && vh.authorizedAsRiskReviewer && vh.authorizedAsProductApprover && !vh.authoredByAutomatedAgent && !vh.isAutomatedConclusion &&
+    vh.amendsReviewAmendmentId === AM_RECORD.recordId && vh.amendsBufferAmendmentId === BUFFER_FULL_AMENDMENT_RECORD.recordId && vh.amendedOn === "2026-12-25", vh.recordId);
 
   // --- Immutable amendment + authorization ---
   add("AM-5: amendment binds to the original review id and manifest (unchanged)", AM_RECORD.amendsReviewId === "direct_usdc_lending_human_review_v1" && AM_RECORD.amendsReviewManifest === "human_review_5cdc7569", "bound");
@@ -1296,15 +1304,16 @@ export function runDirectLendingProfileCompatibilityFixtureChecks(): FixtureChec
 
   // --- No unnecessary signoff/approval amendments ---
   add("AM-10: no signoff/approval amendment required (bind to review by identity)", AM_CHAIN.signoffAmendmentRequired === false && AM_CHAIN.approvalAmendmentRequired === false && AM_CHAIN.signoffBindsToReviewId === GR_REVIEW.recordId, "not required");
-  add("AM-11: amendment joins the effective review chain; activation still eligible", AM_CHAIN.chain.length === 2 && AM_CHAIN.chain[1] === AM_RECORD.recordId && GR_ACTIVATION.productionSuggestionEligible === true, "chain");
+  add("AM-11: amendment joins the effective review chain; activation still eligible", AM_CHAIN.chain.join(",") === [GR_REVIEW.recordId, AM_RECORD.recordId, VERY_HIGH_LENDING_AMENDMENT_RECORD.recordId].join(",") && GR_ACTIVATION.productionSuggestionEligible === true, "chain");
 
   // --- Runtime suitability derives from governance ---
-  add("AM-12: Medium/High derive suitableForCategory true; Low/unknown false", scSuit({ risk_tolerance: "medium" } as any).suitableForCategory === true && scSuit({ risk_tolerance: "high" } as any).suitableForCategory === true && scSuit({ risk_tolerance: "low" } as any).suitableForCategory === false && scSuit(null).suitableForCategory === false, "derived");
+  add("AM-12: Medium/High/Very High derive suitableForCategory true; Low/unknown false", scSuit({ risk_tolerance: "very_high" } as any).suitableForCategory === true && scSuit({ risk_tolerance: "medium" } as any).suitableForCategory === true && scSuit({ risk_tolerance: "high" } as any).suitableForCategory === true && scSuit({ risk_tolerance: "low" } as any).suitableForCategory === false && scSuit(null).suitableForCategory === false, "derived");
   add("AM-13: unknown/incomplete fail closed (not treated as Medium)", scSuit({ risk_tolerance: "banana" } as any).suitableForCategory === false && scSuit({ risk_tolerance: "banana" } as any).userRiskProfileId === null, "fail-closed");
 
   // --- Profile /testing states: exact outcomes ---
   add("AM-14: Medium profile eligible → emits one card", row("Medium profile eligible").emits === true && row("Medium profile eligible").card?.is_top_pick === false, "medium emits");
   add("AM-15: High profile eligible → emits one card", row("High profile eligible").emits === true && row("High profile eligible").card !== null, "high emits");
+  add("AM-15: Very High profile eligible → emits the same card as High", row("Very High profile eligible").emits === true && JSON.stringify(row("Very High profile eligible").card) === JSON.stringify(row("High profile eligible").card), "very high emits");
   add("AM-16: Low / Unknown / Incomplete / very_low → user_unsuitable, no card", row("Low profile").suppressionReason === "user_unsuitable" && row("Unknown profile").suppressionReason === "user_unsuitable" && row("Incomplete profile").suppressionReason === "user_unsuitable" && row("Medium + very_low").suppressionReason === "user_unsuitable", "suppressed");
   add("AM-17: other gates still apply — Medium+incomplete buffer → safety_buffer_incomplete", row("Medium + incomplete Safety Buffer").suppressionReason === "safety_buffer_incomplete", "buffer gate");
   add("AM-18: High + no excess → no_excess_usdc", row("High + no excess USDC").suppressionReason === "no_excess_usdc", "excess gate");

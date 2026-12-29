@@ -1,43 +1,51 @@
 /**
  * tokenCheckRules — which wallet rows get the long-tail check, and what its facts mean. PURE.
  *
- *   tokenCheckSubject  what to ask CoinGecko about for a row, and what KIND of row it is:
+ *   tokenCheckSubject  what to ask our server about for a row, and what KIND of row it is:
  *                        "token"  — every plain wallet token except SOL, stablecoins, staking tokens and NFTs
  *                                   (Ashot, 2026-12-02). That includes BONK, WIF and JUP from our own registry:
  *                                   Jupiter's verified-list lookup only runs for tokens OUTSIDE the registry.
- *                        "sol"    — SOL itself (Ashot, 2026-12-02). CoinGecko's onchain data only knows WRAPPED
- *                                   SOL, so SOL's drawer reads CoinGecko's COIN market data instead — rank and market
- *                                   value, 24h volume across all exchanges, supply — and nothing from wSOL's pools.
+ *                        "sol"    — SOL itself (Ashot, 2026-12-02). Pool and holder data only knows WRAPPED SOL,
+ *                                   so SOL's drawer shows the coin's own market value and supply instead, and
+ *                                   nothing from wSOL's pools.
  *                        "stable" — our registry's stablecoins and Jupiter-verified ones. Their top holders are
- *                                   always exchanges and the issuer, so concentration is shown, never counted.
- *                                   USDC and USDT read the coin market data too (market value, 24h volume, how close
- *                                   to $1 they traded) in place of their pool figures.
+ *                                   always exchanges and the issuer, so concentration is shown, never counted — and
+ *                                   left out when our RPC gives no figure (it refuses the read for USDC's size).
  *                      SOL and stablecoins open the drawer but never get a chip and never a caution.
+ *                        "gold"   — PAXG, the approved gold token (owner, 2026-12-28: "yes, treat PAXG like stablecoins"). Never
+ *                                   "Use caution": its few large holders (93% in the top 10 that day) would have put that chip
+ *                                   on every PAXG holder's row beside a plan that buys it. The same facts show, without the
+ *                                   orange dots. Can't sell and No market data still show, on the row too; its main pool is neither
+ *                                   shown nor judged since 2026-12-29 (owner: "Stop judging paxg" — the free source misses its largest pool). Only
+ *                                   while the gold class is on; until then PAXG is an ordinary "token".
  *   assessTokenCheck   the one-word verdict and every fact as a label | value row (plus a note) with its tone.
  *
  * THE VERDICT (thresholds in tokenCheckContracts, approved by Ashot 2026-12-02), first match wins:
- *   no_data       CoinGecko does not know the token.
- *   cant_sell     flagged as a honeypot.
- *   high_risk     someone can still mint or freeze an UNVERIFIED token, or its main pool holds under $1,000.
- *   caution       main pool under $50,000, traded for under 7 days, top 10 holders over 50%, trust score under 50,
- *                 or 24h sells more than twice the buys.
+ *   no_data       neither Jupiter nor DexScreener knows the token.
+ *   cant_sell     the sale test found no way to sell it (PAXG only, tokenCheckContracts).
+ *   high_risk     someone can still mint or freeze an UNVERIFIED token, its main pool holds under $1,000, or it has no
+ *                 pool anywhere (owner, 2026-12-29: "Do it").
+ *   caution       main pool under $50,000, traded for under 7 days, top 10 holders over 50% (never for JUP, owner
+ *                 2026-12-29), or 24h sells more than
+ *                 twice the buys. (CoinGecko's trust score under 50 was a fifth reason until 2026-12-29.)
  *   no_red_flags  none of the above.
  * A VERIFIED token whose issuer can still mint or freeze (stablecoins, tokenized stocks) shows that as a fact, not a
  * risk — it is how those assets work. A VERIFIED token has no age line (Ashot, 2026-12-02): its age is rarely what
- * matters, and our figure (the oldest of its 20 largest pools) understates old tokens.
+ * matters.
  */
 import type { WalletPosition } from "../../wallet/walletPosition";
+import { carriesGoldStamp } from "../../wallet/goldClass";
 import { isStablecoin } from "../../wallet/walletSummary";
 import { isVerifiedStableToken } from "../../wallet/verifiedTokenIdentity";
-import { TOKEN_CHECK_THRESHOLDS as T, type TokenCheckFacts, type TokenCheckVerdict } from "./tokenCheckContracts";
+import { TOKEN_CHECK_CONCENTRATION_EXEMPT_MINTS, TOKEN_CHECK_THRESHOLDS as T, type TokenCheckFacts, type TokenCheckVerdict } from "./tokenCheckContracts";
 import { TOKEN_CHECK_FACT_COPY as C, type TokenCheckFactWords } from "./tokenCheckCopy";
 
 /** Registry tokens that are dollars in all but name: treated like the stablecoins. */
 const DOLLAR_LIKE_REGISTRY_SYMBOLS: ReadonlySet<string> = new Set(["USDY"]);
-/** Wrapped SOL — what CoinGecko's onchain data calls SOL. */
+/** Wrapped SOL — the mint SOL is asked about. */
 export const TOKEN_CHECK_WSOL_MINT = "So11111111111111111111111111111111111111112";
 
-export type TokenCheckKind = "token" | "sol" | "stable";
+export type TokenCheckKind = "token" | "sol" | "stable" | "gold";
 export interface TokenCheckSubject { mint: string; kind: TokenCheckKind }
 
 export function tokenCheckSubject(p: WalletPosition): TokenCheckSubject | null {
@@ -50,6 +58,8 @@ export function tokenCheckSubject(p: WalletPosition): TokenCheckSubject | null {
   if (p.mint === TOKEN_CHECK_WSOL_MINT) return { mint: p.mint, kind: "sol" };
   // NFTs and other whole-unit items: not tokens anyone trades in a pool.
   if (p.decimals === 0) return null;
+  // The stamp on the exact mint, not the switch: no row is stamped while the gold class is off.
+  if (carriesGoldStamp(p)) return { mint: p.mint, kind: "gold" };
   if (isStablecoin(p) || isVerifiedStableToken(p)) return { mint: p.mint, kind: "stable" };
   if (p.name !== "Unknown token" && DOLLAR_LIKE_REGISTRY_SYMBOLS.has(p.symbol)) return { mint: p.mint, kind: "stable" };
   return { mint: p.mint, kind: "token" };
@@ -76,7 +86,7 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
   // SOL: the coin's own market data, then the one onchain fact that is true of SOL itself. Nothing from wrapped SOL.
   if (kind === "sol") {
     const sol: TokenCheckFactLine[] = [];
-    if (coin && coin.rank != null && coin.marketCapUsd != null) sol.push({ key: "market", tone: "ok", ...C.coinMarket(coin.rank, coin.marketCapUsd) });
+    if (coin && coin.marketCapUsd != null) sol.push({ key: "market", tone: "ok", ...C.coinMarket(coin.rank, coin.marketCapUsd) });
     if (coin && coin.volume24hUsd != null) sol.push({ key: "volume", tone: "ok", ...C.coinVolume(coin.volume24hUsd) });
     if (coin && coin.circulatingSupply != null && coin.totalSupply != null) sol.push({ key: "supply", tone: "info", ...C.solSupply(coin.circulatingSupply, coin.totalSupply) });
     if (sol.length === 0) sol.push({ key: "market", tone: "unknown", ...C.coinUnavailable });
@@ -88,7 +98,7 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
   const coinFirst: TokenCheckFactLine[] = [];
   const useCoin = kind === "stable" && coin != null;
   if (useCoin) {
-    if (coin.rank != null && coin.marketCapUsd != null) coinFirst.push({ key: "market", tone: "ok", ...C.coinMarket(coin.rank, coin.marketCapUsd) });
+    if (coin.marketCapUsd != null) coinFirst.push({ key: "market", tone: "ok", ...C.coinMarket(coin.rank, coin.marketCapUsd) });
     if (coin.volume24hUsd != null) coinFirst.push({ key: "volume", tone: "ok", ...C.coinVolume(coin.volume24hUsd) });
     if (coin.low24hUsd != null && coin.high24hUsd != null) {
       const held = coin.low24hUsd >= 0.99 && coin.high24hUsd <= 1.01;
@@ -98,9 +108,10 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
   }
   const lines: TokenCheckFactLine[] = [];
   let risk = false, caution = false;
-  const verified = facts.verified === true;
+  // PAXG is verified by our own list, whatever mark the source gives it (owner, 2026-12-28, D5): its issuer is known.
+  const verified = facts.verified === true || kind === "gold";
 
-  // Honeypot — only when CoinGecko says so; "unknown" (most Solana tokens) is not shown at all.
+  // Cannot be sold — only when the sale test says so; untested or unanswered is not shown at all.
   if (facts.honeypot === true) lines.push({ key: "honeypot", tone: "risk", ...C.honeypot });
 
   // Mint / freeze authority.
@@ -113,8 +124,11 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
   }
 
   // Liquidity of the main pool (not when the coin's own market data says more).
-  if (useCoin) { /* market value and 24h volume above */ }
+  // Not for PAXG (owner, 2026-12-29: "Stop judging paxg"): its largest pool is on an exchange DexScreener does not list,
+  // so the figure ($4.6k that day, about $100k in fact) says nothing true; real quotes already limit its purchases and sales.
+  if (useCoin || kind === "gold") { /* market value and 24h volume above; nothing for PAXG */ }
   else if (facts.liquidityUsd == null) lines.push({ key: "liquidity", tone: "unknown", ...C.liquidityUnknown });
+  else if (facts.liquidityUsd === 0) { lines.push({ key: "liquidity", tone: "risk", ...C.liquidityNone }); risk = true; }
   else if (facts.liquidityUsd < T.highRiskLiquidityUsd) { lines.push({ key: "liquidity", tone: "risk", ...C.liquidityTiny(facts.liquidityUsd) }); risk = true; }
   else if (facts.liquidityUsd < T.cautionLiquidityUsd) { lines.push({ key: "liquidity", tone: "caution", ...C.liquiditySmall(facts.liquidityUsd) }); caution = true; }
   else lines.push({ key: "liquidity", tone: "ok", ...C.liquidityOk(facts.liquidityUsd) });
@@ -129,8 +143,8 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
 
   // Holder concentration — shown but never counted for a stablecoin (exchanges and the issuer always hold most of it).
   {
-    if (facts.top10Pct == null) lines.push({ key: "holders", tone: "unknown", ...C.holdersUnknown });
-    else if (kind === "stable") lines.push({ key: "holders", tone: "info", ...C.holders(facts.top10Pct, facts.holderCount) });
+    if (facts.top10Pct == null) { if (kind !== "stable") lines.push({ key: "holders", tone: "unknown", ...C.holdersUnknown }); }
+    else if (kind === "stable" || TOKEN_CHECK_CONCENTRATION_EXEMPT_MINTS.includes(facts.mint)) lines.push({ key: "holders", tone: "info", ...C.holders(facts.top10Pct, facts.holderCount) });
     else if (facts.top10Pct > T.cautionTop10Pct) { lines.push({ key: "holders", tone: "caution", ...C.holders(facts.top10Pct, facts.holderCount) }); caution = true; }
     else lines.push({ key: "holders", tone: "ok", ...C.holders(facts.top10Pct, facts.holderCount) });
   }
@@ -139,19 +153,14 @@ export function assessTokenCheck(facts: TokenCheckFacts | null | undefined, nowM
   if (!useCoin && facts.buys24h != null && facts.sells24h != null) {
     const trades = facts.buys24h + facts.sells24h;
     const selling = trades >= T.minTrades24h && facts.sells24h > T.cautionSellToBuyRatio * facts.buys24h;
-    lines.push({ key: "trades", tone: selling ? "caution" : "ok", ...C.trades(facts.buys24h, facts.sells24h, selling) });
+    lines.push({ key: "trades", tone: selling ? "caution" : "ok", ...C.trades(facts.buys24h, facts.sells24h) });
     if (selling) caution = true;
   }
 
-  // CoinGecko's own score (a pool-based score: not beside the coin data), and its verification.
-  if (!useCoin && facts.trustScore != null) {
-    const low = facts.trustScore < T.cautionTrustScore;
-    lines.push({ key: "score", tone: low ? "caution" : "ok", ...C.score(facts.trustScore) });
-    if (low) caution = true;
-  }
-  // No "CoinGecko · Verified" row (Ashot, 2026-12-02): the drawer's own "Verified token" chip says what matters.
+  // No trust score row since 2026-12-29 (it was CoinGecko's own), and no "Verified" row (Ashot, 2026-12-02): the
+  // drawer's own "Verified token" chip says what matters.
 
-  // SOL and stablecoins never get a caution (Ashot, 2026-12-02); what they show is information.
+  // SOL and stablecoins never get a caution (Ashot, 2026-12-02), nor PAXG (2026-12-28); what they show is information.
   if (kind !== "token") {
     caution = false;
     for (const l of lines) if (l.tone === "caution") l.tone = "info";

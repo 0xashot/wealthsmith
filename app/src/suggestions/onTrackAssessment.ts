@@ -12,7 +12,8 @@
 import type { SafetyBufferAssessment } from "./safetyBufferAssessment";
 import { type RebalanceAssessment, isRebalanceMaterial } from "./rebalanceAssessment";
 import type { PortfolioCompletenessResult } from "../wallet/portfolioCompleteness";
-import { REBALANCE_DELTA_THRESHOLD_PCT } from "./engineThresholds";
+import { MIN_SUGGESTION_AMOUNT_USD, REBALANCE_DELTA_THRESHOLD_PCT } from "./engineThresholds";
+import { SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET } from "../state/approvedCopy";
 
 export const ON_TRACK_ASSESSMENT_VERSION = "on_track_assessment_1.0.0";
 
@@ -96,6 +97,8 @@ export interface OnTrackAssessmentInput {
 export const ON_TRACK_RECOMMENDED_TITLE = "Your Safety Buffer and Allocation Are Within Range";
 export const ON_TRACK_RECOMMENDED_DESCRIPTION =
   "Your Safety Buffer is fully funded, and your crypto allocation is within the current review range.";
+/** For a user with an RWA target (owner, 2026-12-23, decision 7: "agree on both"): "your allocation" in place of "your crypto allocation". */
+const ON_TRACK_RECOMMENDED_DESCRIPTION_WITH_RWA_TARGET = SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET;
 
 /** The dimensions WealthSmith cannot currently evaluate — recorded as UNEVALUATED (never "healthy"/"failed"). */
 export const ON_TRACK_UNEVALUATED_DIMENSIONS: readonly string[] = [
@@ -165,6 +168,13 @@ export interface OnTrackAssessment {
   // ---- Future copy recommendation (metadata) ----
   recommendedTitle: string;
   recommendedDescription: string;
+  /**
+   * OPTIONAL — only for a user with an RWA target WHOSE RWA SHARE HAS REACHED ITS TARGET (the Rebalance assessment's RWA
+   * measurement is on the whole-portfolio base). True while a gold sale is indicated: On Track never shows then (owner,
+   * 2026-12-23, decision 7: "agree on both"). While his RWA is under its target the field is absent and the On Track
+   * card is the one he had before gold was switched on (his "Ok" of 2026-12-23 — GOLD_RWA_ANSWERS_RECORD).
+   */
+  rwaGoldSaleIndicated?: boolean;
   broadPlanHealthyClaimSafe: false;
   noChangesNeedReviewClaimSafe: false;
   // ---- Meta ----
@@ -202,7 +212,14 @@ export function deriveOnTrackAssessment(input: OnTrackAssessmentInput): OnTrackA
   const targetCryptoPct = ra?.targetCryptoPct ?? null;
   const cryptoDeltaPct = ra?.cryptoDeltaPct ?? null;
   const absoluteCryptoDeltaPct = isNum(cryptoDeltaPct) ? Math.abs(cryptoDeltaPct) : null;
-  const materialRebalanceNeed = ra != null ? isRebalanceMaterial(ra) : false;
+  // RWA far over its target through GLDx or XAUt0 alone also pushes crypto's share down. That is not a need
+  // (owner, 2026-12-28: "show the three information cards") when no stablecoins are above their own target, or when crypto and
+  // stablecoins alone, without the RWA, are inside the review range. A Rebalance card that can be made still hides On Track: it is a visible candidate.
+  const cryptoAndStableTargetPct = (ra?.targetCryptoPct ?? 0) + (ra?.targetStablePct ?? 0);
+  const inRangeWithoutRwa = ra != null && ra.targetCryptoPct !== null && cryptoAndStableTargetPct > 0 && ra.allocatableAssetValueUsd > 0
+    && Math.abs((ra.cryptoAssetValueUsd / ra.allocatableAssetValueUsd - ra.targetCryptoPct / cryptoAndStableTargetPct) * 100) < REBALANCE_DELTA_THRESHOLD_PCT;
+  const onlyCountedRwaDrift = ra?.rwa?.overLineNothingToSell === true && ra.direction === "stables_to_crypto" && (ra.rwa.stableExcessOverTargetUsd < MIN_SUGGESTION_AMOUNT_USD || inRangeWithoutRwa);
+  const materialRebalanceNeed = ra != null ? isRebalanceMaterial(ra) && !onlyCountedRwaDrift : false;
   const rebalanceCalcAllowed = ra != null && ra.calculationGate.status === "allowed";
   const allocationMethodologyVersion = ra?.methodologyVersion ?? null;
 
@@ -242,7 +259,13 @@ export function deriveOnTrackAssessment(input: OnTrackAssessmentInput): OnTrackA
   const contextProvenMaterial = [...cc.materialSignals, ...cc.suppressedMaterialSignals, ...cc.filteredMaterialSignals]
     .some((s) => s.material === true && s.confidence === "proven");
   const hasProvenHiddenMaterialSignal = contextProvenMaterial;
-  const provenMaterial = materialRebalanceNeed || contextProvenMaterial;
+  // RWA target only: a gold sale is indicated (RWA at 10% of the portfolio or more, above its target). No card exists
+  // for it yet, and On Track must not show while it is true (owner, 2026-12-23, decision 7). No RWA target → false.
+  // RWA under its target (or not held, or unpriced): the measurement is the one from before gold was switched on, a
+  // sale cannot be indicated, and nothing about On Track changes — `rwaMeasured` is null then.
+  const rwaMeasured = ra?.rwa && ra.rwa.reached ? ra.rwa : null;
+  const rwaGoldSaleIndicated = rwaMeasured?.goldSaleIndicated === true;
+  const provenMaterial = materialRebalanceNeed || contextProvenMaterial || rwaGoldSaleIndicated;
   const materialNeedGate: OtGateState =
     cc.candidateSetState === "unresolved" ? "unresolved" : provenMaterial ? "blocked" : "allowed";
 
@@ -276,7 +299,7 @@ export function deriveOnTrackAssessment(input: OnTrackAssessmentInput): OnTrackA
   } else if (candidateVisibilityGate === "blocked") {
     presentationState = "hidden_actionable_candidate_present"; fallbackState = "blocked_visible_candidate"; blockingReasons.push("visible_actionable_candidate");
   } else if (materialNeedGate === "blocked") {
-    presentationState = "hidden_material_rebalance"; fallbackState = "blocked_material_rebalance"; blockingReasons.push("material_rebalance_need");
+    presentationState = "hidden_material_rebalance"; fallbackState = "blocked_material_rebalance"; blockingReasons.push(rwaGoldSaleIndicated && !materialRebalanceNeed && !contextProvenMaterial ? "gold_sale_indicated" : "material_rebalance_need");
   } else if (bufferTargetUnavailable) {
     presentationState = "target_unavailable"; fallbackState = "unavailable"; blockingReasons.push("buffer_target_unavailable");
   } else if (bufferGate !== "allowed") {
@@ -367,7 +390,8 @@ export function deriveOnTrackAssessment(input: OnTrackAssessmentInput): OnTrackA
     presentationState,
     displayMode,
     recommendedTitle: ON_TRACK_RECOMMENDED_TITLE,
-    recommendedDescription: ON_TRACK_RECOMMENDED_DESCRIPTION,
+    recommendedDescription: rwaMeasured ? ON_TRACK_RECOMMENDED_DESCRIPTION_WITH_RWA_TARGET : ON_TRACK_RECOMMENDED_DESCRIPTION,
+    ...(rwaMeasured ? { rwaGoldSaleIndicated } : {}),
     broadPlanHealthyClaimSafe: false,
     noChangesNeedReviewClaimSafe: false,
     blockingReasons,

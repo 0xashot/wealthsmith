@@ -91,7 +91,7 @@ const cents = (x: number): number => Math.round(Math.max(0, x) * 100) / 100;
  *   - 2026-12-01 (directUsdcLendingBufferShareAmendment): the USDC above the Safety Buffer AND the share of the
  *     required buffer the capital policy lets earn yield — both read from the SAME 16F snapshot (its excess lane and
  *     its buffer lane). Still the rule for any profile the newer amendment does not cover.
- *   - 2026-12-16 (directUsdcLendingBufferFullAmendment), Medium and High: up to 100% of the required buffer. The 16F
+ *   - 2026-12-16 (directUsdcLendingBufferFullAmendment), Medium and High (Very High since 2026-12-25): up to 100% of the required buffer. The 16F
  *     buffer lane is capped by the capital policy (which is NOT changed — other yield logic reads it), so for these
  *     profiles the buffer part is the wallet's USDC that is buffer money (all of it but the part above the buffer),
  *     up to the required buffer less what already sits in Kamino SOL/BTC (counted once, never twice).
@@ -126,7 +126,7 @@ export interface DirectLendingSuitability {
 
 /**
  * Suitability from EXISTING rules + the governance-derived effective compatible profile list (16H-S.6
- * human-review amendment → getEffectiveCompatibleRiskProfileIds). Medium/High may PASS the risk-profile
+ * human-review amendment → getEffectiveCompatibleRiskProfileIds). Medium, High and Very High may PASS the risk-profile
  * gate; Low/very_low/very_high/unknown/incomplete fail closed. Compatibility is NOT hardcoded here — it
  * is read from the amendment record. Profile compatibility is only one gate: the adapter still enforces
  * buffer, excess, market freshness, capacity, availability and existing-position rules.

@@ -193,7 +193,7 @@ import { PROTOCOL_EVIDENCE_GATHER_DECISIONS_EXIST, PROTOCOL_EVIDENCE_GATHER_DECI
 import { PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_EXIST, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_APPROVE_RUBRIC, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_ASSIGN_SCORES, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_AFFECT_PRODUCTION, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_ENABLE_SELECTION, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_UPDATE_METADATA, PROTOCOL_JITOSOL_EVIDENCE_CONFIRMATIONS_MUTATE_EVIDENCE, JITOSOL_EVIDENCE_CONFIRMATIONS, getJitoEvidenceConfirmationsByDimension } from "../protocolSolLiquidStakingJitoEvidenceConfirmations";
 import { PROTOCOL_REAL_VALUE_CONFIRMATIONS_EXIST, PROTOCOL_REAL_VALUE_CONFIRMATIONS_APPROVE_RUBRIC, PROTOCOL_REAL_VALUE_CONFIRMATIONS_ASSIGN_SCORES, PROTOCOL_REAL_VALUE_CONFIRMATIONS_AFFECT_PRODUCTION, PROTOCOL_REAL_VALUE_CONFIRMATIONS_ENABLE_SELECTION, PROTOCOL_REAL_VALUE_CONFIRMATIONS_UPDATE_METADATA, PROTOCOL_REAL_VALUE_CONFIRMATIONS_MUTATE_EVIDENCE, SOL_LST_REAL_VALUE_CONFIRMATIONS, TIME_SENSITIVE_REAL_VALUE_CATEGORIES, getSolLstRealValueConfirmations, getConfirmedRealValues, summarizeSolLstRealValueConfirmations, validateRealValueConfirmation } from "../protocolSolLiquidStakingRealValueConfirmations";
 import type { FixtureCheck } from "./fixtureCheck";
-import { runSuggestionEngine, FIXTURE_GENERATED_AT, stripReviewAlternatives, bufferFixture, allocationFixture, solPosition, stablePosition, inputsFor } from "./engineFixtureHarness";
+import { runSuggestionEngine, synthStableYieldCandidate, FIXTURE_GENERATED_AT, stripReviewAlternatives, bufferFixture, allocationFixture, solPosition, stablePosition, inputsFor } from "./engineFixtureHarness";
 
 /* ------------------------------------------------------------------ *
  * Step 12J — real-data MAPPING for SOL liquid staking (internal dry-run only).
@@ -207,7 +207,7 @@ export function runSolLiquidStakingMappingFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -334,7 +334,7 @@ export function runSolLiquidStakingDryRunFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -443,7 +443,7 @@ export function runSolLiquidStakingSourceFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -552,7 +552,7 @@ export function runSolLiquidStakingStage2FixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -762,7 +762,7 @@ export function runSolLiquidStakingSourceCandidateFixtureChecks(): FixtureCheck[
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -876,7 +876,7 @@ export function runSolLiquidStakingEvidenceFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -984,7 +984,7 @@ export function runSolLiquidStakingEvidenceCompletionFixtureChecks(): FixtureChe
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1085,7 +1085,7 @@ export function runSolLiquidStakingSourceVerificationFixtureChecks(): FixtureChe
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1231,7 +1231,7 @@ export function runSolLiquidStakingSourceValueConfirmationFixtureChecks(): Fixtu
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1395,7 +1395,7 @@ export function runSolLiquidStakingRealValueFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1544,7 +1544,7 @@ export function runSolLiquidStakingGatherDecisionFixtureChecks(): FixtureCheck[]
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1709,7 +1709,7 @@ export function runJitoSolEvidenceReadinessFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -1863,7 +1863,7 @@ export function runSolLstProductionMetadataFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -2023,7 +2023,7 @@ export function runSolLstSelectorShellFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const ids = [...SOL_LIQUID_STAKING_CANDIDATE_IDS];
@@ -2161,7 +2161,7 @@ export function runSolLstSelectorPreviewFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -2275,7 +2275,7 @@ export function runSolLstSelectorPreviewRouteFixtureChecks(): FixtureCheck[] {
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -2386,7 +2386,7 @@ export function runInternalSolStakingRecommendationFixtureChecks(): FixtureCheck
   const funded = () => bufferFixture(5000, 1000, 3);
   const aligned = () => allocationFixture(15000, 62, 2);
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
 
@@ -2509,7 +2509,7 @@ export function runJitoSolBetaActivationFixtureChecks(): FixtureCheck[] {
   const FRESH = "2026-07-12T06:00:00Z";
 
   const stakingRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT);
-  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT);
+  const stableRun = runSuggestionEngine(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate());
   const staking = stakingRun.suggestions.find((s) => s.category === "staking");
   const stable = stableRun.suggestions.find((s) => s.category === "stable_yield");
   const card = staking ? toSuggestionCard(staking) : undefined;

@@ -5,6 +5,7 @@
  * The monolith aggregates these checks in printFixtureResults; behavior and check
  * names are unchanged.
  */
+import { STABLE_YIELD_TESTING_CARD_FIXTURES } from "../stableYieldTestingFixtures";
 import { INCIDENT_SCOPE_MODEL as IS_SCOPE, SOURCE_CLASSES as IS_SOURCES, NEGATIVE_RESULT_DISCIPLINE as IS_NEG, SELF_CHECK as IS_SELFCHECK, SOURCE_ENUMERATION_RULE_INHERITED as IS_ENUM, anchorDiscriminator, loadKlendDiscriminatorRegistry, REGISTRY_VERIFICATION as IS_REGVERIFY, KAMINO_ADMIN_SCAN as IS_SCAN, JUPITER_APPLICABILITY as IS_JUP, computeIncidentSearchHash, INCIDENT_SEARCH_HASH as IS_HASH, INCIDENT_SEARCH_CONFERS as IS_CONFERS } from "../incidentSearchMethodology";
 import { computeS0ManifestHash, S0_MANIFEST_HASH as SC_HASH } from "../sourceCompletionAmendment";
 import { computeIdlAmendmentHash, IDL_AMENDMENT_HASH as IDL_HASH } from "../jupiterLendIdlDiscoveryAmendment";
@@ -69,7 +70,7 @@ import {
 import { readFileSync } from "node:fs";
 import { getDemoExactSolStakingReviewDetails } from "../demoExactSolStakingScenario";
 import type { FixtureCheck } from "./fixtureCheck";
-import { KLEND_ADMIN, IS_RESULTS, runSuggestionEngine, runEngineWithLegacyRebalance, synthTrimCandidate, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, FIXTURE_GENERATED_AT, goalFixture, bufferFixture, allocationFixture, solPosition, cryptoPosition, nonCoreToken, stablePosition, yieldPosition, inputsFor, topPickCount, makeCandidate, CONTRACT_CATEGORIES, catCandidate, EXEC_CODES } from "./engineFixtureHarness";
+import { KLEND_ADMIN, IS_RESULTS, runSuggestionEngine, synthStableYieldCandidate, runEngineWithLegacyRebalance, synthTrimCandidate, buildSyntheticPositionOptimizationCandidateForFixture, buildEngineFixtureDcaCandidate, FIXTURE_GENERATED_AT, goalFixture, bufferFixture, allocationFixture, solPosition, cryptoPosition, nonCoreToken, stablePosition, yieldPosition, inputsFor, topPickCount, makeCandidate, CONTRACT_CATEGORIES, catCandidate, EXEC_CODES } from "./engineFixtureHarness";
 import type { FixtureArgs } from "./engineFixtureHarness";
 
 /** Runs scenarios A–F and returns structured pass/fail results. */
@@ -352,8 +353,8 @@ export function runSuggestionEngineFixtureChecks(): FixtureCheck[] {
     );
     const s = r.suggestions[0];
     add(
-      "N: funded + delta 5% → On Track (informational, 4 cards)",
-      r.suggestions.length === 4 &&
+      "N: funded + delta 5% → On Track (informational, 3 cards)",
+      r.suggestions.length === 3 &&
         r.suggestions.every((x) => x.category === "on_track" && x.is_actionable === false && x.is_top_pick === false && x.amount === undefined) &&
         s?.reason_codes.includes("portfolio_aligned") === true,
       `category=${s?.category} actionable=${s?.is_actionable} top_pick=${s?.is_top_pick}`
@@ -817,11 +818,12 @@ export function runContractFixtureChecks(): FixtureCheck[] {
 
   // A. New categories typecheck + map to a valid, resolved-copy card.
   {
-    const cards = CONTRACT_CATEGORIES.map((c) => toSuggestionCard(catCandidate(c)));
+    // `stable_yield` has no plain copy since 2026-12-25 (its older card was removed): the plan-backed card brings its own.
+    const cards = CONTRACT_CATEGORIES.filter((c) => c !== "stable_yield").map((c) => toSuggestionCard(catCandidate(c)));
     const allResolved = cards.every((c) => c.title && c.title !== "Suggestion unavailable");
     add(
       "9A-A: new categories map with resolved (non-fallback) copy",
-      cards.length === 4 && allResolved,
+      cards.length === 3 && allResolved,
       `titles=${cards.map((c) => c.title).join(" | ")}`
     );
   }
@@ -956,7 +958,7 @@ export function runFullQaFixtureChecks(): FixtureCheck[] {
         // no rebalance
         positions: everything,
       }),
-      FIXTURE_GENERATED_AT, null, null, undefined, synthTrimCandidate(), buildSyntheticPositionOptimizationCandidateForFixture()
+      FIXTURE_GENERATED_AT, null, synthStableYieldCandidate(), undefined, synthTrimCandidate(), buildSyntheticPositionOptimizationCandidateForFixture()
     );
     add(
       "9F-1: no rebalance, all fire → 4 cards in order (no capital_efficiency), trim Top Pick",
@@ -1052,7 +1054,7 @@ export function runGuardrailFixtureChecks(): FixtureCheck[] {
     // Step 24A — capital_efficiency was retired; the staking category now carries the JUP staking card.
     trim: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: smallTokens }), FIXTURE_GENERATED_AT, null, null, undefined, synthTrimCandidate()),
     staking: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT),
-    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT),
+    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate()),
     dca: (() => { const inp = inputsFor({ allocation: dcaUnder(3), safetyBuffer: funded(), positions: [cryptoPosition(100)] }); return runEngineWithLegacyRebalance(inp, FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate()); })(),
     position_optimization: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT, null, null, undefined, null, buildSyntheticPositionOptimizationCandidateForFixture()),
   };
@@ -1172,7 +1174,7 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
     rebalance: runEngineWithLegacyRebalance(inputsFor({ allocation: allocationFixture(15000, 75, 15), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT),
     trim: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: smallTokens }), FIXTURE_GENERATED_AT, null, null, undefined, synthTrimCandidate()),
     staking: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [solPosition(10)] }), FIXTURE_GENERATED_AT),
-    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT),
+    stable_yield: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [stablePosition("USDC", 10000)] }), FIXTURE_GENERATED_AT, null, synthStableYieldCandidate()),
     dca: (() => { const inp = inputsFor({ allocation: dcaUnder(3), safetyBuffer: funded(), positions: [cryptoPosition(100)] }); return runEngineWithLegacyRebalance(inp, FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate()); })(),
     position_optimization: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT, null, null, undefined, null, buildSyntheticPositionOptimizationCandidateForFixture()),
     on_track: runEngineWithLegacyRebalance(inputsFor({ allocation: aligned(), safetyBuffer: funded(), positions: [cryptoPosition(100)] }), FIXTURE_GENERATED_AT),
@@ -1234,15 +1236,6 @@ export function runReviewDetailsFixtureChecks(): FixtureCheck[] {
       d?.focusedLayout === true &&
       (d?.guardrailSummary.checked ?? []).includes("Protocol selection");
     add("10A-D: staking modal → focused card set (Stake/Validator/APY/yearly rewards/starts earning/unstake), focusedLayout, no other protocol offered", ok, `labels=${labels.join(",")}`);
-  }
-  // 10A-E. Stable Yield details: liquid stable value, buffer-support note, protocol not evaluated.
-  {
-    const d = rd("stable_yield");
-    const ok =
-      metricLabels("stable_yield").includes("Liquid stablecoins to review") &&
-      (d?.summary.reason ?? "").includes("Safety Buffer") &&
-      (d?.guardrailSummary.notEvaluated ?? []).includes("Protocol selection");
-    add("10A-E: stable_yield details include liquid value/buffer note/protocol not evaluated", ok, `reason="${d?.summary.reason}"`);
   }
   // 10A-F. DCA details: contribution, gap, suggested amount, no token selected.
   {
@@ -1427,11 +1420,6 @@ export function runReviewRefinementFixtureChecks(): FixtureCheck[] {
     inputsFor({ allocation: allocationFixture(15000, 62, 2), safetyBuffer: bufferFixture(5000, 1000, 3), totalUsd: 100, positions: [cryptoPosition(100)] }),
     FIXTURE_GENERATED_AT, null, null, undefined, null, buildSyntheticPositionOptimizationCandidateForFixture()
   );
-  const stableYield = runEngineWithLegacyRebalance(
-    inputsFor({ allocation: allocationFixture(15000, 62, 2), safetyBuffer: bufferFixture(5000, 1000, 3), positions: [stablePosition("USDC", 10000)] }),
-    FIXTURE_GENERATED_AT
-  );
-
   // 10C-A. Rebalance source/target buckets carry concrete USD values.
   {
     const assets = rd(rebalanceOver, "rebalance")?.involvedAssets ?? [];
@@ -1448,14 +1436,9 @@ export function runReviewRefinementFixtureChecks(): FixtureCheck[] {
     const ok = !!p0 && typeof p0.protocol === "string" && p0.protocol.length > 0 && typeof p0.portfolioSharePct === "number" && (p0.reason ?? "").length > 0;
     add("10C-B: position optimization shows protocol + concentration share", ok, `protocol=${p0?.protocol} share=${p0?.portfolioSharePct} reason="${p0?.reason}"`);
   }
-  // 10C-C. Stable Yield surfaces the funded Safety Buffer reserve as a metric.
-  {
-    const metrics = rd(stableYield, "stable_yield")?.metrics ?? [];
-    add("10C-C: stable yield shows Safety Buffer reserve metric", metrics.some((m) => m.label === "Safety Buffer reserve"), metrics.map((m) => m.label).join(" | "));
-  }
   // 10C-D. Refined details still leak no raw codes and no forbidden language.
   {
-    const all = [rd(rebalanceOver, "rebalance"), rd(rebalanceUnder, "rebalance"), rd(posOptConc, "position_optimization"), rd(stableYield, "stable_yield")];
+    const all = [rd(rebalanceOver, "rebalance"), rd(rebalanceUnder, "rebalance"), rd(posOptConc, "position_optimization")];
     const json = JSON.stringify(all);
     const codes = ["cost_available", "liquidity_available", "slippage_available", "protocol_selection", "min_trade_size", "buffer_protection", "allocation_delta", "position_value_threshold", "concentration_review", "apy_data_review"];
     const forbidden = ["guaranteed", "optimal", "best", "you should", "we will move", "we will stake", "we will buy", "automatic", "risk-free", "sell", "buy", "swap", "execute", "bad", "unsafe", "highest apy", "safest protocol"];
@@ -1523,7 +1506,7 @@ export function runFinalSmokeFixtureChecks(): FixtureCheck[] {
     });
     const r = runEngineWithLegacyRebalance(
       inp,
-      FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate(), null, undefined, synthTrimCandidate(), buildSyntheticPositionOptimizationCandidateForFixture()
+      FIXTURE_GENERATED_AT, buildEngineFixtureDcaCandidate(), synthStableYieldCandidate(), undefined, synthTrimCandidate(), buildSyntheticPositionOptimizationCandidateForFixture()
     );
     add(
       "SMOKE-C: five categories in engine order (no capital_efficiency), Trim Top Pick, one Top Pick, all modal-openable",
@@ -1651,7 +1634,7 @@ export function runTestingPageFixtureChecks(): FixtureCheck[] {
   add("13H-J: Step 24A — generic Capital Efficiency REMOVED from testing fixtures (hand-built testing_capital_efficiency gone, no 'Review Idle Assets' card)", (() => { const src = (() => { try { return readFileSync(`${process.cwd()}/src/pages/testingPageFixtures.ts`, "utf8"); } catch { return ""; } })(); return byCategory("Capital Efficiency") == null && !src.includes('id: "testing_capital_efficiency"') && !src.includes("Review Idle Assets"); })(), `has=${byCategory("Capital Efficiency") != null}`);
   add("13H-K: Trim moved to the production-derived /testing gallery (hand-built testing_trim removed, 19C)", (() => { const src = (() => { try { return readFileSync(`${process.cwd()}/src/pages/testingPageFixtures.ts`, "utf8"); } catch { return ""; } })(); const trimGallery = (() => { try { return readFileSync(`${process.cwd()}/src/pages/trimTestingFixtures.ts`, "utf8"); } catch { return ""; } })(); return !src.includes('id: "testing_trim"') && /buildTrimCardFromAssessment/.test(trimGallery) && /deriveTrimAssessment/.test(trimGallery); })(), "production trim gallery");
   add("13H-L: testing fixtures include Staking", byCategory("Staking") != null, `has=${byCategory("Staking") != null}`);
-  add("13H-M: testing fixtures include Stable Yield", byCategory("Stablecoin Yield") != null, `has=${byCategory("Stablecoin Yield") != null}`);
+  add("13H-M: the hand-built Stable Yield fixture is gone (the older card was removed 2026-12-25); the /testing tab uses the plan-backed ones", byCategory("Stablecoin Yield") == null && STABLE_YIELD_TESTING_CARD_FIXTURES.some((f) => f.card), `has=${byCategory("Stablecoin Yield") != null}`);
   add("13H-N: testing fixtures include DCA", byCategory("Contribution Plan") != null, `has=${byCategory("Contribution Plan") != null}`);
   add("13H-O: Position Optimization moved to the production-derived /testing gallery (hand-built testing_position_optimization removed, 20C)", (() => { const src = (() => { try { return readFileSync(`${process.cwd()}/src/pages/testingPageFixtures.ts`, "utf8"); } catch { return ""; } })(); const poGallery = (() => { try { return readFileSync(`${process.cwd()}/src/pages/positionOptimizationTestingFixtures.ts`, "utf8"); } catch { return ""; } })(); return !src.includes('id: "testing_position_optimization"') && /buildPositionOptimizationCardFromAssessment/.test(poGallery) && /derivePositionOptimizationAssessment/.test(poGallery); })(), "production PO gallery");
   add("13H-P: On Track moved to the production-derived /testing gallery (hand-built testing_on_track removed, 21E)", (() => { const src = (() => { try { return readFileSync(`${process.cwd()}/src/pages/testingPageFixtures.ts`, "utf8"); } catch { return ""; } })(); const gallery = (() => { try { return readFileSync(`${process.cwd()}/src/pages/onTrackTestingFixtures.ts`, "utf8"); } catch { return ""; } })(); return !src.includes('id: "testing_on_track"') && /buildOnTrackCardsFromAssessment/.test(gallery) && /deriveOnTrackAssessment/.test(gallery); })(), "production OT gallery");

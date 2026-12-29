@@ -566,7 +566,7 @@ fixture `recommended_allocation`).
 ## Composition (Donut) Allocation Boundary
 
 Applies to the Donut Allocation Chart (`components/donut-allocation-chart.md`):
-Balance Overview (Crypto vs Stables) and Crypto Assets Allocation (top assets +
+Balance Overview (Crypto vs Stables) and Asset Allocation (top assets +
 `Other`). These are COMPOSITION views (parts of a whole), distinct from the
 horizontal Current vs Recommended comparison chart above.
 
@@ -602,7 +602,7 @@ Unpriced/unknown assets excluded -> surface a warning (e.g. "Excludes positions 
 
 ### Slice selection and `Other` grouping (APPROVED)
 
-For the multi-asset donut (Crypto Assets Allocation, asset-class composition),
+For the multi-asset donut (Asset Allocation, asset-class composition),
 product logic — not the chart — selects slices:
 
 ```text
@@ -612,25 +612,15 @@ Individual slice for:
 Group the rest (small, non-top-5, < 5%) priced assets into Other.
 ```
 
-Show `Other` ONLY if:
-
-```text
-there are more than 5 priced assets, OR
-the combined small assets are >= 2% of the total.
-```
-
-Do NOT show `Other` if:
-
-```text
-there are 5 or fewer priced assets, AND every asset can be shown clearly.
-```
+Show `Other` whenever there is such a rest, however small, with its assets listed on hover (owner, 2026-12-28). With 5 or
+fewer priced assets there is no `Other`.
 
 Edge cases:
 
 ```text
 Unpriced asset        -> exclude from the donut; show partial-pricing warning; NEVER place in Other.
 Unknown but priced    -> include individually if large enough (top 5 or >= 5%), else group into Other.
-Other would be < 2%   -> hide Other; visible percentages are based on the displayed priced assets.
+Total and percentages -> of every priced asset; the slices add up to them (Other under 2% was hidden until 2026-12-28).
 ```
 
 This chart carries NO recommendation, target, or before/after meaning, and

@@ -35,6 +35,8 @@ interface Props {
   onReview?: (card: SuggestionCardState) => void;
   /** The cards whose Review button spins in place: one fetching what its review needs, one whose sale is on its way. */
   busyCardIds?: ReadonlyArray<string | null>;
+  /** By card id: what a spinning button says on hover. */
+  busyReasons?: Readonly<Record<string, string>>;
   /** Step 14Z — current SOL staking comparison presentation, forwarded to the SOL staking card. */
   stakingPresentation?: SolStakingSelectorPresentation;
 }
@@ -46,6 +48,7 @@ export default function SuggestionRail({
   onExternalHandoff,
   onReview,
   busyCardIds,
+  busyReasons,
   stakingPresentation,
 }: Props) {
   const { dismissed } = useDismissedSuggestions();
@@ -65,6 +68,7 @@ export default function SuggestionRail({
       onExternalHandoff={onExternalHandoff}
       onReview={onReview}
       busy={busyCardIds?.includes(card.id) ?? false}
+      busyReason={busyReasons?.[card.id]}
       stakingPresentation={stakingPresentation}
     />
   );

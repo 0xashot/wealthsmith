@@ -12,6 +12,10 @@
  * The cards share the SAME strict eligibility gate as before (nothing renders unless the narrow scope is verified).
  * Each is informational: no CTA, no amount, no modal, never a Top Pick. Cards fail closed individually — a card is
  * omitted when its real input value is unknown, never rendered with a placeholder or an invented figure.
+ *
+ * NO MARKET CARD (owner, 2026-12-28: "yes, remove the defensive card"). A fourth card, "Strategy: Defensive", said
+ * "you're holding 40% in stables" to everyone, whatever they held and whatever the market did. The market's effect is
+ * already in the Recommended allocation.
  */
 import type { EngineSuggestion, SuggestionGuardrail } from "./engineTypes";
 import { SUGGESTION_ENGINE_VERSION } from "./engineThresholds";
@@ -23,7 +27,6 @@ import {
   SUGGESTION_ON_TRACK_EXPENSE_TITLE, SUGGESTION_ON_TRACK_EXPENSE_DESCRIPTION,
   SUGGESTION_ON_TRACK_BUFFER_TITLE, SUGGESTION_ON_TRACK_BUFFER_DESCRIPTION, SUGGESTION_ON_TRACK_BUFFER_CHIP,
   SUGGESTION_ON_TRACK_REVIEW_GOAL_CTA,
-  SUGGESTION_ON_TRACK_MARKET_TITLE, SUGGESTION_ON_TRACK_MARKET_DESCRIPTION,
 } from "../state/approvedCopy";
 
 /** Stable suggestion IDs (IDs must not change across runs/copy updates). */
@@ -31,7 +34,6 @@ export const ON_TRACK_SUGGESTION_ID = "on_track";
 export const ON_TRACK_GOAL_CARD_ID = "on_track_goal_check";
 export const ON_TRACK_EXPENSE_CARD_ID = "on_track_expense_benchmark";
 export const ON_TRACK_BUFFER_CARD_ID = "on_track_safety_buffer";
-export const ON_TRACK_MARKET_CARD_ID = "on_track_market_conditions";
 
 /** Real saved-plan inputs the On Track cards interpolate. Slugs (never labels); nulls when unknown. */
 export interface OnTrackGoalContext {
@@ -90,7 +92,8 @@ function onTrackCard(
     // `portfolio_aligned` kept for analytics compatibility; the scoped code states only the proven claim.
     reason_codes: ["portfolio_aligned", "buffer_and_allocation_within_range"],
     title_key: "suggestion.on_track.title",
-    description_key: "suggestion.on_track.description",
+    // A user with an RWA target (the assessment then carries `rwaGoldSaleIndicated`): "your allocation", not "your crypto allocation".
+    description_key: a.rwaGoldSaleIndicated !== undefined ? "suggestion.on_track.description_with_rwa_target" : "suggestion.on_track.description",
     titleOverride: title,
     descriptionOverride: description,
     cardTypeOverride: cardType,
@@ -155,15 +158,6 @@ export function buildOnTrackCardsFromAssessment(
       a, generatedAt, SUGGESTION_ON_TRACK_BUFFER_CHIP,
     ));
   }
-
-  // Card 4 — Market-conditions strategy (informational). States the current defensive stance without sentiment
-  // labels or buy/sell timing language, consistent with the Rebalance/DCA market disclosures. No CTA, no modal.
-  cards.push(onTrackCard(
-    ON_TRACK_MARKET_CARD_ID, "on_track_market_conditions",
-    SUGGESTION_ON_TRACK_MARKET_TITLE,
-    SUGGESTION_ON_TRACK_MARKET_DESCRIPTION,
-    a, generatedAt,
-  ));
 
   return cards;
 }

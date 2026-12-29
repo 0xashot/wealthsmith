@@ -7,6 +7,8 @@
  * lists match product metadata. `tags` are search aids (not user-facing copy).
  */
 
+import { isGoldClassEnabled } from "../wallet/goldClass";
+
 /** A block of a FAQ answer: a paragraph, or a bulleted list (both verbatim). */
 export type FaqBlock = string | { list: string[] };
 
@@ -23,6 +25,11 @@ export interface FaqCategory {
   title: string;
   items: FaqItem[];
 }
+
+/** The vetting answer's sentence on the minimum score, and the one that replaces it on a build where gold is on: PAXG is
+ *  offered with 4.80, under the mark of 7. APPROVED by Ashot (2026-12-28): "yes, update the Support answer, wording ok". */
+const VETTING_BAR_ANSWER = "Each candidate carries a reviewed risk score, and options that fall below the minimum bar are not recommended.";
+const VETTING_BAR_ANSWER_WITH_GOLD = "Each candidate carries a reviewed risk score, and options that fall below the minimum bar are not recommended, unless the Vetting page explains why we made an exception.";
 
 export const SUPPORT_FAQ: FaqCategory[] = [
   {
@@ -455,7 +462,7 @@ export const SUPPORT_FAQ: FaqCategory[] = [
           {
             list: [
               "Balance Overview",
-              "Crypto Assets Allocation",
+              "Asset Allocation",
               "Liquid Assets",
               "Staked Assets",
               "Yield Strategies",
@@ -500,7 +507,7 @@ export const SUPPORT_FAQ: FaqCategory[] = [
         answer: [
           "WealthSmith only surfaces yield options from protocols it has vetted, using sourced data — not marketing figures.",
           "Vetting considers factors such as the protocol’s track record and security posture, how withdrawable the position is, and whether current and trailing APY can be verified from approved feeds.",
-          "Each candidate carries a reviewed risk score, and options that fall below the minimum bar are not recommended.",
+          VETTING_BAR_ANSWER,
           "APY, TVL, and risk inputs come from approved sources; anything that cannot be verified is excluded rather than estimated.",
         ],
         tags: ["vetting", "risk score", "apy", "staking", "vault", "protocol"],
@@ -552,6 +559,15 @@ export const SUPPORT_FAQ: FaqCategory[] = [
   },
 ];
 
+/** The FAQ as this build shows it: the canonical content, with the approved sentence above swapped in while gold is on. */
+function currentFaq(): FaqCategory[] {
+  if (!isGoldClassEnabled()) return SUPPORT_FAQ;
+  return SUPPORT_FAQ.map((cat) => ({
+    ...cat,
+    items: cat.items.map((item) => (item.answer.includes(VETTING_BAR_ANSWER) ? { ...item, answer: item.answer.map((b) => (b === VETTING_BAR_ANSWER ? VETTING_BAR_ANSWER_WITH_GOLD : b)) } : item)),
+  }));
+}
+
 /** Flatten a FAQ answer to plain text for searching. */
 function answerText(item: FaqItem): string {
   return item.answer
@@ -566,8 +582,8 @@ function answerText(item: FaqItem): string {
  */
 export function filterFaq(query: string): FaqCategory[] {
   const q = query.trim().toLowerCase();
-  if (q === "") return SUPPORT_FAQ;
-  return SUPPORT_FAQ.map((cat) => ({
+  if (q === "") return currentFaq();
+  return currentFaq().map((cat) => ({
     ...cat,
     items: cat.items.filter((item) => {
       const haystack = (

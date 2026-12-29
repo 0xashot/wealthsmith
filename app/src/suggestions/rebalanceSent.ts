@@ -103,6 +103,10 @@ export function noteRebalanceRead(scope: string | null | undefined, read: Rebala
 export function clearRebalanceSent(scope: string | null | undefined, signature: string | null): void {
   if (scope && store.get(scope).some((s) => s.signature === signature)) store.set(scope, store.get(scope).filter((s) => s.signature !== signature));
 }
+/** The review page starts each of its cases from nothing. */
+export function forgetRebalancesSent(scope: string): void {
+  store.set(scope, []);
+}
 
 /** After it landed, when the wallet is read — until a read shows it. */
 const READ_AFTER_LANDING_MS = [0, 5_000, 15_000, 35_000, 65_000];

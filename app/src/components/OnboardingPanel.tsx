@@ -54,21 +54,23 @@ import {
   SCRIPT_OPEN_GOAL,
   SCRIPT_FINISH_ONBOARDING,
   SCRIPT_FINISH_SETUP,
-  SCRIPT_PORTFOLIO_TOUR,
+  portfolioTourMessage,
   stepLeadMessage,
   summaryMessage,
   goalTourMessage,
   type MessageBlock,
 } from "../state/onboardingScript";
 import {
-  GOAL_SETUP_STEPS,
-  ONBOARDING_TOTAL_STEPS,
+  goalSetupSteps,
+  onboardingOptions,
+  onboardingStepIds,
   initialOnboardingAnswers,
   stepError,
   stepOrdinal,
   requiredFieldsValid,
   buildSavedGoal,
   type OnboardingAnswers,
+  type OnboardingFieldStep,
 } from "../state/onboardingState";
 import { labelFor } from "../state/goalState";
 import type { SavedGoal } from "../types/goal";
@@ -88,13 +90,15 @@ interface Props {
   /** Previewed plan during the tour (reflects any Goal-form edits). */
   tourGoal: SavedGoal | null;
   onSetTourStage: (stage: "portfolio" | "goal" | null) => void;
+  /** The gold class is on: Smith asks the Method (Crypto & RWA or Crypto Only) first (Ashot, 2026-12-29). Off or absent: the flow is the one it always was. */
+  askMethod?: boolean;
 }
 
 const QUESTION_ID = "onb-question";
 const HELPER_ID = "onb-field-helper";
 const ERROR_ID = "onb-field-error";
 
-type FieldStep = (typeof GOAL_SETUP_STEPS)[number];
+type FieldStep = OnboardingFieldStep;
 
 /** Display a currency answer as "$X,XXX", or an em dash when blank. */
 function money(raw: string): string {
@@ -106,7 +110,7 @@ function money(raw: string): string {
 
 /** The user's answer for a completed step, shown in the user bubble. */
 function answerDisplay(step: FieldStep, answers: OnboardingAnswers): string {
-  const value = answers[step.draftKey];
+  const value = answers[step.draftKey] ?? "";
   return step.fieldType === "select" ? labelFor(step.options!, value) : money(value);
 }
 
@@ -213,7 +217,11 @@ export default function OnboardingPanel({
   tourStage,
   tourGoal,
   onSetTourStage,
+  askMethod = false,
 }: Props) {
+  // This run's questions and progress steps: with `askMethod` the Method question comes first.
+  const steps = goalSetupSteps(askMethod);
+  const totalSteps = onboardingStepIds(askMethod).length;
   const reduced = useReducedMotion();
   // Mobile (<1280px): onboarding is a full-screen takeover — it offers Try Demo
   // Mode inline, trims the plan-summary outro, and ends at Finish (no Portfolio
@@ -244,16 +252,16 @@ export default function OnboardingPanel({
   // edits); before the tour there is no tourGoal, so build from the answers.
   const finishGoal = () => tourGoal ?? buildSavedGoal(answers);
 
-  const isSummary = stepIndex === GOAL_SETUP_STEPS.length;
-  const currentStep: FieldStep | null = isSummary ? null : GOAL_SETUP_STEPS[stepIndex];
+  const isSummary = stepIndex === steps.length;
+  const currentStep: FieldStep | null = isSummary ? null : steps[stepIndex];
   const rawMessage =
     tourStage === "portfolio"
-      ? SCRIPT_PORTFOLIO_TOUR
+      ? portfolioTourMessage(answers)
       : tourStage === "goal"
         ? goalTourMessage(answers)
         : isSummary
           ? summaryMessage(answers, isMobile)
-          : stepLeadMessage(stepIndex, answers, isMobile);
+          : stepLeadMessage(currentStep!.id, answers, isMobile);
 
   // Every current Smith message types out character-by-character — plain strings and structured messages
   // alike (the plan summary and the Portfolio/Goal tour bullets). Reduced motion or an Undo-reached step
@@ -328,7 +336,7 @@ export default function OnboardingPanel({
       return;
     }
     const prev = stepIndex - 1;
-    const prevStep = GOAL_SETUP_STEPS[prev];
+    const prevStep = steps[prev];
     setAnswers((a) => ({
       ...a,
       [prevStep.draftKey]:
@@ -392,7 +400,7 @@ export default function OnboardingPanel({
         <div className="onboarding-panel__header">
           <h2 className="onboarding-panel__title">{ONBOARDING_PANEL_LABEL}</h2>
         </div>
-        <OnboardingProgress current={1} total={ONBOARDING_TOTAL_STEPS} />
+        <OnboardingProgress current={1} total={totalSteps} />
         <div className="onboarding-panel__body onboarding-chat">
           <OnboardingMessage>
             <p className="chat-question">
@@ -421,7 +429,7 @@ export default function OnboardingPanel({
   }
 
   // ---- Connected chat: scripted goal-setup + plan summary -------------------
-  const progressCurrent = isSummary ? stepOrdinal("review") : stepOrdinal(currentStep!.id);
+  const progressCurrent = stepOrdinal(isSummary ? "review" : currentStep!.id, askMethod);
   const sendDisabled =
     !titleDone ||
     (!!currentStep && !currentStep.optional && inputValue.trim() === "");
@@ -478,7 +486,7 @@ export default function OnboardingPanel({
           </div>
         </div>
       </div>
-      <OnboardingProgress current={progressCurrent} total={ONBOARDING_TOTAL_STEPS} />
+      <OnboardingProgress current={progressCurrent} total={totalSteps} />
 
       <div className="onboarding-panel__body onboarding-chat" ref={bodyRef}>
         {/* Smith acknowledges the connection first — a safe "wallet connected"
@@ -488,11 +496,11 @@ export default function OnboardingPanel({
         </OnboardingMessage>
 
         {/* Answered turns: Smith's scripted message + the user's reply bubble. */}
-        {GOAL_SETUP_STEPS.slice(0, stepIndex).map((s, i) => (
+        {steps.slice(0, stepIndex).map((s, i) => (
           <div className="chat-turn" key={`turn-${i}`}>
             {/* The first turn directly follows the "wallet connected" opener → group under its avatar. */}
             <OnboardingMessage grouped={i === 0}>
-              <p className="chat-question">{stepLeadMessage(i, answers, isMobile)}</p>
+              <p className="chat-question">{stepLeadMessage(s.id, answers, isMobile)}</p>
             </OnboardingMessage>
             <div className="chat-user">
               <div className="chat-user__bubble">{answerDisplay(s, answers)}</div>
@@ -513,7 +521,7 @@ export default function OnboardingPanel({
         {tourStage === "goal" && (
           <div className="chat-turn">
             <OnboardingMessage>
-              <div className="onboarding-rich">{renderBlocks(SCRIPT_PORTFOLIO_TOUR)}</div>
+              <div className="onboarding-rich">{renderBlocks(portfolioTourMessage(answers))}</div>
             </OnboardingMessage>
           </div>
         )}
@@ -593,7 +601,8 @@ export default function OnboardingPanel({
           </div>
         ) : currentStep!.fieldType === "select" ? (
           <div className="choice-chip-group" role="group" aria-labelledby={QUESTION_ID}>
-            {currentStep!.options!.map((o) => (
+            {/* With Crypto & RWA chosen, an answer that would leave no RWA share is not offered (onboardingOptions). */}
+            {onboardingOptions(currentStep!, answers).map((o) => (
               <button
                 key={o.value}
                 type="button"

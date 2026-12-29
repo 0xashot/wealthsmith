@@ -10,6 +10,7 @@
  * USD value and no APY are invented — `valueUsd`/`apy` stay null until an approved
  * pricing/APY source exists.
  */
+import { APPROVED_GOLD_MINT, APPROVED_GOLD_TOKEN, isGoldClassEnabled } from "./goldClass";
 
 /** One underlying token leg of a composite position (for scope-B USD valuation). */
 export interface PositionLeg {
@@ -295,6 +296,12 @@ export interface WalletPosition {
    * Safety Buffer classifier; `liquidValueUsd` carries the verified net-transferable USD.
    */
   tokenProgram?: string;
+  /**
+   * Set where the position is NAMED, and only for the approved gold mint while the gold class is switched on
+   * (wallet/goldClass.ts). Absent on every other position. Read it through `isGoldPosition`, never directly: the
+   * stamp alone does not make a row gold on a build whose switch is off.
+   */
+  assetClass?: "gold";
   nominalRaw?: string;
   recognizedRaw?: string;
   transferableRaw?: string | null;
@@ -391,6 +398,12 @@ interface TokenInfo {
   protocol?: string;
   /** Where the position is attributed for the "Source" column. */
   source: "wallet" | "jupiter" | "kamino" | "ondo" | "hubble";
+  /** Decimals of the mint, where the entry records them (gold: read from the mint itself, fixture GC-6). */
+  decimals?: number;
+  /** Token program of the mint when it is not the classic one. */
+  tokenProgram?: string;
+  /** Set only for an asset that is its own class in the allocation (wallet/goldClass.ts). */
+  assetClass?: "gold";
 }
 
 /**
@@ -497,7 +510,24 @@ export const TOKEN_REGISTRY: Record<string, TokenInfo> = {
   },
 };
 
+/**
+ * The approved gold token (wallet/goldClass.ts) — kept OUT of TOKEN_REGISTRY so that, while GOLD_CLASS_ENABLED is
+ * false, nothing that reads the registry knows it.
+ */
+const GOLD_TOKEN_INFO: TokenInfo = {
+  symbol: APPROVED_GOLD_TOKEN.symbol,
+  name: APPROVED_GOLD_TOKEN.name,
+  type: "token",
+  source: "wallet",
+  decimals: APPROVED_GOLD_TOKEN.decimals,
+  tokenProgram: APPROVED_GOLD_TOKEN.tokenProgram,
+  icon: "assets/icons/token/paxg.svg",
+  assetClass: "gold",
+};
+
+/** An approved token by EXACT mint. The gold mint is approved only while the gold class is switched on. */
 export function lookupMint(mint: string): TokenInfo | undefined {
+  if (mint === APPROVED_GOLD_MINT) return isGoldClassEnabled() ? GOLD_TOKEN_INFO : undefined;
   return TOKEN_REGISTRY[mint];
 }
 

@@ -15,7 +15,7 @@ import { useEffect, useRef } from "react";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { formatLstAmount, type LstRow } from "../../suggestions/swapExecution/lstSwapEntry";
 import { resolveTokenIcon } from "../../state/iconRegistry";
-import { usd0 } from "../deployTable";
+import { usdValue } from "../deployTable";
 import { useScrollLock } from "../useScrollLock";
 import AssetIdentity from "../AssetIdentity";
 import ButtonIcon from "../ButtonIcon";
@@ -89,7 +89,7 @@ export default function LstHoldingDrawer({ position, token, actions, onClose }: 
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_VALUE_LABEL}</dt>
-            <dd className="stake-drawer__card-value">{valueUsd != null ? usd0(valueUsd) : "—"}</dd>
+            <dd className="stake-drawer__card-value">{valueUsd != null ? usdValue(valueUsd) : "—"}</dd>
           </div>
           <div className="stake-drawer__card">
             <dt className="stake-drawer__card-label">{STAKE_LIST_APY_LABEL}</dt>

@@ -40,12 +40,6 @@ export const SOL_FEE_RESERVE = 0.1;
 /** Minimum eligible SOL value before an idle-SOL staking suggestion appears. */
 export const MIN_STAKING_SUGGESTION_USD = 50;
 
-/**
- * Minimum eligible stablecoin value (above the Safety Buffer AND the target
- * stable allocation) before an excess-stablecoin yield suggestion appears.
- */
-export const MIN_STABLE_YIELD_SUGGESTION_USD = 100;
-
 /* DCA (contribution-funded gradual entry toward the crypto target). */
 /** Minimum DCA amount, contribution, and target-gap before a DCA review appears. */
 export const MIN_DCA_SUGGESTION_USD = 50;

@@ -23,6 +23,8 @@
  *   - Compatible risk profiles (Medium, High), the single reserve, every market, capacity, freshness,
  *     suitability and existing-position gate.
  *
+ * EXTENDED 2026-12-25 (directUsdcLendingVeryHighAmendment): Very High is now a compatible profile too, with High's rules.
+ *
  * The shares are READ from the capital policy — never restated here — so the two cannot drift.
  */
 import { authorizeReviewerAction, PRODUCT_OWNER_REVIEWER_ID, getReviewer } from "./riskReviewerRegistry";
@@ -124,7 +126,7 @@ export function validateBufferShareAmendment(): { valid: boolean; errors: string
     if (!policy || share !== policy.vaultAllocationPct) errors.push(`share for '${id}' is not the capital policy's`);
     if (!(share > 0 && share < 1)) errors.push(`share for '${id}' must leave part of the buffer in the wallet`);
   }
-  for (const id of ["very_low", "low", "very_high", "unknown", "", null, undefined]) if (getEffectiveBufferSharePct(id) !== 0) errors.push(`incompatible profile '${String(id)}' was given a buffer share`);
+  for (const id of ["very_low", "low", "unknown", "", null, undefined]) if (getEffectiveBufferSharePct(id) !== 0) errors.push(`incompatible profile '${String(id)}' was given a buffer share`);
   return { valid: errors.length === 0, errors };
 }
 

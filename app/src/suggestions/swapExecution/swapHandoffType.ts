@@ -71,6 +71,8 @@ export const IN_APP_CONFIRM_CATEGORIES: readonly SuggestionSwapCategory[] = [
   // (lstExecutionRouteDecision). A stake-pool deposit or withdrawal would NOT inherit this.
   "lst_add",
   "lst_convert",
+  // The suggested gold sale (2026-12-24): a token swap, PAXG → USDC. Reached only with its own switches on.
+  "gold_sale",
 ] as const;
 
 export interface SwapHandoffTypeInput {

@@ -187,6 +187,8 @@ export interface SuggestionCardState {
   description: string;
   impact_text: string;
   disabled_reason_text?: string;
+  /** The reason is the greyed button's tooltip, not a line on the card. */
+  disabled_reason_on_hover?: boolean;
   /**
    * Step 15H — optional visible tag for plan-backed contribution suggestions
    * ("Safety First" / "Allocation" / "DCA"). Engine-owned deterministic copy from

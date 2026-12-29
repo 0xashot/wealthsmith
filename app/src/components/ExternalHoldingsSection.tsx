@@ -11,7 +11,7 @@
  * unavailable both fall back to "—" — never an invented number.
  *
  * Scope: manually added assets feed the Portfolio's DISPLAY surfaces (this table,
- * Balance Overview, Crypto Assets Allocation, Liquid Assets) via the page-level
+ * Balance Overview, Asset Allocation, Liquid Assets) via the page-level
  * `useManualAssets` hook. They are still kept OUT of the Suggestion Engine, the
  * Safety Buffer, the allocation target, and completeness — those keep reading the
  * real connected-wallet positions alone. The token symbol links to that chain's
@@ -27,7 +27,7 @@ import { useIsMobileViewport } from "./useIsMobileViewport";
 import { MANUAL_ASSET_CHAINS, isClearingAmount, type ManualAssetChain } from "../state/manualAssets";
 import type { ExternalAssetPrices } from "../wallet/externalAssetPrices";
 import type { ManualAssetAmounts } from "../wallet/manualAssetPositions";
-import { usd0 } from "./deployTable";
+import { usdValue } from "./deployTable";
 import addUrl from "../../../assets/icons/ui/add.svg";
 import btcIconUrl from "../../../assets/icons/token/btc.svg";
 import ethIconUrl from "../../../assets/icons/token/eth.svg";
@@ -125,7 +125,7 @@ export default function ExternalHoldingsSection({ amounts, prices, onSetAmount, 
   const added = ASSETS.filter((a) => amounts[a.id] != null);
   const sourced = added.map((a) => valueOf(a.id)).filter((v): v is number => v != null);
   const total =
-    added.length === 0 ? "$0" : sourced.length === added.length ? usd0(sourced.reduce((s, v) => s + v, 0)) : "—";
+    added.length === 0 ? "$0" : sourced.length === added.length ? usdValue(sourced.reduce((s, v) => s + v, 0)) : "—";
 
   const confirmAmount = (amount: string) => {
     if (!modalChain) return;
@@ -192,7 +192,7 @@ export default function ExternalHoldingsSection({ amounts, prices, onSetAmount, 
                     {/* Value = stated amount × SOURCED price; "—" without both. */}
                     <td className="portfolio-table__cell portfolio-table__cell--right">
                       {value != null ? (
-                        <span className="portfolio-table__value">{usd0(value)}</span>
+                        <span className="portfolio-table__value">{usdValue(value)}</span>
                       ) : (
                         <span className="portfolio-table__unavailable">—</span>
                       )}

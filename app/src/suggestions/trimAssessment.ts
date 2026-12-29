@@ -2,14 +2,15 @@
  * trimAssessment — Step 19B. The canonical, NON-MOUNTED foundation for the Trim ("Review Long-Tail Assets")
  * suggestion. It answers, separately and deterministically: which exact direct-wallet token holdings are in
  * scope, which are canonical CORE assets (excluded by exact mint + token program, never by symbol), which are
- * non-core review candidates, what authoritative GROSS-ASSET denominator to use, whether liabilities are
+ * non-core review candidates, what authoritative denominator to use (gross assets; with gold held and the gold class
+ * on, crypto + stables for a user with no RWA target — see the denominator below), whether liabilities are
  * complete without distorting asset percentages, which of the three existing trigger rules fire, and whether
  * the review is safe to generate. It is pure (no fetching/pricing/AI), review-only, and selects no token.
  *
  * NOT MOUNTED: the production `trim_long_tail_assets` card still comes from `deriveTrimSuggestion`
  * (trimSuggestion.ts). This module is exposed only through pure exports + fixtures until Step 19C.
  *
- * Reuse: the GROSS-ASSET denominator comes from the SHARED `derivePortfolioAssetAccounting` helper
+ * Reuse: the GROSS-ASSET figure the denominator starts from comes from the SHARED `derivePortfolioAssetAccounting` helper
  * (grossAssetValueUsd / recognizedLiabilitiesUsd / netWorthUsd), also consumed by Rebalance — no Trim↔Rebalance
  * dependency. Exact identity comes from the approved TOKEN_REGISTRY mints + the classic/Token-2022 program ids.
  * Position classes come from the shared `classifyPositionClass`.
@@ -21,6 +22,7 @@ import { resolveAssetOwner } from "./productAssetOwnership";
 import { computeSafetyBufferCoverage, type SafetyBufferCoverage } from "../wallet/safetyBufferCoverage";
 import { derivePortfolioAssetAccounting } from "../wallet/portfolioAssetAccounting";
 import { isCountedVerifiedToken, verifiedMemeIdentity } from "../wallet/verifiedTokenIdentity";
+import { carriesGoldStamp, isRwaPosition } from "../wallet/goldClass";
 import {
   MIN_TRIM_SUGGESTION_USD,
   TRIM_PORTFOLIO_SHARE_THRESHOLD,
@@ -200,6 +202,8 @@ export function deriveTrimAssessment(input: TrimInput): TrimAssessment {
   const grossAssetValueUsd = accounting.grossAssetValueUsd;
   const recognizedLiabilitiesUsd = accounting.recognizedLiabilitiesUsd;
   const netWorthUsd = accounting.netWorthUsd;
+  // The share is ALWAYS a share of the whole portfolio, PAXG included, RWA on or off (owner, 2026-12-28 —
+  // GOLD_COUNT_RECORD in wallet/goldClass.ts; before that PAXG was left out until RWA had reached its target).
   const denominatorValueUsd = grossAssetValueUsd;
 
   // §3/§4/§6 — build canonical holdings for direct-wallet token rows ONLY, aggregated by (mint, program).
@@ -266,6 +270,10 @@ export function deriveTrimAssessment(input: TrimInput): TrimAssessment {
     // assets (trim_only) and unknown/unsupported assets are unaffected — Trim's existing behavior is preserved.
     const productOwner = resolveAssetOwner(mint ?? undefined, first.tokenProgram);
     if (core) { reviewEligibilityState = "excluded_core"; exclusionReasons.push(`canonical core asset (${core.assetId}) by exact mint + program`); }
+    // Gold is its own asset class (wallet/goldClass.ts): never trimmed (default, undecided). Without this line the named
+    // token would be an ordinary non-core holding and Trim would say "Reduce PAXG Exposure". Asked of the STAMP, not the
+    // switch: a row that arrives stamped on a build whose switch is off is still never trimmed (protective only).
+    else if (carriesGoldStamp(first) || isRwaPosition(first)) { reviewEligibilityState = "excluded_scope"; exclusionReasons.push("gold is its own asset class (out of Trim scope) by exact mint"); }
     else if (productOwner === "jup_staking") { reviewEligibilityState = "excluded_scope"; exclusionReasons.push(`owned by the ${productOwner} product (out of Trim scope) by exact mint + program`); }
     else if (countedOutOfScope) { reviewEligibilityState = "excluded_scope"; exclusionReasons.push("verified token that is not a meme coin (out of Trim scope)"); }
     else if (dedupeInvalid) { reviewEligibilityState = "duplicate_invalid"; unresolvedReasons.push("duplicate economic identity"); }

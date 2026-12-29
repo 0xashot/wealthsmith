@@ -242,6 +242,9 @@ weightedVolatileTargetPct = 100 − weightedStableTargetPct
 | Missing / failed market | **degraded_market_excluded** (§12) — never Neutral substitution |
 | Stale market (outside approved freshness) | **degraded_market_excluded** — never stale reuse |
 | Unapproved market source | **degraded_market_excluded** |
+| Damaged or refused market file | **degraded_market_excluded** (amended 2026-12-28) — nothing is read from the file |
+
+**Amended 2026-12-28 (ws_product_owner, Ashot Gyulzatyan: "yes, include the rule change"):** a market file that cannot be used counts as a market file that is not there. A load that fails is tried three times in all; while that goes on there is no target and the Dashboard shows loading bars in Recommended. After that a missing, failed, damaged or refused file gives the target without market data (§12), and no reload is needed. Before, a failed load gave no target at all and a damaged file gave `blocked`. `blocked` stays for the four profile factors.
 
 Rationale for asymmetry: the four **profile** factors are user-provided and required (their absence means the target is genuinely unknowable → `unavailable`). The **market** factor is external and small (0.10), so its absence degrades gracefully rather than blocking the whole target — but only with an explicit `degraded_market_excluded` label, never a fabricated score.
 

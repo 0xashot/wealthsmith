@@ -160,7 +160,7 @@ export default function StakeConfirmSheet(props: StakeConfirmSheetProps) {
           <div className="review-modal__metric">
             <dt className="review-modal__metric-label">{stakeVenueLabel(kind)}</dt>
             <dd className="review-modal__metric-value swap-quote__route-value">
-              {validatorIcon && <img className="swap-quote__provider-logo" src={validatorIcon} alt="" width={20} height={20} aria-hidden="true" />}
+              {validatorIcon && <img className="swap-quote__provider-logo" src={validatorIcon} alt="" width={24} height={24} aria-hidden="true" />}
               <span>{stakeVenueValue(kind, validator)}</span>
             </dd>
           </div>

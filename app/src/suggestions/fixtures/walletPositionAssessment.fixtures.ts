@@ -13,6 +13,12 @@ import { CLASSIC_TOKEN_PROGRAM as LST_TOKEN_PROG, SUPPORTED_LSTS as LST_SET, app
 import type { LstPoolFacts as LstPool } from "../../wallet/lstUnderlyingNormalization";
 import { EPOCH_NEVER as NS_EPOCH_NEVER, STAKE_PROGRAM_ID as NS_STAKE_PROG, assessNativeStakeAccount as nsAssess, groupNativeStakeByValidator as nsGroup, nativeStakeDedupeKey as nsKey, toNativeStakeWalletFields as nsFields } from "../../wallet/nativeStakePositionAssessment";
 import type { NativeStakeFacts as NSFacts } from "../../wallet/nativeStakePositionAssessment";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import PortfolioAllocationDonuts from "../../components/PortfolioAllocationDonuts";
+import { formatAmount, formatAmountWhole, usdValue } from "../../components/deployTable";
+import { portfolioTotalReason } from "../../components/portfolioCompletenessUi";
 import { assessPositionCompleteness as pcAssess, canDetermineNetWorth as pcNetWorth, canGenerateDcaSuggestion as pcDca, canGenerateDirectLendingSuggestion as pcDirect, canGenerateRebalance as pcRebalance, canGenerateStakingSuggestion as pcStaking, classifyPositionClass as pcClass, computePortfolioCompleteness as pcCompute, detectDuplicateViolations as pcDupes } from "../../wallet/portfolioCompleteness";
 import { classifyPositionCoverage as sbClassify, computeSafetyBufferCoverage as sbCoverage } from "../../wallet/safetyBufferCoverage";
 import { EXT as T22_EXT, EXTENSION_IMPACT_MATRIX as T22_MATRIX, TOKEN_2022_PROGRAM_ID as T22_PROGRAM, applyToken2022Assessment as t22Apply, assessToken2022Account as t22AssessAcct, assessToken2022Position as t22AssessPos, calculateTransferFeeRaw as t22Fee, classifyExtension as t22Classify, transferabilityToWithdrawalState as t22ToWs } from "../../wallet/token2022PositionAssessment";
@@ -359,6 +365,42 @@ export function runPortfolioCompletenessFixtureChecks(): FixtureCheck[] {
   add("PC-23: unknown token → onTrackState unresolved (dashboard completeness precondition)", pcCompute([nativeSol(), unknownTok()], { requiredBufferUsd: 0 }).onTrackState === "unresolved", "ontrack unknown");
   add("PC-24: complete Safety Buffer stays complete despite unrelated unresolved excess", (() => { const R = pcCompute([usdc(1000), jlusdc()], { requiredBufferUsd: 500 }); return R.stableBufferState === "complete"; })(), "buffer complete");
   add("PC-25: incomplete/absent buffer → DCA + direct lending gates not allowed", (() => { const R = pcCompute([nativeSol()], { requiredBufferUsd: 1000 }); return pcDca(R).status !== "allowed" && pcDirect(R).status !== "allowed"; })(), "buffer suppress");
+  add("PC-25c: WHY THE PORTFOLIO TOTAL READS \"\u2014\" (Ashot, 2026-12-28, D9) — one or two tokens without a price by name, more by number, any other reason in general words, and nothing while a total is shown; the line under that chart shows only beside a total", (() => {
+    const bare = (symbol: string) => wp({ id: symbol, symbol, name: symbol, type: "token", mint: `Mint${symbol}`, valueUsd: undefined, priceUsd: undefined });
+    const why = (...ps: Parameters<typeof pcCompute>[0]) => portfolioTotalReason(pcCompute(ps, { requiredBufferUsd: 0 }), ps);
+    const got = [why(usdc(1000)), why(usdc(1000), bare("AAA")), why(usdc(1000), bare("AAA"), bare("BBB")), why(usdc(1000), bare("AAA"), bare("BBB"), bare("CCC")), why(usdc(1000), hubbleDebt(null))];
+    const donuts = readFileSync(join(process.cwd(), "src/components/PortfolioAllocationDonuts.tsx"), "utf8");
+    const ok = JSON.stringify(got) === JSON.stringify([null, "We couldn\u2019t price your AAA, so your total isn\u2019t shown.", "We couldn\u2019t price your AAA and BBB, so your total isn\u2019t shown.", "We couldn\u2019t price 3 of your tokens, so your total isn\u2019t shown.", "Some portfolio values could not be verified, so your total isn\u2019t shown."])
+      && donuts.includes("warning={value.anyUnpriced && totalDisplay.authoritative ?") && donuts.includes("warning={assetAlloc.anyUnpriced && totalDisplay.authoritative ?") && (donuts.match(/centerReason=\{noTotalReason\}/g) ?? []).length === 2
+      && ["LiquidAssetsCard", "EarningAssetsCard"].every((f) => { const s = readFileSync(join(process.cwd(), `src/components/${f}.tsx`), "utf8"); return s.includes("{anyUnpriced && totalUsd != null ? ` ${VALUE_EXCLUDES_UNPRICED}`") && s.includes(": <NoTotal reason={"); });
+    if (!ok) console.log(JSON.stringify(got));
+    return ok;
+  })(), "total reason");
+  add("PC-25e: A WALLET NOTHING IN WHICH COULD BE PRICED IS NOT AN EMPTY ONE (Ashot, 2026-12-28, D16: \"yes, option 1\") — both charts read \"—\" with why on hover, no $0, no empty-wallet sentence and no \"0%\" read out; a really empty wallet keeps its $0 and sentences", (() => {
+    const show = (ps: Parameters<typeof pcCompute>[0]) => renderToStaticMarkup(createElement(PortfolioAllocationDonuts, { positions: [...ps], completeness: pcCompute(ps, { requiredBufferUsd: 0 }) }));
+    const count = (html: string, text: string) => html.split(text).length - 1;
+    const bare = show([wp({ id: "AAA", symbol: "AAA", name: "AAA", type: "token", mint: "MintAAA", valueUsd: undefined, priceUsd: undefined })]);
+    const empty = show([]);
+    const ok = count(bare, ">—</text>") === 2 && count(bare, "aria-hidden=\"true\">We couldn’t price your AAA, so your total isn’t shown.<") === 2 && !bare.includes("$0") && !bare.includes("will appear here") && !bare.includes("you will see") && !bare.includes("0%")
+      && count(empty, ">$0</text>") === 2 && count(empty, "donut__empty-desc") === 2 && !empty.includes("—</text>") && !empty.includes("isn’t shown");
+    if (!ok) console.log(bare, empty);
+    return ok;
+  })(), "nothing priced");
+  add("PC-25d: A SMALL HOLDING NEVER READS AS ZERO (Ashot, 2026-12-28, D10: \"i like the second option more\") — \"<0.01 PAXG\" and \"<$1\", \"<1 SOL\" in the whole-number column; nothing held is still 0 and $0, and a dollar at 0.9998 is still $1", (() => {
+    const of = (uiAmount: number) => wp({ id: "x", symbol: "PAXG", name: "PAX Gold", type: "token", mint: "MintX", uiAmount, valueUsd: 1 });
+    const got = [...[0, 0.0001, 0.0028, 0.01, 0.0111, 0.3, 109.8].map((n) => formatAmount(of(n))), ...[0, 0.4, 1, 30.7].map((n) => formatAmountWhole(of(n))), ...[0, 0.004, 0.36, 0.9998, 1, 10.4].map(usdValue)].join("|");
+    const ok = got === "0 PAXG|<0.01 PAXG|<0.01 PAXG|0.01 PAXG|0.01 PAXG|0.3 PAXG|109.8 PAXG|0 PAXG|<1 PAXG|1 PAXG|30 PAXG|$0|<$1|<$1|$1|$1|$10";
+    if (!ok) console.log(got);
+    return ok;
+  })(), "small amounts");
+  add("PC-25b: ONLY A STABLECOIN CAN HOLD THE USDC DEPOSIT BACK (owner, 2026-12-28: \"do the same for all tokens\") — a Token-2022 meme token whose transfer could not be checked no longer blocks direct lending; a Token-2022 stablecoin in the same state still does; the meme token's own row still reads unresolved", (() => {
+    const T22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+    const meme = wp({ id: "meme", symbol: "HOOKED", name: "Hooked Token", type: "token", mint: "MintHooked", tokenProgram: T22, withdrawalState: "unresolved", valueUsd: 100, priceUsd: 1 });
+    const stable = wp({ id: "t22usd", symbol: "USDC", name: "USD Coin", type: "token", mint: "MintT22Usdc", tokenProgram: T22, withdrawalState: "unresolved", valueUsd: 100, priceUsd: 1 });
+    const a = pcCompute([usdc(1000), meme], { requiredBufferUsd: 0 }), b = pcCompute([usdc(1000), stable], { requiredBufferUsd: 0 });
+    return pcClass(meme) === "token_2022" && a.positionAssessments.find((x) => x.positionId === "meme")?.transferabilityState === "unresolved" && a.transferabilityState === "complete" && pcDirect(a).status === "allowed"
+      && b.transferabilityState === "unresolved" && pcDirect(b).status !== "allowed";
+  })(), "deposit gate reads stablecoins only");
   add("PC-26: Rebalance/Staking gates return blocked/unresolved WITH reasons (never bare bool)", (() => { const R = pcCompute([nativeSol(), unknownTok()], { requiredBufferUsd: 0 }); const gs = [pcRebalance(R), pcStaking(R)]; return gs.every((g) => typeof g.status === "string" && Array.isArray(g.reasons)) && gs.some((g) => g.status !== "allowed" && g.reasons.length > 0); })(), "gate shape");
   add("PC-27: staking gate fails closed when unresolved stake exposure present", pcStaking(pcCompute([usdc(1000), nativeStake(true)], { requiredBufferUsd: 500 })).status !== "allowed", "staking closed");
 

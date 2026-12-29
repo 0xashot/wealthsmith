@@ -133,7 +133,9 @@ export function buildDirectLendingCardState(opts: { idSuffix: string; measuredAp
     type: "stable_yield",
     // Card vocabulary: the engine category `stable_yield` maps to "yield_opportunity".
     category: "yield_opportunity",
-    badge: DIRECT_USDC_LENDING_CARD_COPY.eyebrow,
+    // Kamino's logo and no chip, like every other card about a protocol (owner, 2026-12-25: "shouldnt we have kamino logo? and no chip?").
+    badge: "",
+    iconProtocolId: "kamino",
     is_top_pick: false, // never auto Top Pick
     status: "review_only",
     actionability: "actionable",

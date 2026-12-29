@@ -158,6 +158,27 @@ export function totalCostCapPct(isExit: boolean, pairClass: SwapPairClass, thres
 }
 
 /* ------------------------------------------------------------------ *
+ * ADDED 2026-12-24 — THE SUGGESTED GOLD SALE (RWA target, stage 6): PAXG -> USDC, category `gold_sale`, only with the
+ * allowance goldSaleSwapRule.ts makes (its own switch, off). Nothing above changes, and no other swap reaches these limits.
+ *
+ * Owner decision, 2026-12-23 (Ashot): "no fixed size, cost limit decides, 1% is ok". So: estimated total cost <= 1.00%
+ * (inclusive, like every total-cost cap here), and no size limit.
+ *
+ * PROPOSED, NEEDS OWNER APPROVAL:
+ *   - price impact strictly below 1.00%, as for the staking-token exit above. He named a cost, not the price impact; under
+ *     the ordinary 0.50% every recorded sale would be refused (0.53% to 0.65% at $100 to $5,000, 2026-12-22).
+ *   - the $100,000 pool minimum is NOT waived for a pool that can be read (the staking-token exit waives it). The pools it
+ *     cannot read are the recorded blind spot (GOLD_SALE_LANE_POLICY.poolRuleBlindSpot).
+ * ------------------------------------------------------------------ */
+export const SWAP_GOLD_SALE_COST_POLICY = {
+  category: "gold_sale",
+  maxTotalCostPctInclusive: 1.0,
+  maxPriceImpactPctExclusive: 1.0,
+  decidedOn: "2026-12-23",
+  methodologyVersion: "swap_gold_sale_cost_1.0.0",
+} as const;
+
+/* ------------------------------------------------------------------ *
  * Freshness + concurrency operational policy. Values are proposed defaults; they are versioned so they can be
  * tuned under governance. All provider requests (when a later slice mounts them) run concurrently over ONE
  * action snapshot; nothing here permits a client-side provider call.

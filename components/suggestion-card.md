@@ -578,6 +578,8 @@ Rules:
   card copy or CTA. Icon alone is not identity.
 - The icon reflects the protocol destination selected by Protocol Logic.
   The icon never decides or implies protocol selection.
+- Protocol and token logos stand in a 24px round frame with a thin subtle border and 2px of white space (2026-12-28). Generic
+  UI icons have no frame. Tables, drawers and reviews use the same frame.
 - Preserve approved protocol brand colors. Do not recolor protocol icons.
 
 ### Generic suggestions

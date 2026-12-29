@@ -377,7 +377,7 @@ Sections:
 
 ```text
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 Liquid Assets
 Staked Assets
 Yield Strategies

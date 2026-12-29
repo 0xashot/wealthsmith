@@ -91,7 +91,7 @@ Top navigation:
 Left content:
   Page title: Portfolio
   Balance Overview
-  Crypto Assets Allocation
+  Asset Allocation
   Asset Deployment Overview
     Liquid Assets
     Staked Assets
@@ -119,7 +119,7 @@ Recommended section order:
 
 ```text
 1. Balance Overview
-2. Crypto Assets Allocation
+2. Asset Allocation
 3. Asset Deployment Overview
    3.1 Liquid Assets
    3.2 Staked Assets
@@ -181,14 +181,14 @@ Do not invent categories in UI code.
 
 ---
 
-## Crypto Assets Allocation
+## Asset Allocation
 
-Crypto Assets Allocation shows the breakdown of the crypto portfolio by token or grouped asset.
+Asset Allocation shows the breakdown of the crypto portfolio by token or grouped asset.
 
 Example:
 
 ```text
-Crypto Assets Allocation
+Asset Allocation
 
 SOL: 34%
 ETH: 20%
@@ -710,7 +710,7 @@ Charts used in Portfolio page:
 
 ```text
 Balance Overview donut          -> components/donut-allocation-chart.md
-Crypto Assets Allocation donut  -> components/donut-allocation-chart.md
+Asset Allocation donut  -> components/donut-allocation-chart.md
 ```
 
 Both are composition views (parts of a whole). They are Donut Allocation Charts, not
@@ -930,7 +930,7 @@ Your wallet balances are still visible.
 ## Real Connected Wallet Mode
 
 When a **real** wallet is connected, the Portfolio page **reuses the same product
-Portfolio structure** (Balance Overview → Crypto Assets Allocation → Assets
+Portfolio structure** (Balance Overview → Asset Allocation → Assets
 Deployment Overview → Liquid Assets → Staked Assets → Yield Strategies),
 **populated entirely from live read-only positions**, with the detailed
 **Detected Wallet Assets** table beneath. It must feel like the normal Portfolio
@@ -945,7 +945,7 @@ Rules:
     labeled "as of", excludes unpriced) + live counts (Assets detected, Native SOL,
     SPL tokens, Staked/LST, Protocol positions). Falls back to "Pricing not
     connected" only when nothing is priced.
-  - **Crypto Assets Allocation** — **value-based %** over priced positions when
+  - **Asset Allocation** — **value-based %** over priced positions when
     prices exist; otherwise category counts. Never an invented %.
   - Position tables carry a **Value** column: sourced USD per row, or "—" when
     unpriced. Composite protocol/LP positions (Kamino/Orca/Raydium/Meteora/Hubble)
@@ -963,7 +963,7 @@ Rules:
 - Reposition the read-only **Detected Wallet Assets** table (formerly the top-level
   "Live Wallet Assets" table) BELOW the grouped product sections as the full
   detailed table. It is not a developer-only view.
-- Do not show fixture Balance Overview / Crypto Assets Allocation totals (for
+- Do not show fixture Balance Overview / Asset Allocation totals (for
   example $15,500) as the connected wallet's value. Real value-based fields use a
   **sourced** price feed (DefiLlama → Jupiter, `tokenPrices.ts`) — labeled "as of",
   excluding unpriced positions — and fall back to unavailable states, never
@@ -1136,7 +1136,7 @@ Claude Code must not:
 ## Do
 
 - Show Balance Overview first.
-- Show Crypto Assets Allocation second.
+- Show Asset Allocation second.
 - Show Asset Deployment Overview after allocation.
 - Separate liquid, staked, and yield positions.
 - Show totals for each deployment section.
@@ -1168,7 +1168,7 @@ Claude Code must not:
 This pattern is implemented correctly when:
 
 - Portfolio page shows Balance Overview.
-- Portfolio page shows Crypto Assets Allocation.
+- Portfolio page shows Asset Allocation.
 - Portfolio page shows Asset Deployment Overview.
 - Liquid Assets table renders wallet balances.
 - Staked Assets table renders detected staking positions.

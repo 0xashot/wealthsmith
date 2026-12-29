@@ -253,7 +253,7 @@ Used for:
 ```text
 Projected Growth
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 Current vs Recommended Allocation
 ```
 
@@ -272,7 +272,7 @@ Used for:
 
 ```text
 Balance Overview          (Crypto vs Stables)
-Crypto Assets Allocation  (top assets + Other)
+Asset Allocation  (top assets + Other)
 Portfolio category / asset-class composition
 ```
 

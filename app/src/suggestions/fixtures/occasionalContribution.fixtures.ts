@@ -25,15 +25,17 @@ import type { FixtureCheck } from "./fixtureCheck";
 import { deriveRailSuggestions } from "../useRailSuggestions";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
-import { markSolBoughtInApp, parseContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
+import { SOL_SWAP_CONFIRM_WINDOW_MS, markLegCompleted, markSolBoughtInApp, markSolSwapSent, parseContributionPeriodRecord, type ContributionPeriodRecord } from "../contributionSchedule";
 import { CONTRIBUTION_DCA_CARD_ID, CONTRIBUTION_DCA_COMPLETED_CARD_ID } from "../contributionSplitSuggestion";
 import { DCA_DISCARD_PLAN_LABEL, DCA_SKIP_REMAINING_LABEL } from "../dcaReview";
 import { GET_USDC_CARD_ID } from "../dcaUsdcFunding";
+import { BUFFER_SUGGESTION_ID } from "../bufferSuggestion";
+import { REBALANCE_SUGGESTION_ID } from "../rebalanceSuggestion";
 import {
   followOccasionalWatermarkDown, occasionalGoalAmountUsd, occasionalNewUsdcUsd, occasionalPeriodId, occasionalWatching, openOccasionalWatch,
   OCCASIONAL_MIN_CONTRIBUTION_USD, OCCASIONAL_NEXT_AFTER_MS, type OccasionalRequest,
 } from "../occasionalContribution";
-import { getContributionPeriodRecord, requestOccasionalCancel, requestOccasionalContribution, resetContributionPeriodRecords, saveContributionPeriodRecord } from "../contributionPeriodStore";
+import { getContributionPeriodRecord, replaceContributionPeriodRecord, saveDerivedContributionPeriodRecord, requestOccasionalCancel, requestOccasionalContribution, resetContributionPeriodRecords, saveContributionPeriodRecord } from "../contributionPeriodStore";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import type { SavedGoal } from "../../types/goal";
 
@@ -53,10 +55,10 @@ const raw = (usd: number) => String(Math.round(usd * 1e6));
 const BTC0 = 300 / 90000;
 
 type Rail = ReturnType<typeof deriveRailSuggestions>;
-function rail(usdcUsd: number, record: ContributionPeriodRecord | null, o: { solUsd?: number; t?: number; request?: OccasionalRequest; goal?: SavedGoal; btc?: number } = {}): Rail {
+function rail(usdcUsd: number, record: ContributionPeriodRecord | null, o: { solUsd?: number; t?: number; request?: OccasionalRequest; goal?: SavedGoal; btc?: number; readAt?: number; partial?: boolean } = {}): Rail {
   const nowMs = NOW + (o.t ?? 0);
   return deriveRailSuggestions({
-    positions: [sol(o.solUsd ?? 5400), usdc(usdcUsd)], pricedAsOf: nowMs, goal: o.goal ?? GOAL_1000, dataMode: "demo_fixture", externalMeasurementPositions: o.btc != null ? [manualBtc(o.btc)] : [],
+    positions: [sol(o.solUsd ?? 5400), usdc(usdcUsd)], pricedAsOf: o.readAt != null ? NOW + o.readAt : nowMs, ...(o.partial ? { walletReadPartial: true, walletUsdcMissing: true } : {}), goal: o.goal ?? GOAL_1000, dataMode: "demo_fixture", externalMeasurementPositions: o.btc != null ? [manualBtc(o.btc)] : [],
     marketConditionsCacheInput: buildDemoMarketCacheInput(nowMs), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: nowMs,
     contributionSchedule: { nowMs, record, occasionalRequest: o.request ?? null },
   });
@@ -147,7 +149,7 @@ export function runOccasionalContributionFixtureChecks(): FixtureCheck[] {
     // A Skip asked for an EARLIER contribution does not end this one.
     const staleSkip = rail(4200 - solUsd, rec(partial), { solUsd: 5400 + solUsd, t: 8000, btc: BTC0, request: { kind: "cancel", atMs: NOW - 1 } });
     return review(partial)?.cancel?.label === DCA_SKIP_REMAINING_LABEL && DCA_SKIP_REMAINING_LABEL === "Skip Remaining" &&
-      review(partial)?.cancel?.description === "What you’ve already invested stays invested. The remaining parts are dropped and a new plan starts." &&
+      review(partial)?.cancel?.description === "What you’ve already invested stays invested. The remaining parts are dropped and a new plan starts." && review(partial)?.cancel?.closedText === undefined &&
       review(first)?.cancel === null &&
       fresh != null && fresh.periodId === occasionalPeriodId(NOW + 8000) && fresh.contributionUsd === 1000 && fresh.status === "pending" &&
       fresh.legs.every((l) => l.completedBy !== "in_app_swap" && l.completedBy !== "manual_entry") &&
@@ -236,6 +238,17 @@ export function runOccasionalContributionFixtureChecks(): FixtureCheck[] {
     return rec(more)?.contributionUsd === 800 && dca(more)?.description.startsWith("You have $800 of new USDC") === true &&
       rec(gone)?.legs.length === 0 && rec(gone)?.occasional?.watermarkUsdcRaw === raw(4200) && dca(gone) === undefined && rec(partlyGone)?.contributionUsd === 200 &&
       review(arrived)?.cancel?.label === DCA_DISCARD_PLAN_LABEL && DCA_DISCARD_PLAN_LABEL === "Discard Plan" &&
+      // Nothing takes its place, so the review closes and says so (owner, 2026-12-29) — not when the goal has an amount by now.
+      review(arrived)?.cancel?.description === "Removes this plan. Your USDC stays in your wallet. A new plan opens when more USDC arrives." &&
+      review(arrived)?.cancel?.closedText === "Plan discarded." &&
+      (() => { const c = review(rail(4700, opened, { t: 6000, goal: GOAL_1000 }))?.cancel; return c?.label === DCA_DISCARD_PLAN_LABEL && c.closedText === undefined; })() &&
+      (() => {
+        const withBtc = rec(rail(4700, watch, { t: 4000, goal: NO_AMOUNT, btc: BTC0 }));
+        const half = withBtc ? markSolBoughtInApp(withBtc, { walletUsdcRawBefore: raw(4700), nowMs: NOW + 7000, executedUsd: legUsd(withBtc, "sol") }) : null;
+        const c = review(rail(4700 - legUsd(withBtc, "sol"), half, { solUsd: 5400 + legUsd(withBtc, "sol"), t: 8000, goal: NO_AMOUNT, btc: BTC0 }))?.cancel;
+        return c?.label === DCA_SKIP_REMAINING_LABEL && c.closedText === "Remaining parts skipped." &&
+          c.description === "What you\u2019ve already invested stays invested. The remaining parts are dropped. A new plan opens when more USDC arrives.";
+      })() &&
       rec(discarded)?.legs.length === 0 && rec(discarded)?.occasional?.watermarkUsdcRaw === raw(4700) && dca(discarded) === undefined &&
       newSol > 0 && rec(done)?.status === "completed" && rec(done)?.occasional?.watermarkUsdcRaw === raw(4700 - newSol) && dca(done) === undefined &&
       afterDone.contributionPeriod?.changed === false && dca(afterDone) === undefined &&
@@ -248,6 +261,116 @@ export function runOccasionalContributionFixtureChecks(): FixtureCheck[] {
         return reopened?.periodId === d?.periodId && reopened?.occasional?.watermarkUsdcRaw === null && reopened?.occasional?.source === "new_usdc";
       })();
   })(), "new USDC lifecycle");
+
+  add("OCC-14: A PLAN THAT WAS ENDED STAYS ENDED (owner, 2026-12-29: \"Yes fix all these five\") — USDC that arrived meanwhile is still new; an incomplete read, or one made before the plan ended (a second tab), opens nothing; an amount taken out of the goal leaves a plan that can be discarded", (() => {
+    const o = { goal: NO_AMOUNT, btc: BTC0 };
+    const w = rec(rail(4200, null, { ...o, t: 0 })), open = rec(rail(4700, w, { ...o, t: 1000 })), sol1 = legUsd(open, "sol");
+    if (!w || !open || !(sol1 >= 50) || legUsd(open, "btc") === 0) return false;
+    const bought = markSolBoughtInApp(open, { walletUsdcRawBefore: raw(4700), nowMs: NOW + 2000, executedUsd: sol1 });
+    const have = { ...o, solUsd: 5400 + sol1 }, half = rec(rail(4700 - sol1, bought, { ...have, t: 3000 }));
+    const cancel = (t: number): OccasionalRequest => ({ kind: "cancel", atMs: NOW + t });
+    // 1. $2,000 arrived before Skip Remaining: a plan of exactly that. Without it: none, then or later.
+    const late = rail(6700 - sol1, half, { ...have, t: 5000, request: cancel(4900) });
+    const skipped = rail(4700 - sol1, half, { ...have, t: 5000, request: cancel(4900) }), after = rec(skipped);
+    // …also when the read does not show the SOL purchase yet: what it spent is not new.
+    const early = rail(4700, bought, { ...o, t: 5000, readAt: 1500, request: cancel(4900) }), earlyNext = rail(4700 - sol1, rec(early), { ...have, t: 9000 });
+    // 2. The USDC missing from one read.
+    const blind = rail(0, after, { ...have, t: 6000, partial: true }), sees = rail(4700 - sol1, rec(blind), { ...have, t: 7000 });
+    const openBlind = rail(0, open, { ...o, t: 6000, partial: true }), first = rail(0, null, { ...o, t: 0, partial: true });
+    // 4. A tab whose read is from before the purchase; and an older, LOWER one does not lower the mark either.
+    const oldTab = rail(4700, after, { ...o, t: 6000, readAt: 1500 }), lowTab = rail(4200, after, { ...o, t: 6000, readAt: 500 }), oldOpen = rail(4200, open, { ...o, t: 6000, readAt: 500 });
+    const real = rail(4900 - sol1, after, { ...have, t: 8000 });
+    // 5. The goal's amount taken out while its plan is untouched.
+    const goalPlan = rec(rail(4200, null, { btc: BTC0 })), left = rail(4200, goalPlan, { ...o, t: 4000 }), gone = rail(4200, rec(left), { ...o, t: 6000, request: cancel(5000) });
+    const watches = (x: Rail) => (rec(x)?.legs.length === 0 && dca(x) === undefined);
+    return rec(late)?.contributionUsd === 2000 && watches(skipped) && after?.occasional?.watermarkUsdcRaw === raw(4700 - sol1) &&
+      watches(early) && watches(earlyNext) &&
+      watches(blind) && rec(blind)?.occasional?.watermarkUsdcRaw === raw(4700 - sol1) && watches(sees) &&
+      rec(openBlind)?.periodId === open.periodId && legs(rec(openBlind)) === legs(open) && rec(first) === null &&
+      watches(oldTab) && rec(lowTab)?.occasional?.watermarkUsdcRaw === raw(4700 - sol1) && rec(oldOpen)?.periodId === open.periodId && rec(real)?.contributionUsd === 200 &&
+      review(left)?.cancel?.label === DCA_DISCARD_PLAN_LABEL && review(left)?.cancel?.closedText === "Plan discarded." && watches(gone);
+  })(), "ended plans");
+
+  add("OCC-15: …AND WITH TWO TABS OR A SLOW READ (found in review, 2026-12-29) — an older read keeps the balance the plan was opened on, split again or discarded; a purchase the read does not show yet is not new money; only a read without the USDC holds a plan back", (() => {
+    const o = { goal: NO_AMOUNT, btc: BTC0 }, cancel = (t: number): OccasionalRequest => ({ kind: "cancel", atMs: NOW + t });
+    const w = rec(rail(3600, null, { ...o, t: 0 })), open = rec(rail(4100, w, { ...o, t: 1000 }));
+    if (!w || open?.contributionUsd !== 500) return false;
+    const watches = (x: Rail) => rec(x)?.legs.length === 0 && dca(x) === undefined;
+    // The other tab still holds $3,600.
+    const tab2 = rail(3600, open, { ...o, t: 3000, readAt: 500 }), tab2Next = rail(4100, rec(tab2), { ...o, t: 5000 });
+    const thrown = rail(3600, open, { ...o, t: 3000, readAt: 500, request: cancel(2900) }), thrownNext = rail(4100, rec(thrown), { ...o, t: 5000 });
+    // SOL bought, and a later read that still shows the old USDC.
+    const s1 = legUsd(open, "sol"), bought = markSolBoughtInApp(open, { walletUsdcRawBefore: raw(4100), nowMs: NOW + 2000, executedUsd: s1 });
+    const slow = rail(4100, bought, { ...o, t: 5000, request: cancel(4900) }), slowNext = rail(4100 - s1, rec(slow), { ...o, solUsd: 5400 + s1, t: 9000 });
+    const slowLate = rail(4100 - s1 + 700, rec(slow), { ...o, solUsd: 5400 + s1, t: 9000 });
+    // The amount was taken out of the goal and the last part done by hand: $500 that arrives next is new.
+    const goalPlan = rec(rail(4200, null, { btc: BTC0 }));
+    const allDone = goalPlan ? goalPlan.legs.reduce((r, l) => markLegCompleted(r, l.targetId, l.targetId === "usdc" ? "usdc_held" : "manual_entry", NOW + 4000), goalPlan) : null;
+    const settled = rail(4200, allDone, { ...o, t: 4500, readAt: 3000 }), arrivedNext = rail(4700, rec(settled), { ...o, t: 9000 });
+    // Only Token-2022 or SOL missing: the USDC is known, and the plan opens.
+    const other = deriveRailSuggestions({ positions: [sol(5400), usdc(4100)], pricedAsOf: NOW + 1000, walletReadPartial: true, goal: NO_AMOUNT, dataMode: "demo_fixture", externalMeasurementPositions: [manualBtc(BTC0)],
+      marketConditionsCacheInput: buildDemoMarketCacheInput(NOW + 1000), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW + 1000, contributionSchedule: { nowMs: NOW + 1000, record: w, occasionalRequest: null } });
+    const got = { base: rec(tab2)?.baseline.walletUsdcRaw === raw(4100), same: rec(tab2Next)?.contributionUsd, thrown: watches(thrown) && watches(thrownNext), slow: watches(slow) && watches(slowNext), slowLate: rec(slowLate)?.contributionUsd,
+      arrived: rec(arrivedNext)?.contributionUsd, other: rec(other)?.contributionUsd };
+    return JSON.stringify(got) === JSON.stringify({ base: true, same: 500, thrown: true, slow: true, slowLate: 700, arrived: 500, other: 500 });
+  })(), "two tabs");
+
+  add("OCC-16: …AND THE TWO TABS STOP — each splits the untouched plan from its own balance; this one writes its split once per wallet read, then leaves the other's", (() => {
+    const scope = "OCC16wallet", settles = (goal: SavedGoal, before: number, now: number) => {
+      const w = rec(rail(before, null, { goal: NO_AMOUNT, btc: BTC0, t: 0 }));
+      const theirs = rec(rail(now, w, { goal, btc: BTC0, t: 1000 }));
+      if (!theirs || theirs.legs.length === 0) return false;
+      const mine = rec(rail(before, theirs, { goal, btc: BTC0, t: 3000, readAt: 500 }));
+      if (!mine || legs(mine) === legs(theirs)) return false; // the two do differ
+      resetContributionPeriodRecords(null);
+      try {
+        const wrote = [1, 2, 3].map((n) => {
+          replaceContributionPeriodRecord(scope, theirs); // the other tab
+          saveDerivedContributionPeriodRecord(scope, rec(rail(before, theirs, { goal, btc: BTC0, t: 3000 + n, readAt: 500 }))!, "read 1");
+          return legs(getContributionPeriodRecord(scope)) === legs(mine);
+        });
+        saveDerivedContributionPeriodRecord(scope, mine, "read 2");
+        return wrote.join() === "true,false,false" && legs(getContributionPeriodRecord(scope)) === legs(mine);
+      } finally { resetContributionPeriodRecords(null); }
+    };
+    return settles(GOAL_1000, 3600, 4600) && settles(NO_AMOUNT, 3600, 4600);
+  })(), "each writes once");
+
+  add("OCC-17: A SOL PURCHASE IS NOT \"LANDED\" BECAUSE THE USDC COULD NOT BE READ (2026-12-29) — scheduled and occasional plans: a sent purchase waits for a read that has the USDC; no plan is opened or split on a read without it", (() => {
+    const one = (goal: SavedGoal) => {
+      const o = { goal, btc: BTC0 }, open = rec(rail(4200, null, o)), s = legUsd(open, "sol");
+      if (!open || !(s > 0)) return "no SOL part";
+      const sent = markSolSwapSent(open, { walletUsdcRawBefore: raw(4200), nowMs: NOW + 1000, usd: s });
+      const solDone = (r: ContributionPeriodRecord | null) => r?.legs.find((l) => l.targetId === "sol")?.completedAtMs != null;
+      const late = SOL_SWAP_CONFIRM_WINDOW_MS + 5000;
+      // The read without the USDC, soon and long after: still being confirmed.
+      const blind = [2000, late].map((t) => rec(rail(0, sent, { ...o, t, partial: true })));
+      if (blind.some((r) => solDone(r) || r?.solSwapAttempt == null)) return "settled on a read without the USDC";
+      // Then the wallet says: the USDC is still there → not bought; down by the amount → bought.
+      const failed = rec(rail(4200, blind[1], { ...o, t: late + 1000 })), landed = rec(rail(4200 - s, blind[1], { ...o, solUsd: 5400 + s, t: late + 1000 }));
+      if (solDone(failed) || failed?.solSwapAttempt != null || !solDone(landed)) return "the next read did not settle it";
+      // Nothing opened on such a read; the next one opens it on the real balance, its USDC part not \"arrived\".
+      const none = rail(0, null, { ...o, partial: true }), first = rec(rail(4200, rec(none), { ...o, t: 1000 }));
+      if (rec(none)?.legs.length || first?.baseline.walletUsdcRaw !== raw(4200) || first.legs.some((l) => l.completedAtMs != null)) return "opened without the USDC";
+      // Nothing on screen asks for USDC the wallet may hold: no Safety Buffer or Add USDC card, no Rebalance; the review waits, with Refresh.
+      const shown = [rail(0, open, { ...o, t: 2000, partial: true }), rail(0, sent, { ...o, t: 2000, partial: true }), rail(0, null, { ...o, partial: true })];
+      if (shown.some((r) => r.cards.some((c) => c.id === BUFFER_SUGGESTION_ID || c.id === GET_USDC_CARD_ID || c.id === REBALANCE_SUGGESTION_ID) || r.dcaUsdcFunding != null)) return "a card asks for USDC";
+      if (shown.slice(0, 2).some((r) => review(r)?.paused?.description !== "We couldn’t read your USDC balance. You can continue once it loads." || review(r)?.paused?.refresh !== true || review(r)?.legs.some((l) => l.action && !l.action.disabledReason))) return "the review does not wait";
+      // (The same wallet, its USDC read: the Rebalance card is there; marked unread, it is not.)
+      const heavy = { ...o, solUsd: 60000 }, seen = rail(4200, null, heavy), unread = deriveRailSuggestions({ positions: [sol(60000), usdc(4200)], pricedAsOf: NOW, walletReadPartial: true, walletUsdcMissing: true, goal, dataMode: "demo_fixture", externalMeasurementPositions: [manualBtc(BTC0)],
+        marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW, contributionSchedule: { nowMs: NOW, record: null, occasionalRequest: null } });
+      // …and with the Safety Buffer complete, the open plan's review waits all the same: no BTC entry or Skip is recorded on such a read.
+      const funded = deriveRailSuggestions({ positions: [sol(5400), usdc(4200)], pricedAsOf: NOW + 2000, walletReadPartial: true, walletUsdcMissing: true, goal, dataMode: "demo_fixture", externalMeasurementPositions: [manualBtc(BTC0)],
+        marketConditionsCacheInput: buildDemoMarketCacheInput(NOW + 2000), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW + 2000, contributionSchedule: { nowMs: NOW + 2000, record: open, occasionalRequest: null } });
+      if (review(funded)?.paused?.refresh !== true || review(funded)?.legs.some((l) => (l.action && !l.action.disabledReason) || l.skip || l.undo)) return "the review of a funded plan does not wait";
+      if (!seen.cards.some((c) => c.id === REBALANCE_SUGGESTION_ID) || unread.cards.some((c) => c.id === REBALANCE_SUGGESTION_ID)) return `Rebalance: ${seen.cards.map((c) => c.id)} / ${unread.cards.map((c) => c.id)}`;
+      // An untouched plan is left as it is.
+      const kept = rec(rail(0, open, { ...o, t: 2000, partial: true }));
+      return (legs(kept) === legs(open) && kept?.baseline.walletUsdcRaw === open.baseline.walletUsdcRaw) || "split without the USDC";
+    };
+    const got = [one({ ...DEMO_GOAL, contribution_frequency: "monthly" }), one(GOAL_1000)];
+    return got.every((g) => g === true);
+  })(), "waits for the USDC");
 
   /* ================= BOTH ================= */
   add("OCC-11: the record's own rules — parsing, and the user's request in the store", (() => {
@@ -280,19 +403,19 @@ export function runOccasionalContributionFixtureChecks(): FixtureCheck[] {
       /if \(asked && record\.frequency === "occasional" && record\.openedAtMs >= asked\.atMs\)/.test(store) && /OCCASIONAL_REQUEST_TTL_MS = 60_000/.test(store);
   })(), "wiring");
 
-  add("OCC-13: on screen — no entry card and no amount input; Skip Remaining keeps the review open; closing a FINISHED occasional review lets the next one open", (() => {
+  add("OCC-13: on screen — no entry card and no amount input; Skip Remaining keeps the review open when a fresh plan takes its place, and closes it when none does; closing a FINISHED occasional review lets the next one open", (() => {
     const railUi = code("src/components/RealWalletSuggestionsRail.tsx");
     const modal = code("src/components/DcaReviewModal.tsx");
     const demo = code("src/suggestions/useDemoContributionRail.ts");
     const cards = code("src/suggestions/contributionSplitSuggestion.ts");
     return !/Invest When You|OCCASIONAL_START|AmountModal/.test(railUi + cards) && !existsSync(join(process.cwd(), "src/components/OccasionalAmountModal.tsx")) &&
-      // Skip Remaining: the request, nothing shown "done ahead" carried over — and NO close().
-      /const onCancelInvestment = \(\) => \{\s*if \(!rail\) return;\s*requestOccasionalCancel\(rail\.dcaPeriodScope\);\s*setDcaDoneAhead\(\[\]\);\s*\};/.test(railUi) &&
-      /onCancelInvestment=\{onCancelInvestment\}/.test(railUi) &&
+      // Skip Remaining: the request, nothing shown "done ahead" carried over — closed only when no plan takes its place (closedText), and before the request: closing may ask for the next one.
+      /const onCancelInvestment = \(\) => \{\s*if \(!rail\) return;\s*const closedText = rail\.dcaPeriodScope \? shownDcaReview\?\.cancel\?\.closedText : undefined;\s*if \(closedText\) close\(\);\s*requestOccasionalCancel\(rail\.dcaPeriodScope\);\s*setDcaDoneAhead\(\[\]\);\s*if \(closedText\) requestWalletPortfolioRefresh\(\);\s*if \(closedText\) setToasts\(/.test(railUi) && /\} else if \(lookForUsdc \|\| [^\n]*\{\s*(?:\/\/[^\n]*\s*)*requestWalletPortfolioRefresh\(\);/.test(railUi) &&
+      /onCancelInvestment=\{solBuyAsked \? undefined : onCancelInvestment\}/.test(railUi) && /const solBuyAsked = useWalletBeingAsked\(solPurchaseKey\(rail\?\.dcaPeriodScope \?\? rebalanceScope\), /.test(railUi) && /const key = solPurchaseKey\(step\.periodScope\);[^]*?const answered = walletAsked\(key, step\);\s*try \{\s*const outcome = await ask\(\);[^]*?\} finally \{ answered\(\); \}/.test(railUi) &&
       /if \(opened\?\.dcaReview && closing\?\.occasional && withDcaPartsDone\(closing, dcaDoneAhead\)\.completed\) requestOccasionalContribution\(rail\?\.dcaPeriodScope\);/.test(railUi) &&
       // The button is not offered while a purchase is being prepared or confirmed; its tip opens inside the dialog.
       /review\.cancel && onCancelInvestment && busyTargetId == null && !review\.legs\.some\(\(l\) => l\.state === "confirming"\)/.test(modal) &&
-      /swap-confirm__approve-tip swap-confirm__approve-tip--start/.test(modal) &&
+      /className="dca-review__footer-actions">[\s\S]*onClick=\{onCancelInvestment\}[\s\S]*onClick=\{onClose\}/.test(modal) &&
       /record, occasionalRequest \}/.test(demo);
   })(), "screens");
 

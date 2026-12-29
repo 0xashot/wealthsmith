@@ -13,7 +13,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--spacing-inline-gap-sm);
+  /* 16px between the chips, the sentence and Try Again (Ashot, 2026-12-29; 8px before). */
+  gap: var(--spacing-inline-gap-md);
 }
 
 /* The drawer's chips side by side: the verdict, then "Verified token". */
@@ -72,6 +73,20 @@
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
 }
+/* "Last 24h": buys with the rising icon in green, sells with the falling one in red (the table's own trend colours). */
+.token-check__trades {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-inline-gap-md);
+}
+.token-check__retry { align-self: flex-start; }
+/* The row lines its cells up by their text baseline. A box that centres an icon beside its text gives the row the ICON's
+   bottom edge as its baseline, which lifted these words 2px above the other values: line both up by the text instead, and
+   set the icon back down to the middle of the words. */
+.token-check__trades,
+.token-check__trades .trend { align-items: baseline; }
+.token-check__trades .trend__icon { transform: translateY(3px); }
 .token-check__fact--unknown .token-check__fact-label,
 .token-check__fact--unknown .token-check__fact-value { color: var(--color-text-secondary); }
 

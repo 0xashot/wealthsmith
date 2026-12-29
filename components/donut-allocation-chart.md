@@ -27,7 +27,7 @@ Use the Donut Allocation Chart for:
 
 ```text
 Balance Overview          — Crypto vs Stables (2-part donut)
-Crypto Assets Allocation  — top assets + Other (multi-part donut)
+Asset Allocation  — top assets + Other (multi-part donut)
 Portfolio category mix
 Asset class composition
 ```
@@ -39,7 +39,7 @@ Asset class composition
 - Side callouts show category label + percent
 - Legend on the right (desktop) / below (mobile)
 
-### 2. Crypto Assets Allocation
+### 2. Asset Allocation
 
 - Multi-part donut: e.g. **SOL / JUP / USDC / BONK / Other**
 - Center value shows **total crypto/asset-group value**
@@ -84,7 +84,7 @@ Sits **outside** the card, above it (consistent with the real-wallet dashboard s
 
 ```text
 Balance Overview
-Crypto Assets Allocation
+Asset Allocation
 ```
 
 ### 2. Chart card
@@ -122,15 +122,12 @@ Crypto Assets Allocation
 
 ### 7. Empty / unavailable state
 
-When no priced value exists:
+The card stays visible with the grey track ring and no slices. Two cases, never mixed up:
 
-- Keep the card visible.
-- Do **not** render a fake/placeholder chart.
-- Show:
-
-```text
-Allocation needs pricing data before it can be shown.
-```
+- **Nothing is held:** `$0` in the middle and the `emptyState` sentence under the ring.
+- **Something is held, but none of it could be priced** (`centerReason` given): `—` in the middle, why on hover and
+  keyboard focus ("We couldn’t price your PAXG, so your total isn’t shown."), no `$0`, no sentence under the ring and no
+  "0%" shares in the accessible summary (Ashot, 2026-12-28).
 
 ---
 
@@ -156,7 +153,8 @@ type DonutAllocationChartProps = {
   showLegend?: boolean;              // default true
   showCallouts?: boolean;            // default true on desktop
   emptyState?: string;               // unavailable message
-  warning?: string;                  // e.g. "Excludes positions without a sourced price."
+  warning?: string;                  // e.g. "Excludes positions without a sourced price." Not beside a "—" total.
+  centerReason?: string;             // why the center reads "—", on hover and keyboard focus
 };
 ```
 
@@ -176,7 +174,7 @@ See `rules/financial-logic-boundaries.md` → Composition (Donut) Allocation.
 - Unknown **priced** assets may be included as `Unknown`, or grouped into `Other`.
 - Unknown **unpriced** assets are excluded from the chart and should trigger a `warning` (e.g. "Excludes positions without a sourced price.").
 
-### Crypto Assets Allocation rules
+### Asset Allocation rules
 
 Use individual asset segments. Token symbol must be visible in the legend/callout
 (icons alone are not identity — see `patterns/portfolio-overview.md`). Order
@@ -193,15 +191,9 @@ Show an **individual slice** for:
 
 Group the **rest** (small, non-top-5, under 5%) priced assets into `Other`.
 
-Show `Other` **only if**:
-
-- there are **more than 5** priced assets, or
-- the combined small (grouped) assets are **at least 2%** of the total.
-
-Do **not** show `Other` if:
-
-- there are **5 or fewer** priced assets, and
-- every asset can be shown clearly.
+Show `Other` **whenever there is such a rest**, however small (owner, 2026-12-28: "always show Other with the hover
+list"). Its hover box lists what is in it, largest first. With 5 or fewer priced assets there is no `Other`.
+(Until then a rest under 2% was hidden and left out of the total, so the two Portfolio charts disagreed.)
 
 Edge cases:
 
@@ -209,9 +201,7 @@ Edge cases:
   and never place it into `Other`.
 - **Unknown but priced asset** → include it individually if it is large enough
   (top 5 or ≥ 5%); otherwise group it into `Other`.
-- **If `Other` would be less than 2%** → hide `Other`, and let the visible slice
-  percentages be based on the **displayed** priced assets (the tiny remainder is
-  dropped from the shown percentages).
+- The center total and the percentages are of **every** priced asset; the slices add up to them.
 
 All selection, grouping, and percentages come from product logic — the chart does
 not decide which assets are "top", what counts as `Other`, or any percentage
@@ -313,10 +303,10 @@ Segments:
 Summary: "Portfolio allocation: Crypto 87%, Stables 13%."
 ```
 
-### Example 2 — Crypto Assets Allocation
+### Example 2 — Asset Allocation
 
 ```text
-Title:  Crypto Assets Allocation
+Title:  Asset Allocation
 Center: $35,000
 Segments:
   SOL    $11,900   34%   color.chart.series.1
@@ -361,7 +351,7 @@ Those come from portfolio valuation/grouping logic, pricing, and parent state.
 
 ## Source of Truth
 
-The Donut Allocation Chart is the **approved chart pattern for composition views** (parts of a whole, sum to 100%): Balance Overview, Crypto Assets Allocation, portfolio category mix, asset-class composition.
+The Donut Allocation Chart is the **approved chart pattern for composition views** (parts of a whole, sum to 100%): Balance Overview, Asset Allocation, portfolio category mix, asset-class composition.
 
 It does **not** replace comparison charts. Current vs Recommended Allocation, before/after, and other comparisons remain **horizontal bar comparison charts** (`components/chart.md`).
 

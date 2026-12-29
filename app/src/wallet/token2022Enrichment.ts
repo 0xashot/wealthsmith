@@ -9,14 +9,55 @@
  * (unpackAccount) rather than parsed fields; wrong-owner / malformed data fails closed. No second Solana
  * connection is created — the caller passes its existing one.
  */
-import type { Connection } from "@solana/web3.js";
+import type { AccountInfo, Connection, PublicKey } from "@solana/web3.js";
 import {
   TOKEN_2022_PROGRAM_ID,
   type Token2022MintFacts,
   type Token2022AccountFacts,
   type Token2022PositionResult,
   assessToken2022Position,
+  transferHookProgramIsSet,
 } from "./token2022PositionAssessment";
+
+type SplToken = typeof import("@solana/spl-token");
+
+/**
+ * Decode ONE Token-2022 mint account (raw bytes) into the facts the pure assessment reads. Split out of
+ * the fetch below so the fixtures can run the same decode on a recorded mint (the PAXG layout) with no
+ * network. Throws on malformed data — the caller skips that mint (fail closed).
+ */
+export function decodeToken2022MintFacts(
+  s: SplToken,
+  mintKey: PublicKey,
+  info: AccountInfo<Buffer>,
+  at: { currentEpoch: bigint; epochKnown: boolean; currentSlot: number },
+): Token2022MintFacts {
+  const mint = s.unpackMint(mintKey, info, s.TOKEN_2022_PROGRAM_ID);
+  const extTypes: number[] = s.getExtensionTypes(mint.tlvData);
+  const nonTransferable = s.getNonTransferable(mint) != null;
+  // A hook slot with no program set is not a hook (token2022PositionAssessment v1.1.0). Read the slot's raw
+  // bytes: the library's own getter returns an object for an empty slot too.
+  const hookProgramSet = transferHookProgramIsSet(s.getExtensionData(s.ExtensionType.TransferHook, mint.tlvData));
+  const pausable = s.getPausableConfig(mint);
+  const isPausable = extTypes.includes(s.ExtensionType.PausableConfig);
+  const confidential = extTypes.includes(s.ExtensionType.ConfidentialTransferMint);
+  const feeConfig = s.getTransferFeeConfig(mint);
+  let transferFee: Token2022MintFacts["transferFee"] = null;
+  let transferFeeUnresolved = false;
+  if (feeConfig) {
+    if (!at.epochKnown) { transferFee = { currentBps: 0, currentMaxFeeRaw: "0" }; transferFeeUnresolved = true; }
+    else {
+      const fee = s.getEpochFee(feeConfig, at.currentEpoch);
+      transferFee = { currentBps: Number(fee.transferFeeBasisPoints), currentMaxFeeRaw: fee.maximumFee.toString() };
+    }
+  }
+  return {
+    mint: mintKey.toBase58(), mintOwnerProgram: TOKEN_2022_PROGRAM_ID, mintExtensionTypes: extTypes,
+    nonTransferable, paused: isPausable ? (pausable ? pausable.paused : null) : undefined,
+    hasTransferHook: hookProgramSet, hasConfidentialMint: confidential,
+    transferFee, transferFeeUnresolved, fresh: true, sourceSlot: at.currentSlot,
+  };
+}
 
 /** Decode one refresh's Token-2022 holdings into per-mint assessments. Fully guarded → empty map on failure. */
 export async function fetchToken2022Assessments(
@@ -34,8 +75,10 @@ export async function fetchToken2022Assessments(
     let currentSlot = 0;
     let currentEpoch = 0n;
     try { currentSlot = Number(await connection.getSlot()); } catch { /* slot best-effort */ }
-    try { currentEpoch = BigInt((await connection.getEpochInfo()).epoch); } catch { /* epoch best-effort → fee unresolved */ }
-    const epochKnown = currentEpoch > 0n || currentEpoch === 0n; // getEpochInfo succeeded sets a real epoch
+    // The epoch is KNOWN only when this read of it succeeded. A failed read leaves it unknown, and a mint with a
+    // fee slot then reads "fee unresolved" — never "no fee" (review 2026-12-23, finding S1; fixture PX-24).
+    let epochKnown = false;
+    try { currentEpoch = BigInt((await connection.getEpochInfo()).epoch); epochKnown = currentEpoch >= 0n; } catch { /* epoch unread → fee unresolved */ }
 
     const uniqueMints = [...new Set(accounts.map((a) => a.mint))];
     const uniqueAccounts = [...new Map(accounts.map((a) => [a.address, a])).values()];
@@ -50,29 +93,7 @@ export async function fetchToken2022Assessments(
       const info = mintInfos[i];
       try {
         if (!info || info.owner.toBase58() !== TOKEN_2022_PROGRAM_ID) return; // wrong owner → skip (classic SPL handled elsewhere)
-        const mint = s.unpackMint(new PublicKey(mintB58), info, TOKEN_2022);
-        const extTypes: number[] = s.getExtensionTypes(mint.tlvData);
-        const nonTransferable = s.getNonTransferable(mint) != null;
-        const hook = s.getTransferHook(mint);
-        const pausable = s.getPausableConfig(mint);
-        const isPausable = extTypes.includes(s.ExtensionType.PausableConfig);
-        const confidential = extTypes.includes(s.ExtensionType.ConfidentialTransferMint);
-        const feeConfig = s.getTransferFeeConfig(mint);
-        let transferFee: Token2022MintFacts["transferFee"] = null;
-        let transferFeeUnresolved = false;
-        if (feeConfig) {
-          if (!epochKnown) { transferFee = { currentBps: 0, currentMaxFeeRaw: "0" }; transferFeeUnresolved = true; }
-          else {
-            const fee = s.getEpochFee(feeConfig, currentEpoch);
-            transferFee = { currentBps: Number(fee.transferFeeBasisPoints), currentMaxFeeRaw: fee.maximumFee.toString() };
-          }
-        }
-        mintFacts.set(mintB58, {
-          mint: mintB58, mintOwnerProgram: TOKEN_2022_PROGRAM_ID, mintExtensionTypes: extTypes,
-          nonTransferable, paused: isPausable ? (pausable ? pausable.paused : null) : undefined,
-          hasTransferHook: hook != null, hasConfidentialMint: confidential,
-          transferFee, transferFeeUnresolved, fresh: true, sourceSlot: currentSlot,
-        });
+        mintFacts.set(mintB58, decodeToken2022MintFacts(s, new PublicKey(mintB58), info, { currentEpoch, epochKnown, currentSlot }));
       } catch { /* malformed mint → skip (no facts → its accounts won't be assessed) */ }
     });
 

@@ -27,11 +27,22 @@ interface Props {
   options: GoalOption[];
   value: string;
   onChange: (value: string) => void;
+  /** Why an option cannot be chosen now, or null. Such an option stays in the menu, disabled, and shows this on hover and focus. */
+  disabledReason?: (value: string) => string | null;
   ariaInvalid?: boolean;
   ariaDescribedby?: string;
   /** Read-only (view mode): shows the value in the control shape but does not
    *  open. Not the same as disabled. */
   readOnly?: boolean;
+  /** Open upward when there is room above (a field at the end of a page); otherwise as usual. */
+  preferAbove?: boolean;
+}
+
+/** The part of the screen a menu can be seen in: under the sticky top bar and over the Goal page's fixed footer. */
+function visibleArea(): { top: number; bottom: number } {
+  const bars = [...document.querySelectorAll(".demo-header, .global-nav-wrap")].map((el) => el.getBoundingClientRect().bottom);
+  const footer = document.querySelector(".goal-edit-actions")?.getBoundingClientRect().top;
+  return { top: Math.max(0, ...bars), bottom: Math.min(window.innerHeight, footer ?? window.innerHeight) };
 }
 
 export default function SelectMenu({
@@ -39,9 +50,11 @@ export default function SelectMenu({
   options,
   value,
   onChange,
+  disabledReason,
   ariaInvalid,
   ariaDescribedby,
   readOnly,
+  preferAbove = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   // Viewport-aware placement: default below; flip above when there is not enough
@@ -52,6 +65,11 @@ export default function SelectMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // The locked option under the pointer or in focus, and where its reason goes: against the VIEWPORT, outside the popover, so a
+  // menu that scrolls or opens upward never cuts it off. Under the option, or over it when there is no room.
+  const [locked, setLocked] = useState<{ index: number; reason: string } | null>(null);
+  const [whyStyle, setWhyStyle] = useState<React.CSSProperties>({ visibility: "hidden" });
+  const whyRef = useRef<HTMLSpanElement>(null);
 
   const menuId = useId();
   const valueId = useId();
@@ -70,12 +88,16 @@ export default function SelectMenu({
     const trigger = triggerRef.current;
     const pop = popoverRef.current;
     if (!trigger || !pop) return;
-    const VIEWPORT_MARGIN = 8; // keep the menu a few px inside the viewport edge
+    const VIEWPORT_MARGIN = 16; // the 8px gap to the field, and 8px to the edge of the visible area
     const rect = trigger.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN;
-    const spaceAbove = rect.top - VIEWPORT_MARGIN;
+    const area = visibleArea();
+    const spaceBelow = area.bottom - rect.bottom - VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - area.top - VIEWPORT_MARGIN;
     const popHeight = pop.offsetHeight;
-    if (popHeight <= spaceBelow) {
+    if (preferAbove && popHeight <= spaceAbove) {
+      setPlacement("above");
+      setMaxHeight(undefined);
+    } else if (popHeight <= spaceBelow) {
       setPlacement("below");
       setMaxHeight(undefined);
     } else if (spaceAbove > spaceBelow) {
@@ -85,12 +107,48 @@ export default function SelectMenu({
       setPlacement("below");
       setMaxHeight(Math.max(0, spaceBelow));
     }
+  }, [open, preferAbove]);
+
+  useLayoutEffect(() => {
+    if (!open || !locked) return;
+    const place = () => {
+      const option = itemRefs.current[locked.index]?.getBoundingClientRect();
+      const why = whyRef.current;
+      if (!option || !why) return;
+      const MARGIN = 8;
+      const area = visibleArea();
+      // Scrolled under the footer or the top bar: the option is not in sight, so neither is its reason.
+      if (option.bottom > area.bottom || option.top < area.top) return setWhyStyle({ visibility: "hidden" });
+      const left = Math.max(MARGIN, Math.min(option.left + 16, document.documentElement.clientWidth - why.offsetWidth - MARGIN));
+      const below = option.bottom + 2;
+      const above = option.top - 2 - why.offsetHeight;
+      // A menu that opens upward shows it over the option, so the options below stay readable.
+      const top = (preferAbove && above >= MARGIN) || below + why.offsetHeight > area.bottom - MARGIN ? Math.max(MARGIN, above) : below;
+      setWhyStyle({ left, top });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, locked, preferAbove]);
+
+  // A closed menu shows no reason, and the next opening starts without one.
+  useEffect(() => {
+    if (!open) setLocked(null);
   }, [open]);
 
   // Focus the selected item when the menu opens.
   useEffect(() => {
-    if (open) itemRefs.current[selectedIndex]?.focus();
-  }, [open, selectedIndex]);
+    const item = itemRefs.current[selectedIndex];
+    const pop = popoverRef.current;
+    if (!open || !item || !pop) return;
+    // Focusing must not scroll the PAGE (that moved the menu under the top bar); only a menu too tall to fit scrolls inside.
+    item.focus({ preventScroll: true });
+    if (item.offsetTop + item.offsetHeight > pop.clientHeight) pop.scrollTop = item.offsetTop + item.offsetHeight - pop.clientHeight + 8;
+  }, [open, selectedIndex, maxHeight]);
 
   // Close on outside pointer-down.
   useEffect(() => {
@@ -203,6 +261,8 @@ export default function SelectMenu({
         >
           {options.map((o, i) => {
             const isSelected = o.value === value;
+            const reason = disabledReason?.(o.value) ?? null;
+            const optionId = `${menuId}-${i}`;
             return (
               <button
                 key={o.value}
@@ -212,21 +272,39 @@ export default function SelectMenu({
                 type="button"
                 role="menuitemradio"
                 aria-checked={isSelected}
+                // aria-disabled, not disabled: the arrow keys still reach it, so the reason can be read.
+                aria-disabled={reason ? true : undefined}
+                aria-labelledby={reason ? `${optionId}-label` : undefined}
+                aria-describedby={reason ? `${optionId}-why` : undefined}
                 tabIndex={-1}
                 className={
                   "select-menu__option" +
                   (isSelected ? " select-menu__option--selected" : "")
                 }
-                onClick={() => select(o.value)}
+                onClick={() => { if (!reason) select(o.value); }}
+                onMouseEnter={() => setLocked(reason ? { index: i, reason } : null)}
+                onMouseLeave={() => setLocked(null)}
+                onFocus={() => setLocked(reason ? { index: i, reason } : null)}
+                onBlur={() => setLocked(null)}
               >
                 <span className="select-menu__check" aria-hidden="true">
                   {isSelected && <ButtonIcon src={checkUrl} size={16} />}
                 </span>
-                <span className="select-menu__option-label">{o.label}</span>
+                <span className="select-menu__option-label" id={reason ? `${optionId}-label` : undefined}>{o.label}</span>
+                {reason && (
+                  <span id={`${optionId}-why`} hidden>
+                    {reason}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
+      )}
+      {open && locked && (
+        <span className="select-menu__why" role="tooltip" ref={whyRef} style={whyStyle}>
+          {locked.reason}
+        </span>
       )}
     </div>
   );

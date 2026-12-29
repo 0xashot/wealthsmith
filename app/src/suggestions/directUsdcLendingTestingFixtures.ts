@@ -133,6 +133,7 @@ export const DIRECT_LENDING_PROFILE_TESTING_ROWS: ProfileTestingRow[] = [
   profileRow(7, "High + no excess USDC suppressed", "high", profileInput("high", { excess: { deterministicAmountUsd: 0, isPositive: false } })),
   profileRow(8, "Medium + stale APY suppressed", "medium", profileInput("medium", { apy: { ...FRESH_MARKET.apy, fresh: false } })),
   profileRow(9, "High + emergency mode suppressed", "high", profileInput("high", { availability: { depositsAvailable: true, emergencyModeActive: true } })),
+  profileRow(11, "Very High profile eligible", "very_high", profileInput("very_high")),
   profileRow(10, "Medium + very_low profile mismatch suppressed", "very_low", profileInput("very_low")),
 ];
 

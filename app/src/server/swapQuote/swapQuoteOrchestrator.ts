@@ -11,6 +11,8 @@ import { APPROVED_SWAP_PROVIDER_IDS } from "../../suggestions/swapQuote/swapQuot
 import { compareSwapQuotes, notReadyComparison, summarizeSwapPlan } from "../../suggestions/swapQuote/swapQuoteComparison";
 import { classifySwapPair } from "../../suggestions/swapQuote/swapPairRegistry";
 import type { SanctumListAllowance } from "../../suggestions/swapQuote/sanctumListSwapRule";
+import { goldRouteAllowed, type GoldPurchaseAllowance } from "../../suggestions/swapQuote/goldPurchaseSwapRule";
+import { goldRulesHoldForSaleOf, type GoldSaleAllowance } from "../../suggestions/swapQuote/goldSaleSwapRule";
 import { DEFAULT_SWAP_QUOTE_POLICY, type SwapQuotePolicy } from "../../suggestions/swapQuote/swapQuotePolicy";
 import { normalizationFailedCandidate, type SwapQuoteSnapshotContext } from "../../suggestions/swapQuote/swapQuoteNormalization";
 import { rawToUsd, isRawIntegerString } from "../../suggestions/swapQuote/swapAmountMath";
@@ -39,6 +41,16 @@ export interface SwapQuoteOrchestratorOptions {
   rpcRead?: RpcReadClient;
   /** The Sanctum-list allowance the handler resolved for this request's token (sanctumListSwapRule), if any. */
   sanctumList?: SanctumListAllowance | null;
+  /** The monthly plan's PAXG purchase, when the handler allowed it (goldPurchaseSwapRule; its own switch, off). */
+  goldPurchase?: GoldPurchaseAllowance | null;
+  /** The suggested PAXG sale, when the handler allowed it (goldSaleSwapRule; its own switch, off): the 1% limits. */
+  goldSale?: GoldSaleAllowance | null;
+  /**
+   * The gold rules hold for this request's SALE (goldRulesHoldForSaleOf, read by the handler): PAXG is sold AND the gold class
+   * is on. False: a PAXG sale is quoted like any other token sold for USDC (owner, 2026-12-29: "yes, let PAXG sell
+   * as today until gold is released"). Absent: asked here, of the same rule.
+   */
+  goldSaleRulesHold?: boolean;
 }
 
 /** One client per APPROVED provider. Orca has none since 2026-12-15: it is not in the approved set, so it is never called. */
@@ -94,6 +106,8 @@ async function runProvider(provider: LiveSwapQuoteProvider, request: ProviderQuo
  * + comparisonId and validated before returning).
  */
 export async function collectSwapQuoteSnapshot(action: SwapActionContext, options: SwapQuoteOrchestratorOptions): Promise<SwapQuoteComparisonAssessment> {
+  // Read before anything is awaited. The handler passes its own reading; a caller that does not gets the same rule.
+  const goldSaleRulesHold = options.goldSaleRulesHold ?? goldRulesHoldForSaleOf(action.inputAsset?.mint);
   const now = options.now ?? (() => Date.now());
   const policy = options.policy ?? DEFAULT_SWAP_QUOTE_POLICY;
   const env = options.env ?? nodeEnvReader;
@@ -104,7 +118,7 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
   if (!action.inputAsset?.mint || !action.outputAsset?.mint || !isRawIntegerString(action.inputAmountRaw) || BigInt(action.inputAmountRaw) <= 0n) {
     return notReadyComparison(action.actionId, action.legId, "not_ready_for_quote", ["invalid_action_context"], comparedAtMs);
   }
-  const pairClass = classifySwapPair(action.inputAsset.mint, action.outputAsset.mint, options.sanctumList);
+  const pairClass = classifySwapPair(action.inputAsset.mint, action.outputAsset.mint, options.sanctumList, options.goldPurchase);
 
   // 2. Cache lookup (keyed by immutable action + policy versions — no profile data).
   // AMENDED 2026-12-16: the category is in the key — an LST exit is judged without the pool minimum (SWAP_EXIT_LIQUIDITY_POLICY),
@@ -149,7 +163,12 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
           return failedCandidate(pid, ctxTemplate, { kind: "unavailable", reasonCode: "no_client", latencyMs: 0 });
         }
         const makeContext = (signal: AbortSignal): ProviderRequestContext => ({ signal, fetchImpl: options.fetchImpl, rpcRead: options.rpcRead, config: resolveProviderConfig(pid, env), requestStartMs: now() });
-        const result = await runProvider(provider, request, makeContext, policy.operational.providerTimeoutMs, policy.operational.maxRetriesPerProvider, overall.signal, now);
+        const answer = await runProvider(provider, request, makeContext, policy.operational.providerTimeoutMs, policy.operational.maxRetriesPerProvider, overall.signal, now);
+        // PAXG only, by its tokens: a route through a token other than GLDx, or one that does not name its tokens, is no route.
+        // A sale only while the gold class is on (`goldSaleRulesHold`; owner, 2026-12-29: "yes, let PAXG sell as today until gold is released").
+        const result: ProviderQuoteResult = answer.kind === "success" && (options.goldPurchase || goldSaleRulesHold) && !goldRouteAllowed(request.inputMint, request.outputMint, answer.routeLegs)
+          ? { kind: "no_route", latencyMs: answer.latencyMs }
+          : answer;
         if (result.kind === "success") {
           // 5. Resolve fresh per-leg liquidity and attach it to the candidate.
           // Jupiter aggregates across venues; Raydium quotes its own pools, so an unreadable leg
@@ -177,6 +196,7 @@ export async function collectSwapQuoteSnapshot(action: SwapActionContext, option
       policy,
       pairClass,
       suggestionCategory: action.suggestionCategory,
+      goldSale: options.goldSale,
     });
 
     // 7. Sanitize (reject any transaction/credential field), then cache the SAFE assessment only.

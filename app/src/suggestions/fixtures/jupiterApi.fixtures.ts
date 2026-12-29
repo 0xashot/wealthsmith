@@ -199,8 +199,8 @@ export async function runJupiterApiFixtureChecks(): Promise<FixtureCheck[]> {
       .filter((f) => !/[\\/]fixtures[\\/]|[Ff]ixtures\.ts$/.test(f) && !f.endsWith("jupiterApi.ts"))
       .filter((f) => /["'`]x-api-key["'`]/i.test(readFileSync(f, "utf8")));
     return quiet && handRolled.length === 0 &&
-      // (2026-12-09: a third wallet call — Jupiter Lend's published rate — goes through it too.)
-      JSON.stringify(users) === JSON.stringify(["server/swapExecution/executionServer.ts", "server/swapQuote/nodeServerEntry.ts", "wallet/jupiterLendPublishedRate.ts", "wallet/tokenListings.ts", "wallet/tokenPrices.ts"]);
+      // (2026-12-09: a third wallet call — Jupiter Lend's published rate — goes through it too. 2026-12-29: the token check's server reader.)
+      JSON.stringify(users) === JSON.stringify(["server/swapExecution/executionServer.ts", "server/swapQuote/nodeServerEntry.ts", "server/tokenCheck/tokenCheckService.ts", "wallet/jupiterLendPublishedRate.ts", "wallet/tokenListings.ts", "wallet/tokenPrices.ts"]);
   })(), "one module");
 
   return checks;

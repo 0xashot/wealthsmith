@@ -1,7 +1,7 @@
 /**
  * DemoPortfolioPage — Demo Mode Portfolio (sample data only, never a real
  * wallet's holdings). Mirrors the connected Portfolio structure — the Balance
- * Overview + Crypto Assets Allocation donuts, then the Asset Deployment Overview
+ * Overview + Asset Allocation donuts, then the Asset Deployment Overview
  * section (Liquid Assets / Staked Assets / Yield Strategies) — driven by the
  * approved rich demo holdings (demoWalletPositions: $26,900 across liquid tokens,
  * LSTs, and Kamino lends), so all three earning categories are populated. The
@@ -124,7 +124,7 @@ export default function DemoPortfolioPage({
       <div className="dashboard">
         <main className="dashboard__main">
           <PageHeader header={p.page_header} />
-          {/* Composition donuts (Balance Overview + Crypto Assets Allocation) from
+          {/* Composition donuts (Balance Overview + Asset Allocation) from
               the sample demo holdings. */}
           <PortfolioAllocationDonuts positions={displayPositions} />
 
@@ -175,6 +175,7 @@ export default function DemoPortfolioPage({
             // The Kamino card opens the SAME in-app deposit review as the real one; `demo` disables only its last button.
             rail={{ ...demoRail, swapQuoteFetcher: demoSwapQuoteFetcher }}
             railLabel={d.accessibility.right_rail_label}
+            onNavigate={onNavigate}
             demo
           />
         )}

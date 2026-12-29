@@ -23,4 +23,11 @@ export interface SavedGoal {
   expenses_monthly: number;
   /** Optional — null when not set (never coerced to 0). */
   monthly_saving_goal: number | null;
+  /**
+   * RWA TARGET, STAGE 1 (2026-12-23) — the user's own "Include RWA" answer (today RWA is gold, PAXG). OPTIONAL: absent (every saved goal
+   * today) means OFF, exactly like `false`. Only `true` is on. Written by the Goal page's Investments
+   * card (Method: Crypto & RWA, 2026-12-25), which shows only while GOLD_CLASS_ENABLED is on; the server stores it as walletGoal.rwa_opt_in. The engine reads it ONLY through `userSwitchedGoldOn`
+   * (wallet/goldClass.ts), which also requires GOLD_CLASS_ENABLED — so while that switch is off this field does nothing.
+   */
+  rwa_opt_in?: boolean;
 }

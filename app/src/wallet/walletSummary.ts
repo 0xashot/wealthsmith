@@ -196,7 +196,7 @@ export function deriveRealWalletDashboardSummary(
 
 /**
  * Portfolio summary — same category facts, exposed for the Portfolio Balance
- * Overview / Crypto Assets Allocation / Deployment sections. Identical shape to
+ * Overview / Asset Allocation / Deployment sections. Identical shape to
  * the dashboard summary (kept as a distinct name for call-site clarity).
  */
 export function deriveRealWalletPortfolioSummary(

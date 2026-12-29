@@ -17,6 +17,9 @@
  *
  * FAIL-CLOSED ALLOWLIST. `compatibleUserRiskProfileIds` is an allowlist of exactly ["medium","high"].
  * Anything not on it — including very_low and very_high, which the human did NOT name — is incompatible.
+ *
+ * EXTENDED 2026-12-25 (directUsdcLendingVeryHighAmendment): the owner added Very High. This record is not rewritten; the
+ * EFFECTIVE set below is this record's list plus the profiles that later record adds.
  */
 import { authorizeReviewerAction, PRODUCT_OWNER_REVIEWER_ID, getReviewer } from "./riskReviewerRegistry";
 import { DIRECT_ASSESSMENT_MANIFEST_HASH } from "./klendDirectUsdcAutomatedAssessment";
@@ -26,6 +29,7 @@ import {
   RISK_SIGNOFF_RECORD,
   PRODUCT_APPROVAL_RECORD,
 } from "./directUsdcLendingGovernanceRecords";
+import { getProfilesAddedToLending, VERY_HIGH_LENDING_AMENDMENT_RECORD } from "./directUsdcLendingVeryHighAmendment";
 
 export const DIRECT_USDC_LENDING_HUMAN_REVIEW_AMENDMENT_ID = "direct_usdc_lending_human_review_amendment_v1" as const;
 
@@ -103,7 +107,7 @@ export const HUMAN_REVIEW_AMENDMENT_RECORD = {
 
 export const EFFECTIVE_REVIEW_CHAIN = {
   candidateId: "kamino_usdc_lending",
-  chain: [HUMAN_REVIEW_RECORD.recordId, HUMAN_REVIEW_AMENDMENT_RECORD.recordId],
+  chain: [HUMAN_REVIEW_RECORD.recordId, HUMAN_REVIEW_AMENDMENT_RECORD.recordId, VERY_HIGH_LENDING_AMENDMENT_RECORD.recordId],
   originalReviewManifestPreserved: HUMAN_REVIEW_MANIFEST_HASH,
   // Signoff/approval bind to the review by IDENTITY (boundHumanReviewId), which is unchanged.
   signoffBindsToReviewId: RISK_SIGNOFF_RECORD.boundHumanReviewId,
@@ -116,9 +120,14 @@ export const EFFECTIVE_REVIEW_CHAIN = {
     "The amendment joins the effective review chain and activation is recomputed from it (still eligible).",
 } as const;
 
+const EFFECTIVE_COMPATIBLE_PROFILE_IDS: readonly string[] = [
+  ...HUMAN_REVIEW_AMENDMENT_RECORD.compatibleUserRiskProfileIds,
+  ...getProfilesAddedToLending(),
+];
+
 /** The single governance-derived source of effective compatible profile IDs (never hardcoded downstream). */
 export function getEffectiveCompatibleRiskProfileIds(): readonly string[] {
-  return HUMAN_REVIEW_AMENDMENT_RECORD.compatibleUserRiskProfileIds;
+  return EFFECTIVE_COMPATIBLE_PROFILE_IDS;
 }
 
 /** Effective compatibility for an exact canonical profile id (fail-closed for unknown/incomplete). */
@@ -140,10 +149,12 @@ export function validateReviewAmendment(): { valid: boolean; errors: string[] } 
   if (HUMAN_REVIEW_AMENDMENT_RECORD.amendsReviewManifest !== "human_review_5cdc7569") errors.push("original review manifest binding drifted");
   if (HUMAN_REVIEW_AMENDMENT_RECORD.amendsReviewId !== "direct_usdc_lending_human_review_v1") errors.push("original review id binding drifted");
   if (HUMAN_REVIEW_AMENDMENT_RECORD.assessmentManifest !== "direct_assessment_54a11ba3") errors.push("assessment binding drifted");
-  // Compatibility allowlist is exactly {medium, high}.
+  // This record's own list is still {medium, high}; the effective set adds Very High (2026-12-25) and nothing else.
+  const own = [...HUMAN_REVIEW_AMENDMENT_RECORD.compatibleUserRiskProfileIds].sort().join(",");
+  if (own !== "high,medium") errors.push(`the 2026-07-18 record was rewritten (got ${own})`);
   const c = [...getEffectiveCompatibleRiskProfileIds()].sort().join(",");
-  if (c !== "high,medium") errors.push(`effective compatible ids must be exactly medium,high (got ${c})`);
-  if (isRiskProfileCompatible("low") || isRiskProfileCompatible("very_low") || isRiskProfileCompatible("very_high") || isRiskProfileCompatible("unknown") || isRiskProfileCompatible(null)) errors.push("incompatible profile passed compatibility");
+  if (c !== "high,medium,very_high") errors.push(`effective compatible ids must be exactly medium,high,very_high (got ${c})`);
+  if (isRiskProfileCompatible("low") || isRiskProfileCompatible("very_low") || isRiskProfileCompatible("unknown") || isRiskProfileCompatible(null)) errors.push("incompatible profile passed compatibility");
   if (!isRiskProfileCompatible("medium") || !isRiskProfileCompatible("high")) errors.push("medium/high must be compatible");
   // No unnecessary signoff/approval amendments.
   if (EFFECTIVE_REVIEW_CHAIN.signoffAmendmentRequired !== false || EFFECTIVE_REVIEW_CHAIN.approvalAmendmentRequired !== false) errors.push("no signoff/approval amendment should be required");

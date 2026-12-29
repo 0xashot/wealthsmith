@@ -23,6 +23,7 @@
  */
 import type { SuggestionCardState } from "../types/dashboard";
 import type { ContributionLegTargetId } from "./contributionAllocationSplit";
+import { GET_USDC_GOLD_PART } from "../state/approvedCopy";
 import { CONTRIBUTION_PLAN_READ_ONLY_NOTICE, type ContributionPlanReviewDetails } from "./contributionPlanReviewDetails";
 
 /** The DCA assets paid for with USDC on Solana. BTC and ETH are deliberately absent. */
@@ -37,7 +38,9 @@ export interface DcaUsdcFunding {
   solUsd: number;
   /** Planned USDC contribution still to do. */
   usdcUsd: number;
-  /** solUsd + usdcUsd. */
+  /** Planned PAXG purchase still to do (RWA target only, stage 5). Absent when there is none. */
+  goldUsd?: number;
+  /** solUsd + usdcUsd (+ goldUsd). */
   requiredUsd: number;
   /** The wallet's usable USDC: above the Safety Buffer, less what this period has already committed. Never negative. */
   availableEligibleUsd: number;
@@ -83,11 +86,12 @@ export function computeDcaUsdcFunding(args: {
   const planned = (id: ContributionLegTargetId) => cents(args.legs.filter((l) => l.targetId === id && l.open).reduce((s, l) => s + nonNeg(l.usd), 0));
   const solUsd = planned("sol");
   const usdcUsd = planned("usdc");
-  const requiredUsd = cents(solUsd + usdcUsd);
+  const goldUsd = planned("paxg");
+  const requiredUsd = cents(solUsd + usdcUsd + goldUsd);
   const committedUsd = Math.min(nonNeg(args.committedUsd), nonNeg(args.usdcAboveBufferUsd));
   const availableEligibleUsd = cents(Math.max(0, nonNeg(args.usdcAboveBufferUsd) - committedUsd));
   return {
-    solUsd, usdcUsd, requiredUsd, availableEligibleUsd,
+    solUsd, usdcUsd, ...(goldUsd > 0 ? { goldUsd } : {}), requiredUsd, availableEligibleUsd,
     shortfallUsd: cents(Math.max(0, requiredUsd - availableEligibleUsd)),
     reservedForDcaUsd: cents(Math.min(requiredUsd, availableEligibleUsd) + committedUsd),
   };
@@ -100,6 +104,8 @@ export function computeDcaUsdcFunding(args: {
  * asks for what it needs without counting it.
  */
 export function dcaCanUseWalletUsdc(f: DcaUsdcFunding): boolean {
+  // A PAXG part (RWA target only) does not count on its own: covering PAXG but not SOL is no reason to keep the USDC from
+  // Rebalance, which had it before gold was switched on (his "Ok"). PROPOSED: goldPlanPolicy.ts, P9.
   return f.solUsd > 0 ? f.availableEligibleUsd + 0.005 >= f.solUsd : f.shortfallUsd === 0;
 }
 
@@ -116,8 +122,8 @@ const usdcTokens = (n: number): string => usd(n).slice(1);
 
 /** "$224 to buy SOL and $477 to keep in USDC" — only the parts that are planned. */
 function neededForText(f: DcaUsdcFunding): string {
-  const parts = [f.solUsd > 0 ? `${usd(f.solUsd)} to buy SOL` : null, f.usdcUsd > 0 ? `${usd(f.usdcUsd)} to keep in USDC` : null].filter(Boolean);
-  return parts.join(" and ");
+  const parts = [f.solUsd > 0 ? `${usd(f.solUsd)} to buy SOL` : null, f.goldUsd != null ? GET_USDC_GOLD_PART.replace("{amount}", usd(f.goldUsd)) : null, f.usdcUsd > 0 ? `${usd(f.usdcUsd)} to keep in USDC` : null].filter(Boolean);
+  return parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
 }
 
 /** Was "Get USDC" (2026-12-07). */

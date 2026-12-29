@@ -42,8 +42,11 @@ export const SWAP_PROVIDER_NAME: Record<SwapProviderId, SwapProviderName> = {
   orca: "Orca",
 };
 
-/** The swap's purpose. `lst_add` / `lst_convert`: Add and Convert to SOL on an LST's Portfolio row (2026-12-10). */
-export type SuggestionSwapCategory = "rebalance" | "trim" | "dca" | "lst_add" | "lst_convert";
+/**
+ * The swap's purpose. `lst_add` / `lst_convert`: Add and Convert to SOL on an LST's Portfolio row (2026-12-10).
+ * `gold_sale` (2026-12-24): the suggested PAXG -> USDC sale of a user with an RWA target (goldSaleSwapRule.ts; its own switches, off).
+ */
+export type SuggestionSwapCategory = "rebalance" | "trim" | "dca" | "lst_add" | "lst_convert" | "gold_sale";
 
 /** Where the funds physically are when the swap is decided. Only `wallet_transferable` is quote-ready as-is. */
 export type SwapSourceAvailability =
@@ -93,6 +96,11 @@ export interface SwapActionContext {
 
   /** ISO timestamp of the underlying suggestion snapshot this leg was built from. */
   generatedAt: string;
+  /**
+   * The one-off PAXG purchase only (2026-12-28): what the wallet held of the output token on the read this leg was built from.
+   * The server that builds the transaction refuses it when the wallet holds more by then. Absent on every other swap.
+   */
+  outputHeldAtMostRaw?: string;
 }
 
 /** Why a swap action is NOT ready to be quoted (source/destination/amount unavailable), or requires no swap. */

@@ -286,43 +286,6 @@ const staking: TestingFixture = {
   },
 };
 
-const stableYield: TestingFixture = {
-  id: "testing_stable_yield",
-  categoryLabel: "Stablecoin Yield",
-  group: "Yield",
-  label: TESTING_PREVIEW_NOT_LIVE,
-  card: buildCard({
-    id: "testing_stable_yield",
-    title: "Put Stablecoins to Work",
-    type: "deploy_idle_stablecoins",
-    category: "yield_opportunity",
-    description: "You have liquid stablecoins that may be eligible for conservative yield review.",
-    impact_text: "Stablecoins to review: $1,200",
-    severity: "info",
-  }),
-  details: {
-    summary: { title: "Put Stablecoins to Work", reason: "You have liquid stablecoins that may be eligible for conservative yield review.", categoryLabel: "Stablecoin Yield" },
-    metrics: [{ label: "Stablecoins to review", value: 1200, kind: "amount_usd", unit: "USD" }],
-    involvedAssets: [{ symbol: "USDC", valueUsd: 1200, role: "stablecoin" }],
-    involvedPositions: [],
-    calculations: [],
-    guardrailSummary: {
-      checked: ["Safety Buffer protection", "Pricing availability"],
-      notEvaluated: ["Protocol selection", "Route cost", "Liquidity depth", "Slippage"],
-      notApplicable: [],
-    },
-    limitations: [
-      { kind: "cost_not_evaluated", text: "WealthSmith has not evaluated route cost yet." },
-      { kind: "liquidity_not_evaluated", text: "WealthSmith has not evaluated liquidity depth yet." },
-      { kind: "slippage_not_evaluated", text: "WealthSmith has not evaluated slippage yet." },
-      { kind: "protocol_not_selected", text: "WealthSmith has not selected a protocol yet." },
-      REVIEW_ONLY_LIMITATION,
-    ],
-    safetyNotes: REVIEW_ONLY_NOTES,
-    demoLabel: TESTING_PREVIEW_NOT_LIVE,
-  },
-};
-
 const dca: TestingFixture = {
   id: "testing_dca",
   categoryLabel: "Contribution Plan",
@@ -456,7 +419,6 @@ const infBlockedCandidate: TestingFixture = {
 const ALL_FIXTURES: TestingFixture[] = [
   rebalance,
   staking,
-  stableYield,
   dca,
   msolReviewCandidate,
   infBlockedCandidate,

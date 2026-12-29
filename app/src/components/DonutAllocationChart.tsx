@@ -15,12 +15,12 @@
  * reach the card edges and label text renders at its true pixel size.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { usdValue } from "./deployTable";
 import LegendMarker from "./LegendMarker";
 
 /** Whole-dollar USD (no cents) for the hover popover value. */
 /** A callout's share: whole percent, or "<1%" for a slice above 0 that would round to 0 or 1 (2026-12-21). */
 export const calloutPct = (percent: number): string => (percent > 0 && percent < 1 ? "<1%" : `${Math.round(percent)}%`);
-const usd0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 export interface DonutSegment {
   id: string;
@@ -32,7 +32,14 @@ export interface DonutSegment {
   colorToken: string;
   /** Render a leader-line callout for this segment (desktop widths only). */
   callout?: boolean;
+  /** What a grouped slice ("Other") holds, largest first: listed in its hover box. */
+  members?: readonly string[];
 }
+
+/** At most this many names in the box; the rest as a number ("+4 more"). */
+const MAX_MEMBERS = 6;
+export const membersText = (names: readonly string[]): string =>
+  names.length > MAX_MEMBERS ? `${names.slice(0, MAX_MEMBERS).join(", ")} +${names.length - MAX_MEMBERS} more` : names.join(", ");
 
 /**
  * PURE. Where each slice is drawn, in degrees clockwise from the top (exported for the fixtures).
@@ -76,6 +83,8 @@ interface Props {
   totalValueUsd: number | null;
   /** Formatted center value, e.g. "$35,000". */
   centerLabel: string;
+  /** Why the center shows no total: a box on hover or keyboard focus of the "—". */
+  centerReason?: string;
   segments: DonutSegment[];
   /** Message shown (in the same card) when there is no priced total. */
   emptyState: string;
@@ -134,9 +143,19 @@ function isRight(mid: number) {
   return ((mid % 360) + 360) % 360 < 180;
 }
 
+/** The hover and keyboard-focus area over a "—" in the middle of the ring, with why it is there. */
+function CenterReason({ reason, x, y }: { reason: string; x: number; y: number }) {
+  return (
+    <span className="donut__center-why" tabIndex={0} aria-label={reason} style={{ left: x, top: y }}>
+      <span className="donut__popover donut__center-reason" aria-hidden="true">{reason}</span>
+    </span>
+  );
+}
+
 export default function DonutAllocationChart({
   totalValueUsd,
   centerLabel,
+  centerReason,
   segments,
   emptyState,
   warning,
@@ -193,24 +212,29 @@ export default function DonutAllocationChart({
   if (totalValueUsd == null || segments.length === 0) {
     // Empty state: the donut track ring with a $0 center, and the caption below —
     // so it reads as the real chart waiting for data, not a bare message.
+    // Something IS held but none of it could be priced: "—" and why on hover, never the $0 and the
+    // sentence of an empty wallet (Ashot, 2026-12-28, D16).
     const EW = 220;
     const EC = EW / 2;
     return (
       <div className="card donut-card donut-card--empty">
-        <svg
-          className="donut__empty-ring"
-          width={EW}
-          height={EW}
-          viewBox={`0 0 ${EW} ${EW}`}
-          role="img"
-          aria-label={ariaSummary}
-        >
-          <circle className="donut__track" cx={EC} cy={EC} r={R} strokeWidth={STROKE} fill="none" />
-          <text className="donut__center" x={EC} y={EC} textAnchor="middle" dominantBaseline="central">
-            $0
-          </text>
-        </svg>
-        <p className="donut__empty-desc">{emptyState}</p>
+        <div className="donut__empty-plot">
+          <svg
+            className="donut__empty-ring"
+            width={EW}
+            height={EW}
+            viewBox={`0 0 ${EW} ${EW}`}
+            role="img"
+            aria-label={ariaSummary}
+          >
+            <circle className="donut__track" cx={EC} cy={EC} r={R} strokeWidth={STROKE} fill="none" />
+            <text className="donut__center" x={EC} y={EC} textAnchor="middle" dominantBaseline="central">
+              {centerReason ? centerLabel : "$0"}
+            </text>
+          </svg>
+          {centerReason && <CenterReason reason={centerReason} x={EC} y={EC} />}
+        </div>
+        {!centerReason && <p className="donut__empty-desc">{emptyState}</p>}
       </div>
     );
   }
@@ -223,7 +247,7 @@ export default function DonutAllocationChart({
 
   const calloutSegs = showCallouts ? arcs.filter((a) => a.seg.callout && a.seg.percent > 0) : [];
   // 2 segments (e.g. Crypto/Stables) use a top-fanned pair; more slices distribute
-  // vertically down each side (Crypto Assets Allocation).
+  // vertically down each side (Asset Allocation).
   const distributed = calloutSegs.length > 2;
   const rightCount = calloutSegs.filter((a) => isRight(a.mid)).length;
   const sideMax = Math.max(rightCount, calloutSegs.length - rightCount);
@@ -375,6 +399,8 @@ export default function DonutAllocationChart({
             </text>
           </svg>
 
+          {centerReason && <CenterReason reason={centerReason} x={CX} y={CY} />}
+
           {/* Hover popover: segment label, its USD value, and share of portfolio. */}
           {hover && (() => {
             const seg = segments.find((s) => s.id === hover.id);
@@ -393,8 +419,9 @@ export default function DonutAllocationChart({
                 }}
               >
                 <div className="donut__popover-label">{seg.label}</div>
-                <div className="donut__popover-value">{usd0(seg.valueUsd)}</div>
-                <div className="donut__popover-pct">{Math.round(seg.percent)}% of portfolio</div>
+                <div className="donut__popover-value">{usdValue(seg.valueUsd)}</div>
+                <div className="donut__popover-pct">{calloutPct(seg.percent)} of portfolio</div>
+                {seg.members && seg.members.length > 0 && <div className="donut__popover-members">{membersText(seg.members)}</div>}
               </div>
             );
           })()}

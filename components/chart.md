@@ -86,7 +86,7 @@ Examples:
 Projected Growth
 Current vs Recommended Allocation
 Portfolio Allocation
-Crypto Assets Allocation
+Asset Allocation
 ```
 
 ### Progress Bar
@@ -423,7 +423,7 @@ Stables
 
 Use to show composition or allocation.
 
-For WealthSmith portfolio composition (Balance Overview, Crypto Assets Allocation),
+For WealthSmith portfolio composition (Balance Overview, Asset Allocation),
 use the dedicated `components/donut-allocation-chart.md` — the approved composition
 pattern with a fixed anatomy (center value, callouts, legend). The rules below are
 the general donut guidance.
@@ -432,7 +432,7 @@ Examples:
 
 ```text
 Portfolio Allocation
-Crypto Assets Allocation
+Asset Allocation
 ```
 
 Use when:
@@ -1178,7 +1178,7 @@ Safety Buffer
 Projected Growth
 Current vs Recommended Allocation
 Portfolio Allocation
-Crypto Assets Allocation
+Asset Allocation
 ```
 
 Good descriptions:

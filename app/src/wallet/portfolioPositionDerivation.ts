@@ -121,6 +121,8 @@ export function toTokenPosition(
       mint,
       icon: known.icon,
       protocol: known.protocol,
+      // Gold only (wallet/goldClass.ts): the registry entry exists only while the gold class is switched on.
+      ...(known.assetClass ? { assetClass: known.assetClass } : {}),
       amount: amt.amount,
       uiAmount,
       decimals,

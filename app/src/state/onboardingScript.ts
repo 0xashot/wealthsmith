@@ -23,7 +23,9 @@ import {
   CONTRIBUTION_OPTIONS,
   labelFor,
 } from "./goalState";
-import type { OnboardingAnswers } from "./onboardingState";
+import { GOAL_FIELD_METHOD } from "./approvedCopy";
+import { METHOD_CRYPTO_RWA, METHOD_OPTIONS } from "./investmentMethod";
+import { onboardingRwaSharePct, type OnboardingAnswers, type OnboardingStep } from "./onboardingState";
 
 /**
  * Structured Smith AI message content (safe, no HTML). A message is either a
@@ -53,14 +55,35 @@ export const SCRIPT_WELCOME =
 /** Item 2 — on connect: wallet connected (safe static opener; makes no claim wallet data was fetched/analyzed). */
 export const SCRIPT_CONNECTED = "Perfect—wallet connected.";
 
-/** Item 3 — snapshot done + first question (goal). */
-const S3 =
-  "I’ve updated your Financial Snapshot with your wallet data. You can see your current allocation on the left.\n\n" +
-  "Now let’s personalize your plan. What’s your main financial goal?";
+/** Item 3 — snapshot done + first question (goal). In three parts since 2026-12-29, so the RWA question can take the goal
+ *  question's place as the first one; put together they are the same message as before. */
+const S3_SNAPSHOT =
+  "I’ve updated your Financial Snapshot with your wallet data.\n\n"; // "You can see your current allocation on the left." removed (Ashot, 2026-12-29)
+const S3_PERSONALIZE = "Now let’s personalize your plan. ";
+const S3_GOAL_QUESTION = "What’s your main financial goal?";
 
 /** Item 3 (mobile) — the snapshot line is dropped: the full-screen onboarding
  *  hides the Dashboard, so "you can see your allocation on the left" doesn't apply. */
-const S3_MOBILE = "Now let’s personalize your plan. What’s your main financial goal?";
+const S3_MOBILE = S3_PERSONALIZE + S3_GOAL_QUESTION;
+const S3 = S3_SNAPSHOT + S3_MOBILE;
+
+/* ---- RWA (Ashot, 2026-12-29) — asked only while the gold class is on, FIRST, before goal, timeline and risk. The two choices
+   are the Goal page's own Method labels ({method}); PAXG and gold are not named anywhere in Onboarding. ---- */
+
+/** The RWA question. It follows "Now let’s personalize your plan." in place of the goal question. Ashot, 2026-12-29: first "Would you
+ *  like part of your portfolio in real-world assets (RWA)?"; the same day he asked whether that was "the most conversational and
+ *  fitting our users question" and chose this one of three (option C): the question matches the two answers, and one plain line says
+ *  what RWA is without naming gold. */
+const S_RWA_QUESTION = "First, what would you like to invest in?\n\nBesides crypto, I can put a small share of your portfolio into real-world assets (RWA): tokens backed by assets outside the crypto market.";
+
+/** Acknowledgment of Crypto & RWA; the goal question follows it. Ashot, 2026-12-29 — proposed, not objected to. */
+const S_RWA_ACK_RWA = "Got it — {method}.";
+
+/** Acknowledgment of Crypto Only; the goal question follows it. Ashot, 2026-12-29 — proposed, not objected to. */
+const S_RWA_ACK_CRYPTO_ONLY = "Understood — {method}. You can change this anytime on your Goal page.";
+
+/** Added to the risk acknowledgment (item 8) when Crypto & RWA was chosen: the share the policy gives his three answers. Ashot, 2026-12-29. */
+const S_RWA_SHARE = "With your answers, about {rwaPct}% of your portfolio would go to RWA.";
 
 /** Item 4 — goal acknowledgment. */
 const S4 =
@@ -118,15 +141,20 @@ const S17_OCCASIONAL =
   "About how much do you usually expect to invest each time?";
 
 
+/** Item 21, "Balance Overview" bullet. */
+const S21_BALANCE = "your total portfolio value split between crypto and stables.";
+/** The same bullet for a user who chose Crypto & RWA. Ashot, 2026-12-29. */
+const S21_BALANCE_RWA = "your total portfolio value split between crypto, stables and RWA.";
+
 /** Item 21 — Portfolio page tour (static), as structured, scannable content. */
-export const SCRIPT_PORTFOLIO_TOUR: MessageBlock[] = [
+const portfolioTour = (balance: string): MessageBlock[] => [
   { type: "p", text: "Here’s your portfolio." },
   { type: "p", text: "You can see:" },
   {
     type: "bullets",
     items: [
-      { label: "Balance Overview", text: "your total portfolio value split between crypto and stables." },
-      { label: "Crypto Assets Allocation", text: "the assets that make up your portfolio." },
+      { label: "Balance Overview", text: balance },
+      { label: "Asset Allocation", text: "the assets that make up your portfolio." },
       {
         label: "Asset Deployment Overview",
         text: "what remains liquid, what is staked, and what is deployed in yield strategies, including APY and estimated earnings where available.",
@@ -138,6 +166,13 @@ export const SCRIPT_PORTFOLIO_TOUR: MessageBlock[] = [
     text: "Next, let’s visit your Goal page to see how your portfolio aligns with your plan.",
   },
 ];
+const SCRIPT_PORTFOLIO_TOUR = portfolioTour(S21_BALANCE);
+const SCRIPT_PORTFOLIO_TOUR_RWA = portfolioTour(S21_BALANCE_RWA);
+
+/** The Portfolio tour for these answers: the three-way wording only for a user who chose Crypto & RWA. */
+export function portfolioTourMessage(a: OnboardingAnswers): MessageBlock[] {
+  return a.method === METHOD_CRYPTO_RWA ? SCRIPT_PORTFOLIO_TOUR_RWA : SCRIPT_PORTFOLIO_TOUR;
+}
 
 /* ---- Quick-action labels ---- */
 export const SCRIPT_OPEN_PORTFOLIO = "Open Portfolio";
@@ -196,6 +231,10 @@ function fill(template: string, a: OnboardingAnswers): string {
     expenses: formatMoney(a.expenses),
     available: availableCash(a),
     saving: formatMoney(a.saving),
+    // The Goal page's own label for his Method answer.
+    method: labelFor(METHOD_OPTIONS, a.method ?? ""),
+    // As the share table prints it: a whole share stays whole ("4"), a half share keeps its half ("2.5").
+    rwaPct: String(onboardingRwaSharePct(a) ?? ""),
   };
   return template.replace(/\{(\w+)\}/g, (_, k) => map[k] ?? `{${k}}`);
 }
@@ -204,25 +243,32 @@ function fill(template: string, a: OnboardingAnswers): string {
 const P = "\n\n";
 
 /**
- * The Smith message shown above the input for goal-setup step `index` (0–6).
+ * The Smith message shown above the input for a goal-setup step.
  * It composes the previous answer's acknowledgment + any interstitial statement
  * + this step's question, echoing the user's real answers.
+ *
+ * RWA (Ashot, 2026-12-29): when the Method question is asked it is the first one, so it takes the opening message, and the
+ * goal question then follows the Method acknowledgment. `a.method` is absent whenever the question was not asked.
  */
-export function stepLeadMessage(index: number, a: OnboardingAnswers, mobile = false): string {
-  switch (index) {
-    case 0:
-      return mobile ? S3_MOBILE : S3;
-    case 1:
+export function stepLeadMessage(step: OnboardingStep, a: OnboardingAnswers, mobile = false): string {
+  switch (step) {
+    case "investment_method":
+      return (mobile ? "" : S3_SNAPSHOT) + S3_PERSONALIZE + S_RWA_QUESTION;
+    case "financial_goal":
+      if (a.method === undefined) return mobile ? S3_MOBILE : S3;
+      return fill(a.method === METHOD_CRYPTO_RWA ? S_RWA_ACK_RWA : S_RWA_ACK_CRYPTO_ONLY, a) + P + S3_GOAL_QUESTION;
+    case "timeline":
       return fill(S4, a) + P + S5;
-    case 2:
+    case "risk_tolerance":
       return fill(S6, a) + P + S7;
-    case 3:
-      return fill(S8, a) + P + S9;
-    case 4:
+    case "monthly_income":
+      // No share for his answers (Crypto Only, never asked, or none in the table) → the sentence is left out.
+      return fill(S8, a) + (onboardingRwaSharePct(a) == null ? "" : P + fill(S_RWA_SHARE, a)) + P + S9;
+    case "monthly_expenses":
       return fill(S10, a) + P + S13;
-    case 5:
+    case "contribution_frequency":
       return fill(S14, a) + P + fill(S15, a) + P + S16;
-    case 6:
+    case "monthly_saving_goal":
       return a.contribution_frequency === "occasional" ? S17_OCCASIONAL : fill(S17, a);
     default:
       return "";
@@ -249,6 +295,8 @@ export function summaryMessage(a: OnboardingAnswers, mobile = false): MessageBlo
         { label: "Goal", text: labelFor(FINANCIAL_GOAL_OPTIONS, a.financial_goal) },
         { label: "Timeline", text: labelFor(TIMELINE_OPTIONS, a.timeline).toLowerCase() },
         { label: "Risk level", text: labelFor(RISK_OPTIONS, a.risk_tolerance) },
+        // The Method answer, under the Goal page's own names — only when it was asked (Ashot, 2026-12-29).
+        ...(a.method === undefined ? [] : [{ label: GOAL_FIELD_METHOD, text: labelFor(METHOD_OPTIONS, a.method) }]),
         { label: "Monthly income", text: formatMoney(a.income) },
         { label: "Monthly expenses", text: formatMoney(a.expenses) },
         { label: "Contribution", text: `${formatMoney(a.saving)} per month` },

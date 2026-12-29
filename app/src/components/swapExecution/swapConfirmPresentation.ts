@@ -27,6 +27,9 @@ import {
   SWAP_CONFIRM_NOT_LANDED_DESC,
   SWAP_CONFIRM_TIMEOUT_TITLE,
   SWAP_CONFIRM_UNAVAILABLE_DESC,
+  SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE,
+  SWAP_CONFIRM_GOLD_PURCHASE_OVER_LIMIT_DESC,
+  SWAP_CONFIRM_GOLD_SALE_OVER_LIMIT_DESC,
   SWAP_CONFIRM_UNAVAILABLE_TITLE,
   SWAP_CONFIRM_VERIFICATION_FAILED_DESC,
   SWAP_CONFIRM_VERIFICATION_FAILED_TITLE,
@@ -98,8 +101,12 @@ export function termsTotalCostPct(
   return cost != null && cost >= 0 ? cost : null;
 }
 
-/** Whether a swap is an LST exit for display (category lst_convert, a token → SOL): its review shows the total cost. */
+/**
+ * Whether a swap is an LST exit for display (category lst_convert, a token → SOL): its review shows the total cost.
+ * AMENDED 2026-12-24: the suggested gold sale too. It may cost up to 1% as well, so its cost is stated before Approve.
+ */
 export function showsExitTotalCost(action: { suggestionCategory: string; inputAsset: { mint: string }; outputAsset: { mint: string } }): boolean {
+  if (action.suggestionCategory === "gold_sale") return true;
   return action.suggestionCategory === "lst_convert" && action.outputAsset.mint === SOL_MINT_FOR_EXIT && action.inputAsset.mint !== SOL_MINT_FOR_EXIT;
 }
 const SOL_MINT_FOR_EXIT = SWAP_EXIT_LIQUIDITY_POLICY.exitOutputMint;
@@ -284,6 +291,10 @@ export function failureCopy(
       return { title: SWAP_CONFIRM_NOT_LANDED_TITLE, desc: SWAP_CONFIRM_NOT_LANDED_DESC };
     case "plan_unavailable":
       return { title: SWAP_CONFIRM_UNAVAILABLE_TITLE, desc: SWAP_CONFIRM_UNAVAILABLE_DESC };
+    case "gold_sale_over_limit":
+      return { title: SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE, desc: SWAP_CONFIRM_GOLD_SALE_OVER_LIMIT_DESC };
+    case "gold_purchase_over_limit":
+      return { title: SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE, desc: SWAP_CONFIRM_GOLD_PURCHASE_OVER_LIMIT_DESC };
     case "cancelled":
       return null;
     default:
@@ -379,7 +390,8 @@ export function showsExplorerLink(phase: ExecutionPhase, signature: string | nul
  */
 export function offersRetry(failure: ExecutionFailureKey | null, _reachedChain: boolean): boolean {
   // "not_landed" is the one ending after signing that may be retried: it is certain it can never land.
-  return failure === "submit_failed" || failure === "plan_unavailable" || failure === "not_landed";
+  // Over the PAXG limit: nothing was built, and the price may be back within seconds.
+  return failure === "submit_failed" || failure === "plan_unavailable" || failure === "not_landed" || failure === "gold_sale_over_limit" || failure === "gold_purchase_over_limit";
 }
 
 /**
@@ -391,6 +403,8 @@ export type FailureMarkKind = "warning" | "clock" | "cross";
 export function failureMarkFor(failure: ExecutionFailureKey | null): FailureMarkKind | null {
   switch (failure) {
     case "plan_unavailable":
+    case "gold_sale_over_limit":
+    case "gold_purchase_over_limit":
     case "verification_failed":
     case "submit_failed":
       return "warning";
