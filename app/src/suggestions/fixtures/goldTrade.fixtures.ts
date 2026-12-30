@@ -668,7 +668,7 @@ export async function runGoldTradeFixtureChecks(): Promise<FixtureCheck[]> {
       && /if \(progress === "failed" && opened\?\.id === GOLD_SALE_SUGGESTION_ID\) clearGoldSaleSent\(saleScope, saleSentAtRef/.test(host)
       // The wallet's own field, there during a wallet read too: `dcaPeriodScope` is not.
       && /const saleScope = rail\?\.goldSaleScope;/.test(host) && /const goldSaleScope = isGoldSaleSuggestionEnabled\(\) \? contributionScope : null;/.test(src("suggestions/useRailSuggestions.ts"))
-      && /busyCardIds=\{\[pendingId, (?:\.\.\.\(rebalanceOnItsWay \? [^\n]*? : \[\]\), )?saleOnItsWay \? GOLD_SALE_SUGGESTION_ID : null, topUpWaits \? GOLD_TOP_UP_SUGGESTION_ID : null\]\}/.test(host)
+      && /busyCardIds=\{\[pendingId, (?:\.\.\.\(rebalanceOnItsWay \? [^\n]*? : \[\]\), )?saleOnItsWay \? GOLD_SALE_SUGGESTION_ID : null, topUpWaits \? GOLD_TOP_UP_SUGGESTION_ID : null(?:, \.\.\.besideBusyIds)?\]\}/.test(host)
       // Why it spins, on hover, only once the swap was sent.
       && /topUpUnsettled \? \{ \[GOLD_TOP_UP_SUGGESTION_ID\]: goldTopUpUnclear\(topUpSent, Date\.now\(\)\) \? DCA_GOLD_UNCLEAR_NOTE : DCA_GOLD_CONFIRMING_NOTE \}/.test(host) && /saleUnsettled \? \{ \[GOLD_SALE_SUGGESTION_ID\]: GOLD_SALE_CONFIRMING_NOTE \}/.test(host)
       && /\(card\.id === GOLD_SALE_SUGGESTION_ID && saleOnItsWay\)(?: \|\| \(rebalanceOnItsWay && isRebalance\(card\.id\)\))?\) return;/.test(host)) || "wiring";

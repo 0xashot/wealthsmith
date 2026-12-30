@@ -399,7 +399,7 @@ export function runOccasionalContributionFixtureChecks(): FixtureCheck[] {
     const store = code("src/suggestions/contributionPeriodStore.ts");
     return rec(monthly)?.frequency === "monthly" && rec(monthly)?.occasional === undefined && dca(monthly)?.title === "Your December Investment" &&
       review(monthly)?.cancel === null && review(monthly)?.occasional === false &&
-      /const occasionalRequest = useOccasionalRequest\(contributionScope\);/.test(hook) && /record: periodRecord, occasionalRequest \}/.test(hook) &&
+      /const occasionalRequest = useOccasionalRequest\(contributionScope\);/.test(hook) && /record: periodRecordNow, occasionalRequest, /.test(hook) &&
       /if \(asked && record\.frequency === "occasional" && record\.openedAtMs >= asked\.atMs\)/.test(store) && /OCCASIONAL_REQUEST_TTL_MS = 60_000/.test(store);
   })(), "wiring");
 

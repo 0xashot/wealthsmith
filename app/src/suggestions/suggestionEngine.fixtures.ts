@@ -10,6 +10,7 @@ import { runNativeStakeExecutionFixtureChecks } from "./fixtures/nativeStakeExec
 import { runNativeStakeFlowFixtureChecks } from "./fixtures/nativeStakeFlow.fixtures";
 import { runDcaRemoteFixtureChecks } from "./fixtures/dcaRemote.fixtures";
 import { runSolSwapSettlingFixtureChecks } from "./fixtures/solSwapSettling.fixtures";
+import { runSaleUsdcFixtureChecks } from "./fixtures/saleUsdc.fixtures";
 import { runDismissalRemoteFixtureChecks } from "./fixtures/dismissalRemote.fixtures";
 import { runNativeStakeSuggestionFixtureChecks } from "./fixtures/nativeStakeSuggestion.fixtures";
 import { runEpochTimingFixtureChecks } from "./fixtures/epochTiming.fixtures";
@@ -157,6 +158,7 @@ export async function printFixtureResults(): Promise<void> {
     ...(await runNativeStakeFlowFixtureChecks()),
     ...(await runDcaRemoteFixtureChecks()),
     ...runSolSwapSettlingFixtureChecks(),
+    ...runSaleUsdcFixtureChecks(),
     ...(await runDismissalRemoteFixtureChecks()),
     ...runNativeStakeSuggestionFixtureChecks(),
     ...(await runEpochTimingFixtureChecks()),

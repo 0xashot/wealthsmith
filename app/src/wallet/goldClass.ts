@@ -1073,7 +1073,7 @@ export const GOLD_TOP_UP_RECORD = {
   thenApproved: ["Both cards wait while a crypto / stablecoin Rebalance card can be acted on.", "The title \"Add a Monthly Contribution\", and \"to reach your target\" when the amount does reach it."],
 } as const;
 
-/** 2026-12-28. REPLACES the proposed "Gold first" of GOLD_SALE_STAGE6_RECORD and the last proposed line of RWA_OFF_SALE_RECORD. */
+/** 2026-12-28. REPLACES the proposed "Gold first" of GOLD_SALE_STAGE6_RECORD and the last proposed line of RWA_OFF_SALE_RECORD. (AMENDED 2026-12-30 for RWA switched off: RWA_OFF_SALE_BESIDE_RECORD, right below.) */
 export const GOLD_SALE_ORDER_RECORD = {
   id: "gold_sale_order_v1",
   decidedAt: "2026-12-28",
@@ -1083,6 +1083,36 @@ export const GOLD_SALE_ORDER_RECORD = {
   built: "suggestions/goldSaleSuggestion.ts, rebalanceGoesFirst: of the PAXG sale and the crypto / stablecoin Rebalance card, the one whose share is further from its target (in percentage points) shows; the other waits until the wallet is read again. The same with RWA switched off (PAXG against 0%).",
   toldToHim: ["USDC from a later PAXG sale stays in USDC until the monthly plan or a later rebalance uses it.", "The Safety Buffer card still comes before both."],
   unchanged: ["When no PAXG sale is possible, the crypto / stablecoin card shows and the PAXG card is greyed with the reason."],
+} as const;
+
+/**
+ * 2026-12-30. AMENDS GOLD_SALE_ORDER_RECORD for one user: RWA switched off (Method "Crypto Only"), PAXG held. Found in a
+ * real-wallet test that day: $72 of PAXG in a $28,700 portfolio whose crypto was 15 points under its target. The crypto /
+ * stablecoin card (withdraw $4,475 from Kamino, swap to SOL) always went first, so the PAXG sale could not show until that
+ * large, unrelated move was made. He was asked the question below, and answered with the one word quoted.
+ */
+export const RWA_OFF_SALE_BESIDE_RECORD = {
+  id: "rwa_off_sale_beside_v1",
+  decidedAt: "2026-12-30",
+  decidedByRole: "ws_product_owner",
+  amends: ["gold_sale_order_v1", "rwa_off_sale_v1"],
+  question: "PAXG sale for a Crypto Only user: keep it waiting behind a larger Rebalance, or show it beside that card?",
+  ownerWords: "beside",
+  built: "suggestions/useRailSuggestions.ts (`oneWaits` is never true with RWA off): the PAXG sale card and the crypto / stablecoin Rebalance card both show, each with its own review and its own swap; neither waits for the other, whichever is further from its target. suggestions/goldSaleSuggestion.ts, besideHolds, and components/RealWalletSuggestionsRail.tsx: they are made one after the other.",
+  /** What he was not asked. Each follows a rule the product already has. */
+  proposedNeedsOwnerApproval: [
+    "One at a time: while the PAXG sale is with the wallet, or not yet seen to have ended, the Rebalance card's Review button spins and opens nothing — also when its USDC must first be withdrawn from Kamino and its review's button is that withdrawal — and while a Rebalance swap is on its way the PAXG sale's button does the same. The wallet read that shows how it ended works the other card out again; a review opened from an older read is closed at Approve, its swap or its withdrawal. (A withdrawal from Kamino under way does not hold the sale: it moves no PAXG, and the sale is of all of it.)",
+    "The Top Pick is the engine's usual choice between the two (the larger effect on the allocation), and the Top Pick is listed first; otherwise the PAXG sale stands above the Rebalance card, as the greyed one already did.",
+    "The Rebalance card no longer waits while the sale's quotes are being checked: it shows at once, and the sale card joins it when the quotes are back.",
+    "An asset with no price: still one greyed card (the sale's when PAXG would be sold), not two with the same reason.",
+  ],
+  unchanged: [
+    "With an RWA target (Method \"Crypto & RWA\") one of the two shows, whichever is further from its target, exactly as GOLD_SALE_ORDER_RECORD says.",
+    "The sale with RWA off is what it was: all the PAXG, from $50, total cost within 1%, in parts when the cost calls for it, greyed with its reason on hover when it cannot be made (RWA_OFF_SALE_RECORD).",
+    "Below \"Top Up Your Safety Buffer\" only the PAXG sale shows; no On Track while PAXG is to be sold; not while a PAXG purchase is on its way.",
+    "Every sentence on both cards and in both reviews.",
+    "What Smith AI is told (RWA_OFF_SALE_RECORD.smithAi): \"point them to the Rebalance card\" names the PAXG card, whose title is Rebalance.",
+  ],
 } as const;
 
 /** 2026-12-28, on case C16 ("how do we solve C16"): the card said "52% of your portfolio" beside bars that show 50.9%. */
@@ -1348,4 +1378,28 @@ export const PAXG_SALE_AS_TODAY_RECORD = {
   },
   /** Nothing of this entry is left undecided. */
   needsOwnerDecision: [],
+} as const;
+
+/**
+ * 2026-12-30. He was given a list of ten known leftovers of the gold work. One of them read, word for word, as `toldToOwner`
+ * below. He was not asked how it should be solved, and answered the whole list with the words quoted. What was built for
+ * this one, and the three rules the builder chose in doing so, which he has not seen, are listed apart.
+ */
+export const SALE_USDC_NOT_CONTRIBUTED_RECORD = {
+  id: "sale_usdc_not_contributed_v1",
+  decidedAt: "2026-12-30",
+  decidedByRole: "ws_product_owner",
+  toldToOwner: "USDC from a PAXG sale can count as that month's contribution. The plan may think you added money when you only sold gold.",
+  ownerWords: "let's fix everything then commit and push",
+  built: "suggestions/saleUsdc.ts and suggestions/contributionSchedule.ts, withUsdcNotContributed (moved by suggestions/useRailSuggestions.ts): the app keeps the USDC of its OWN PAXG sale apart from the contribution. The first wallet read that shows that USDC moves every level the plan measures from up by it, once per sale: the month's opening balance, an occasional plan's level, and the balance each purchase on its way is settled against (suggestions/solPurchaseSent.ts). Fixtures SU-1 to SU-8.",
+  /** What he was not asked. Chosen by the builder. */
+  proposedNeedsOwnerApproval: [
+    "More USDC than the sale was expected to bring: only the expected amount is the sale's. The rest counts as money added, as it always did.",
+    "Nothing is kept apart after six minutes from the sending (2 × the 3-minute confirmation window): USDC that shows later counts as money added.",
+    "The tolerance is 2% of the app's own price for the PAXG sold: a rise in USDC within 2% of that amount is the sale's, to the unit.",
+  ],
+  notCovered: [
+    "The Rebalance's own sale of SOL for USDC, and a withdrawal from Kamino, still read as arrived USDC, as before.",
+    "Another device does not hear of the sale: what is kept apart is remembered per wallet, in the browser that sent it.",
+  ],
 } as const;

@@ -969,7 +969,7 @@ export async function runKaminoLendExecutionFixtureChecks(): Promise<FixtureChec
       /const fresh = resolveLendPlan\(await planFetcher\(\{ venue, actionId, kind, amountRaw, walletPublicKey: wallet, vault \}\), \{ venue, kind, amountRaw, walletPublicKey: wallet, vault, nowMs: Date\.now\(\) \}\);/.test(section) &&
       /if \(fresh\.ok && !sameShownLendTerms\(shown\.terms, fresh\.plan\.terms\)\) \{\s*sendingRef\.current = false;\s*dispatch\(\{ type: "replan", plan: fresh\.plan \}\);\s*return;/.test(section) &&
       /if \(fresh\.ok\) \{ toSend = fresh\.plan; dispatch\(\{ type: "refreshed", plan: fresh\.plan \}\); \}/.test(section) &&
-      /sentPlanRef\.current = toSend;\s*const outcome = await submit\(toSend\);/.test(section) &&
+      /sentPlanRef\.current = toSend;\s*const outcome = await \(aroundWallet \? aroundWallet\(toSend, \(\) => submit\(toSend\)\) : submit\(toSend\)\);/.test(section) &&
       /confirmationFetcher\(signature, \{ lastValidBlockHeight: sentPlanRef\.current\?\.lastValidBlockHeight \?\? null \}\)/.test(section) &&
       /if \(result\.ok && result\.state === "expired"\) \{ dispatch\(\{ type: "confirmation", state: "expired" \}\); return; \}/.test(section) &&
       /\{explorer && failure !== "not_landed" && \(/.test(sheet);

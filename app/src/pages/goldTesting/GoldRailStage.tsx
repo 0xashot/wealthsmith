@@ -28,6 +28,7 @@ import { forgetGoldTopUpsSent } from "../../suggestions/goldPurchaseSent";
 import { clearGoldSaleSent, goldTopUpKey } from "../../suggestions/goldSaleSent";
 import { GOLD_SALE_SUGGESTION_ID } from "../../suggestions/goldSaleSuggestion";
 import { forgetRebalancesSent } from "../../suggestions/rebalanceSent";
+import { noteSaleUsdc } from "../../suggestions/saleUsdc";
 import { forgetWalletAsked } from "../../suggestions/sentSwaps";
 import { forgetSolPurchasesSent } from "../../suggestions/solPurchaseSent";
 import { withGoldPurchaseButton } from "../../suggestions/swapQuote/goldPurchaseSwapRule";
@@ -265,6 +266,8 @@ export default function GoldRailStage({ setup }: { setup: GoldStageSetup }) {
     forgetSolPurchasesSent(SCOPE);
     forgetRebalancesSent(SCOPE);
     forgetWalletAsked(SCOPE);
+    // …and the USDC of a PAXG sale an earlier case made (saleUsdc.ts).
+    noteSaleUsdc(SCOPE, null);
     setContributionPeriodRemote(buildMonthServer(record, setup.edges?.monthServer));
     setReady(true);
   }, [setup]);

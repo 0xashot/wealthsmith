@@ -128,7 +128,7 @@ export const SUGGESTION_CASES: GoldCase[] = [
     render: stage({ wallet: { solUsd: 5400, usdcUsd: 4200, paxg: 3 }, goal: NO_GOLD_GOAL }) },
   { key: "other-off-rebalance", title: "RWA off, PAXG held, and crypto is below target",
     setup: "RWA was never turned on. The wallet holds $3,600 of PAXG out of $53,600.",
-    look: ["The card says \"Crypto makes up 52% of your portfolio, below your 63.5% target.\" The PAXG is left out of that 52%, so the bars beside it show 48.5%.", "The usual Rebalance, USDC to SOL, comes first: crypto is 11.5 points off its target, and PAXG 6.7.", "The card about selling the $3,600 of PAXG waits until crypto is bought."],
+    look: ["The card says \"Crypto makes up 52% of your portfolio, below your 63.5% target.\" The PAXG is left out of that 52%, so the bars beside it show 48.5%.", "The usual Rebalance, USDC to SOL, comes first, with Top Pick.", "Right below it a second Rebalance card suggests swapping the $3,600 of PAXG to USDC. With RWA off neither card waits for the other (changed 2026-12-30)."],
     render: stage({ wallet: { solUsd: 26000, usdcUsd: 24000, paxg: 1 }, goal: NO_GOLD_GOAL }) },
   { key: "other-rebalance-sol-under", title: "Rebalance SOL to USDC, RWA below its target",
     setup: "$36,000 of SOL is too much. RWA is on, and $1,080 of PAXG is held out of $46,080. That is 2.3%, below the 4% target.",

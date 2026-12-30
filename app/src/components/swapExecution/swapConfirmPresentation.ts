@@ -388,6 +388,23 @@ export function showsExplorerLink(phase: ExecutionPhase, signature: string | nul
  * The retry RE-QUOTES rather than resending: terms that failed are older than the ones the
  * user would be agreeing to now, which is also why the note says "review a new quote".
  */
+/**
+ * THE STEP HAS CLOSED FOR A MOMENT, NOT BEEN LEFT (2026-12-30). Try Again and Refresh ask for a new plan: the failed one is
+ * gone, so the step has nothing to show until the next arrives, and with the wallet link gone it is reopened first. The
+ * step reports itself closed meanwhile, exactly as it does before its first plan; `busy` tells that apart from Back.
+ */
+export function swapStepBusy(at: { stepOpen: boolean; started: boolean; relinking: boolean }): boolean {
+  return !at.stepOpen && (at.started || at.relinking);
+}
+/**
+ * For a host whose own first page stands behind the step (the staked-SOL Add / Convert window, the exit card's review): has the
+ * user LEFT a step that was open? Not while it is only busy: taking that for Back dropped the swap, so Try Again and
+ * Refresh returned to the first page and retried nothing.
+ */
+export function swapStepLeft(reached: boolean, step: { active: boolean; busy?: boolean } | null): boolean {
+  return reached && step?.active !== true && step?.busy !== true;
+}
+
 export function offersRetry(failure: ExecutionFailureKey | null, _reachedChain: boolean): boolean {
   // "not_landed" is the one ending after signing that may be retried: it is certain it can never land.
   // Over the PAXG limit: nothing was built, and the price may be back within seconds.

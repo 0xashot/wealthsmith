@@ -35,6 +35,16 @@ function subscribe(listener: () => void): () => void {
 }
 export const isTime = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
+/**
+ * PURE. TWO TABS (2026-12-30): was this swap sent AFTER that review was opened? Then the review was worked out before it,
+ * whatever the stamp of the wallet read it was opened from: the other tab may have had a NEWER read than the tab that sent
+ * the swap, and read against read alone let its review through. Both times are this computer's clock, the one clock all
+ * tabs of this browser share, so no clock is compared with the server's. `openedAtMs` absent: not known, judged by the reads alone.
+ */
+export function sentAfterOpening(sent: { sentAtMs: number }, opened: { openedAtMs?: number }): boolean {
+  return opened.openedAtMs != null && sent.sentAtMs >= opened.openedAtMs;
+}
+
 /** One kind of sent swap, kept per wallet. `ok` checks what is the kind's own; an unreadable entry is no entry. */
 export function sentSwapStore<T extends SentSwap>(kind: string, ok: (v: Partial<T>) => boolean) {
   const parse = (text: string | null): T[] => {

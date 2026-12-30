@@ -255,7 +255,7 @@ export async function runDcaRemoteFixtureChecks(): Promise<FixtureCheck[]> {
     return /if \(args\.contributionPeriodPending\) return null;[\s\S]{0,900}?if \(args\.contributionSchedule && scheduleNow && isOccasionalFrequency\(/.test(hook) &&
       hook.indexOf("if (args.contributionPeriodPending) return null;") < hook.indexOf("if (args.contributionSchedule && scheduleNow) {") &&
       /const periodReady = useContributionPeriodReady\(contributionScope\);/.test(hook) &&
-      /positions\.length > 0 && periodReady\s*\? \{ nowMs: Date\.now\(\), record: periodRecord, occasionalRequest \}/.test(hook) &&
+      /positions\.length > 0 && periodReady;/.test(hook) && /const contributionSchedule = scheduleOn\s*\? \{ nowMs: Date\.now\(\), record: periodRecordNow, occasionalRequest, [^\n]*\}\n\s*: null;/.test(hook) &&
       /\.\.\.\(contributionScope && !periodReady \? \{ contributionPeriodPending: true \} : \{\}\)/.test(hook) &&
       /if \(persists\(scope\)\) writeStored\(scope, next\);\s*sendRemote\(scope\);/.test(store) && /sendRemote\(scope, targetId\);/.test(store) &&
       // Never Demo, and never before the server has answered.

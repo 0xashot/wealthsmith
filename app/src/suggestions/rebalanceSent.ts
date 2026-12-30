@@ -18,7 +18,7 @@
  * its transaction could still land.
  */
 import { useEffect } from "react";
-import { isTime, sentSwapStore, useFollowSentSwaps, type SentSwap } from "./sentSwaps";
+import { isTime, sentAfterOpening, sentSwapStore, useFollowSentSwaps, type SentSwap } from "./sentSwaps";
 import { SWAP_USDC } from "./swapQuote/swapActionContext";
 import type { fetchConfirmationState } from "./swapExecution/confirmationPolling";
 import type { WalletPosition } from "../wallet/walletPosition";
@@ -77,9 +77,12 @@ function showsIt(sent: RebalanceSent, read: RebalanceWalletRead): boolean {
   return held != null && RAW.test(held) && (BigInt(sent.rawBefore) - BigInt(held)) * 100n >= BigInt(sent.amountRaw) * 98n;
 }
 
-/** PURE. May this review ask the wallet? Not while a swap is unsettled, nor when it was opened from a read older than one that landed. */
-export function rebalanceRefused(all: ReadonlyArray<RebalanceSent>, opened: { readAtMs: number }, read: RebalanceWalletRead | null | undefined, nowMs: number): boolean {
-  return all.some((sent) => rebalanceUnsettled(sent, read, nowMs) || opened.readAtMs <= (sent.landed?.unseenAtMs ?? sent.landed?.readAtMs ?? 0));
+/**
+ * PURE. May this review ask the wallet? Not while a swap is unsettled, nor when it was opened from a read older than one that landed,
+ * nor when it was opened before that swap was sent (another tab's review, opened from a newer read than the sending tab had: sentAfterOpening).
+ */
+export function rebalanceRefused(all: ReadonlyArray<RebalanceSent>, opened: { readAtMs: number; openedAtMs?: number }, read: RebalanceWalletRead | null | undefined, nowMs: number): boolean {
+  return all.some((sent) => rebalanceUnsettled(sent, read, nowMs) || opened.readAtMs <= (sent.landed?.unseenAtMs ?? sent.landed?.readAtMs ?? 0) || sentAfterOpening(sent, opened));
 }
 
 const store = sentSwapStore<RebalanceSent>("rebalance", (v) => (v.asset === "SOL" || v.asset === "USDC") && RAW.test(v.rawBefore ?? "") && RAW.test(v.amountRaw ?? "")

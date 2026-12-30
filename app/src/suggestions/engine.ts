@@ -84,8 +84,8 @@ export function runSuggestionEngine(
     card: EngineSuggestion | null; material: boolean; materialCryptoToStables?: boolean;
     /**
      * RWA target, stage 6 (2026-12-24): the suggested gold sale (goldSaleSuggestion.ts), listed before the Rebalance card.
-     * While it can be acted on the rail hands over no Rebalance card. It suppresses nothing else. Absent for everyone while
-     * its switches are off.
+     * While it can be acted on the rail hands over no Rebalance card (with RWA switched off it hands over both since 2026-12-30,
+     * owner: "beside"; the sale is still listed first here). It suppresses nothing else. Absent for everyone while its switches are off.
      */
     goldSale?: EngineSuggestion | null;
     /** RWA is switched off (2026-12-25): the sale is listed below the Safety Buffer's card too, since USDC only helps it. PROPOSED. */

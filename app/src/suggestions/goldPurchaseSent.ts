@@ -10,7 +10,7 @@
  * THE PLAN'S PURCHASE keeps its transactions in the plan's record (contributionSchedule.goldTxsToAsk), which the server holds: any
  * device can ask. THE ONE-OFF "BUY PAXG" has no plan to stand in, so only the browser that sent it can.
  */
-import { recordGoldTxEnded, useContributionPeriodRecord } from "./contributionPeriodStore";
+import { newestWalletReadAt, recordGoldTxEnded, useContributionPeriodRecord } from "./contributionPeriodStore";
 import { goldTxsToAsk } from "./contributionSchedule";
 import { clearGoldSaleSent, getGoldSaleSent, goldTopUpKey, markGoldSaleSent, useGoldSaleSent } from "./goldSaleSent";
 import { isTime, sentSwapStore, useFollowSentSwaps, type SentSwap } from "./sentSwaps";
@@ -27,13 +27,14 @@ export function noteGoldTopUpSent(scope: string | null | undefined, tx: Pick<Sen
   if (!scope || !attempt || topUpStore.get(scope).some((s) => s.signature === tx.signature)) return;
   topUpStore.set(scope, [{ ...tx, sentAtMs: nowMs, attemptAtMs: attempt.sentAtMs }]);
 }
-export function endGoldTopUp(scope: string | null | undefined, signature: string, end: "landed" | "over", nowMs: number): void {
+/** `readAtMs`: the stamp of the newest wallet read known now (the server's clock): the read that shows a landed purchase is newer than it. */
+export function endGoldTopUp(scope: string | null | undefined, signature: string, end: "landed" | "over", nowMs: number, readAtMs?: number): void {
   const all = topUpStore.get(scope), mine = all.find((s) => s.signature === signature);
   if (!scope || !mine) return;
   // Written down first, then no longer followed: a page closed in between only hears it again.
   const key = goldTopUpKey(scope), record = getGoldSaleSent(key);
   if (end === "over") clearGoldSaleSent(key, mine.attemptAtMs);
-  if (end === "landed" && record?.sentAtMs === mine.attemptAtMs && !record.settled) markGoldSaleSent(key, { ...record, landedAtMs: nowMs });
+  if (end === "landed" && record?.sentAtMs === mine.attemptAtMs && !record.settled) markGoldSaleSent(key, { ...record, landedAtMs: nowMs, ...(readAtMs != null && Number.isFinite(readAtMs) && readAtMs > 0 ? { landedReadAtMs: readAtMs } : {}) });
   topUpStore.set(scope, all.filter((s) => s !== mine));
 }
 
@@ -43,7 +44,7 @@ export function useGoldPurchaseWatch(scope: string | null | undefined, readWalle
   useFollowSentSwaps(scope, goldTxsToAsk(useContributionPeriodRecord(scope)), (sent, end) => { if (end !== "unknown") recordGoldTxEnded(scope, sent.signature, end); read(end); }, ask, true);
   const record = useGoldSaleSent(goldTopUpKey(scope));
   const topUps = topUpStore.useAll(scope).filter((s) => record != null && !record.settled && s.attemptAtMs === record.sentAtMs);
-  useFollowSentSwaps(scope, topUps, (sent, end) => { if (end !== "unknown") endGoldTopUp(scope, sent.signature, end, Date.now()); read(end); }, ask, true);
+  useFollowSentSwaps(scope, topUps, (sent, end) => { if (end !== "unknown") endGoldTopUp(scope, sent.signature, end, Date.now(), newestWalletReadAt(scope)); read(end); }, ask, true);
 }
 /** The review page starts each of its cases from nothing. */
 export function forgetGoldTopUpsSent(scope: string): void {

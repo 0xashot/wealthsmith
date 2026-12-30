@@ -19,7 +19,9 @@ import { deriveRailSuggestions } from "../useRailSuggestions";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import { GOLD_ADD_CONTRIBUTION_SUGGESTION_ID, GOLD_TOP_UP_SUGGESTION_ID, buildGoldTopUpCard, decideGoldTopUp, goldTopUpSwapAction } from "../goldTopUpSuggestion";
 import type { RebalanceRwaMeasurement } from "../rebalanceAssessment";
-import { clearGoldSaleSent, getGoldSaleSent, goldTopUpEnded, goldTopUpKey, goldTopUpRefused, goldTopUpUnsettled, markGoldSaleSent } from "../goldSaleSent";
+import { clearGoldSaleSent, getGoldSaleSent, goldTopUpEnded, goldTopUpKey, goldTopUpRefused, goldTopUpSentFrom, goldTopUpUnsettled, markGoldSaleSent } from "../goldSaleSent";
+import { endGoldTopUp, forgetGoldTopUpsSent, noteGoldTopUpSent } from "../goldPurchaseSent";
+import { newestWalletReadAt, noteWalletReadAt } from "../contributionPeriodStore";
 import { simulateAndVerifyValue, type SimulationRpc } from "../swapExecution/executionSimulation";
 import { type ContributionPeriodRecord, GOLD_SWAP_UNCLEAR_MS, SOL_SWAP_CONFIRM_WINDOW_MS } from "../contributionSchedule";
 
@@ -178,5 +180,44 @@ export async function runGoldTopUpFixtureChecks(): Promise<FixtureCheck[]> {
       && /outputHeldAtMostRaw !== undefined \?/.test(c) && /goldPurchase != null \? b\.outputHeldAtMostRaw/.test(h) && /\^\[0-9\]\{1,30\}\$/.test(h)
       && plain.status === "ready" && plain.legs[0].outputHeldAtMostRaw === "5" && GOLD_TOP_UP_RECORD.ownerWords.includes("yes, build both now, wording ok"))) || `wiring ${pages}`;
   });
+  await add("TU-10: READ AGAINST READ, NEVER THIS COMPUTER'S CLOCK (review, 2026-12-30; as the sale, SL-31) — the purchase keeps the stamp of the newest wallet read known when it was sent; with the browser's clock 5 minutes ahead, 5 minutes behind or right, a \"Buy PAXG\" review opened from that read or an older one is refused and one opened from a newer read is not (ahead, every review was refused for 5 minutes; behind, the same PAXG could be bought twice); a read taken 10 seconds after the sending, nothing moved yet, does not end the wait nor mark it ended; once the chain says that it landed, only a read a minute newer than the newest one known then is believed without the amounts; a record without the stamps is judged as before; storage keeps them", () => {
+    const R0 = NOW, MIN = 60_000, W = SOL_SWAP_CONFIRM_WINDOW_MS, SENT = R0 + 30_000; // server time: the review's read, a newer one 20 s later, the purchase at 30 s
+    const read = (paxgRaw: string, usdcRaw: string, serverMs: number) => ({ paxgRaw, usdcRaw, readAtMs: serverMs });
+    const done = read("166000", "760000000", SENT + 10_000), nothingYet = read("100000", "1000000000", SENT + 10_000);
+    for (const skew of [5 * MIN, -5 * MIN, 0]) {
+      const sent = goldTopUpSentFrom("240000000", read("100000", "1000000000", R0), { readAtMs: R0 + 20_000 }, SENT + skew), now = (serverMs: number) => serverMs + skew;
+      if (sent.readAtMs !== R0 + 20_000 || sent.sentAtMs !== SENT + skew || sent.walletPaxgRawBefore !== "100000" || sent.walletUsdcRawBefore !== "1000000000" || sent.amountRaw !== "240000000") return `the record (${skew}): ${JSON.stringify(sent)}`;
+      const got = [R0 - MIN, R0, R0 + 20_000, R0 + 20_001, done.readAtMs].map((from) => goldTopUpRefused(sent, { readAtMs: from }, done, now(done.readAtMs))).join();
+      if (got !== "true,true,true,false,false") return `refusal, clock ${skew / MIN} min: ${got}`;
+      // On its way: not given up by a read taken before the window can be over, and not written down as ended by it.
+      if (!goldTopUpUnsettled(sent, nothingYet, now(nothingYet.readAtMs)) || goldTopUpEnded(sent, nothingYet, now(nothingYet.readAtMs)) || !goldTopUpRefused(sent, { readAtMs: nothingYet.readAtMs }, nothingYet, now(nothingYet.readAtMs))) return `given up early, clock ${skew / MIN} min`;
+      const late = SENT + Math.max(skew, 0) + W;
+      if (goldTopUpUnsettled(sent, read("100000", "1000000000", late), now(late)) || !goldTopUpEnded(sent, read("100000", "1000000000", late), now(late))) return `never given up, clock ${skew / MIN} min`;
+      // The chain says that it landed, 12 s after the sending; the newest read known then was taken 2 s before.
+      forgetGoldTopUpsSent("TU10"); markGoldSaleSent(goldTopUpKey("TU10"), sent); noteGoldTopUpSent("TU10", { signature: "t", lastValidBlockHeight: 7 }, sent.sentAtMs);
+      endGoldTopUp("TU10", "t", "landed", SENT + 12_000 + skew, SENT + 10_000);
+      const landed = getGoldSaleSent(goldTopUpKey("TU10"));
+      if (landed?.landedAtMs !== SENT + 12_000 + skew || landed.landedReadAtMs !== SENT + 10_000 || landed.readAtMs !== sent.readAtMs) return `landed, the record (${skew}): ${JSON.stringify(landed)}`;
+      if (!goldTopUpUnsettled(landed, nothingYet, now(SENT + 13_000)) || goldTopUpEnded(landed, nothingYet, now(SENT + 13_000))) return `landed, and an older read was believed, clock ${skew / MIN} min`;
+      const shown = SENT + 12_000 + Math.max(skew, 0) + MIN;
+      if (goldTopUpUnsettled(landed, done, now(SENT + 13_000)) || goldTopUpUnsettled(landed, read("0", "0", shown), now(shown))) return `landed, never shown, clock ${skew / MIN} min`;
+    }
+    clearGoldSaleSent(goldTopUpKey("TU10")); forgetGoldTopUpsSent("TU10");
+    // No read known: no stamp, judged by the sending time as before (TU-7).
+    const blind = goldTopUpSentFrom("240000000", read("100000", "1000000000", 0), null, SENT);
+    if ("readAtMs" in blind || !goldTopUpRefused(blind, { readAtMs: SENT - 1 }, done, SENT + 20_000) || goldTopUpRefused(blind, { readAtMs: done.readAtMs }, done, SENT + 20_000)) return "an old record";
+    const kept = { ...blind, readAtMs: R0, landedAtMs: SENT + 5, landedReadAtMs: R0 + 5 };
+    markGoldSaleSent(goldTopUpKey("TU10"), kept); const stored = getGoldSaleSent(goldTopUpKey("TU10")), back = stored?.readAtMs === R0 && stored.landedAtMs === SENT + 5 && stored.landedReadAtMs === R0 + 5 && stored.walletUsdcRawBefore === "1000000000";
+    markGoldSaleSent(goldTopUpKey("TU10"), { ...blind, landedReadAtMs: Number.NaN }); const bad = JSON.stringify(getGoldSaleSent(goldTopUpKey("TU10"))) === JSON.stringify(blind);
+    clearGoldSaleSent(goldTopUpKey("TU10"));
+    if (!back || !bad) return `storage: ${back} ${bad}`;
+    // The watch tells endGoldTopUp the newest read the rail has reported for this wallet.
+    noteWalletReadAt("TU10w", R0 + 7); noteWalletReadAt("TU10w", R0 + 3);
+    if (newestWalletReadAt("TU10w") !== R0 + 7 || newestWalletReadAt("TU10-none") !== undefined || newestWalletReadAt(null) !== undefined) return "the newest read known";
+    const rl = src("components/RealWalletSuggestionsRail.tsx"), watch = src("suggestions/goldPurchaseSent.ts");
+    return (/markGoldSaleSent\(topUpKey, goldTopUpSentFrom\(leg\.inputAmountRaw, from, topUpRead\(\), topUpSentAtRef\.current, sentOnReadClock\(rail\?\.goldTopUpScope, topUpSentAtRef\.current\)\)\);/.test(rl)
+      && /endGoldTopUp\(scope, sent\.signature, end, Date\.now\(\), newestWalletReadAt\(scope\)\)/.test(watch)) || "the wiring";
+  });
+
   return checks;
 }

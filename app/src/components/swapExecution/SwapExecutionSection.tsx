@@ -39,7 +39,7 @@ import {
   SWAP_ENTRY_RECONNECTING,
   SWAP_ENTRY_WALLET_TOOLTIP,
 } from "../../state/approvedCopy";
-import { failureCopy, rawToTokenString, showsExitTotalCost, termsTotalCostPct } from "./swapConfirmPresentation";
+import { failureCopy, rawToTokenString, showsExitTotalCost, swapStepBusy, termsTotalCostPct } from "./swapConfirmPresentation";
 import { demoConfirmTerms } from "../../suggestions/swapExecution/demoConfirmTerms";
 import { stsolReviewGap } from "../../suggestions/stsolBackingGap";
 import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
@@ -94,7 +94,7 @@ export interface SwapExecutionSectionProps {
    * this sheet's back control returns them. Reported rather than assumed, because the review
    * owns its own layout and this component should not reach into it.
    */
-  onStepChange?: (step: { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string; /** A step that started itself has stopped and needs the user (a wallet, a press). */ waitsForUser?: boolean }) => void;
+  onStepChange?: (step: { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string; /** Closed for a moment, not left: Try Again / Refresh is fetching the next plan, or reopening the wallet link (swapStepBusy). */ busy?: boolean; /** A step that started itself has stopped and needs the user (a wallet, a press). */ waitsForUser?: boolean }) => void;
   /**
    * Demo Mode only: rest the sheet in a given ENDING instead of the terms preview.
    *
@@ -461,12 +461,15 @@ export default function SwapExecutionSection(props: SwapExecutionSectionProps) {
 
   // A host that keeps this step hidden while it starts must show it once it cannot go on without the user.
   const waitsForUser = props.autoStart === true && autoStarted && !started && awaitingRefresh == null && awaitingWallet == null && entry.kind !== "loading";
+  // Try Again with the wallet link gone: the step is left to reopen it (the sheet's onRefresh, and the effect below).
+  const relinkingRef = useRef(false);
+  // Closed, and still this swap's (Try Again, Refresh): a host that returns to its own first page on Back keeps the swap.
+  const stepBusy = swapStepBusy({ stepOpen, started, relinking: relinkingRef.current });
   useEffect(() => {
-    onStepChange?.({ active: stepOpen, onBack: stepBack === "hidden" ? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser });
-  }, [stepOpen, onStepChange, leaveStep, stepTitle, stepBack, waitsForUser]);
+    onStepChange?.({ active: stepOpen, busy: stepBusy, onBack: stepBack === "hidden" ? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser });
+  }, [stepOpen, stepBusy, onStepChange, leaveStep, stepTitle, stepBack, waitsForUser]);
 
   // Left to reopen the wallet link, and the EARLIER request was signed meanwhile: back to it, so its outcome is seen.
-  const relinkingRef = useRef(false);
   useEffect(() => {
     if (started) { relinkingRef.current = false; return; }
     if (!relinkingRef.current || (execution.phase !== "confirming" && execution.phase !== "confirmed")) return;

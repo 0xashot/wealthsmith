@@ -12,6 +12,8 @@ const WALLET: GoldWallet = { solUsd: 16470, usdcUsd: 9450, paxg: 1 };
 const MUCH_GOLD: GoldWallet = { solUsd: 5400, usdcUsd: 4200, paxg: 3 };
 /** $36,000, exactly 10% in PAXG, and too little crypto. */
 const TWO_THINGS: GoldWallet = { solUsd: 14000, usdcUsd: 18400, paxg: 1 };
+/** $28,700 with $72 of PAXG, and crypto 28.6 points under its target (the wallet of the real test of 2026-12-30, in round figures). */
+const BESIDE: GoldWallet = { solUsd: 10000, usdcUsd: 18628, paxg: 0.02 };
 const TOO_DEAR: FixtureCost = () => 1.3;
 const UP_TO_1000: FixtureCost = (usd) => (usd <= 1000 ? 0.9 : 1.1);
 const SECOND = 1_000;
@@ -389,5 +391,20 @@ export const SELLING_CASES: GoldCase[] = [
     setup: "The Safety Buffer is $1,500 short, and the wallet holds $3,600 of PAXG.",
     look: ["Two cards: “Top Up Your Safety Buffer”, then selling the PAXG. The USDC from it can fill the buffer."],
     render: card({ goal: NO_GOLD_GOAL, wallet: { ...WALLET, usdcUsd: 1500 } }),
+  },
+  // Added 2026-12-30 (owner: "beside"): with RWA off the PAXG sale shows beside the crypto / stablecoin Rebalance card.
+  {
+    key: "sell-off-beside", title: "RWA is off, and crypto is far below target: both cards show",
+    setup: "The Goal page says Crypto Only. The wallet holds $72 of PAXG out of $28,700, and crypto is 34.9% against 63.5%, 28.6 points off.",
+    look: ["Two Rebalance cards. The first, with Top Pick: “Swap $8,179 of USDC above your Safety Buffer into SOL to reach your target.”", "Right below it: “Your investment method is Crypto Only, but PAXG makes up 0.3% of your portfolio. Swap $72 of PAXG to USDC.”", "Neither waits for the other. Before 2026-12-30 the PAXG card did not show until crypto was bought."],
+    steps: ["Press Review on each card: each opens its own review, with its own swap."],
+    render: card({ goal: NO_GOLD_GOAL, wallet: BESIDE }),
+  },
+  {
+    key: "sell-off-beside-one-at-a-time", title: "RWA is off, both cards: one swap at a time",
+    setup: "The same wallet. The PAXG sale was signed, and its review was closed with the X. The wallet has not been read since.",
+    look: ["Both cards are still there, and both buttons spin. Neither can be pressed: the card about crypto was worked out before the USDC from the sale arrived.", "Hover over the PAXG card's button: \"Your PAXG sale was sent and is being confirmed.\""],
+    steps: ["Wait about 10 seconds, until the sale is through.", "Press “The wallet is read again”. The PAXG card goes away, and the card about crypto now says $8,224 instead of $8,179: the new USDC is counted. Its button works again."],
+    render: sell({}, ["Swap", "Approve", { when: "Confirming", press: "Close review details" }], { goal: NO_GOLD_GOAL, wallet: BESIDE, unreadLandings: 1, pretend: [READ_AGAIN] }),
   },
 ];

@@ -376,12 +376,16 @@ export function markSolBoughtInApp(record: ContributionPeriodRecord, args: { wal
  * SOL already done, or an attempt already standing, is left as it is — unless this one is known to be ANOTHER purchase
  * (`beside`: it has its own signature): then both stand, each until its own end.
  */
-export function markSolSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; nowMs: number; usd?: number; beside?: boolean }): ContributionPeriodRecord {
+export function markSolSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; nowMs: number; usd?: number; beside?: boolean; /** The stamp of the newest wallet read known now (the server's clock). */ readAtMs?: number | null }): ContributionPeriodRecord {
   const leg = record.legs.find((l) => l.targetId === "sol" && l.completedAtMs == null);
   const standing = solAttemptsOf(record);
   if (!leg || (standing.length > 0 && !args.beside)) return record;
+  // NEVER EARLIER THAN THE NEWEST WALLET READ KNOWN (2026-12-30): the purchase left after that read was made, and its window is
+  // judged against the stamps of later reads, which are the server's. Dated by a computer clock that runs behind, it looked
+  // minutes old at once, and SOL was offered again while the first purchase could still land.
+  const readAtMs = typeof args.readAtMs === "number" && Number.isFinite(args.readAtMs) ? args.readAtMs : 0;
   // Its time is also its name (endFailedSolPurchase): never that of one that failed.
-  let sentAtMs = args.nowMs;
+  let sentAtMs = Math.max(args.nowMs, readAtMs);
   while (record.failedSolAttemptsAtMs?.includes(sentAtMs) || standing.some((a) => a.sentAtMs === sentAtMs)) sentAtMs += 1;
   return withSolAttempts(record, [...standing, { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, sentAtMs }], record.failedSolAttemptsAtMs ?? []);
 }
@@ -520,7 +524,7 @@ export function markGoldBoughtInApp(record: ContributionPeriodRecord, args: { wa
 }
 
 /** The PAXG purchase LEFT THE WALLET. As markSolSwapSent: from here it cannot be bought again until the wallet settles it. */
-export function markGoldSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; walletPaxgRawBefore: string; nowMs: number; usd?: number; tx?: GoldTx }): ContributionPeriodRecord {
+export function markGoldSwapSent(record: ContributionPeriodRecord, args: { walletUsdcRawBefore: string; walletPaxgRawBefore: string; nowMs: number; usd?: number; tx?: GoldTx; /** As markSolSwapSent's. */ readAtMs?: number | null }): ContributionPeriodRecord {
   const leg = record.legs.find((l) => l.targetId === "paxg" && l.completedAtMs == null);
   if (!leg) return record;
   if (record.goldSwapAttempt != null) {
@@ -528,7 +532,8 @@ export function markGoldSwapSent(record: ContributionPeriodRecord, args: { walle
     return both === record.goldSwapAttempt ? record : { ...record, goldSwapAttempt: both };
   }
   // Later than any purchase already settled, whatever another device's clock said then: only its own end may end this one.
-  const sentAtMs = Math.max(args.nowMs, (record.settledGoldAttemptAtMs ?? 0) + 1);
+  // Nor earlier than the newest wallet read known (2026-12-30, as markSolSwapSent): this computer's clock may run behind.
+  const sentAtMs = Math.max(args.nowMs, (record.settledGoldAttemptAtMs ?? 0) + 1, typeof args.readAtMs === "number" && Number.isFinite(args.readAtMs) ? args.readAtMs : 0);
   return { ...record, goldSwapAttempt: { usd: toCents(validUsd(args.usd) ? args.usd : leg.usd), walletUsdcRawBefore: args.walletUsdcRawBefore, walletPaxgRawBefore: args.walletPaxgRawBefore, sentAtMs, ...(args.tx ? { txs: [args.tx] } : {}) } };
 }
 
@@ -671,13 +676,14 @@ export function detectLegCompletions(
   /**
    * `btc` / `eth`: the sourced prices right now — what an amount added by hand is valued at, once, as it is confirmed.
    * `readAtMs`: when this wallet read was taken — what a sent, unconfirmed SOL purchase is settled against.
+   * `solFollowedAtMs`: the SOL purchases (by `sentAtMs`) that this browser follows by their signature (solPurchaseSent).
    */
-  prices: { btc?: number | null; eth?: number | null; readAtMs?: number | null; /** The wallet's PAXG on this read, raw ("0": none). Read only for a record with a sent PAXG purchase. */ walletPaxgRaw?: string } = {},
+  prices: { btc?: number | null; eth?: number | null; readAtMs?: number | null; /** The wallet's PAXG on this read, raw ("0": none). Read only for a record with a sent PAXG purchase. */ walletPaxgRaw?: string; solFollowedAtMs?: ReadonlyArray<number> } = {},
 ): ContributionPeriodRecord {
   // First, the in-app SOL purchase: one the read now shows, and one that was sent and is still to be settled.
   // "Arrived" is then measured from the balance after it.
   const settledGold = resolveGoldSwapAttempt(settlePendingSwapSpend(record, now), now, prices.walletPaxgRaw, prices.readAtMs ?? null, nowMs);
-  const start = resolveSolSwapAttempt(settledGold, now, prices.readAtMs ?? null, nowMs);
+  const start = resolveSolSwapAttempt(settledGold, now, prices.readAtMs ?? null, nowMs, prices.solFollowedAtMs ?? []);
   let next = start;
   for (const leg of start.legs) {
     if (leg.completedAtMs != null) continue;
@@ -730,10 +736,17 @@ function settlePendingSwapSpend(record: ContributionPeriodRecord, now: Contribut
  *   the wallet's USDC is down by the swap's amount  → it landed: SOL is done, recorded at what the swap spent;
  *   a read taken after the confirmation window still shows the USDC there → it did not land: SOL can be bought again;
  *   otherwise it stays as it is (still confirming).
+ * A PURCHASE FOLLOWED BY ITS SIGNATURE (`followedAtMs`, 2026-12-30) is not settled here at all: its own transaction says how it
+ * ended (solPurchaseSent), never the balance. Another spend of USDC, a Rebalance from USDC to SOL that landed meanwhile, looked
+ * like this purchase landing, and SOL was recorded as bought when its own transaction had failed. Once it is no longer
+ * followed (nobody could say), the balance decides as before; so it does on a device that does not follow it.
  */
-function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, readAtMs: number | null, nowMs: number): ContributionPeriodRecord {
-  const all = solAttemptsOf(record);
-  if (all.length === 0) return record;
+function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: ContributionPeriodBaseline, readAtMs: number | null, nowMs: number, followedAtMs: ReadonlyArray<number> = []): ContributionPeriodRecord {
+  const standingAll = solAttemptsOf(record);
+  if (standingAll.length === 0) return record;
+  const all = standingAll.filter((a) => !followedAtMs.includes(a.sentAtMs)), followed = standingAll.filter((a) => followedAtMs.includes(a.sentAtMs));
+  // (SOL already done: the purchases are no longer attempts, followed or not — below.)
+  if (all.length === 0 && record.legs.some((l) => l.targetId === "sol" && l.completedAtMs == null)) return record;
   // A PAXG purchase sent on another device is still unsettled: a lower USDC balance could be either one. It is settled first.
   if (goldSwapAwaitingConfirmation(record)) return record;
   const { solSwapAttempt: _settled, otherSolSwapAttempts: _others, ...rest } = record;
@@ -750,12 +763,14 @@ function resolveSolSwapAttempt(record: ContributionPeriodRecord, now: Contributi
     return markLegCompleted({ ...rest, baseline: { ...record.baseline, walletUsdcRaw: (opened > spentRaw ? opened - spentRaw : 0n).toString() } }, "sol", "in_app_swap", nowMs, landed.usd);
   }
   // Each has its own window; one whose time is up does not take the others with it.
-  const timeUp = (a: SolSwapAttempt) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS;
+  // BY BOTH CLOCKS (2026-12-30): a read stamped after the window (the server's clock), and the window over by this computer's
+  // own count as well. With this clock behind, the stamp alone said "over" minutes early (see markSolSwapSent).
+  const timeUp = (a: SolSwapAttempt) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS && nowMs >= a.sentAtMs + SOL_SWAP_CONFIRM_WINDOW_MS;
   const standing = all.filter((a) => !timeUp(a));
   if (standing.length === all.length) return record;
   // Known to have failed only when the USDC is exactly what it was: other USDC that arrived could hide a purchase that landed.
   const failed = all.filter((a) => timeUp(a) && after != null && rawOf(a.walletUsdcRawBefore) === after).map((a) => a.sentAtMs);
-  return withSolAttempts(record, standing, [...(record.failedSolAttemptsAtMs ?? []), ...failed]);
+  return withSolAttempts(record, [...standing, ...followed], [...(record.failedSolAttemptsAtMs ?? []), ...failed]);
 }
 
 /** How long a PAXG purchase whose USDC is gone, with no PAXG to show for it, may stay "being confirmed" (below). */
@@ -782,7 +797,8 @@ function resolveGoldSwapAttempt(record: ContributionPeriodRecord, now: Contribut
   if (goldBefore == null || goldAfter == null || usdcBefore == null || usdcAfter == null) return record;
   const spentRaw = usdRaw(attempt.usd);
   const spent = goldAttemptUsdcGone(attempt, now.walletUsdcRaw);
-  const readAfter = (ms: number) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= attempt.sentAtMs + ms;
+  // By both clocks, as for SOL (2026-12-30): the read's stamp, and this computer's own count of the time.
+  const readAfter = (ms: number) => typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs >= attempt.sentAtMs + ms && nowMs >= attempt.sentAtMs + ms;
   if (goldAfter > goldBefore && (spent || readAfter(SOL_SWAP_CONFIRM_WINDOW_MS))) {
     // EVERY SOL purchase still standing, an earlier one included: none may later read this PAXG spend as its own landing.
     const sols = solAttemptsOf(rest);
@@ -790,6 +806,29 @@ function resolveGoldSwapAttempt(record: ContributionPeriodRecord, now: Contribut
     return { ...markLegCompleted(measured, "paxg", "in_app_swap", nowMs, attempt.usd), baseline: { ...record.baseline, walletUsdcRaw: lessRaw(record.baseline.walletUsdcRaw, spentRaw) } };
   }
   return goldAfter <= goldBefore && readAfter(spent ? GOLD_SWAP_UNCLEAR_MS : SOL_SWAP_CONFIRM_WINDOW_MS) ? { ...rest, settledGoldAttemptAtMs: attempt.sentAtMs, ...(spent ? { goldUnclear: attempt } : {}) } : record;
+}
+
+/**
+ * USDC THAT AN IN-APP SALE BROUGHT IS NOT THE CONTRIBUTION (2026-12-30). The period measures "arrived" (and an occasional plan
+ * "new") as the wallet's USDC above a level it keeps; a PAXG sale made in the app raised the balance over that level, and its
+ * USDC read as the contribution's USDC arriving, or as new money to invest. With the sale's USDC seen in the wallet (saleUsdc.ts),
+ * every level the record keeps moves up by it — the opening balance, the occasional watermark, and the balance each purchase still
+ * on its way is settled against — exactly as each of them moves DOWN by an in-app purchase (settlePendingSwapSpend). Once per sale,
+ * by the host. Nothing to move, or an amount that cannot be read → the very same record.
+ */
+export function withUsdcNotContributed(record: ContributionPeriodRecord, usdcRaw: string): ContributionPeriodRecord {
+  const more = rawOf(usdcRaw);
+  if (more == null || more <= 0n) return record;
+  const up = (raw: string): string => { const was = rawOf(raw); return was == null ? raw : (was + more).toString(); };
+  const sols = solAttemptsOf(record).map((a) => ({ ...a, walletUsdcRawBefore: up(a.walletUsdcRawBefore) }));
+  const mark = record.occasional?.watermarkUsdcRaw;
+  return {
+    ...(sols.length > 0 ? withSolAttempts(record, sols, record.failedSolAttemptsAtMs ?? []) : record),
+    baseline: { ...record.baseline, walletUsdcRaw: up(record.baseline.walletUsdcRaw) },
+    ...(record.pendingSwapSpend ? { pendingSwapSpend: { ...record.pendingSwapSpend, walletUsdcRawBefore: up(record.pendingSwapSpend.walletUsdcRawBefore) } } : {}),
+    ...(record.goldSwapAttempt ? { goldSwapAttempt: { ...record.goldSwapAttempt, walletUsdcRawBefore: up(record.goldSwapAttempt.walletUsdcRawBefore) } } : {}),
+    ...(record.occasional && mark != null ? { occasional: { ...record.occasional, watermarkUsdcRaw: up(mark) } } : {}),
+  };
 }
 
 /** The assets of the period still to do. */

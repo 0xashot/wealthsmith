@@ -18,6 +18,7 @@ import { useScrollLock } from "../useScrollLock";
 import closeUrl from "../../../../assets/icons/ui/close.svg";
 import chevronLeftUrl from "../../../../assets/icons/ui/chevron-left.svg";
 import SwapExecutionSection, { type SwapProgress } from "../swapExecution/SwapExecutionSection";
+import { swapStepLeft } from "../swapExecution/swapConfirmPresentation";
 import { useSwapQuoteComparison } from "../swapQuote/useSwapQuoteComparison";
 import type { SwapQuoteFetcher } from "../../suggestions/swapQuote/swapQuoteClient";
 import type { SwapActionContext } from "../../suggestions/swapQuote/swapQuoteContracts";
@@ -49,7 +50,7 @@ interface Props {
   initialText?: string;
 }
 
-export type Step = { active: boolean; onBack?: () => void; backDisabled?: boolean; title: string };
+export type Step = { active: boolean; /** Closed for a moment, not left (swapStepBusy). */ busy?: boolean; onBack?: () => void; backDisabled?: boolean; title: string };
 /** Why the swap's route comparison offered nothing — shown above the footer, and the field opens again. */
 export type Notice = { heading: string; body: string };
 
@@ -81,10 +82,11 @@ export default function LstSwapModal({ entry, rowId, onClose, onConnectWallet, o
     return () => { previouslyFocused?.focus?.(); };
   }, []);
 
-  // Leaving the confirm step returns to the amount (the swap is dropped; a new press builds a fresh one).
+  // Leaving the confirm step returns to the amount (the swap is dropped; a new press builds a fresh one). Try Again and
+  // Refresh do not leave it (2026-12-30): the same swap is prepared again, its button spinning here until the step is back.
   const onStepChange = useMemo(() => (s: Step) => {
     if (s.active) wasActiveRef.current = true;
-    else if (wasActiveRef.current) { wasActiveRef.current = false; setLeg(null); }
+    else if (swapStepLeft(wasActiveRef.current, s)) { wasActiveRef.current = false; setLeg(null); }
     setStep(s.active ? s : null);
   }, []);
 

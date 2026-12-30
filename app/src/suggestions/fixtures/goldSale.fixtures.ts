@@ -13,13 +13,21 @@ import { existsSync, readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { GOLD_FIXTURE_ROWS } from "./goldClass.fixtures";
 import { liquidRowNote } from "../../components/portfolioCompletenessUi";
-import { COUNTED_RWA_RECORD, COUNTED_RWA_TOKENS, deriveGoldValue, deriveRwaValue, holdsUnvaluedCountedRwa, isUnpricedGold, withoutUnpricedGold, isCountedRwaMint, isRwaPosition, GOLD_SALE_CANNOT_MOVE_RECORD, GOLD_SALE_ORDER_RECORD, APPROVED_GOLD_MINT, GOLD_CLASS_ENABLED, GOLD_SALE_STAGE6_RECORD, GOLD_STAGES_5_6_REVIEW_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, validateGoldSaleStage6Record, validateGoldStages56ReviewRecord, withGoldClass } from "../../wallet/goldClass";
+import { COUNTED_RWA_RECORD, COUNTED_RWA_TOKENS, deriveGoldValue, deriveRwaValue, holdsUnvaluedCountedRwa, isUnpricedGold, withoutUnpricedGold, isCountedRwaMint, isRwaPosition, GOLD_SALE_CANNOT_MOVE_RECORD, GOLD_SALE_ORDER_RECORD, RWA_OFF_SALE_BESIDE_RECORD, APPROVED_GOLD_MINT, GOLD_CLASS_ENABLED, GOLD_SALE_STAGE6_RECORD, GOLD_STAGES_5_6_REVIEW_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, validateGoldSaleStage6Record, validateGoldStages56ReviewRecord, withGoldClass } from "../../wallet/goldClass";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import type { SavedGoal } from "../../types/goal";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { deriveRwaAllocationCard } from "../rwaAllocationCard";
 import { GOLD_SALE_MAX_QUOTES, goldSaleQuoteAction, readGoldSaleQuote, stepGoldSale, type GoldSaleQuoteAnswer, type GoldSaleRequest, type GoldSaleSizing } from "../goldSaleSizing";
-import { GOLD_SALE_SUGGESTION_ID, goldSaleOutcome, rebalanceGoesFirst } from "../goldSaleSuggestion";
+import { besideHeldIds, besideHolds, GOLD_SALE_SUGGESTION_ID, goldSaleOutcome, isBesideRebalanceCard, rebalanceGoesFirst } from "../goldSaleSuggestion";
+import { clearGoldSaleSent, getGoldSaleSent, goldSaleRefused, goldSaleSentFrom, goldSaleUnsettled, markGoldSaleSent } from "../goldSaleSent";
+import { REBALANCE_SUGGESTION_ID } from "../rebalanceSuggestion";
+import { rebalanceInput } from "../rebalanceSent";
+import { rebalanceRefused, type RebalanceSent } from "../rebalanceSent";
+import { goldTopUpEnded, goldTopUpRefused, goldTopUpSentFrom, goldTopUpUnsettled } from "../goldSaleSent";
+import { noteWalletReadAt, resetContributionPeriodRecords, sentOnReadClock } from "../contributionPeriodStore";
+import { sentAfterOpening } from "../sentSwaps";
+import { SOL_SWAP_CONFIRM_WINDOW_MS } from "../contributionSchedule";
 import { isCleanupCandidate } from "../../tokenCleanup/leftOutCleanupRail";
 import { isProtectedFromBurn } from "../tokenCleanup/tokenCleanupBuilder";
 import { splitCountedPositions } from "../../wallet/verifiedTokenIdentity";
@@ -61,6 +69,11 @@ const scenario = (key: RwaSaleStateKey) => {
 const saleCard = (r: { cards: Array<{ id: string }> }) => r.cards.find((c) => c.id === GOLD_SALE_SUGGESTION_ID) as ReturnType<typeof runRailWithSale>["cards"][number] | undefined;
 const requestOf = (goal: SavedGoal, ps: WalletPosition[]) => runRailWithSale(goal, ps, undefined).goldSaleRequest ?? null;
 const usdOf = (raw: string) => (Number(raw) / 1e6) * 3600;
+/** Crypto's distance from its target on this rail, in points, from the crypto / stablecoin card's own review (SL-29). */
+const deriveRailDelta = (r: { reviewDetailsById: Record<string, { metrics: Array<{ label: string; value: unknown }> } | undefined> }): number | null => {
+  const m = r.reviewDetailsById.rebalance_to_plan?.metrics ?? [], now = m.find((x) => x.label === "Current crypto allocation")?.value, then = m.find((x) => x.label === "Crypto allocation after swap")?.value;
+  return typeof now === "number" && typeof then === "number" ? now - then : null;
+};
 
 /** Recorded 2026-12-22, shortened to the fields our client reads: [pool, label, in, out, amount in, amount out, percent]. */
 type Hop = [string, string, string, string, string, string, number];
@@ -228,9 +241,9 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       && over.rail.reviewDetailsById[GOLD_SALE_SUGGESTION_ID] === undefined && [over.rail, silent.rail, checking].every((r) => !r.cards.some((c) => c.type.startsWith("on_track"))) && saleCard(checking) === undefined
       && GOLD_SALE_MAX_QUOTES <= SWAP_RATE_LIMIT_CONFIG.perCallerBurst) || JSON.stringify({ o, s });
   });
-  await add("SL-10: WHICHEVER IS FURTHER FROM ITS TARGET GOES FIRST (owner, 2026-12-28; GOLD_SALE_ORDER_RECORD) — RWA +12.2 against crypto +10.5: only the gold sale shows, Top Pick; crypto -22.1 against RWA +6, no crypto at all with 10.7% RWA (case \"PAXG and USDC, no crypto\"), and the same with RWA switched off: only the crypto card shows, exactly as with the sale switched off, without waiting for a quote, and the PAXG sale comes once the crypto is bought; when no sale is possible the crypto card shows beside the greyed one", () => {
+  await add("SL-10: WHICHEVER IS FURTHER FROM ITS TARGET GOES FIRST (owner, 2026-12-28; GOLD_SALE_ORDER_RECORD) — RWA +12.2 against crypto +10.5: only the gold sale shows, Top Pick; crypto -22.1 against RWA +6, no crypto at all with 10.7% RWA (case \"PAXG and USDC, no crypto\"): only the crypto card shows (with RWA switched off both show since 2026-12-30: SL-29), exactly as with the sale switched off, without waiting for a quote, and the PAXG sale comes once the crypto is bought; when no sale is possible the crypto card shows beside the greyed one", () => {
     const first = scenario("gold_first"), blocked = scenario("gold_blocked_rebalance_shows");
-    const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, wait: GoldSaleSizing = { forKey: "", outcome: "checking" };
+    const wait: GoldSaleSizing = { forKey: "", outcome: "checking" };
     type Rail = ReturnType<typeof runRailWithSale>;
     const reb = (r: Rail) => r.cards.find((c) => c.type === "rebalance_to_plan");
     const others = (r: Rail) => JSON.stringify(r.cards.filter((c) => c.id !== GOLD_SALE_SUGGESTION_ID && c.type !== "rebalance_to_plan").map((c) => [c.id, c.description, c.impact_text]));
@@ -239,7 +252,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     const { goal, positions } = first.sc, checking = runRailWithSale(goal, positions, wait), off = runRailWithSale(goal, positions, undefined, false);
     if (!reb(off) || reb(first.rail) || reb(checking) || first.rail.cards[0].id !== GOLD_SALE_SUGGESTION_ID || !first.rail.cards[0].is_top_pick || others(first.rail) !== others(off) || others(checking) !== others(off)) return JSON.stringify({ gold: first.rail.cards.map((c) => c.id), off: off.cards.map((c) => c.id) });
     // Crypto first.
-    const cases: Array<[string, SavedGoal, WalletPosition[]]> = [["both off", OPTED_IN, blocked.sc.positions as WalletPosition[]], ["no crypto", OPTED_IN, [usdc(9000), paxg(0.3)]], ["RWA off", OFF, [sol(26000), usdc(24000), paxg(1)]]];
+    const cases: Array<[string, SavedGoal, WalletPosition[]]> = [["both off", OPTED_IN, blocked.sc.positions as WalletPosition[]], ["no crypto", OPTED_IN, [usdc(9000), paxg(0.3)]]];
     for (const [label, g, ps] of cases) {
       const today = runRailWithSale(g, ps, undefined, false);
       if (!reb(today)) return `${label}: no crypto card to compare with`;
@@ -338,7 +351,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       && goldSaleOutcome(request, undefined) === null && goldSaleOutcome(null, sizing) === null && saleCard(other) === undefined) || JSON.stringify(sizing);
   });
   await add("SL-13: THE SWITCHES CHANGE NOTHING FOR ANYONE ELSE — for seven wallets and five kinds of user everything the rail hands back is the same text with the sale switched on or off when no sale is indicated; with the sale switched off an answer handed in is ignored; a host that asks no quotes gets today's cards", () => {
-    const text = (v: unknown) => JSON.stringify(v, (k, x) => (k === "evaluatedAt" || k === "goldSaleRequest" || k === "goldSaleWallet" ? undefined : x));
+    const text = (v: unknown) => JSON.stringify(v, (k, x) => (k === "evaluatedAt" || k === "goldSaleRequest" || k === "goldSaleWallet" || k === "goldSaleBesideRebalance" ? undefined : x));
     const wallets = [[sol(16470), usdc(10530)], [sol(16470), usdc(9450), paxg(0.3)], [sol(36000), usdc(14000)], [sol(26000), usdc(24000), paxg(0.3)], [sol(16470), usdc(9450), paxg(1)], [sol(5400), usdc(4200), paxg(3)], [sol(18000), usdc(23400), paxg(1)]];
     const goals: Array<[string, SavedGoal]> = [["never", DEMO_GOAL], ["off", { ...DEMO_GOAL, rwa_opt_in: false }], ["cell 0", { ...OPTED_IN, timeline: "1_year" }], ["target", OPTED_IN], ["target low", { ...OPTED_IN, risk_tolerance: "low" }]];
     let indicated = 0;
@@ -515,6 +528,248 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     const hides = [info([...base, counted(0, 3600), paxg(0.05)]), info([sol(6000), usdc(16000), counted(0, 3600)]), info([sol(30000), usdc(4000), counted(0, 4000)]), info([...base, counted(0, 3600)], false), info([...base, paxg(1)]), info([sol(270), usdc(150), paxg(48 / 3600)])];
     const flags = [measure([...base, counted(0, 3600)]).rwa, measure([...base, paxg(1)]).rwa, measure([...base, counted(0, 1080)]).rwa].map((r) => `${r?.goldSaleIndicated} ${r?.overLineNothingToSell}`).join();
     return (shows.every((x) => x === INFO) && hides.every((x) => x === "") && flags === "false true,true false,false false" && COUNTED_RWA_RECORD.laterOwnerWords === "yes, all OK, show the three information cards") || JSON.stringify({ shows, hides, flags });
+  });
+
+  await add("SL-29: RWA OFF — THE PAXG SALE BESIDE THE REBALANCE CARD (owner, 2026-12-30: \"beside\"; RWA_OFF_SALE_BESIDE_RECORD) — $72 of PAXG in $28,700 with crypto 28.6 points under its target: BOTH cards show, each with its own review and swap, the crypto card the very one it is with the sale switched off; the same with too much crypto, and when PAXG is the one further from its target; the crypto card does not wait for the sale's quotes; ONE AT A TIME: while one is on its way the other's button waits, and it is worked out again from the read that shows how it ended; PAXG alone: the sale alone; an asset with no price: one greyed card; WITH AN RWA TARGET NOTHING CHANGES: one of the two, as recorded before this change", () => {
+    const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, wait: GoldSaleSizing = { forKey: "", outcome: "checking" };
+    type Rail = ReturnType<typeof runRailWithSale>;
+    const answers = (goal: SavedGoal, ps: WalletPosition[]) => { const r = requestOf(goal, ps); if (!r) throw new Error("no sale asked for"); return { req: r, ready: sizeFromFixtureCost(r, () => 0.6).sizing, over: sizeFromFixtureCost(r, () => 1.3).sizing }; };
+    const two = (r: Rail) => r.cards.filter((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.type === "rebalance_to_plan");
+    const shown = (r: Rail) => two(r).map((c) => `${c.id === GOLD_SALE_SUGGESTION_ID ? "sale" : "rebalance"}${c.is_top_pick ? "*" : ""}${c.status === "disabled" ? "(grey)" : ""}`).join();
+    const others = (r: Rail) => JSON.stringify(r.cards.filter((c) => c.id !== GOLD_SALE_SUGGESTION_ID && c.type !== "rebalance_to_plan"));
+    const untouched = (r: Rail) => JSON.stringify([{ ...r.cards.find((c) => c.type === "rebalance_to_plan"), is_top_pick: false, badge: "" }, r.reviewDetailsById.rebalance_to_plan, r.swapActionById?.rebalance_to_plan]);
+    // 1) The wallet of the real test, in round figures: SOL $10,000, USDC $18,628, PAXG $72. Crypto too high. PAXG further from its target than crypto.
+    const found = [sol(10000), usdc(18628), paxg(0.02)], tooMuch = [sol(40000), usdc(6000), paxg(1)], goldFurther = [sol(26000), usdc(24000), paxg(3)];
+    for (const [label, ps, saleRaw, from] of [["the test wallet", found, "20000", USDC], ["too much crypto", tooMuch, "1000000", "So11111111111111111111111111111111111111112"], ["PAXG further", goldFurther, "3000000", USDC]] as const) {
+      const a = answers(OFF, ps), r = runRailWithSale(OFF, ps, a.ready), today = runRailWithSale(OFF, ps, undefined, false), cards = two(r);
+      if (cards.length !== 2 || cards.some((c) => c.status === "disabled") || cards.filter((c) => c.is_top_pick).length !== 1 || !r.cards[0].is_top_pick || !cards.includes(r.cards[0]) || !cards.includes(r.cards[1])) return `${label}: ${r.cards.map((c) => `${c.id}${c.is_top_pick ? "*" : ""}`).join()}`;
+      if (new Set(r.cards.map((c) => c.id)).size !== r.cards.length || !cards.some((c) => c.id === "rebalance_to_plan")) return `${label}: the ids`;
+      // Each has its own swap and its own review: PAXG to USDC for exactly what was quoted, and the crypto card's own.
+      const sale = r.swapActionById?.[GOLD_SALE_SUGGESTION_ID], reb = r.swapActionById?.rebalance_to_plan;
+      if (sale?.status !== "ready" || sale.legs.length !== 1 || sale.legs[0].inputAsset.mint !== APPROVED_GOLD_MINT || sale.legs[0].outputAsset.mint !== USDC || sale.legs[0].inputAmountRaw !== saleRaw || sale.legs[0].suggestionCategory !== "gold_sale") return `${label}: the sale's swap ${JSON.stringify(sale)}`;
+      if (reb?.status !== "ready" || reb.legs[0].inputAsset.mint !== from || reb.legs[0].suggestionCategory !== "rebalance" || reb.legs.some((l) => l.inputAsset.mint === APPROVED_GOLD_MINT || l.outputAsset.mint === APPROVED_GOLD_MINT)) return `${label}: the crypto card's swap`;
+      if (!r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]?.metrics.some((m) => m.label === "RWA allocation after swap" && m.value === "0.0%") || !r.reviewDetailsById.rebalance_to_plan) return `${label}: the reviews`;
+      // The crypto card is the one this wallet has with the sale switched off, and so is every other card. No On Track.
+      if (untouched(r) !== untouched(today) || others(r) !== others(today) || r.cards.some((c) => c.type.startsWith("on_track"))) return `${label}: another card changed`;
+      // The Top Pick is the engine's choice between the two, and it is first; the other follows it.
+      if (label === "PAXG further" ? shown(r) !== "sale*,rebalance" : shown(r) !== "rebalance*,sale") return `${label}: ${shown(r)}`;
+      // Under the rule of 2026-12-28 one of them waited: the sale in the first two, the crypto card in the third.
+      const act = { is_actionable: true } as Parameters<typeof rebalanceGoesFirst>[1], delta = deriveRailDelta(r);
+      if (delta === null || rebalanceGoesFirst(a.req, act, delta) !== (label !== "PAXG further")) return `${label}: the old rule would not have chosen as this case says (${delta})`;
+      // The quotes still being checked: the crypto card is there at once, the sale is not yet. No sale possible: greyed beside it, as before.
+      const checking = runRailWithSale(OFF, ps, wait), over = runRailWithSale(OFF, ps, a.over);
+      if (shown(checking) !== "rebalance*" || checking.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || untouched(checking) !== untouched(today)) return `${label}, checking: ${shown(checking)}`;
+      if (shown(over) !== "rebalance*,sale(grey)" || over.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || untouched(over) !== untouched(today)) return `${label}, no sale possible: ${shown(over)}`;
+    }
+    const card = saleCard(runRailWithSale(OFF, found, answers(OFF, found).ready));
+    if (card?.description !== "Your investment method is Crypto Only, but PAXG makes up 0.3% of your portfolio. Swap $72 of PAXG to USDC.") return `the sale's card: ${card?.description}`;
+    // 2) PAXG alone (crypto inside its range): the sale alone, Top Pick, as before.
+    const alone = [sol(16470), usdc(9450), paxg(0.3)];
+    if (shown(runRailWithSale(OFF, alone, answers(OFF, alone).ready)) !== "sale*") return `PAXG alone: ${shown(runRailWithSale(OFF, alone, answers(OFF, alone).ready))}`;
+    // 3) An asset with no price, and both would be there: ONE greyed card, the sale's.
+    const noPrice = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
+    if (shown(runRailWithSale(OFF, [...found, noPrice], wait)) !== "sale(grey)") return `no price: ${shown(runRailWithSale(OFF, [...found, noPrice], wait))}`;
+    // 4) WITH AN RWA TARGET: what these wallets showed BEFORE this change (recorded 2026-12-30 from the unchanged code, same answers).
+    const blocked = scenario("gold_blocked_rebalance_shows").sc.positions as WalletPosition[], first = scenario("gold_first").sc.positions as WalletPosition[];
+    const before: Array<[string, WalletPosition[], string, string, string]> = [
+      ["gold first", first, "sale*", "", "rebalance*,sale(grey)"], ["crypto first", blocked, "rebalance*", "rebalance*", "rebalance*,sale(grey)"],
+      ["no crypto", [usdc(9000), paxg(0.3)], "rebalance*", "rebalance*", "rebalance*,sale(grey)"], ["PAXG alone", [sol(16470), usdc(9450), paxg(1)], "sale*", "", "sale(grey)"],
+      ["after the crypto", [sol(5000), usdc(4000), paxg(0.3)], "sale*", "", "sale(grey)"],
+    ];
+    for (const [label, ps, ready, checking, over] of before) {
+      const a = answers(OPTED_IN, ps), got = [shown(runRailWithSale(OPTED_IN, ps, a.ready)), shown(runRailWithSale(OPTED_IN, ps, wait)), shown(runRailWithSale(OPTED_IN, ps, a.over))];
+      if (JSON.stringify(got) !== JSON.stringify([ready, checking, over])) return `RWA target, ${label}: ${got.join(" | ")}`;
+      if (two(runRailWithSale(OPTED_IN, ps, a.ready)).filter((c) => c.status !== "disabled").length !== 1) return `RWA target, ${label}: not exactly one`;
+    }
+    // 5) ONE AT A TIME. The rule: beside, the other card's button waits while one is on its way; with an RWA target nothing is held.
+    const hold = (b: boolean, s: boolean, r: boolean) => { const h = besideHolds(b, s, r); return `${h.rebalance} ${h.sale}`; };
+    if ([hold(true, true, false), hold(true, false, true), hold(true, false, false), hold(false, true, false), hold(false, false, true), hold(false, true, true)].join() !== "true false,false true,false false,false false,false false,false false") return "the rule";
+    // The sale is sent from the read at T: the read after it still shows the PAXG, so it is on its way; the read without the PAXG ends it,
+    // and a crypto review opened from a read older than the sale is never sent to the wallet.
+    const T = NOW, sent = { sentAtMs: T, walletPaxgRawBefore: "20000", amountRaw: "20000" };
+    if (!goldSaleUnsettled(sent, { paxgRaw: "20000", readAtMs: T + 1000 }, T + 2000) || goldSaleUnsettled(sent, { paxgRaw: "0", readAtMs: T + 9000 }, T + 9500)) return "the sale on its way";
+    if (!goldSaleRefused(sent, { readAtMs: T - 5000 }, { paxgRaw: "0", readAtMs: T + 9000 }, T + 9500) || goldSaleRefused(sent, { readAtMs: T + 9000 }, { paxgRaw: "0", readAtMs: T + 9000 }, T + 9500)) return "a review from before the sale";
+    // That next read gives the crypto card other figures: the $72 of USDC is in it. (So the one from before must not be approved.)
+    const amount = (r: Rail) => r.cards.find((c) => c.type === "rebalance_to_plan")?.impact_text ?? "";
+    const then = runRailWithSale(OFF, [sol(10000), usdc(18700)], undefined), was = runRailWithSale(OFF, found, answers(OFF, found).ready);
+    if (amount(was) !== "Swap $8,179 of USDC to SOL" || amount(then) !== "Swap $8,225 of USDC to SOL" || saleCard(then) || then.goldSaleRequest) return `after the sale: ${amount(was)} / ${amount(then)}`;
+    // The rail says when the two may stand beside each other (from the saved goal alone: also on a read that asks no quotes); never with an RWA target or the sale switched off.
+    if (runRailWithSale(OFF, found, undefined).goldSaleBesideRebalance !== true || runRailWithSale(OFF, [sol(10000), usdc(18700)], wait).goldSaleBesideRebalance !== true || "goldSaleBesideRebalance" in runRailWithSale(OPTED_IN, found, wait) || "goldSaleBesideRebalance" in runRailWithSale(OFF, found, undefined, false)) return "the rail's word";
+    // The wiring: the hook lifts it; the rail component holds, at the button and again at the wallet.
+    const hook = src("suggestions/useRailSuggestions.ts"), rail = src("components/RealWalletSuggestionsRail.tsx");
+    const wired = /const oneWaits = !rwaIsOff && goldSaleHoldsRebalance\(goldSaleNow\), goldSaleWaits = oneWaits && rebalanceGoesFirst\(/.test(hook)
+      && /kaminoUsdcActions, contributionPeriod, goldSaleRequest, goldSaleBesideRebalance \} = deriveRailSuggestions\(\{/.test(hook) && (hook.match(/\.\.\.\(goldSaleBesideRebalance \? \{ goldSaleBesideRebalance \} : \{\}\)/g) ?? []).length === 2
+      && /const beside = rail\?\.goldSaleBesideRebalance === true;\n  const besideHeld = besideHolds\(beside, saleAsked \|\| saleUnsettled, rebalanceOnItsWay\);\n/.test(rail)
+      && /if \(besideBusyIds\.includes\(card\.id\)\) return;/.test(rail)
+      && /const besideBusyIds = besideHeldIds\(besideHeld, \(rail\?\.cards \?\? \[\]\)\.map\(\(c\) => c\.id\), isRebalance\);/.test(rail) && /topUpWaits \? GOLD_TOP_UP_SUGGESTION_ID : null, \.\.\.besideBusyIds\]\}/.test(rail)
+      && /const saleHoldsRebalance = \(from: \{ readAtMs: number \}\) => beside && \(goldWalletBeingAsked\(saleScope\) \|\| goldSaleRefused\(getGoldSaleSent\(saleScope\), from, saleRead\(\), Date\.now\(\)\)\);/.test(rail)
+      && /const from = review\.rebalanceFrom \?\? \{ readAtMs: 0 \}, key = rebalanceKey\(rebalanceScope\);\n[^]*?\n    if \(saleHoldsRebalance\(from\)\) \{ close\(\); return \{ kind: "failed", detail: "already_swapped" \}; \}\n    if \(walletBeingAsked\(key, review\)/.test(rail)
+      && /if \(beside && \(walletBeingAsked\(rebalanceKey\(rebalanceScope\)\) \|\| rebalanceRefused\(getRebalanceSent\(rebalanceScope\), from, lastWalletRead\(\), Date\.now\(\)\)\)\) \{ close\(\); return \{ kind: "failed", detail: "already_sold" \}; \}/.test(rail);
+    if (!wired) return "the wiring";
+    const rec = RWA_OFF_SALE_BESIDE_RECORD;
+    return (rec.ownerWords === "beside" && rec.decidedAt === "2026-12-30" && rec.decidedByRole === "ws_product_owner" && rec.amends.join() === "gold_sale_order_v1,rwa_off_sale_v1" && rec.amends[0] === GOLD_SALE_ORDER_RECORD.id
+      && rec.question === "PAXG sale for a Crypto Only user: keep it waiting behind a larger Rebalance, or show it beside that card?" && rec.proposedNeedsOwnerApproval.length === 4 && rec.unchanged.length === 5) || "the record";
+  });
+
+
+  await add("SL-30: BESIDE — THE REBALANCE CARD IS HELD BY CARD, NOT BY ITS SWAP (review, 2026-12-30) — the wallet this was decided on keeps its USDC in Kamino: the crypto / stablecoin card has no ready swap, its review's button is the withdrawal of the amount it names, and while the PAXG sale is on its way that card is held all the same (the swap alone would have held nothing); the direct-USDC card is held as before; the sale is held only by a Rebalance on its way; nothing is held with an RWA target; and the withdrawal is stopped before the wallet in the same cases as the swap", () => {
+    const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false };
+    const kamino = (v: number) => ({ ...usdc(v), id: "kd", type: "protocol", name: "USDC on Kamino", protocol: "Kamino", candidateId: "kamino_usdc_lending", existingPositionOnly: true, kaminoAccountHeld: true, dedupeKey: "klend:x", recognizedValueUsd: v, withdrawalState: "fully_withdrawable", liquidValueUsd: v, detection: undefined }) as unknown as WalletPosition;
+    const sized = (ps: WalletPosition[]) => { const r = requestOf(OFF, ps); if (!r) throw new Error("no sale asked for"); return runRailWithSale(OFF, ps, sizeFromFixtureCost(r, () => 0.6).sizing); };
+    const hasSwap = (r: ReturnType<typeof runRailWithSale>) => (id: string) => rebalanceInput(r.swapActionById?.[id]) != null;
+    const ids = (r: ReturnType<typeof runRailWithSale>) => r.cards.map((c) => c.id);
+    // SOL $10,000, USDC $18,628 IN KAMINO, PAXG $72.
+    const inKamino = sized([sol(10000), kamino(18628), paxg(0.02)]), card = inKamino.cards.find((c) => c.id === REBALANCE_SUGGESTION_ID), lend = inKamino.lendReviewById?.[REBALANCE_SUGGESTION_ID];
+    if (!card || card.type !== "rebalance_to_plan" || card.status === "disabled" || !saleCard(inKamino) || inKamino.goldSaleBesideRebalance !== true) return `the two cards: ${ids(inKamino).join()}`;
+    if (!/^Withdraw \$[0-9,]+ from Kamino and swap it to SOL$/.test(card.impact_text ?? "")) return `the card: ${card.impact_text}`;
+    // No ready swap: by the swap's shape this card is no Rebalance at all. Its review's button is the in-app withdrawal.
+    if (inKamino.swapActionById?.[REBALANCE_SUGGESTION_ID]?.status === "ready" || hasSwap(inKamino)(REBALANCE_SUGGESTION_ID) || lend?.kind !== "withdraw" || !/^[1-9][0-9]*$/.test(lend.amountRaw)) return `its review: ${JSON.stringify([inKamino.swapActionById?.[REBALANCE_SUGGESTION_ID]?.status, lend?.kind, lend?.amountRaw])}`;
+    if (ids(inKamino).filter(hasSwap(inKamino)).length !== 0) return "a ready Rebalance swap on this rail: not the case meant";
+    // THE SALE ON ITS WAY: the card is held. The other way round the sale is; neither when nothing is on its way.
+    const held = (r: ReturnType<typeof runRailWithSale>, sale: boolean, reb: boolean) => besideHeldIds(besideHolds(r.goldSaleBesideRebalance === true, sale, reb), ids(r), hasSwap(r)).join();
+    if (held(inKamino, true, false) !== REBALANCE_SUGGESTION_ID || held(inKamino, false, true) !== GOLD_SALE_SUGGESTION_ID || held(inKamino, false, false) !== "") return `held: ${held(inKamino, true, false)} | ${held(inKamino, false, true)}`;
+    // The same wallet with its USDC in the wallet: held as before, and no other card ever.
+    const direct = sized([sol(10000), usdc(18628), paxg(0.02)]);
+    if (!hasSwap(direct)(REBALANCE_SUGGESTION_ID) || direct.lendReviewById?.[REBALANCE_SUGGESTION_ID] || held(direct, true, false) !== REBALANCE_SUGGESTION_ID) return `direct USDC: ${held(direct, true, false)}`;
+    if (isBesideRebalanceCard(GOLD_SALE_SUGGESTION_ID, false) || isBesideRebalanceCard("safety_buffer", false) || !isBesideRebalanceCard("another_card", true) || !isBesideRebalanceCard(REBALANCE_SUGGESTION_ID, false)) return "which card";
+    // With an RWA target nothing is held, whatever is on its way.
+    const target = runRailWithSale(OPTED_IN, [sol(10000), kamino(18628), paxg(0.02)], undefined);
+    if (held(target, true, true) !== "" || "goldSaleBesideRebalance" in target) return "an RWA target";
+    // The wiring: the button, the read the review is opened from, and the withdrawal at the wallet (LendFlowSection asks through the host).
+    const rail = src("components/RealWalletSuggestionsRail.tsx"), flow = src("components/lend/LendFlowSection.tsx"), seam = src("components/lend/lendExecutionSeam.ts");
+    const wired = /const isBesideRebalance = \(id: string\) => isBesideRebalanceCard\(id, isRebalance\(id\)\);/.test(rail)
+      && /\.\.\.\(isBesideRebalance\(card\.id\) \? \{ rebalanceFrom: rail\.rebalanceWallet \?\? lastWalletRead\(\) \?\? \{ readAtMs: 0 \} \} : \{\}\),/.test(rail)
+      && /const aroundRebalanceWithdrawal = \(review: OpenedReview\): LendAroundWallet => async \(_plan, ask\) => \{\n    if \(saleHoldsRebalance\(review\.rebalanceFrom \?\? \{ readAtMs: 0 \}\)\) \{ close\(\); return \{ kind: "failed", detail: "already_swapped" \}; \}\n    return ask\(\);\n  \};/.test(rail)
+      && /<LendAroundWalletContext\.Provider value=\{beside && opened\?\.lendReview && isBesideRebalance\(opened\.id\) \? aroundRebalanceWithdrawal\(opened\) : null\}>\n\s*<SuggestionReviewModal\n\s*details=\{detailsForModal\}[^]*?lendAction=\{opened\?\.lendReview\}[^]*?<\/LendAroundWalletContext\.Provider>/.test(rail)
+      && /const aroundWallet = useContext\(LendAroundWalletContext\);/.test(flow) && /const outcome = await \(aroundWallet \? aroundWallet\(toSend, \(\) => submit\(toSend\)\) : submit\(toSend\)\);/.test(flow) && !/await submit\(toSend\);/.test(flow)
+      && /export const LendAroundWalletContext = createContext<LendAroundWallet \| null>\(null\);/.test(seam);
+    if (!wired) return "the wiring";
+    return /also when its USDC must first be withdrawn from Kamino/.test(RWA_OFF_SALE_BESIDE_RECORD.proposedNeedsOwnerApproval[0]) || "the record";
+  });
+
+  await add("SL-31: READ AGAINST READ, NEVER THIS COMPUTER'S CLOCK (review, 2026-12-30) — the sale keeps the stamp of the newest wallet read known when it was sent; with the browser's clock 5 minutes ahead, 5 minutes behind or right, a Rebalance (or a second sale) opened from that read or an older one is refused, and one opened from a newer read is not; the unsettled test stands; a record stored before this, without the stamp, is judged as before; the stamp survives storage", () => {
+    const R0 = NOW, MIN = 60_000, gone = { paxgRaw: "0", readAtMs: R0 + 40_000 }, still = { paxgRaw: "20000", readAtMs: R0 + 40_000 };
+    for (const skew of [5 * MIN, -5 * MIN, 0]) {
+      // Server time: read at R0, sent 30 s later, read without the PAXG at R0 + 40 s. The browser stamps the sale, and "now", by its own clock.
+      const sent = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, { paxgRaw: "20000", readAtMs: R0 }, R0 + 30_000 + skew), now = R0 + 60_000 + skew;
+      if (sent.readAtMs !== R0 || sent.sentAtMs !== R0 + 30_000 + skew || sent.walletPaxgRawBefore !== "20000" || sent.amountRaw !== "20000") return `the record (${skew}): ${JSON.stringify(sent)}`;
+      const got = [goldSaleRefused(sent, { readAtMs: R0 - MIN }, gone, now), goldSaleRefused(sent, { readAtMs: R0 }, gone, now), goldSaleRefused(sent, { readAtMs: gone.readAtMs }, gone, now), goldSaleRefused(sent, { readAtMs: R0 + 1 }, gone, now)].join();
+      if (got !== "true,true,false,false") return `clock ${skew / MIN} min: ${got}`;
+      // Not yet seen to have ended: refused, from whatever read.
+      if (!goldSaleRefused(sent, { readAtMs: still.readAtMs }, still, now) && skew === 0) return "unsettled";
+    }
+    // The newest read known at the sending counts, not only the one the review was opened from; none known: no stamp, as before.
+    const later = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, { paxgRaw: "20000", readAtMs: R0 + 20_000 }, R0 + 30_000);
+    const blind = goldSaleSentFrom("20000", { readAtMs: R0 + 30_000 }, undefined, R0 + 30_000);
+    if (later.readAtMs !== R0 + 20_000 || !goldSaleRefused(later, { readAtMs: R0 + 20_000 }, gone, R0 + MIN) || "readAtMs" in blind || blind.walletPaxgRawBefore !== "20000") return `the stamp: ${JSON.stringify([later, blind])}`;
+    // A record from before 2026-12-30: by its sending time, as it was.
+    const old = { sentAtMs: R0 + 30_000, walletPaxgRawBefore: "20000", amountRaw: "20000" };
+    if (!goldSaleRefused(old, { readAtMs: R0 }, gone, R0 + MIN) || goldSaleRefused(old, { readAtMs: gone.readAtMs }, gone, R0 + MIN) || blind.sentAtMs !== old.sentAtMs || goldSaleRefused(blind, gone, gone, R0 + MIN) !== goldSaleRefused(old, gone, gone, R0 + MIN)) return "an old record";
+    // Storage keeps the stamp, and reads an old record without one.
+    markGoldSaleSent("SL31", later); const back = JSON.stringify(getGoldSaleSent("SL31")) === JSON.stringify(later);
+    markGoldSaleSent("SL31", old); const backOld = JSON.stringify(getGoldSaleSent("SL31")) === JSON.stringify(old);
+    markGoldSaleSent("SL31", { ...old, readAtMs: Number.NaN }); const bad = JSON.stringify(getGoldSaleSent("SL31")) === JSON.stringify(old);
+    clearGoldSaleSent("SL31");
+    if (!back || !backOld || !bad) return `storage: ${back} ${backOld} ${bad}`;
+    const rail = src("components/RealWalletSuggestionsRail.tsx");
+    return (/if \(amountRaw\) markGoldSaleSent\(saleScope, goldSaleSentFrom\(amountRaw, from, saleRead\(\), saleSentAtRef\.current, sentOnReadClock\(saleScope, saleSentAtRef\.current\)\)\);/.test(rail)
+      && /goldSaleFrom: rail\.goldSaleWallet \?\? saleRead\(\) \?\? \{ readAtMs: Date\.now\(\) \}/.test(rail)) || "the wiring";
+  });
+
+  await add("SL-32: THE SALE'S CONFIRMATION WINDOW IS NOT MEASURED BY THIS COMPUTER'S CLOCK EITHER (review, 2026-12-30) — the sale never left before the newest wallet read known then: with the browser's clock 5 minutes behind, a read taken 10 seconds after the sending, the PAXG still there, no longer ends the wait (the sale was given up while it could still land, and offered again); with the clock right nothing changes; with it ahead the wait is only longer, never shorter; a read that shows the PAXG gone ends it at once; a record without the stamp is judged as before", () => {
+    const R0 = NOW, MIN = 60_000, W = SOL_SWAP_CONFIRM_WINDOW_MS, SENT = R0 + 30_000; // server time: the newest read, then the sale 30 s later
+    const there = (serverMs: number) => ({ paxgRaw: "20000", readAtMs: serverMs }), gone = { paxgRaw: "0", readAtMs: SENT + 10_000 };
+    for (const skew of [5 * MIN, -5 * MIN, 0]) {
+      const sent = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, there(R0), SENT + skew), now = (serverMs: number) => serverMs + skew;
+      // 10 s after the sending, and just before the window is over: it can still land, on any clock.
+      if (!goldSaleUnsettled(sent, there(SENT + 10_000), now(SENT + 10_000)) || !goldSaleUnsettled(sent, there(R0 + W - 1), now(R0 + W - 1))) return `given up early, clock ${skew / MIN} min`;
+      // The window over, by the clock that is the later of the two: then it did not land.
+      if (goldSaleUnsettled(sent, there(SENT + Math.max(skew, 0) + W), now(SENT + Math.max(skew, 0) + W))) return `never given up, clock ${skew / MIN} min`;
+      if (skew === 0 && goldSaleUnsettled(sent, there(SENT + W), now(SENT + W))) return "the clock right: after 3 minutes, as before";
+      if (goldSaleUnsettled(sent, gone, now(gone.readAtMs)) || goldSaleRefused(sent, { readAtMs: gone.readAtMs }, gone, now(gone.readAtMs))) return `landed, clock ${skew / MIN} min`;
+      // Refused while it stands, from whatever read (SL-31 could not say so with the clock behind).
+      if (!goldSaleRefused(sent, { readAtMs: SENT + 10_000 }, there(SENT + 10_000), now(SENT + 10_000))) return `not refused, clock ${skew / MIN} min`;
+    }
+    const old = { sentAtMs: SENT, walletPaxgRawBefore: "20000", amountRaw: "20000" };
+    return (goldSaleUnsettled(old, there(SENT + W - 1), SENT + W) && !goldSaleUnsettled(old, there(SENT + W), SENT + W)
+      && /return read\.readAtMs < sentNotBefore\(sent\) \+ SOL_SWAP_CONFIRM_WINDOW_MS;/.test(src("suggestions/goldSaleSent.ts"))) || "an old record, or the wiring";
+  });
+
+  await add("SL-33: TWO TABS (review, 2026-12-30) — tab 2 has a NEWER wallet read than tab 1 and a review open from it; tab 1 then sends its swap. Read against read lets tab 2's review through once its wallet shows the swap (it is newer than the read the swap was sent from); a review opened BEFORE a swap was sent is refused, by the one clock both tabs share: the sale against a second sale and against the Rebalance beside it, the Rebalance against a second one and against the sale, Buy PAXG against a second one; a review opened after the sending is not refused; with that clock 5 minutes wrong either way nothing changes; a review that does not say when it was opened is judged by the reads alone, as before", () => {
+    const R1 = NOW, R2 = NOW + 10_000, R3 = NOW + 60_000, MIN = 60_000; // the server's stamps: tab 1's read, tab 2's newer one, and the first read after the swap
+    for (const skew of [5 * MIN, -5 * MIN, 0]) {
+      const T = NOW + 30_000 + skew, before = { readAtMs: R2, openedAtMs: T - 15_000 }, after = { readAtMs: R3, openedAtMs: T + 20_000 }, now = T + 40_000;
+      // The PAXG sale, sent by tab 1 from R1; tab 2's read R3 shows the PAXG gone.
+      const sale = goldSaleSentFrom("20000", { readAtMs: R1, paxgRaw: "20000" }, { paxgRaw: "20000", readAtMs: R1 }, T), paxgGone = { paxgRaw: "0", readAtMs: R3 };
+      const sold = [goldSaleRefused(sale, before, paxgGone, now), goldSaleRefused(sale, after, paxgGone, now), goldSaleRefused(sale, { readAtMs: R2 }, paxgGone, now)].join();
+      if (sold !== "true,false,false") return `the sale, clock ${skew / MIN} min: ${sold}`;
+      // The Rebalance, sent by tab 1 and heard to have landed there (newest read known: R1); tab 2's read R3 shows the SOL gone.
+      const swap: RebalanceSent = { signature: "s", lastValidBlockHeight: 1, sentAtMs: T, asset: "SOL", rawBefore: "5000000000", amountRaw: "2000000000", landed: { atMs: T + 9_000, readAtMs: R1 } };
+      const solGone = { solRaw: "3000000000", usdcRaw: "0", readAtMs: R3 };
+      const swapped = [rebalanceRefused([swap], before, solGone, now), rebalanceRefused([swap], after, solGone, now), rebalanceRefused([swap], { readAtMs: R2 }, solGone, now), rebalanceRefused([], before, solGone, now)].join();
+      if (swapped !== "true,false,false,false") return `the Rebalance, clock ${skew / MIN} min: ${swapped}`;
+      // "Buy PAXG", the same.
+      const buy = { ...goldTopUpSentFrom("240000000", { readAtMs: R1, paxgRaw: "100000", usdcRaw: "1000000000" }, null, T), settled: true as const }, bought = { paxgRaw: "166000", usdcRaw: "760000000", readAtMs: R3 };
+      const twice = [goldTopUpRefused(buy, before, bought, now), goldTopUpRefused(buy, after, bought, now), goldTopUpRefused(buy, { readAtMs: R2 }, bought, now)].join();
+      if (twice !== "true,false,false") return `Buy PAXG, clock ${skew / MIN} min: ${twice}`;
+    }
+    if (!sentAfterOpening({ sentAtMs: 5 }, { openedAtMs: 5 }) || sentAfterOpening({ sentAtMs: 5 }, { openedAtMs: 6 }) || sentAfterOpening({ sentAtMs: 5 }, {})) return "the rule";
+    const rail = src("components/RealWalletSuggestionsRail.tsx");
+    // Every review that may send one of them says when it was opened; and each is asked about the other card's swap with the same `from`.
+    return (/const openedAtMs = Date\.now\(\);\n    if \(snapshot\.goldSaleFrom\) snapshot\.goldSaleFrom = \{ \.\.\.snapshot\.goldSaleFrom, openedAtMs \};\n    if \(snapshot\.goldTopUpFrom\) snapshot\.goldTopUpFrom = \{ \.\.\.snapshot\.goldTopUpFrom, openedAtMs \};\n    if \(snapshot\.rebalanceFrom\) snapshot\.rebalanceFrom = \{ \.\.\.snapshot\.rebalanceFrom, openedAtMs \};/.test(rail)
+      && /rebalanceRefused\(getRebalanceSent\(rebalanceScope\), from, lastWalletRead\(\), Date\.now\(\)\)/.test(rail) && /goldSaleRefused\(getGoldSaleSent\(saleScope\), from, saleRead\(\), Date\.now\(\)\)/.test(rail)
+      && /goldTopUpRefused\(getGoldSaleSent\(topUpKey\), from, topUpRead\(\), Date\.now\(\)\)/.test(rail)) || "the wiring";
+  });
+
+  await add("SL-34: AN OLD READ AND A SLOW CLOCK (review, 2026-12-30) — the browser's clock 5 minutes behind and the newest wallet read 4 minutes old at the sending: \"never earlier than the newest read\" still dated the swap 4 minutes early, and a read taken 10 seconds after the sending freed the card with its whole window left. The time this browser counted between receiving that read and the sending is added to the read's stamp (both are its own times, so its clock's error falls out): the sale and \"Buy PAXG\" wait their 3 minutes on any clock, and not longer than before; a read that shows the swap ends the wait at once; a record without it is judged as before; storage keeps it", () => {
+    const MIN = 60_000, W = SOL_SWAP_CONFIRM_WINDOW_MS, R0 = NOW, AGE = 4 * MIN, SENT = R0 + AGE, LATENCY = 1_000; // server time: the newest read, and the swap 4 minutes later
+    const there = (serverMs: number) => ({ paxgRaw: "20000", readAtMs: serverMs }), gone = { paxgRaw: "0", readAtMs: SENT + 10_000 };
+    const buyRead = (paxgRaw: string, usdcRaw: string, serverMs: number) => ({ paxgRaw, usdcRaw, readAtMs: serverMs });
+    for (const skew of [-5 * MIN, -1 * MIN, 0, 5 * MIN]) {
+      const now = (serverMs: number) => serverMs + skew;
+      // The rail tells the store of the read when it comes in; at the sending the store says when that is on the reads' own clock.
+      resetContributionPeriodRecords(null);
+      noteWalletReadAt("SL34", R0, now(R0 + LATENCY)); noteWalletReadAt("SL34", R0 - MIN, now(SENT));
+      const left = sentOnReadClock("SL34", now(SENT));
+      if (left !== SENT - LATENCY) return `the sending on the reads' clock, clock ${skew / MIN} min: ${left}`;
+      const sent = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, there(R0), now(SENT), left);
+      if (sent.sentAtReadClockMs !== SENT - LATENCY || sent.readAtMs !== R0 || sent.sentAtMs !== now(SENT)) return `the record, clock ${skew / MIN} min: ${JSON.stringify(sent)}`;
+      // 10 s after the sending, and until just before its window is over: it can still land, on any clock.
+      if (!goldSaleUnsettled(sent, there(SENT + 10_000), now(SENT + 10_000)) || !goldSaleUnsettled(sent, there(SENT - LATENCY + W - 1), now(SENT - LATENCY + W - 1))) return `the sale given up early, clock ${skew / MIN} min`;
+      if (!goldSaleRefused(sent, { readAtMs: SENT + 10_000 }, there(SENT + 10_000), now(SENT + 10_000))) return `the sale not refused, clock ${skew / MIN} min`;
+      // Over three minutes after it left (a clock ahead waits that much longer, as before): then it did not land.
+      if (goldSaleUnsettled(sent, there(SENT + Math.max(skew, 0) + W), now(SENT + Math.max(skew, 0) + W))) return `the sale never given up, clock ${skew / MIN} min`;
+      if (goldSaleUnsettled(sent, gone, now(gone.readAtMs))) return `the sale landed, clock ${skew / MIN} min`;
+      // "Buy PAXG", the same: not given up, and not written down as ended, by a read from before its window can be over.
+      const buy = goldTopUpSentFrom("240000000", buyRead("100000", "1000000000", R0), { readAtMs: R0 }, now(SENT), left), nothingYet = buyRead("100000", "1000000000", SENT + 10_000);
+      if (buy.sentAtReadClockMs !== SENT - LATENCY || !goldTopUpUnsettled(buy, nothingYet, now(nothingYet.readAtMs)) || goldTopUpEnded(buy, nothingYet, now(nothingYet.readAtMs))) return `Buy PAXG given up early, clock ${skew / MIN} min`;
+      const late = buyRead("100000", "1000000000", SENT + Math.max(skew, 0) + W);
+      if (goldTopUpUnsettled(buy, late, now(late.readAtMs)) || !goldTopUpEnded(buy, late, now(late.readAtMs))) return `Buy PAXG never given up, clock ${skew / MIN} min`;
+      if (goldTopUpUnsettled(buy, buyRead("166000", "760000000", SENT + 10_000), now(SENT + 10_000))) return `Buy PAXG landed, clock ${skew / MIN} min`;
+      // The same record without it, as it was kept until now: with the clock 5 minutes behind, the read 10 s on gives the swap up.
+      const { sentAtReadClockMs: _left, ...before } = sent;
+      if (skew === -5 * MIN && goldSaleUnsettled(before, there(SENT + 10_000), now(SENT + 10_000))) return "the fault is not there any more";
+      if (skew >= 0 && [SENT + 10_000, SENT + W - 1, SENT + skew + W - 1, SENT + skew + W].some((t) => goldSaleUnsettled(before, there(t), now(t)) !== goldSaleUnsettled(sent, there(t), now(t)))) return `a clock that is right or ahead waits as before: ${skew / MIN} min`;
+    }
+    // Nothing is said with no read known, for another wallet, or when this clock was set back since the read came in.
+    resetContributionPeriodRecords(null);
+    noteWalletReadAt("SL34", R0, SENT);
+    const unsaid = [sentOnReadClock("SL34-none", SENT), sentOnReadClock(null, SENT), sentOnReadClock("SL34", SENT - 1), sentOnReadClock("SL34", Number.NaN)].every((v) => v === undefined) && sentOnReadClock("SL34", SENT) === R0;
+    resetContributionPeriodRecords(null);
+    const plain = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, there(R0), SENT, undefined);
+    if (!unsaid || "sentAtReadClockMs" in plain || "sentAtReadClockMs" in goldTopUpSentFrom("1", buyRead("1", "1", R0), null, SENT, null)) return "said without knowing";
+    // Storage keeps it, reads a record without it, and drops one that is no time.
+    const kept = goldSaleSentFrom("20000", { readAtMs: R0, paxgRaw: "20000" }, there(R0), SENT, SENT - LATENCY);
+    markGoldSaleSent("SL34", kept); const back = JSON.stringify(getGoldSaleSent("SL34")) === JSON.stringify(kept);
+    markGoldSaleSent("SL34", { ...plain, sentAtReadClockMs: Number.NaN }); const bad = JSON.stringify(getGoldSaleSent("SL34")) === JSON.stringify(plain);
+    clearGoldSaleSent("SL34");
+    if (!back || !bad) return `storage: ${back} ${bad}`;
+    const rail = src("components/RealWalletSuggestionsRail.tsx"), lib = src("suggestions/goldSaleSent.ts"), store = src("suggestions/contributionPeriodStore.ts");
+    return (/goldSaleSentFrom\(amountRaw, from, saleRead\(\), saleSentAtRef\.current, sentOnReadClock\(saleScope, saleSentAtRef\.current\)\)/.test(rail)
+      && /goldTopUpSentFrom\(leg\.inputAmountRaw, from, topUpRead\(\), topUpSentAtRef\.current, sentOnReadClock\(rail\?\.goldTopUpScope, topUpSentAtRef\.current\)\)/.test(rail)
+      && /const sentNotBefore = \(sent: GoldSaleSent\): number => Math\.max\(sent\.sentAtMs, sent\.readAtMs \?\? 0, sent\.sentAtReadClockMs \?\? 0\);/.test(lib)
+      && (lib.match(/sentNotBefore\(sent\)/g) ?? []).length === 3
+      && /export function noteWalletReadAt\(scope: string \| null \| undefined, readAtMs: number \| null \| undefined, receivedAtMs: number = Date\.now\(\)\): void \{/.test(store)) || "the wiring";
   });
 
   return checks;

@@ -16,6 +16,7 @@ import InfoBanner from "../InfoBanner";
 import ModalActionsFooter from "../ModalActionsFooter";
 import { LstLegRunner, type Notice, type Step } from "./LstSwapModal";
 import type { SwapProgress } from "../swapExecution/SwapExecutionSection";
+import { swapStepLeft } from "../swapExecution/swapConfirmPresentation";
 import type { SwapQuoteFetcher } from "../../suggestions/swapQuote/swapQuoteClient";
 import { buildLstSwapLeg, type LstSwapEntry } from "../../suggestions/swapExecution/lstSwapEntry";
 import type { LidoBackingFigure } from "../../suggestions/marketData/marketDataContracts";
@@ -77,7 +78,8 @@ export default function LstExitFooter({ actionId, exit, onDismiss, fetcher, demo
   // Back from the confirm step: this footer again (Keep beside Convert to SOL), not the swap's own Cancel / Convert.
   const onStep = useCallback((s: Step | null) => {
     if (s?.active) { reachedStepRef.current = true; setStepOpen(true); if (revealTimerRef.current) clearTimeout(revealTimerRef.current); }
-    else if (reachedStepRef.current) { reachedStepRef.current = false; setStepOpen(false); setRevealRunner(false); setStarted(false); }
+    // Try Again and Refresh do not leave the step (2026-12-30, swapStepLeft): the same swap is prepared again.
+    else if (swapStepLeft(reachedStepRef.current, s)) { reachedStepRef.current = false; setStepOpen(false); setRevealRunner(false); setStarted(false); }
     onStepChange(s);
   }, [onStepChange]);
   // Nothing could be offered: stop waiting, show why, and offer Convert to SOL again (a fresh comparison).

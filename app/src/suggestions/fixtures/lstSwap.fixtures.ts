@@ -5,6 +5,7 @@
  *   LSW-3 the swap built: SOL → token / token → SOL, exact-in, one leg, the LST categories
  *   LSW-4 the swap flow lets it through: approved pairs, in-app confirm, one route enough — and nothing more opened up
  *   LSW-5 wiring: the rows' menu, the modal's two steps, the walkthrough runs it in Demo Mode, the copy
+ *   LSW-6 Try Again / Refresh prepare the same swap again in place; only Back returns to the first page (2026-12-30)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +15,8 @@ import {
   lstAddNeededLamports, lstConvertEntry, lstMaxInput, lstMinRaw, lstRowOf, type LstRow,
 } from "../swapExecution/lstSwapEntry";
 import { classifySwapPair } from "../swapQuote/swapPairRegistry";
+import { executionReducer, initialExecutionState, type ExecutionState } from "../swapExecution/executionLifecycle";
+import { swapStepBusy, swapStepLeft } from "../../components/swapExecution/swapConfirmPresentation";
 import { IN_APP_CONFIRM_CATEGORIES } from "../swapExecution/swapHandoffType";
 import { SINGLE_ROUTE_EXECUTION_CATEGORIES } from "../swapExecution/executionOffer";
 import { SUPPORTED_LSTS } from "../../wallet/lstUnderlyingNormalization";
@@ -137,5 +140,30 @@ export function runLstSwapFixtureChecks(): FixtureCheck[] {
     /lstSwapDescription\(entry\.kind, symbol\)\}<\/p>[\s\S]{0,400}\{notice && <InfoBanner/.test(modal) && (modal.match(/<InfoBanner/g) ?? []).length === 1 &&
     modal.indexOf("<InfoBanner") < modal.indexOf("lend-amount__control") &&
     /const locked = leg != null && notice == null;/.test(modal) && /setLeg\(null\); setNotice\(null\);/.test(modal), "notice");
+
+  /* LSW-6 (2026-12-30): what the step reports, worked out as SwapExecutionSection does, from the real lifecycle. */
+  const section = readFileSync(join(root, "components/swapExecution/SwapExecutionSection.tsx"), "utf8");
+  const exitFooter = readFileSync(join(root, "components/lst/LstExitFooter.tsx"), "utf8");
+  const report = (started: boolean, s: ExecutionState, relinking = false) => {
+    const awaitingFirstPlan = started && s.plan == null && s.phase !== "failed", stepOpen = started && !awaitingFirstPlan;
+    return { active: stepOpen, busy: swapStepBusy({ stepOpen, started, relinking }) };
+  };
+  for (const failure of ["plan_unavailable", "expired"] as const) {
+    // The plan could not be prepared (Try Again), or its quote ran out (Refresh): the step is open on that ending.
+    const failed = executionReducer(executionReducer(initialExecutionState, { type: "prepare" }), failure === "expired" ? { type: "expire" } : { type: "plan_failed" });
+    const shown = report(true, failed), again = executionReducer(failed, { type: "prepare" }), during = report(true, again);
+    add(`LSW-6: ${failure === "expired" ? "Refresh" : "Try Again"} — the failed plan is gone, so the step is closed until the next one arrives, and says that it is busy: the Add / Convert window and the exit card's review keep the swap (it was dropped, back on the first page, nothing retried)`,
+      failed.phase === "failed" && failed.failure === failure && shown.active && !shown.busy && !swapStepLeft(true, shown)
+      && again.phase === "preparing" && again.plan == null && !during.active && during.busy && !swapStepLeft(true, during), JSON.stringify({ failed: failed.phase, f: failed.failure, shown, again: again.phase, during }));
+  }
+  add("LSW-6: with the wallet link gone the step is left to reopen it, and that is busy too; Back, a step that was never open and a step that is gone are told apart",
+    swapStepBusy({ stepOpen: false, started: false, relinking: true }) && !swapStepLeft(true, { active: false, busy: true })
+    && !swapStepBusy({ stepOpen: false, started: false, relinking: false }) && swapStepLeft(true, { active: false, busy: false }) && swapStepLeft(true, { active: false }) && swapStepLeft(true, null)
+    && !swapStepLeft(false, { active: false }) && !swapStepLeft(true, { active: true }) && !swapStepBusy({ stepOpen: true, started: true, relinking: false }), "told apart");
+  add("LSW-6: the wiring — the step reports it, and both hosts ask swapStepLeft before they return to their first page",
+    /const stepBusy = swapStepBusy\(\{ stepOpen, started, relinking: relinkingRef\.current \}\);/.test(section) && /\}, \[stepOpen, stepBusy, onStepChange, leaveStep, stepTitle, stepBack, waitsForUser\]\);/.test(section)
+    && section.indexOf("const relinkingRef = useRef(false);") < section.indexOf("const stepBusy = ")
+    && /else if \(swapStepLeft\(wasActiveRef\.current, s\)\) \{ wasActiveRef\.current = false; setLeg\(null\); \}/.test(modal)
+    && /else if \(swapStepLeft\(reachedStepRef\.current, s\)\) \{ reachedStepRef\.current = false; setStepOpen\(false\); setRevealRunner\(false\); setStarted\(false\); \}/.test(exitFooter), "wiring");
   return checks;
 }

@@ -26,13 +26,13 @@ import { deriveRailSuggestions } from "../useRailSuggestions";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import {
-  contributionPeriodProgress, detectLegCompletions, markLegCompleted, markSolBoughtInApp, markSolSwapSent, solSwapAwaitingConfirmation,
+  contributionPeriodAt, contributionPeriodProgress, detectLegCompletions, goldSwapAwaitingConfirmation, markGoldSwapSent, markLegCompleted, markSolBoughtInApp, markSolSwapFailed, markSolSwapSent, openContributionPeriod, solLastFailed, solSwapAwaitingConfirmation,
   SOL_SWAP_CONFIRM_WINDOW_MS, type ContributionPeriodRecord,
 } from "../contributionSchedule";
 import { dcaCountdownText, CONTRIBUTION_DCA_CARD_ID, CONTRIBUTION_DCA_COMPLETED_CARD_ID } from "../contributionSplitSuggestion";
 import { DCA_PAUSED_BUFFER, DCA_SOL_ACTION_ID, DCA_SOL_CONFIRMING_NOTE } from "../dcaReview";
 import { dcaCanUseWalletUsdc, dcaCommittedUsd, GET_USDC_CARD_ID } from "../dcaUsdcFunding";
-import { getContributionPeriodRecord, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, solAlreadyBought, solFollowUpDelays, type ContributionPeriodStorage } from "../contributionPeriodStore";
+import { getContributionPeriodRecord, noteWalletReadAt, recordGoldSwapSent, recordSolBoughtInApp, recordSolSwapSent, resetContributionPeriodRecords, saveContributionPeriodRecord, solAlreadyBought, solFollowUpDelays, type ContributionPeriodStorage } from "../contributionPeriodStore";
 import { CATEGORY_PRIORITY } from "../topPick";
 import { selectRebalanceUsdcSource } from "../rebalanceAssessment";
 import type { WalletPosition } from "../../wallet/walletPosition";
@@ -59,13 +59,13 @@ const eth = (amount = ETH0, price = 3000) => manual("ETH", amount, price);
 const wallet = (usdcUsd: number, solUsd = 5400) => [sol(solUsd), usdc(usdcUsd)];
 
 type Rail = ReturnType<typeof deriveRailSuggestions>;
-function rail(opts: { positions: WalletPosition[]; external?: WalletPosition[]; record?: ContributionPeriodRecord | null; nowMs?: number; readAtMs?: number; goal?: SavedGoal }): Rail {
+function rail(opts: { positions: WalletPosition[]; external?: WalletPosition[]; record?: ContributionPeriodRecord | null; nowMs?: number; readAtMs?: number; goal?: SavedGoal; solFollowedAtMs?: number[] }): Rail {
   const nowMs = opts.nowMs ?? NOW;
   const readAtMs = opts.readAtMs ?? nowMs;
   return deriveRailSuggestions({
     positions: opts.positions, pricedAsOf: readAtMs, goal: opts.goal ?? DEMO_GOAL, dataMode: "demo_fixture", externalMeasurementPositions: opts.external ?? [],
     marketConditionsCacheInput: buildDemoMarketCacheInput(readAtMs), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: readAtMs,
-    contributionSchedule: { nowMs, record: opts.record ?? null },
+    contributionSchedule: { nowMs, record: opts.record ?? null, ...(opts.solFollowedAtMs ? { solFollowedAtMs: opts.solFollowedAtMs } : {}) },
   });
 }
 /** The same wallet with no contribution planned — what Rebalance does on its own. */
@@ -449,6 +449,117 @@ export function runDcaAcceptanceFixtureChecks(): FixtureCheck[] {
       // "Sent" and "landed" are recorded as they are reported, not when the review closes. AMENDED 2026-12-29: so is a failure the chain reports.
       /if \(progress === "sent"\) recordSolSwapSent\(/.test(rail_) && /if \(progress === "failed" && solSentRef\.current\?\.step === dcaStep\) solSentRef\.current\.signatures\.forEach\(\(s\) => endSolPurchase\(dcaStep\.periodScope, s, "over"\)\);/.test(rail_) && /if \(progress === "landed"\) \{\s*recordSolBoughtInApp\(/.test(rail_) && /onSwapProgress=\{onDcaSwapProgress\}/.test(rail_);
   })(), "failed / pending swap");
+
+  add("DAC-13c: A REBALANCE FROM USDC TO SOL IS NOT THE PLAN'S SOL PURCHASE (2026-12-30) — while the purchase is followed by its signature the wallet's balance does not settle it, landed or not; its own transaction does; one nobody follows here is settled by the balance as before", (() => {
+    if (!f0) return false;
+    const solLeg = leg(f0, "sol")?.usd ?? 0, before = usdcRaw(4200);
+    const sent = markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: NOW, usd: solLeg });
+    const name = sent.solSwapAttempt?.sentAtMs ?? 0;
+    // 30 s later a Rebalance swap from USDC to SOL has landed: the wallet's USDC is down by MORE than the plan's purchase. The
+    // plan's own transaction is still on its way (it will expire).
+    const down = { positions: wallet(4200 - solLeg - 100, 5400 + solLeg + 100), external: [btc()], record: sent, nowMs: NOW + 30_000, readAtMs: NOW + 30_000 };
+    const followed = rail({ ...down, solFollowedAtMs: [name] }), elsewhere = rail(down);
+    // …then the chain says that the plan's purchase moved nothing: SOL is to buy again, and nothing was counted.
+    const over = markSolSwapFailed(rec(followed) ?? sent, name);
+    // Followed, and the window passes with the USDC untouched: still its transaction's to say (before, the balance called it failed).
+    const lateAt = NOW + SOL_SWAP_CONFIRM_WINDOW_MS + 1000;
+    const late = rail({ positions: wallet(4200), external: [btc()], record: sent, nowMs: lateAt, readAtMs: lateAt, solFollowedAtMs: [name] });
+    // Two purchases, one followed here and an older one from another device: the balance settles only the other one.
+    const two = markSolSwapSent(markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: NOW - 60_000, usd: solLeg }), { walletUsdcRawBefore: before, nowMs: NOW, usd: solLeg, beside: true });
+    const oneLeft = detectLegCompletions(two, { walletUsdcRaw: before, manualBtc: String(BTC0), manualEth: null }, NOW - 60_000 + SOL_SWAP_CONFIRM_WINDOW_MS, { readAtMs: NOW - 60_000 + SOL_SWAP_CONFIRM_WINDOW_MS, solFollowedAtMs: [NOW] });
+    const hook = code("src/suggestions/useRailSuggestions.ts");
+    return name === NOW && solLeg > 0 &&
+      solSwapAwaitingConfirmation(rec(followed)) && leg(rec(followed), "sol")?.completedAtMs === null && row(followed, "sol")?.state === "confirming" &&
+      contributionPeriodProgress(rec(followed) as ContributionPeriodRecord).completedUsd === 0 &&
+      !solSwapAwaitingConfirmation(over) && solLastFailed(over) && leg(over, "sol")?.completedAtMs === null &&
+      leg(rec(elsewhere), "sol")?.completedBy === "in_app_swap" &&
+      solSwapAwaitingConfirmation(rec(late)) && rec(late)?.failedSolAttemptsAtMs === undefined &&
+      oneLeft.solSwapAttempt?.sentAtMs === NOW && oneLeft.otherSolSwapAttempts === undefined && oneLeft.failedSolAttemptsAtMs?.join() === String(NOW - 60_000) &&
+      // Every place the rail settles the plan against a wallet read is told which purchases are followed.
+      (hook.match(/readAtMs: pricedAsOf \?\? null, walletPaxgRaw, solFollowedAtMs \}/g) ?? []).length === 4 && !/readAtMs: pricedAsOf \?\? null, walletPaxgRaw \}/.test(hook) &&
+      /const solFollowed = useSolPurchasesFollowed\(contributionScope\), solFollowedKey = solFollowed\.join\(\);/.test(hook) && /occasionalRequest, \.\.\.\(solFollowedKey !== "" \? \{ solFollowedAtMs: solFollowed \} : \{\}\) \}/.test(hook);
+  })(), "a Rebalance is not the plan's purchase");
+
+  add("DAC-13d: A COMPUTER CLOCK THAT RUNS BEHIND DOES NOT FREE SOL EARLY (2026-12-30) — a sent purchase is never dated before the newest wallet read known, and its window must be over by this computer's own count as well as by the read's stamp", (() => {
+    if (!f0) return false;
+    const SLOW = 240_000, solLeg = leg(f0, "sol")?.usd ?? 0, before = usdcRaw(4200), W = SOL_SWAP_CONFIRM_WINDOW_MS;
+    // The server says NOW; this computer says four minutes earlier. The newest wallet read known is 5 s old.
+    const sent = markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: NOW - SLOW, usd: solLeg, readAtMs: NOW - 5_000 });
+    const at = (record: ContributionPeriodRecord, localMs: number, readAtMs: number) => rail({ positions: wallet(4200), external: [btc()], record, nowMs: localMs, readAtMs });
+    // Ten seconds on, a read stamped by the server still shows the USDC: the purchase can still land.
+    const soon = at(sent, NOW - SLOW + 10_000, NOW + 10_000);
+    // No fresh read was known when it left: this computer's own count of the window still holds it.
+    const undated = markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: NOW - SLOW, usd: solLeg, readAtMs: NOW - 900_000 });
+    const held = at(undated, NOW - SLOW + 10_000, NOW + 10_000);
+    // Over by both: it did not land, as before.
+    const over = at(sent, NOW - 5_000 + W, NOW + SLOW + W), overUndated = at(undated, NOW - SLOW + W, NOW + W);
+    // A clock that is right: exactly as before.
+    const right = markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: NOW, usd: solLeg, readAtMs: NOW - 5_000 });
+    // The store dates it by the newest read the rail told it of (never an older one), for both ways a purchase is recorded.
+    resetContributionPeriodRecords(null);
+    saveContributionPeriodRecord("w7", f0);
+    noteWalletReadAt("w7", NOW - 5_000); noteWalletReadAt("w7", NOW - 50_000); noteWalletReadAt("other", NOW + 999_000); noteWalletReadAt("w7", null);
+    recordSolSwapSent("w7", before, solLeg, NOW - SLOW);
+    const stored = getContributionPeriodRecord("w7")?.solSwapAttempt?.sentAtMs;
+    // …and the wallet is read again 15 s, 45 s and just over three minutes from NOW ON THIS CLOCK, not from the read's stamp.
+    const reads = solFollowUpDelays(getContributionPeriodRecord("w7"), NOW - SLOW);
+    resetContributionPeriodRecords(null);
+    const hook = code("src/suggestions/useRailSuggestions.ts"), store = code("src/suggestions/contributionPeriodStore.ts");
+    return sent.solSwapAttempt?.sentAtMs === NOW - 5_000 && undated.solSwapAttempt?.sentAtMs === NOW - SLOW && right.solSwapAttempt?.sentAtMs === NOW &&
+      solSwapAwaitingConfirmation(rec(soon)) && row(soon, "sol")?.state === "confirming" && rec(soon)?.failedSolAttemptsAtMs === undefined &&
+      solSwapAwaitingConfirmation(rec(held)) && rec(held)?.failedSolAttemptsAtMs === undefined &&
+      !solSwapAwaitingConfirmation(rec(over)) && row(over, "sol")?.state === "open" && !solSwapAwaitingConfirmation(rec(overUndated)) &&
+      stored === NOW - 5_000 && JSON.stringify(reads) === JSON.stringify([15_000, 45_000, W + 5_000]) &&
+      /useEffect\(\(\) => \{ if \(!loading\) noteWalletReadAt\(contributionScope, pricedAsOf\); \}, \[contributionScope, loading, pricedAsOf\]\);/.test(hook) &&
+      (store.match(/markSolSwapSent\(record, \{ walletUsdcRawBefore, nowMs, (?:beside, )?\.\.\.readKnown\(scope, nowMs\), /g) ?? []).length === 2;
+  })(), "a slow clock");
+
+  add("DAC-13f: …NOR WHEN THE NEWEST READ KNOWN IS OLD (review, 2026-12-30) — this computer's clock five minutes behind, the newest wallet read four minutes old when SOL (or the plan's PAXG) is sent: the purchase is dated by that read's stamp plus the time counted here since it came in, so a read stamped two minutes after the sending does not end it, however late it is looked at (dated by the read's stamp alone it did); over by both clocks it did not land, as before; with no read known, or this clock set back since, it is dated as before", (() => {
+    if (!f0) return false;
+    const MIN = 60_000, LAG = 5 * MIN, AGE = 4 * MIN, W = SOL_SWAP_CONFIRM_WINDOW_MS, solLeg = leg(f0, "sol")?.usd ?? 0, before = usdcRaw(4200);
+    // Server time: the read is stamped NOW - 4 min and comes in a second later; the purchase leaves at NOW. This computer says five minutes less.
+    const R = NOW - AGE, local = (serverMs: number) => serverMs - LAG;
+    const sendSol = (scope: string, note: () => void) => { resetContributionPeriodRecords(null); saveContributionPeriodRecord(scope, f0); note(); recordSolSwapSent(scope, before, solLeg, local(NOW)); return getContributionPeriodRecord(scope); };
+    const dated = sendSol("w9", () => noteWalletReadAt("w9", R, local(R + 1_000)));
+    // As it was dated before: by the read's stamp alone.
+    const byStamp = markSolSwapSent(f0, { walletUsdcRawBefore: before, nowMs: local(NOW), usd: solLeg, readAtMs: R });
+    const none = sendSol("w9", () => {}), setBack = sendSol("w9", () => noteWalletReadAt("w9", R, local(NOW) + 1));
+    // The plan's PAXG purchase, dated the same way.
+    const period = contributionPeriodAt("monthly", NOW);
+    const open = period ? openContributionPeriod({ period, contributionUsd: 1000, legs: [{ targetId: "sol", usd: 960 }, { targetId: "paxg", usd: 40 }], baseline: { walletUsdcRaw: before, manualBtc: null, manualEth: null }, nowMs: local(NOW) }) : null;
+    resetContributionPeriodRecords(null);
+    if (open) { saveContributionPeriodRecord("w9", open); noteWalletReadAt("w9", R, local(R + 1_000)); recordGoldSwapSent("w9", null, { walletUsdcRaw: before, walletPaxgRaw: "0" }, 40, local(NOW)); }
+    const gold = getContributionPeriodRecord("w9");
+    resetContributionPeriodRecords(null);
+    if (!dated || !none || !setBack || !gold) return false;
+    // A read stamped two minutes after the sending, the USDC still there, looked at ten minutes after it.
+    const read = (r: ContributionPeriodRecord, readAtMs: number, serverNowMs: number) => detectLegCompletions(r, { walletUsdcRaw: before, manualBtc: "0.05", manualEth: null }, local(serverNowMs), { readAtMs, walletPaxgRaw: "0" });
+    return dated.solSwapAttempt?.sentAtMs === NOW - 1_000 && byStamp.solSwapAttempt?.sentAtMs === R && none.solSwapAttempt?.sentAtMs === local(NOW) && setBack.solSwapAttempt?.sentAtMs === R &&
+      gold.goldSwapAttempt?.sentAtMs === NOW - 1_000 &&
+      solSwapAwaitingConfirmation(read(dated, NOW + 2 * MIN, NOW + 10 * MIN)) && !solSwapAwaitingConfirmation(read(byStamp, NOW + 2 * MIN, NOW + 10 * MIN)) &&
+      goldSwapAwaitingConfirmation(read(gold, NOW + 2 * MIN, NOW + 10 * MIN)) &&
+      !solSwapAwaitingConfirmation(read(dated, NOW + W, NOW + LAG + W)) && !goldSwapAwaitingConfirmation(read(gold, NOW + W, NOW + LAG + W));
+  })(), "an old read and a slow clock");
+
+  add("DAC-13e: THE SAME FOR THE PLAN'S PAXG PURCHASE (2026-12-30) — with this computer's clock four minutes behind, a read ten seconds on that shows no more PAXG and the USDC still there does not end it; over by both clocks, it did not land, as before", (() => {
+    const period = contributionPeriodAt("monthly", NOW);
+    if (!period) return false;
+    const SLOW = 240_000, W = SOL_SWAP_CONFIRM_WINDOW_MS, before = usdcRaw(4200);
+    const open = openContributionPeriod({ period, contributionUsd: 1000, legs: [{ targetId: "sol", usd: 960 }, { targetId: "paxg", usd: 40 }], baseline: { walletUsdcRaw: before, manualBtc: null, manualEth: null }, nowMs: NOW - SLOW });
+    const send = (readAtMs?: number) => markGoldSwapSent(open, { walletUsdcRawBefore: before, walletPaxgRawBefore: "0", nowMs: NOW - SLOW, usd: 40, ...(readAtMs != null ? { readAtMs } : {}) });
+    const read = (r: ContributionPeriodRecord, localMs: number, readAtMs: number) => detectLegCompletions(r, { walletUsdcRaw: before, manualBtc: null, manualEth: null }, localMs, { readAtMs, walletPaxgRaw: "0" });
+    const dated = send(NOW - 5_000), undated = send();
+    resetContributionPeriodRecords(null);
+    saveContributionPeriodRecord("w8", open);
+    noteWalletReadAt("w8", NOW - 5_000);
+    recordGoldSwapSent("w8", null, { walletUsdcRaw: before, walletPaxgRaw: "0" }, 40, NOW - SLOW);
+    const stored = getContributionPeriodRecord("w8")?.goldSwapAttempt?.sentAtMs;
+    resetContributionPeriodRecords(null);
+    return dated.goldSwapAttempt?.sentAtMs === NOW - 5_000 && undated.goldSwapAttempt?.sentAtMs === NOW - SLOW && stored === NOW - 5_000 &&
+      goldSwapAwaitingConfirmation(read(dated, NOW - SLOW + 10_000, NOW + 10_000)) && goldSwapAwaitingConfirmation(read(undated, NOW - SLOW + 10_000, NOW + 10_000)) &&
+      read(undated, NOW - SLOW + 10_000, NOW + 10_000).settledGoldAttemptAtMs === undefined &&
+      !goldSwapAwaitingConfirmation(read(dated, NOW - 5_000 + W, NOW + SLOW + W)) && read(undated, NOW - SLOW + W, NOW + W).settledGoldAttemptAtMs === NOW - SLOW;
+  })(), "a slow clock, PAXG");
 
   add("DAC-14: user partially completes the contribution → invested, remaining, progress and Review", (() => {
     const p = partial.contributionPeriod?.progress;

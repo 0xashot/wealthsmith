@@ -33,7 +33,7 @@ import { decideGoldPart, goalOlderThanGoldPlan, goldAddedUpBefore, goldLeftOutFo
 import { isGoldPurchaseButtonEnabled } from "./swapQuote/goldPurchaseSwapRule";
 import { buildGetUsdcSuggestion, computeDcaUsdcFunding, dcaCanUseWalletUsdc, dcaCommittedUsd, walletUsdcAboveBufferUsd, type DcaUsdcFunding } from "./dcaUsdcFunding";
 import {
-  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, isOccasionalFrequency, goldPartSkipped, unskipGoldPart, goldSwapAttemptUsd, goldSwapAwaitingConfirmation, solLastFailed, goldLastFailed, goldLeftUnclear, goldSwapUnclear, inAppPurchaseUnsettled, skipGoldPart, type GoldPlanMemory, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, periodAmountsFixed, periodSplitMoved, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
+  assessDcaEligibility, contributionCadenceWord, detectLegCompletions, withUsdcNotContributed, isOccasionalFrequency, goldPartSkipped, unskipGoldPart, goldSwapAttemptUsd, goldSwapAwaitingConfirmation, solLastFailed, goldLastFailed, goldLeftUnclear, goldSwapUnclear, inAppPurchaseUnsettled, skipGoldPart, type GoldPlanMemory, markLegCompleted, openContributionPeriod, contributionPeriodProgress, openLegs, pendingSwapSpendUsd, periodCompleted, periodNeedsReopening, periodAmountsFixed, periodSplitMoved, recordForPeriod, solSwapAttemptUsd, solSwapAwaitingConfirmation,
   type ContributionPeriod, type ContributionPeriodBaseline, type ContributionPeriodProgress, type ContributionPeriodRecord, type DcaBlocker,
 } from "./contributionSchedule";
 import { buildContributionSplitCards, buildDcaCompletedCard, CONTRIBUTION_DCA_CARD_ID, type ContributionLegPrices, type DcaCardProgress } from "./contributionSplitSuggestion";
@@ -42,7 +42,10 @@ import {
   occasionalGoalAmountUsd, openOccasionalContribution, openOccasionalWatch, reopenedOccasional, settleFinishedOccasional, OCCASIONAL_MIN_CONTRIBUTION_USD, OCCASIONAL_NEXT_AFTER_MS, type OccasionalRequest,
 } from "./occasionalContribution";
 import { buildDcaGoldPurchaseReview, buildDcaReview, buildDcaSolPurchaseReview, dcaGoldPurchaseFunded, dcaSolPurchaseFunded, DCA_GOLD_ACTION_ID, DCA_SOL_ACTION_ID, type DcaReview } from "./dcaReview";
-import { getContributionPeriodRecord, goalKnownAt, saveDerivedContributionPeriodRecord, useContributionDueTick, useContributionPeriodReady, useContributionPeriodRecord, useOccasionalRequest } from "./contributionPeriodStore";
+import { useSolPurchasesFollowed } from "./solPurchaseSent";
+import { getSaleUsdc, markSaleUsdcCounted, saleUsdcSeen, useSaleUsdc } from "./saleUsdc";
+import { goldSaleUnsettled, useGoldSaleSent } from "./goldSaleSent";
+import { getContributionPeriodRecord, goalKnownAt, noteWalletReadAt, saveContributionPeriodRecord, saveDerivedContributionPeriodRecord, useContributionDueTick, useContributionPeriodReady, useContributionPeriodRecord, useOccasionalRequest } from "./contributionPeriodStore";
 import { buildDcaSwapAction, SWAP_USDC, SWAP_WSOL } from "./swapQuote/swapActionContext";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { useLendWallet } from "../components/lend/useLendWallet";
@@ -227,6 +230,12 @@ export interface RailSuggestionsData {
   goldSaleWallet?: { paxgRaw: string; readAtMs: number };
   /** The PAXG and USDC this read found (purchase switched on only): what a one-off PAXG purchase already sent is settled against (goldSaleSent). */
   goldTopUpWallet?: { paxgRaw: string; usdcRaw: string; readAtMs: number };
+  /**
+   * The saved goal's Method is Crypto Only and the PAXG sale is switched on (owner, 2026-12-30: "beside" — RWA_OFF_SALE_BESIDE_RECORD):
+   * the PAXG sale and the crypto / stablecoin Rebalance card may show beside each other, so while one is on its way the
+   * other's button waits (goldSaleSuggestion.besideHolds). From the saved goal alone, so it is there while the wallet is being read too. Absent with an RWA target.
+   */
+  goldSaleBesideRebalance?: boolean;
 }
 
 /** The minimum safe target fields the dashboard consumes (Step 22F slice 5). */
@@ -405,6 +414,8 @@ export function deriveRailSuggestions(args: {
     nowMs: number; record: ContributionPeriodRecord | null;
     /** OCCASIONAL plans: what the user asked for since the record was last saved — to start a contribution, or to end the open one. */
     occasionalRequest?: OccasionalRequest | null;
+    /** The SOL purchases of `record` (by `sentAtMs`) that the host follows by their signature (solPurchaseSent). Their own transaction says how they ended, never the balance. */
+    solFollowedAtMs?: ReadonlyArray<number>;
   };
   /**
    * The wallet's period record is still being fetched from the host's server (contributionPeriodStore): NO DCA of any
@@ -652,6 +663,8 @@ export function deriveRailSuggestions(args: {
   // PAXG is read from the FULL list: held without a price is still held, and reading it as "none" could offer a purchase
   // that landed a second time (review 2026-12-24). Not known at all on an incomplete read: then nothing is settled on it.
   const walletPaxgRaw = args.walletReadPartial ? undefined : goldHeldRaw(args.positions);
+  // The plan's SOL purchases this browser follows by their signature: those are not settled by the wallet's balance (resolveSolSwapAttempt).
+  const solFollowedAtMs = args.contributionSchedule?.solFollowedAtMs ?? [];
   const scheduleNow: ContributionPeriodBaseline | null = args.contributionSchedule
     ? (() => {
         let usdcRaw = 0n;
@@ -731,7 +744,7 @@ export function deriveRailSuggestions(args: {
     (goal != null && goal.rwa_opt_in !== true && record.goldPlan && !goldOffIsOld(record) && openLegs(record).length === 0 && !occasionalActedOn(record) ? withGoldPlanMemory(record, null) : record);
   /** A PAXG purchase landed and this read does not show it yet. Bounded by the confirmation window (inAppPurchaseUnsettled). */
   const goldSpendNotSeen = (record: ContributionPeriodRecord, nowMs: number): boolean =>
-    scheduleNow != null && inAppPurchaseUnsettled(record, "paxg", nowMs) && inAppPurchaseUnsettled(usdcMissing ? record : detectLegCompletions(record, scheduleNow, nowMs, { readAtMs: pricedAsOf ?? null, walletPaxgRaw }), "paxg", nowMs);
+    scheduleNow != null && inAppPurchaseUnsettled(record, "paxg", nowMs) && inAppPurchaseUnsettled(usdcMissing ? record : detectLegCompletions(record, scheduleNow, nowMs, { readAtMs: pricedAsOf ?? null, walletPaxgRaw, solFollowedAtMs }), "paxg", nowMs);
   const rwaPlanWords = (): Pick<ContributionAllocationSplit, "rwa"> => {
     const t = rebalanceTarget?.rwa;
     if (!goldMeasure || !t) return {};
@@ -796,7 +809,7 @@ export function deriveRailSuggestions(args: {
       let current = isOccasionalRecord(record) ? reopenedOccasional(record) : null;
       // 1. AN OPEN CONTRIBUTION: what the wallet now shows as done; the user's Cancel; and, untouched, money that moved.
       if (current && !partial && !occasionalWatching(current)) {
-        current = detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null, walletPaxgRaw });
+        current = detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null, walletPaxgRaw, solFollowedAtMs });
         // (Not while a purchase is on its way: it would be recorded nowhere, and offered again.)
         if (request?.kind === "cancel" && request.atMs >= current.openedAtMs && !goldSwapAwaitingConfirmation(current) && !solSwapAwaitingConfirmation(current)) {
           // A purchase this read does not show yet: what it spent would look new. The next read says.
@@ -907,7 +920,7 @@ export function deriveRailSuggestions(args: {
       const current = eligibility.period ? recordForPeriod(record, eligibility.period) : null;
       // A BTC / ETH amount raised by hand is valued at ITS price now — once, as it is confirmed (never again).
       const manualPrice = (sym: string) => { const p = external.find((e) => e.symbol.toUpperCase() === sym)?.priceUsd; return typeof p === "number" && p > 0 ? p : null; };
-      const detected = current && !usdcMissing ? detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null, walletPaxgRaw }) : current;
+      const detected = current && !usdcMissing ? detectLegCompletions(current, scheduleNow, nowMs, { btc: manualPrice("BTC"), eth: manualPrice("ETH"), readAtMs: pricedAsOf ?? null, walletPaxgRaw, solFollowedAtMs }) : current;
       // A period nothing has been done in yet follows the plan as it is NOW: BTC or ETH added by hand since, or a new
       // contribution amount, splits it again below. Once any part is done its amounts are fixed.
       const openedFor = { eligibleGrowthIds: dcaEligibleGrowthTargetIds(external.map((e) => e.symbol)), contributionUsd: eligibility.contributionUsd };
@@ -1115,6 +1128,11 @@ export function deriveRailSuggestions(args: {
   // the Rebalance card is then the very one it was. Whichever is further from its target goes first (owner, 2026-12-28); the
   // other waits for the next wallet read. A sale that is not possible holds nothing back (goldSaleHoldsRebalance).
   // RWA switched off (owner, 2026-12-25): all of it. Not without a saved goal, nor when it was switched on elsewhere since.
+  // AMENDED 2026-12-30 (owner: "beside" — RWA_OFF_SALE_BESIDE_RECORD): WITH RWA OFF NEITHER CARD WAITS FOR THE OTHER. The
+  // PAXG sale and the crypto / stablecoin Rebalance card both show, each with its own swap; the Top Pick is the engine's
+  // usual choice between them, and it is listed first. With an RWA target `oneWaits` is what it was: one of the two shows.
+  // Made one after the other, never both from the same wallet read: while one is on its way the other's button waits
+  // (goldSaleSuggestion.besideHolds, RealWalletSuggestionsRail), and is worked out again from the read that shows how it ended.
   const rwaIsOff = goal != null && goal.rwa_opt_in !== true && args.contributionPeriodPending !== true && !goldOffIsOld(args.contributionSchedule?.record ?? null);
   // Nor while a PAXG purchase is on its way: both are settled from the same balances, and the sale would hide it.
   const goldBuyOnItsWay = goldSwapAwaitingConfirmation(sched.record ?? args.contributionSchedule?.record);
@@ -1124,12 +1142,13 @@ export function deriveRailSuggestions(args: {
   // Not on a read without the USDC (2026-12-29): the stablecoin side is measured too low, and the card would sell SOL for it.
   const rebalanceCardOf = (assessment: typeof rebalanceAssessment) => buildRebalanceCardFromAssessment(assessment, usdcSource, nativeSolSource, solPrice, solPriceFresh, pricedAsOf ?? 0);
   const rebalanceCardNow = usdcMissing ? null : rebalanceCardOf(rebalanceAssessment);
-  const oneWaits = goldSaleHoldsRebalance(goldSaleNow), goldSaleWaits = oneWaits && rebalanceGoesFirst(goldSaleRequest, rebalanceCardNow, rebalanceAssessment.rawCryptoDeltaPct);
+  const oneWaits = !rwaIsOff && goldSaleHoldsRebalance(goldSaleNow), goldSaleWaits = oneWaits && rebalanceGoesFirst(goldSaleRequest, rebalanceCardNow, rebalanceAssessment.rawCryptoDeltaPct);
   const goldSaleCardKnown = goldSaleWaits ? null : buildGoldSaleCard(goldSaleRequest, goldSaleNow, pricedAsOf ?? 0);
   const rebalanceCardKnown = oneWaits && !goldSaleWaits ? null : rebalanceCardNow;
   // AN ASSET HAS NO PRICE (owner, 2026-12-29): the Rebalance that would be there otherwise shows greyed, and says why on its button.
   // It stands in the place of the card it holds back: the PAXG sale's, else the crypto / stablecoin one's — by THEIR own rules, so
   // it never shows where they never would. Not on a read without the USDC, nor while a price is still on its way.
+  // (RWA off, 2026-12-30: still ONE greyed card, the sale's when PAXG would be sold — the reason is one, and it is said once.)
   const unpricedCard = (() => {
     const known = usdcMissing || args.externalPricesLoading === true || goldSaleCardKnown != null || rebalanceCardKnown != null ? null : rebalanceIfPricesWereKnown(rebalanceAssessment);
     if (known == null) return null;
@@ -1155,7 +1174,7 @@ export function deriveRailSuggestions(args: {
   // An earlier period's record is settled against this read first: nothing else does it once the contribution is gone.
   // `allocationMeasure`: only on a portfolio the Rebalance and the plan trust too (no unknown or stale value in it).
   const topUpNowMs = args.contributionSchedule?.nowMs ?? Date.now(), storedRecord = args.contributionSchedule?.record ?? null;
-  const recordNow = sched.record ?? (storedRecord && scheduleNow && !usdcMissing ? detectLegCompletions(storedRecord, scheduleNow, topUpNowMs, { readAtMs: pricedAsOf ?? null, walletPaxgRaw }) : storedRecord);
+  const recordNow = sched.record ?? (storedRecord && scheduleNow && !usdcMissing ? detectLegCompletions(storedRecord, scheduleNow, topUpNowMs, { readAtMs: pricedAsOf ?? null, walletPaxgRaw, solFollowedAtMs }) : storedRecord);
   const goldTopUp = isGoldPurchaseButtonEnabled() && args.goldSellBlocked !== true && args.countedRwaUnvalued !== true && allocationMeasure != null && args.contributionPeriodPending !== true && walletPaxgRaw != null
     ? decideGoldTopUp({
         goal, rwa: goldMeasure, bufferTargetUsd: requiredBufferUsd, stableUsd: rebalanceAssessment.stableAssetValueUsd,
@@ -1665,6 +1684,8 @@ export function deriveRailSuggestions(args: {
     // RWA target only: gold against its own target (measurement only; absent for everyone else).
     ...(rebalanceAssessment.rwa ? { rwaMeasurement: rebalanceAssessment.rwa } : {}),
     ...(goldSaleRequest ? { goldSaleRequest } : {}),
+    // RWA off: the PAXG sale may stand beside the crypto / stablecoin Rebalance card (2026-12-30); the rail component holds one while the other is on its way.
+    ...(isGoldSaleSuggestionEnabled() && goal != null && goal.rwa_opt_in !== true ? { goldSaleBesideRebalance: true } : {}),
     ...(isGoldSaleSuggestionEnabled() && walletPaxgRaw != null && pricedAsOf != null ? { goldSaleWallet: { paxgRaw: walletPaxgRaw, readAtMs: pricedAsOf } } : {}),
     ...(isGoldPurchaseButtonEnabled() && scheduleNow && walletPaxgRaw != null && pricedAsOf != null ? { goldTopUpWallet: { paxgRaw: walletPaxgRaw, usdcRaw: scheduleNow.walletUsdcRaw, readAtMs: pricedAsOf } } : {}),
   };
@@ -1718,9 +1739,38 @@ export function useRailSuggestions(args: {
   const periodReady = useContributionPeriodReady(contributionScope);
   // OCCASIONAL plans: an amount the user typed, or their Cancel, waiting for the next derivation to act on it.
   const occasionalRequest = useOccasionalRequest(contributionScope);
-  const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions.length > 0 && periodReady
-    ? { nowMs: Date.now(), record: periodRecord, occasionalRequest }
+  // The plan's SOL purchases followed by their signature in this browser: the balance does not settle those (2026-12-30).
+  const solFollowed = useSolPurchasesFollowed(contributionScope), solFollowedKey = solFollowed.join();
+  // THE USDC OF A PAXG SALE MADE IN THE APP IS NOT NEW MONEY (saleUsdc.ts, 2026-12-30). The first wallet read that shows it moves
+  // the plan's levels up by it: for this derivation here, and for good in the effect below, once per sale. Only with the
+  // sale's own switch on (it is off): otherwise nothing is remembered, and the record goes in exactly as it is kept.
+  const saleUsdcScope = isGoldSaleSuggestionEnabled() ? contributionScope : null;
+  const saleUsdc = useSaleUsdc(saleUsdcScope), saleSentNow = useGoldSaleSent(saleUsdcScope);
+  const scheduleOn = contributionScope != null && !loading && pricedAsOf != null && positions.length > 0 && periodReady;
+  const usdcFromSale = scheduleOn && pricedAsOf != null && saleUsdc != null && !saleUsdc.counted && !walletUsdcMissing
+    ? (() => {
+        const nowMs = Date.now(), paxgRaw = walletReadPartial ? undefined : goldHeldRaw(positions);
+        const onItsWay = saleSentNow != null && saleSentNow.sentAtMs === saleUsdc.sentAtMs && goldSaleUnsettled(saleSentNow, paxgRaw != null ? { paxgRaw, readAtMs: pricedAsOf } : null, nowMs);
+        return saleUsdcSeen(saleUsdc, { usdcRaw: rebalanceWalletRead(positions, pricedAsOf).usdcRaw ?? "", ...(paxgRaw != null ? { paxgRaw } : {}), readAtMs: pricedAsOf }, onItsWay, nowMs);
+      })()
     : null;
+  const periodRecordNow = periodRecord && usdcFromSale != null ? withUsdcNotContributed(periodRecord, usdcFromSale) : periodRecord;
+  const usdcFromSaleKey = saleUsdc != null && usdcFromSale != null ? `${saleUsdc.sentAtMs}:${usdcFromSale}` : null;
+  useEffect(() => {
+    if (usdcFromSaleKey == null || !saleUsdcScope) return;
+    const [sentAt, raw] = usdcFromSaleKey.split(":"), kept = getSaleUsdc(saleUsdcScope);
+    // Another rail, or another tab, has done it.
+    if (kept == null || kept.counted || String(kept.sentAtMs) !== sentAt) return;
+    const stored = getContributionPeriodRecord(saleUsdcScope);
+    // Written before the derived record below is: that one was worked out from the same raised levels.
+    if (stored) saveContributionPeriodRecord(saleUsdcScope, withUsdcNotContributed(stored, raw));
+    markSaleUsdcCounted(saleUsdcScope, kept.sentAtMs);
+  }, [usdcFromSaleKey, saleUsdcScope]);
+  const contributionSchedule = scheduleOn
+    ? { nowMs: Date.now(), record: periodRecordNow, occasionalRequest, ...(solFollowedKey !== "" ? { solFollowedAtMs: solFollowed } : {}) }
+    : null;
+  // Every finished read's own stamp, the server's: a SOL purchase sent from here is never dated before it (noteWalletReadAt).
+  useEffect(() => { if (!loading) noteWalletReadAt(contributionScope, pricedAsOf); }, [contributionScope, loading, pricedAsOf]);
   // THE SUGGESTED GOLD SALE (stage 6): the rail names the sale, this hook asks the quotes, and the rail reads the answer. With
   // the switch off (it is) nothing is passed, no request comes back and no quote is asked.
   const [goldSaleSizing, setGoldSaleSizing] = useState<GoldSaleSizing | null>(null);
@@ -1733,7 +1783,7 @@ export function useRailSuggestions(args: {
   // EVERY `…ById` the pure rail returns must be lifted below. `stakeActionById` was left out until
   // 2026-12-01: a real wallet's staking review then opened with no footer at all (no Cancel, no Stake) —
   // while the walkthrough, which builds its rail with the pure function, looked fine. NSF-12 pins this.
-  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, pricesMissing, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary, walletUsdcAboveBufferRaw, dcaReviewById, dcaWalletUsdcRaw, dcaWalletPaxgRaw, goldSaleWallet, goldTopUpWallet, kaminoUsdcActions, contributionPeriod, goldSaleRequest } = deriveRailSuggestions({
+  const { cards: engineCards, reviewDetailsById: engineDetailsById, contributionReviewById, stableYieldReviewById, swapActionById: engineSwapActionById, lendReviewById, stakeActionById, burnReviewById: engineBurnReviewById, notice, pricesMissing, available: engineAvailable, portfolioCompleteness, targetSummary, marketSummary, walletUsdcAboveBufferRaw, dcaReviewById, dcaWalletUsdcRaw, dcaWalletPaxgRaw, goldSaleWallet, goldTopUpWallet, kaminoUsdcActions, contributionPeriod, goldSaleRequest, goldSaleBesideRebalance } = deriveRailSuggestions({
     positions,
     pricedAsOf,
     goal,
@@ -1812,6 +1862,7 @@ export function useRailSuggestions(args: {
     ...(dcaWalletPaxgRaw != null ? { dcaWalletPaxgRaw } : {}),
     ...(goldSaleWallet && !loading ? { goldSaleWallet } : {}),
     ...(goldSaleScope ? { goldSaleScope } : {}),
+    ...(goldSaleBesideRebalance ? { goldSaleBesideRebalance } : {}),
     ...(goldTopUpWallet && !loading ? { goldTopUpWallet } : {}),
     ...(goldTopUpScope ? { goldTopUpScope } : {}),
     kaminoUsdcActions: kaminoUsdcActions ?? null,
@@ -1821,7 +1872,7 @@ export function useRailSuggestions(args: {
     if (!onSuggestions) return;
     if (signature === lastSignature.current) return;
     lastSignature.current = signature;
-    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), ...(dcaReviewById ? { dcaReviewById } : {}), ...(dcaWalletUsdcRaw != null ? { dcaWalletUsdcRaw } : {}), ...(dcaWalletPaxgRaw != null ? { dcaWalletPaxgRaw } : {}), ...(goldSaleWallet && !loading ? { goldSaleWallet } : {}), ...(goldSaleScope ? { goldSaleScope } : {}), ...(goldTopUpWallet && !loading ? { goldTopUpWallet } : {}), ...(goldTopUpScope ? { goldTopUpScope } : {}), ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}), ...(contributionSchedule && contributionScope ? { dcaPeriodScope: contributionScope } : {}), ...(contributionScope ? { rebalanceScope: contributionScope } : {}), ...(rebalanceWallet ? { rebalanceWallet } : {}), notice, ...(pricesMissing ? { pricesMissing } : {}), available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
+    onSuggestions({ cards, reviewDetailsById, contributionReviewById, stableYieldReviewById, swapActionById, lendReviewById, stakeActionById, ...(burnReviewById ? { burnReviewById } : {}), ...(dcaReviewById ? { dcaReviewById } : {}), ...(dcaWalletUsdcRaw != null ? { dcaWalletUsdcRaw } : {}), ...(dcaWalletPaxgRaw != null ? { dcaWalletPaxgRaw } : {}), ...(goldSaleWallet && !loading ? { goldSaleWallet } : {}), ...(goldSaleScope ? { goldSaleScope } : {}), ...(goldSaleBesideRebalance ? { goldSaleBesideRebalance } : {}), ...(goldTopUpWallet && !loading ? { goldTopUpWallet } : {}), ...(goldTopUpScope ? { goldTopUpScope } : {}), ...(kaminoUsdcActions ? { kaminoUsdcActions } : {}), ...(contributionSchedule && contributionScope ? { dcaPeriodScope: contributionScope } : {}), ...(contributionScope ? { rebalanceScope: contributionScope } : {}), ...(rebalanceWallet ? { rebalanceWallet } : {}), notice, ...(pricesMissing ? { pricesMissing } : {}), available, loading, portfolioCompleteness, ...(targetSummary ? { targetSummary } : {}), ...(marketSummary ? { marketSummary } : {}) });
     // Signature gates the update; card objects are intentionally omitted from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, onSuggestions]);

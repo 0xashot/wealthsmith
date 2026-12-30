@@ -2503,7 +2503,8 @@ export function runSwapExecutionFixtureChecks(): FixtureCheck[] {
     // `active` was `started`, so the press swapped the review's heading and hid its body while
     // the footer was still fetching — a near-empty modal titled "Review Swap".
     return /const stepOpen = started && !awaitingFirstPlan;/.test(section) &&
-      /onStepChange\?\.\(\{ active: stepOpen, onBack: stepBack === "hidden" \? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser \}\);/.test(section) &&
+      // AMENDED 2026-12-30 (LSW-6): the report also says `busy`, closed for a moment and not left.
+      /onStepChange\?\.\(\{ active: stepOpen, busy: stepBusy, onBack: stepBack === "hidden" \? undefined : leaveStep, backDisabled: stepBack === "disabled", title: stepTitle, waitsForUser \}\);/.test(section) &&
       !/active: started,/.test(section);
   })(), "button holds the wait");
   add("SWXE-11: `reset` puts a pre-signing attempt away, so reopening the step starts clean", (() => {

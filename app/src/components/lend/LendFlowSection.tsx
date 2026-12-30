@@ -16,7 +16,7 @@ import { demoLendPlan } from "../../suggestions/lendExecution/demoKaminoDeposit"
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import LendConfirmSheet, { formatUsdcTokens } from "./LendConfirmSheet";
 import { LendVaultContext, LendVenueContext } from "./lendVenueContext";
-import { LendExecutionSeamContext } from "./lendExecutionSeam";
+import { LendAroundWalletContext, LendExecutionSeamContext } from "./lendExecutionSeam";
 import { useWalletLendSubmitter } from "./useWalletLendSubmitter";
 import { useLendWallet } from "./useLendWallet";
 import { SwapFlowEventsContext } from "../swapExecution/swapFlowEvents";
@@ -104,6 +104,8 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
   // The one wallet a plan may be built for — decided in one place, for the review and for this step.
   const walletPublicKey = useLendWallet(seam).publicKey;
   const submit = seam ? seam.submit : walletSubmit;
+  // The host may stop it before the wallet is asked (the Rebalance card's withdrawal beside a PAXG sale).
+  const aroundWallet = useContext(LendAroundWalletContext);
   const planFetcher = seam?.planFetcher ?? fetchLendExecutionPlan;
   const confirmationFetcher = seam?.confirmationFetcher ?? fetchConfirmationState;
   // A review surface opens the step frozen at one state. Its Refresh / Try Again is still the real
@@ -198,7 +200,7 @@ export default function LendFlowSection(props: LendFlowSectionProps) {
         if (fresh.ok) { toSend = fresh.plan; dispatch({ type: "refreshed", plan: fresh.plan }); }
       }
       sentPlanRef.current = toSend;
-      const outcome = await submit(toSend);
+      const outcome = await (aroundWallet ? aroundWallet(toSend, () => submit(toSend)) : submit(toSend));
       sendingRef.current = false;
       dispatch({ type: "submitted", outcome });
     })();

@@ -9,6 +9,10 @@
  * first, always): `rebalanceGoesFirst`. One of the two cards shows, the other waits for the next wallet read. When no sale
  * can be suggested, the crypto / stablecoin card shows, so a gold sale that is never possible cannot block it for good.
  *
+ * AMENDED 2026-12-30 (owner: "beside" — RWA_OFF_SALE_BESIDE_RECORD in wallet/goldClass.ts): WITH RWA SWITCHED OFF the sale of all
+ * the PAXG shows BESIDE the crypto / stablecoin card, and neither waits for the other (useRailSuggestions does not ask
+ * `rebalanceGoesFirst` then). They are still made one after the other: `besideHolds`. With an RWA target the order above stands.
+ *
  * PROPOSED, NEEDS OWNER APPROVAL:
  *   - When the sale cannot be suggested, the card stays, greyed, and says why. On Track is hidden either way (decided).
  *   - Every sentence (state/approvedCopy.ts, the stage 6 block).
@@ -23,6 +27,7 @@ import { GUARDRAIL_STATUS_NOT_EVALUATED, SUGGESTION_ENGINE_VERSION } from "./eng
 import type { GoldCannotMove, GoldSaleRequest, GoldSaleSizing } from "./goldSaleSizing";
 import { GOLD_SALE_ACTION_ID } from "./goldSaleSizing";
 import { notApplicableProtocolSelection } from "./protocolSelection";
+import { REBALANCE_SUGGESTION_ID } from "./rebalanceSuggestion";
 import { rwaShareShownPct } from "./rwaTargetSharePolicy";
 import { buildReviewDetails, metric } from "./suggestionReviewDetails";
 import { SWAP_USDC } from "./swapQuote/swapActionContext";
@@ -65,6 +70,29 @@ export function goldSaleHoldsRebalance(outcome: GoldSaleSizing | null): boolean 
  */
 export function rebalanceGoesFirst(request: GoldSaleRequest | null, rebalanceCard: EngineSuggestion | null, rawCryptoDeltaPct: number | null): boolean {
   return request !== null && rebalanceCard?.is_actionable === true && rawCryptoDeltaPct !== null && Math.abs(rawCryptoDeltaPct) >= request.currentRwaPct - request.targetRwaPct;
+}
+
+/**
+ * PURE. RWA OFF, THE TWO CARDS BESIDE EACH OTHER (owner, 2026-12-30: "beside"): which Review button waits. Both cards were
+ * worked out from one wallet read, and each swap changes what the other would say (the sale adds USDC to the stablecoin
+ * side), so they are made one after the other: while the PAXG sale is with the wallet, or not yet seen to have ended, the
+ * crypto / stablecoin card waits, and while that swap is on its way the sale waits. The read that shows how it ended works
+ * the other card out again. `beside` false (an RWA target: one of the two shows) holds nothing, as before.
+ */
+export function besideHolds(beside: boolean, saleOnItsWay: boolean, rebalanceOnItsWay: boolean): { rebalance: boolean; sale: boolean } {
+  return { rebalance: beside && saleOnItsWay, sale: beside && rebalanceOnItsWay };
+}
+/**
+ * PURE. Is this the crypto / stablecoin card that waits for the sale? HELD BY CARD, NOT BY SWAP (2026-12-30): when its USDC
+ * sits in Kamino the card has no ready swap, and its review's button is the withdrawal — of an amount worked out before the
+ * sale's USDC arrived (the wallet this was decided on: "Withdraw $4,475 from Kamino and swap it to SOL").
+ */
+export function isBesideRebalanceCard(id: string, hasRebalanceSwap: boolean): boolean {
+  return id === REBALANCE_SUGGESTION_ID || hasRebalanceSwap;
+}
+/** PURE. The cards whose Review button waits, of the ones on the rail (besideHolds). */
+export function besideHeldIds(held: { rebalance: boolean; sale: boolean }, cardIds: ReadonlyArray<string>, hasRebalanceSwap: (id: string) => boolean): string[] {
+  return [...(held.rebalance ? cardIds.filter((id) => isBesideRebalanceCard(id, hasRebalanceSwap(id))) : []), ...(held.sale ? [GOLD_SALE_SUGGESTION_ID] : [])];
 }
 
 /** PURE. The card, or null when there is nothing to say yet. */

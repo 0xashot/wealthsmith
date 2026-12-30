@@ -28,3 +28,11 @@ export interface LendExecutionSeam {
 }
 
 export const LendExecutionSeamContext = createContext<LendExecutionSeam | null>(null);
+
+/**
+ * AROUND THE WALLET (2026-12-30), as SwapExecutionSection.aroundWallet: a host that must be able to stop a deposit or
+ * withdrawal at the last moment, before the wallet is asked, provides this around its review. `ask` hands the plan to the
+ * submitter (the wallet's, or the seam's). Absent everywhere else: the plan goes straight to the submitter, as before.
+ */
+export type LendAroundWallet = (plan: LendExecutionPlan, ask: () => Promise<SubmitOutcome>) => Promise<SubmitOutcome>;
+export const LendAroundWalletContext = createContext<LendAroundWallet | null>(null);

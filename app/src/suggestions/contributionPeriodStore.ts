@@ -374,13 +374,46 @@ export function solAlreadyBought(scope: string | null | undefined): boolean {
 }
 
 /**
+ * THE NEWEST WALLET READ KNOWN FOR THIS WALLET, by its own stamp, the server's (2026-12-30). The rail tells it of every finished
+ * read (useRailSuggestions). A SOL purchase recorded here is never dated earlier than it (markSolSwapSent): this computer's
+ * clock may run behind.
+ *
+ * BESIDE IT, THIS COMPUTER'S OWN TIME WHEN THAT READ WAS RECEIVED HERE (`receivedAtMs`; review, 2026-12-30). "Never earlier
+ * than the newest read" still dated a swap too early when that read was old and this clock behind: by the smaller of the two.
+ * What was sent `sentAtMs - receivedAtMs` after the read came in left that long after the read's stamp: both are this
+ * computer's times, so however wrong its clock is, the error is in both and falls out (sentOnReadClock). Kept in memory, for
+ * this visit: the first read after a reload is the first one known.
+ */
+let newestReadAtMs: Record<string, number> = {}, newestReadReceivedAtMs: Record<string, number> = {};
+export function noteWalletReadAt(scope: string | null | undefined, readAtMs: number | null | undefined, receivedAtMs: number = Date.now()): void {
+  if (scope && typeof readAtMs === "number" && Number.isFinite(readAtMs) && readAtMs > (newestReadAtMs[scope] ?? 0)) {
+    newestReadAtMs = { ...newestReadAtMs, [scope]: readAtMs };
+    newestReadReceivedAtMs = { ...newestReadReceivedAtMs, [scope]: receivedAtMs };
+  }
+}
+/**
+ * WHEN SOMETHING SENT AT `sentAtMs` (this computer's clock) LEFT, ON THE CLOCK OF THE READS' STAMPS (the server's): the newest
+ * read's stamp plus the time counted here between receiving it and the sending. Never later than it truly left (a read is
+ * stamped before it arrives). undefined: no read is known, or this clock was set back in between; then nothing is said.
+ */
+export function sentOnReadClock(scope: string | null | undefined, sentAtMs: number): number | undefined {
+  const readAtMs = scope ? newestReadAtMs[scope] : undefined, receivedAtMs = scope ? newestReadReceivedAtMs[scope] : undefined;
+  return readAtMs != null && receivedAtMs != null && Number.isFinite(receivedAtMs) && Number.isFinite(sentAtMs) && sentAtMs >= receivedAtMs ? readAtMs + (sentAtMs - receivedAtMs) : undefined;
+}
+// For the plan's own purchases (markSolSwapSent, markGoldSwapSent), which date themselves "never earlier than `readAtMs`": that
+// same moment, and the read's own stamp where it cannot be said. No new field in the period's record: the server keeps only those it knows.
+const readKnown = (scope: string, nowMs: number): { readAtMs?: number } => (newestReadAtMs[scope] != null ? { readAtMs: sentOnReadClock(scope, nowMs) ?? newestReadAtMs[scope] } : {});
+/** The same, for the one-off PAXG purchase, when the chain says that it landed (goldPurchaseSent.endGoldTopUp). */
+export const newestWalletReadAt = (scope: string | null | undefined): number | undefined => (scope ? newestReadAtMs[scope] : undefined);
+
+/**
  * The in-app SOL purchase LEFT THE WALLET and is not confirmed yet. Kept at once — so a reload in the middle of a swap
  * still knows about it — and from here SOL cannot be bought again until the wallet's balance settles it.
  */
 export function recordSolSwapSent(scope: string | null | undefined, walletUsdcRawBefore: string, usd?: number, nowMs: number = Date.now()): void {
   const record = getContributionPeriodRecord(scope);
   if (!scope || !record) return;
-  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, ...(usd != null ? { usd } : {}) }));
+  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, ...readKnown(scope, nowMs), ...(usd != null ? { usd } : {}) }));
 }
 
 /**
@@ -393,7 +426,7 @@ export function recordOwnSolSwapSent(scope: string | null | undefined, walletUsd
   const names = () => { const r = getContributionPeriodRecord(scope); return r?.solSwapAttempt == null ? [] : [r.solSwapAttempt, ...(r.otherSolSwapAttempts ?? [])].map((a) => a.sentAtMs); };
   const record = getContributionPeriodRecord(scope), before = names();
   if (!scope || !record) return null;
-  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, beside, ...(usd != null ? { usd } : {}) }));
+  saveContributionPeriodRecord(scope, markSolSwapSent(record, { walletUsdcRawBefore, nowMs, beside, ...readKnown(scope, nowMs), ...(usd != null ? { usd } : {}) }));
   return names().find((n) => !before.includes(n)) ?? null;
 }
 
@@ -420,7 +453,7 @@ export function recordGoldBoughtInApp(scope: string | null | undefined, opened: 
 export function recordGoldSwapSent(scope: string | null | undefined, opened: ContributionPeriodRecord | null, before: { walletUsdcRaw: string; walletPaxgRaw: string }, usd?: number, nowMs: number = Date.now(), tx?: GoldTx): void {
   const record = getContributionPeriodRecord(scope);
   if (!scope || !record) return;
-  saveContributionPeriodRecord(scope, markGoldSwapSent(withGoldPartPutBack(record, opened), { walletUsdcRawBefore: before.walletUsdcRaw, walletPaxgRawBefore: before.walletPaxgRaw, nowMs, ...(usd != null ? { usd } : {}), ...(tx ? { tx } : {}) }));
+  saveContributionPeriodRecord(scope, markGoldSwapSent(withGoldPartPutBack(record, opened), { walletUsdcRawBefore: before.walletUsdcRaw, walletPaxgRawBefore: before.walletPaxgRaw, nowMs, ...readKnown(scope, nowMs), ...(usd != null ? { usd } : {}), ...(tx ? { tx } : {}) }));
 }
 
 /** The blockchain said how one of the PAXG transactions ended (markGoldTxEnded). Told twice, it changes nothing. */
@@ -630,6 +663,8 @@ export function resetContributionPeriodRecords(testStorage?: ContributionPeriodS
   refreshedAtMs = {};
   changes = {};
   goalsSeen = new WeakMap();
+  newestReadAtMs = {};
+  newestReadReceivedAtMs = {};
   splitsWritten = {};
   undoing.clear();
   unsent = {};
@@ -676,7 +711,9 @@ export function goldFollowUpDelays(record: ContributionPeriodRecord | null, nowM
   return attempt ? followUpDelays(attempt.sentAtMs, nowMs) : [];
 }
 function followUpDelays(sentAtMs: number, nowMs: number): number[] {
-  return GOLD_FOLLOW_UP_MS.map((ms) => sentAtMs + ms - nowMs).filter((ms) => ms > 0);
+  // One dated ahead of this clock (markSolSwapSent: by a wallet read's stamp, this clock being behind) left just now.
+  const sent = Math.min(sentAtMs, nowMs);
+  return GOLD_FOLLOW_UP_MS.map((ms) => sent + ms - nowMs).filter((ms) => ms > 0);
 }
 
 /**

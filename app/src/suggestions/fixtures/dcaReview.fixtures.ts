@@ -287,7 +287,7 @@ export function runDcaReviewFixtureChecks(): FixtureCheck[] {
       /role="tooltip" id=\{`\$\{tipBase\}-\$\{leg\.targetId\}-undo`\}>\{leg\.undo\.label\}<\/span>/.test(modal) &&
       // The hook lifts the review with the cards, and keeps the period only on a settled, priced read of a connected wallet.
       /\.\.\.\(dcaReviewById \? \{ dcaReviewById \} : \{\}\)/.test(hook) &&
-      /const contributionSchedule = contributionScope && !loading && pricedAsOf != null && positions\.length > 0/.test(hook) &&
+      /const scheduleOn = contributionScope != null && !loading && pricedAsOf != null && positions\.length > 0/.test(hook) && /const contributionSchedule = scheduleOn\n/.test(hook) &&
       // The review itself executes nothing: a disabled action stays, with its reason; the rest only call back.
       /aria-disabled="true" aria-describedby=\{tipId\}/.test(modal) && /onClick=\{\(\) => \{ onLegAction\(leg\); keepFocusInDialog\(\); \}\}/.test(modal) &&
       !/signTransaction|sendTransaction|useWallet\(|fetch\(/.test(modal);

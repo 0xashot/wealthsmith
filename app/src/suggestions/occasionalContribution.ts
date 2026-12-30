@@ -30,7 +30,8 @@
  * already held. Small arrivals below the minimum are not lost: they add up above the watermark until they reach it.
  *
  * KNOWN LIMIT: the wallet's balance does not say where USDC came from. USDC that arrives from an in-app sale or a
- * withdrawal from lending looks the same as a deposit.
+ * withdrawal from lending looks the same as a deposit. (Since 2026-12-30 the USDC of a PAXG sale made in the app is kept
+ * apart: saleUsdc.ts. The Rebalance's own sale of SOL and a withdrawal from lending are not, yet.)
  *
  * This module decides and records; it moves nothing, signs nothing and reads no clock or storage of its own.
  */

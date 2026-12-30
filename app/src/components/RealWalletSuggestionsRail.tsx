@@ -36,18 +36,20 @@ import { requestWalletPortfolioRefresh } from "../wallet/useWalletPortfolio";
 import { useKeptReadShown } from "../wallet/walletReadFailure";
 import { clearRebalanceSent, getRebalanceSent, markRebalanceLanded, markRebalanceSent, rebalanceInput, rebalanceRefused, rebalanceSentFrom, useRebalanceWatch, type RebalanceWalletRead } from "../suggestions/rebalanceSent";
 import { rebalanceKey, solPurchaseKey, useWalletBeingAsked, walletAsked, walletBeingAsked } from "../suggestions/sentSwaps";
-import { endSolPurchase, getSolPurchasesSent, noteSolPurchaseSent, useSolPurchaseWatch } from "../suggestions/solPurchaseSent";
+import { endSolPurchase, getSolPurchasesSent, noteSolPurchaseSent, recordSolPurchaseLanded, useSolPurchaseWatch } from "../suggestions/solPurchaseSent";
+import { noteSaleUsdc, saleUsdcFrom } from "../suggestions/saleUsdc";
 import LendReviewModal from "./lend/LendReviewModal";
+import { LendAroundWalletContext, type LendAroundWallet } from "./lend/lendExecutionSeam";
 import BurnReviewModal from "./tokenCleanup/BurnReviewModal";
 import DcaReviewModal from "./DcaReviewModal";
 import AddManualAssetModal from "./AddManualAssetModal";
 import { DCA_GOLD_ACTION_ID, DCA_PAUSED_USDC, DCA_SOL_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, withGoldNotOpened, type DcaReview, type DcaReviewLeg } from "../suggestions/dcaReview";
-import { getContributionPeriodRecord, goldNotOpenedWhy, goldPartStillOpen, recordGoldBoughtInApp, recordGoldPartSkipped, recordGoldPartUnskipped, recordGoldSwapFailed, recordGoldSwapSent, recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, solAlreadyBought, requestOccasionalCancel, requestOccasionalContribution, useGoldSwapFollowUp, useSolSwapFollowUp, useWalletReadsAfterSend } from "../suggestions/contributionPeriodStore";
+import { getContributionPeriodRecord, goldNotOpenedWhy, goldPartStillOpen, recordGoldBoughtInApp, recordGoldPartSkipped, recordGoldPartUnskipped, recordGoldSwapFailed, recordGoldSwapSent, recordManualBuyCancelled, recordManualBuyConfirmed, recordSolBoughtInApp, recordSolSwapSent, sentOnReadClock, solAlreadyBought, requestOccasionalCancel, requestOccasionalContribution, useGoldSwapFollowUp, useSolSwapFollowUp, useWalletReadsAfterSend } from "../suggestions/contributionPeriodStore";
 // The PAXG sale and purchases keep their own record of a wallet request (goldSaleSent); the Rebalance and the SOL purchase use sentSwaps'.
-import { clearGoldSaleSent, getGoldSaleSent, walletAsked as goldWalletAsked, walletBeingAsked as goldWalletBeingAsked, goldSaleRefused, goldPurchaseKey, goldTopUpEnded, goldTopUpKey, goldTopUpRefused, goldTopUpUnclear, goldTopUpUnsettled, goldSaleUnsettled, markGoldSaleSent, useWalletBeingAsked as useGoldWalletBeingAsked, useGoldSaleSent } from "../suggestions/goldSaleSent";
+import { clearGoldSaleSent, getGoldSaleSent, walletAsked as goldWalletAsked, walletBeingAsked as goldWalletBeingAsked, goldSaleRefused, goldSaleSentFrom, goldPurchaseKey, goldTopUpEnded, goldTopUpKey, goldTopUpRefused, goldTopUpSentFrom, goldTopUpUnclear, goldTopUpUnsettled, goldSaleUnsettled, markGoldSaleSent, useWalletBeingAsked as useGoldWalletBeingAsked, useGoldSaleSent } from "../suggestions/goldSaleSent";
 import { noteGoldTopUpSent, useGoldPurchaseWatch } from "../suggestions/goldPurchaseSent";
 import { goldSwapAwaitingConfirmation, type GoldTx } from "../suggestions/contributionSchedule";
-import { GOLD_SALE_SUGGESTION_ID } from "../suggestions/goldSaleSuggestion";
+import { besideHeldIds, besideHolds, GOLD_SALE_SUGGESTION_ID, isBesideRebalanceCard } from "../suggestions/goldSaleSuggestion";
 import { GOLD_ADD_CONTRIBUTION_SUGGESTION_ID, GOLD_TOP_UP_SUGGESTION_ID } from "../suggestions/goldTopUpSuggestion";
 import type { ContributionLegTargetId } from "../suggestions/contributionAllocationSplit";
 import { clearManualAmount, setManualAmount, useManualAmounts } from "../wallet/manualAssetPositions";
@@ -135,8 +137,8 @@ interface OpenedReview {
   stableYieldReview?: RailSuggestions["stableYieldReviewById"][string];
   swapAction?: SwapActionReadiness;
   swapQuoteFetcher?: SwapQuoteFetcher;
-  /** A Rebalance only: the wallet read this review was opened from. */
-  rebalanceFrom?: RebalanceWalletRead;
+  /** A Rebalance only: the wallet read this review was opened from, and when it was opened (`openedAtMs`, this computer's clock: sentAfterOpening). */
+  rebalanceFrom?: RebalanceWalletRead & { openedAtMs?: number };
   /** The in-app Kamino deposit review, when this card carries one. */
   lendReview?: RailLendReview;
   /** The in-app native stake this card's review ends in, when it carries one. */
@@ -150,9 +152,9 @@ interface OpenedReview {
    */
   dcaReview?: DcaReview;
   /** The PAXG sale's card only: the wallet read it was opened from; `paxgRaw` absent when a part of that read was missing. */
-  goldSaleFrom?: { readAtMs: number; paxgRaw?: string };
+  goldSaleFrom?: { readAtMs: number; paxgRaw?: string; openedAtMs?: number };
   /** The "Buy PAXG" card only: the wallet read it was opened from. */
-  goldTopUpFrom?: RailSuggestions["goldTopUpWallet"];
+  goldTopUpFrom?: NonNullable<RailSuggestions["goldTopUpWallet"]> & { openedAtMs?: number };
 }
 
 /** Cards with no review of their own: their button is "Review Goal" and opens the Goal page. */
@@ -308,6 +310,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
     if (GOAL_PAGE_CARD_TYPES.has(card.type)) { onNavigate?.("goal"); return; }
     if (card.id === GOLD_TOP_UP_SUGGESTION_ID && topUpWaits) return;
     if (!rail || pendingRef.current != null || (card.id === GOLD_SALE_SUGGESTION_ID && saleOnItsWay) || (rebalanceOnItsWay && isRebalance(card.id))) return;
+    // RWA off, the PAXG sale beside the Rebalance card (2026-12-30): one at a time.
+    if (besideBusyIds.includes(card.id)) return;
     // Step 15H / 16H-D — open for engine-detail, plan-backed contribution, OR Stable Yield suggestions.
     const details = rail.reviewDetailsById[card.id];
     const contributionReview = rail.contributionReviewById[card.id];
@@ -332,10 +336,16 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       lendReview,
       stakeAction: rail.stakeActionById?.[card.id],
       burnReview,
-      ...(card.id === GOLD_SALE_SUGGESTION_ID ? { goldSaleFrom: rail.goldSaleWallet ?? { readAtMs: Date.now() } } : {}),
+      ...(card.id === GOLD_SALE_SUGGESTION_ID ? { goldSaleFrom: rail.goldSaleWallet ?? saleRead() ?? { readAtMs: Date.now() } } : {}),
       ...(card.id === GOLD_TOP_UP_SUGGESTION_ID ? { goldTopUpFrom: rail.goldTopUpWallet } : {}),
-      ...(isRebalance(card.id) ? { rebalanceFrom: rail.rebalanceWallet ?? lastWalletRead() ?? { readAtMs: 0 } } : {}),
+      ...(isBesideRebalance(card.id) ? { rebalanceFrom: rail.rebalanceWallet ?? lastWalletRead() ?? { readAtMs: 0 } } : {}),
     };
+    // TWO TABS (2026-12-30): when this review was opened, by this computer's clock, the one every tab of this browser shares. A
+    // swap sent after that, from any tab, was not known to it, whatever the stamp of the read it was opened from (sentAfterOpening).
+    const openedAtMs = Date.now();
+    if (snapshot.goldSaleFrom) snapshot.goldSaleFrom = { ...snapshot.goldSaleFrom, openedAtMs };
+    if (snapshot.goldTopUpFrom) snapshot.goldTopUpFrom = { ...snapshot.goldTopUpFrom, openedAtMs };
+    if (snapshot.rebalanceFrom) snapshot.rebalanceFrom = { ...snapshot.rebalanceFrom, openedAtMs };
 
     // THE REVIEW OPENS WITH ITS ROUTE ALREADY CHOSEN. A suggestion that carries a swap fetches
     // its route comparison first, with the card's Review button busy, and opens once that has
@@ -484,15 +494,19 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
   const aroundSaleWallet = (sale: OpenedReview): AroundWallet => async (_plan, ask) => {
     const from = sale.goldSaleFrom ?? { readAtMs: 0 };
     // Sold already, or being sold, by another review than this one: the wallet is not asked again.
+    // Beside the Rebalance card (2026-12-30): not while that swap is being made, or is not yet seen to have ended.
+    if (beside && (walletBeingAsked(rebalanceKey(rebalanceScope)) || rebalanceRefused(getRebalanceSent(rebalanceScope), from, lastWalletRead(), Date.now()))) { close(); return { kind: "failed", detail: "already_sold" }; }
     if (goldWalletBeingAsked(saleScope, sale) || goldSaleRefused(getGoldSaleSent(saleScope), from, saleRead(), Date.now())) { close(); return { kind: "failed", detail: "already_sold" }; }
     const answered = goldWalletAsked(saleScope, sale);
     try {
       const outcome = await ask();
       if (outcome.kind === "submitted") {
         const amountRaw = sale.swapAction?.status === "ready" ? sale.swapAction.legs[0]?.inputAmountRaw : undefined;
-        // Opened from a wallet read with a part missing: the PAXG known to be there is at least what was sold.
+        // Kept with the newest wallet read known now: reviews are told apart by their read's stamp, never by this clock (goldSaleSentFrom).
         saleSentAtRef.current = Date.now();
-        if (amountRaw) markGoldSaleSent(saleScope, { sentAtMs: saleSentAtRef.current, walletPaxgRawBefore: from.paxgRaw ?? amountRaw, amountRaw });
+        if (amountRaw) markGoldSaleSent(saleScope, goldSaleSentFrom(amountRaw, from, saleRead(), saleSentAtRef.current, sentOnReadClock(saleScope, saleSentAtRef.current)));
+        // Its USDC is not new money for the plan (saleUsdc.ts): the USDC before it, and about how much it brings, are kept.
+        noteSaleUsdc(saleScope, saleUsdcFrom({ sentAtMs: saleSentAtRef.current, read: lastWalletRead(), paxgRawBefore: saleRead()?.paxgRaw ?? from.paxgRaw, paxgAmountRaw: amountRaw, expectedUsd: sale.swapAction?.status === "ready" ? sale.swapAction.legs[0]?.inputAmountUsd : null }));
         if (openedRef.current !== sale && mayReadWallet()) requestWalletPortfolioRefresh();
       }
       return outcome;
@@ -507,7 +521,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       const outcome = await ask();
       if (outcome.kind === "submitted") {
         topUpSentAtRef.current = Date.now();
-        markGoldSaleSent(topUpKey, { sentAtMs: topUpSentAtRef.current, walletPaxgRawBefore: from.paxgRaw, amountRaw: leg.inputAmountRaw, walletUsdcRawBefore: from.usdcRaw });
+        // Kept with the newest wallet read known now, as the sale is: reads are told apart by their own stamp (goldTopUpSentFrom).
+        markGoldSaleSent(topUpKey, goldTopUpSentFrom(leg.inputAmountRaw, from, topUpRead(), topUpSentAtRef.current, sentOnReadClock(rail?.goldTopUpScope, topUpSentAtRef.current)));
         noteGoldTopUpSent(rail?.goldTopUpScope, { signature: outcome.signature, lastValidBlockHeight: plan.lastValidBlockHeight }, topUpSentAtRef.current);
         if (openedRef.current !== buy && mayReadWallet()) requestWalletPortfolioRefresh();
       }
@@ -527,9 +542,29 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
   const swapSeam = useContext(SwapExecutionSeamContext);
   const rebalanceStands = useRebalanceWatch(rebalanceScope, lastWalletRead(), requestWalletPortfolioRefresh, mayReadWallet, swapSeam?.confirmationFetcher);
   const rebalanceOnItsWay = rebalanceAsked || rebalanceStands;
+  /**
+   * RWA OFF: THE PAXG SALE BESIDE THE REBALANCE CARD (owner, 2026-12-30: "beside"). One at a time: while one is on its way the
+   * other's Review button spins and opens nothing, and the wallet read that shows how it ended works the other out again.
+   */
+  const beside = rail?.goldSaleBesideRebalance === true;
+  const besideHeld = besideHolds(beside, saleAsked || saleUnsettled, rebalanceOnItsWay);
+  // HELD BY CARD, NOT BY SWAP: the crypto / stablecoin card whose USDC is first withdrawn from Kamino has no ready swap, and its
+  // review's button is that withdrawal, of an amount worked out before the sale's USDC arrived.
+  const isBesideRebalance = (id: string) => isBesideRebalanceCard(id, isRebalance(id));
+  const besideBusyIds = besideHeldIds(besideHeld, (rail?.cards ?? []).map((c) => c.id), isRebalance);
+  /** Approve on that card, its swap or its withdrawal: is the PAXG sale being made, not yet seen to have ended, or newer than the read this review was opened from? */
+  const saleHoldsRebalance = (from: { readAtMs: number }) => beside && (goldWalletBeingAsked(saleScope) || goldSaleRefused(getGoldSaleSent(saleScope), from, saleRead(), Date.now()));
+  /** The withdrawal from Kamino that the card starts with (lendReviewById): stopped before the wallet in the same cases as its swap. */
+  const aroundRebalanceWithdrawal = (review: OpenedReview): LendAroundWallet => async (_plan, ask) => {
+    if (saleHoldsRebalance(review.rebalanceFrom ?? { readAtMs: 0 })) { close(); return { kind: "failed", detail: "already_swapped" }; }
+    return ask();
+  };
   const aroundRebalanceWallet = (review: OpenedReview): AroundWallet => async (plan, ask) => {
     const from = review.rebalanceFrom ?? { readAtMs: 0 }, key = rebalanceKey(rebalanceScope);
     // Made already, or being made, by another review than this one: the wallet is not asked again.
+    // Beside the PAXG sale (2026-12-30): this card's amounts were worked out before the sale's USDC arrived. Not while the sale
+    // is being made or is not yet seen to have ended, nor from a wallet read older than the last sale sent.
+    if (saleHoldsRebalance(from)) { close(); return { kind: "failed", detail: "already_swapped" }; }
     if (walletBeingAsked(key, review) || rebalanceRefused(getRebalanceSent(rebalanceScope), from, lastWalletRead(), Date.now())) { close(); return { kind: "failed", detail: "already_swapped" }; }
     const answered = walletAsked(key, review);
     try {
@@ -706,6 +741,10 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
     // The chain said that nothing moved: this review's own purchase is over at once, SOL can be bought again, and the row says so.
     // (Before, the row read "Pending" for up to 3 minutes.)
     if (progress === "failed" && solSentRef.current?.step === dcaStep) solSentRef.current.signatures.forEach((s) => endSolPurchase(dcaStep.periodScope, s, "over"));
+    // LANDED: MEASURED FROM THE RECORD'S OWN BALANCE FOR THIS PURCHASE (2026-12-30, solPurchaseSent): that one has moved if a PAXG
+    // sale's USDC was set apart since the sending, and this review's copy has not. The line below then changes nothing; it
+    // stands for a purchase that is not followed, with the review's copy.
+    if (progress === "landed" && solSentRef.current?.step === dcaStep) solSentRef.current.signatures.forEach((s) => recordSolPurchaseLanded(dcaStep.periodScope, s));
     if (progress === "landed") {
       recordSolBoughtInApp(dcaStep.periodScope, dcaStep.walletUsdcRaw, spentUsd);
       setDcaDoneAhead((prev) => (prev.includes("sol") ? prev : [...prev, "sol"]));
@@ -869,6 +908,8 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       demo={demo}
     />
   ) : detailsForModal ? (
+    // The provider: the Rebalance card's withdrawal from Kamino is stopped before the wallet while a PAXG sale beside it is on its way.
+    <LendAroundWalletContext.Provider value={beside && opened?.lendReview && isBesideRebalance(opened.id) ? aroundRebalanceWithdrawal(opened) : null}>
     <SuggestionReviewModal
       details={detailsForModal}
       positionActions={positionActions}
@@ -890,6 +931,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       swapAroundWallet={opened?.id === GOLD_SALE_SUGGESTION_ID ? aroundSaleWallet(opened) : opened?.id === GOLD_TOP_UP_SUGGESTION_ID ? aroundTopUpWallet(opened) : opened && rebalanceInput(opened.swapAction) ? aroundRebalanceWallet(opened) : undefined}
       trimPreset={trimPreset}
     />
+    </LendAroundWalletContext.Provider>
   ) : opened?.burnReview ? (
     // The Burn card (tokens we do not count) carries no other review. A burn that landed is reported like a swap
     // that landed: the card goes when the review closes, and the wallet is read again.
@@ -965,7 +1007,7 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
           railLabel={railLabel}
           notice={rail.notice}
           onReview={onReviewSuggestion}
-          busyCardIds={[pendingId, ...(rebalanceOnItsWay ? rail.cards.filter((c) => isRebalance(c.id)).map((c) => c.id) : []), saleOnItsWay ? GOLD_SALE_SUGGESTION_ID : null, topUpWaits ? GOLD_TOP_UP_SUGGESTION_ID : null]}
+          busyCardIds={[pendingId, ...(rebalanceOnItsWay ? rail.cards.filter((c) => isRebalance(c.id)).map((c) => c.id) : []), saleOnItsWay ? GOLD_SALE_SUGGESTION_ID : null, topUpWaits ? GOLD_TOP_UP_SUGGESTION_ID : null, ...besideBusyIds]}
           busyReasons={{ ...(topUpUnsettled ? { [GOLD_TOP_UP_SUGGESTION_ID]: goldTopUpUnclear(topUpSent, Date.now()) ? DCA_GOLD_UNCLEAR_NOTE : DCA_GOLD_CONFIRMING_NOTE } : {}), ...(saleUnsettled ? { [GOLD_SALE_SUGGESTION_ID]: GOLD_SALE_CONFIRMING_NOTE } : {}) }}
           stakingPresentation={stakingPresentation}
         />
