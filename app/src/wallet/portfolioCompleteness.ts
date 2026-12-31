@@ -11,7 +11,7 @@
  *
  * It reuses the mounted Safety Buffer coverage model (safetyBufferCoverage.ts) rather than recomputing it.
  */
-import type { WalletPosition } from "./walletPosition";
+import { positionHoldsBalance, type WalletPosition } from "./walletPosition";
 import { computeSafetyBufferCoverage, type SafetyBufferCoverage } from "./safetyBufferCoverage";
 import { SUPPORTED_LSTS, isSupportedLstMint } from "./lstUnderlyingNormalization";
 import { isStablecoin } from "./walletSummary";
@@ -90,9 +90,8 @@ export interface PortfolioCompletenessResult {
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const hasBalance = (p: WalletPosition): boolean => (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount))
-  // A Hubble row's amount is a phrase ("0.5 BTC", "1 unrecognised token"): it holds something when a collateral leg does (2026-12-14).
-  || (p.source === "hubble" && !!p.legs?.some((l) => l.side !== "debt" && l.uiAmount > 0));
+/** The balance test, shared with the greyed Rebalance button's count (walletPosition.ts, positionHoldsBalance). */
+const hasBalance = positionHoldsBalance;
 
 /** Classify a position into its completeness class from canonical WalletPosition signals (never symbol-only). */
 export function classifyPositionClass(p: WalletPosition): PositionClass {

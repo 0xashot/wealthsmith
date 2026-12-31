@@ -52,24 +52,32 @@ export function priceMintFor(p: WalletPosition): string | undefined {
  * priceUsd × uiAmount. Scope B: a composite position with `legs` → sum of legs
  * (debt legs subtract). If ANY required price is missing, valueUsd stays null so
  * the row shows "—" (never a partial or invented value).
+ *
+ * `confirmedNoPrice` (2026-12-30; tokenPrices.ts): the mints every price source answered for with no price. A scope-A
+ * row left unpriced by this pass carries `noPriceConfirmed: true` when its mint is among them, and NOT otherwise —
+ * a pass that prices the row, or that cannot tell (no set given, a feed failed), takes the mark off a row that had it.
  */
 
 export function applyPrice(
   p: WalletPosition,
-  prices: Map<string, { priceUsd: number; change24hPct?: number }>
+  prices: Map<string, { priceUsd: number; change24hPct?: number }>,
+  confirmedNoPrice?: ReadonlySet<string>
 ): WalletPosition {
   const mint = priceMintFor(p);
   if (mint) {
     const pi = prices.get(mint);
     if (pi && typeof p.uiAmount === "number") {
+      const { noPriceConfirmed: _mark, ...row } = p;
       return {
-        ...p,
+        ...row,
         priceUsd: pi.priceUsd,
         valueUsd: pi.priceUsd * p.uiAmount,
         // 24h change rides along only when the feed sourced one (else "—").
         change24hPct: pi.change24hPct ?? null,
       };
     }
+    if (!pi && confirmedNoPrice?.has(mint)) return p.noPriceConfirmed === true ? p : { ...p, noPriceConfirmed: true };
+    if (p.noPriceConfirmed !== undefined) { const { noPriceConfirmed: _mark, ...row } = p; return row; }
     return p;
   }
   if (p.legs && p.legs.length > 0) {

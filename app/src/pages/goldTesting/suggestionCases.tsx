@@ -79,7 +79,7 @@ export const SUGGESTION_CASES: GoldCase[] = [
     render: stage({ wallet: UNDER, goal: NO_PLAN }) },
   { key: "other-ontrack-frozen", title: "RWA over 10%, but PAXG cannot be moved",
     setup: "RWA is 11% of the portfolio ($3,240 of $29,160), which would normally suggest a sale. The issuer has frozen this PAXG, so it cannot be sold.",
-    look: ["One grey Rebalance card: \"RWA makes up 11.1% of your portfolio, above your 4.0% target.\"", "Hover its greyed button: \"Your PAXG is frozen by its issuer, so it can’t be sold right now.\"", "Its button cannot be pressed, and it is not the Top Pick."],
+    look: ["One grey Rebalance card: \"RWA makes up 11.1% of your portfolio, above your 4.0% target.\" and, in bold under it, \"Swap PAXG to USDC\", with no amount (the line is new since 2026-12-31).", "Hover its greyed button: \"Your PAXG is frozen by its issuer, so it can’t be sold right now.\"", "Its button cannot be pressed, and it is not the Top Pick."],
     render: settled(0.9, { wallet: { solUsd: 0, usdcUsd: 0, others: [paxgRow(0.9, "frozen"), stakedSol(11970), jlp(4500), lentUsdc(9450)] } }) },
   { key: "other-rebalance-usdc", title: "Rebalance USDC to SOL, RWA above target",
     setup: "RWA is 8% of $45,000, above its 4% target but under the 10% where a sale starts. Crypto is too low.",

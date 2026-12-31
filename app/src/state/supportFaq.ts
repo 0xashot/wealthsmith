@@ -31,6 +31,39 @@ export interface FaqCategory {
 const VETTING_BAR_ANSWER = "Each candidate carries a reviewed risk score, and options that fall below the minimum bar are not recommended.";
 const VETTING_BAR_ANSWER_WITH_GOLD = "Each candidate carries a reviewed risk score, and options that fall below the minimum bar are not recommended, unless the Vetting page explains why we made an exception.";
 
+/** Two more sentences that name the allocation's sides, and the ones that replace them on a build where gold is on (the
+ *  allocation then has an RWA side). APPROVED by the owner (2026-12-30): "3. ok" (SUPPORT_WORDING_APPROVAL_RECORD below). */
+const GOAL_ALLOCATION_ANSWER = "Your goal, risk tolerance, and timeline together determine your recommended crypto-vs-stablecoin allocation.";
+const GOAL_ALLOCATION_ANSWER_WITH_GOLD = "Your goal, risk tolerance, and timeline together determine your recommended allocation: crypto and stablecoins, plus RWA if your investment method is Crypto & RWA.";
+const REBALANCE_COMPARE_ANSWER = "WealthSmith compares your current allocation (crypto vs stablecoins, by value) with the recommended allocation derived from your risk tolerance, timeline, goal, cash flow, and the latest available market conditions.";
+const REBALANCE_COMPARE_ANSWER_WITH_GOLD = "WealthSmith compares your current allocation (crypto, stablecoins and RWA, by value) with the recommended allocation derived from your risk tolerance, timeline, goal, cash flow, and the latest available market conditions.";
+
+/** "What is WealthSmith?", first sentence, for all users. It said "goal progress" until 2026-12-30 (the record below). */
+const WHAT_IS_ANSWER = "WealthSmith helps users understand their crypto portfolio, projected growth, and suggested next actions.";
+
+/**
+ * THE OWNER'S APPROVAL OF THE SUPPORT WORDING OF 2026-12-30. Asked to approve the two items below; `ownerWords` is the reply,
+ * verbatim as typed, as it was passed on to the writer of this entry. The "3." is part of the reply as typed and is not
+ * interpreted here. Pinned in paxgVetting.fixtures (PXV-8).
+ */
+export const SUPPORT_WORDING_APPROVAL_RECORD = {
+  id: "support_wording_approval_v1",
+  decidedAt: "2026-12-30",
+  decidedByRole: "ws_product_owner",
+  askedToApprove: [
+    { n: 1, what: "\"goal progress\" becomes \"projected growth\" in \"What is WealthSmith?\", for all users.", sentences: [WHAT_IS_ANSWER] },
+    { n: 2, what: "The two allocation sentences shown while gold is on.", sentences: [GOAL_ALLOCATION_ANSWER_WITH_GOLD, REBALANCE_COMPARE_ANSWER_WITH_GOLD] },
+  ],
+  ownerWords: "3. ok",
+} as const;
+
+/** Canonical sentence → the sentence shown in its place while gold is on. */
+const WITH_GOLD_ANSWERS = new Map<FaqBlock, string>([
+  [VETTING_BAR_ANSWER, VETTING_BAR_ANSWER_WITH_GOLD],
+  [GOAL_ALLOCATION_ANSWER, GOAL_ALLOCATION_ANSWER_WITH_GOLD],
+  [REBALANCE_COMPARE_ANSWER, REBALANCE_COMPARE_ANSWER_WITH_GOLD],
+]);
+
 export const SUPPORT_FAQ: FaqCategory[] = [
   {
     id: "getting_started",
@@ -40,7 +73,7 @@ export const SUPPORT_FAQ: FaqCategory[] = [
         id: "faq.getting_started.what_is_wealthsmith",
         question: "What is WealthSmith?",
         answer: [
-          "WealthSmith helps users understand their crypto portfolio, goal progress, and suggested next actions.",
+          WHAT_IS_ANSWER,
           "It combines portfolio data, goal inputs, and deterministic product logic to show insights such as Safety Buffer, Projected Growth, Current vs Recommended Allocation, and Smith AI Suggestions.",
           "WealthSmith is designed to explain what it shows and why.",
           "It does not automatically move funds or execute trades for users.",
@@ -226,7 +259,7 @@ export const SUPPORT_FAQ: FaqCategory[] = [
         id: "faq.goal.goal_influence",
         question: "How does my goal choice influence my portfolio?",
         answer: [
-          "Your goal, risk tolerance, and timeline together determine your recommended crypto-vs-stablecoin allocation.",
+          GOAL_ALLOCATION_ANSWER,
           "A more conservative goal or lower risk tolerance shifts the target toward stablecoins; a growth-focused goal with a longer timeline allows more crypto exposure.",
           "The same inputs also shape your Safety Buffer target and your Projected Growth.",
           "WealthSmith shows your current mix against the recommendation so you can see the difference.",
@@ -310,7 +343,7 @@ export const SUPPORT_FAQ: FaqCategory[] = [
         id: "faq.suggestions.when_rebalance",
         question: "When does the system recommend rebalancing actions?",
         answer: [
-          "WealthSmith compares your current allocation (crypto vs stablecoins, by value) with the recommended allocation derived from your risk tolerance, timeline, goal, cash flow, and the latest available market conditions.",
+          REBALANCE_COMPARE_ANSWER,
           "When your actual mix has drifted meaningfully from the target, it may suggest a rebalance to bring it back in line.",
           "Rebalancing is only suggested once foundational rules are satisfied — for example, your Safety Buffer must be funded first.",
           "It shows the current vs recommended values so you can see why.",
@@ -559,12 +592,12 @@ export const SUPPORT_FAQ: FaqCategory[] = [
   },
 ];
 
-/** The FAQ as this build shows it: the canonical content, with the approved sentence above swapped in while gold is on. */
+/** The FAQ as this build shows it: the canonical content, with the approved sentences above swapped in while gold is on. */
 function currentFaq(): FaqCategory[] {
   if (!isGoldClassEnabled()) return SUPPORT_FAQ;
   return SUPPORT_FAQ.map((cat) => ({
     ...cat,
-    items: cat.items.map((item) => (item.answer.includes(VETTING_BAR_ANSWER) ? { ...item, answer: item.answer.map((b) => (b === VETTING_BAR_ANSWER ? VETTING_BAR_ANSWER_WITH_GOLD : b)) } : item)),
+    items: cat.items.map((item) => (item.answer.some((b) => WITH_GOLD_ANSWERS.has(b)) ? { ...item, answer: item.answer.map((b) => WITH_GOLD_ANSWERS.get(b) ?? b) } : item)),
   }));
 }
 

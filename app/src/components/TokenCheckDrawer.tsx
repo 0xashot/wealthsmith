@@ -44,6 +44,11 @@ const VERDICT_TONE: Record<TokenCheckVerdict, "danger" | "warning" | "success" |
   cant_sell: "danger", high_risk: "danger", caution: "warning", no_red_flags: "success", no_data: "neutral",
 };
 
+/** The verdicts whose sentence is on the chip's hover and not under it (owner, 2026-12-31: "let's remove 'We found no way to sell this
+ *  token right now.' and show it on chip hover"; then "same with D7, 'We found no market for this token, so there is nothing to check
+ *  it against.' goes in tooltip"). */
+const isHoverVerdict = (v: TokenCheckVerdict): v is "cant_sell" | "no_data" => v === "cant_sell" || v === "no_data";
+
 /** The row's verdict, for its chip and its accessible name. */
 export function tokenCheckVerdict(facts: TokenCheckFacts | undefined, kind: TokenCheckKind = "token"): TokenCheckVerdict {
   return assessTokenCheck(facts, judgedAt(facts), kind).verdict;
@@ -62,11 +67,19 @@ export function TokenCheckChip({ facts, kind = "token" }: { facts: TokenCheckFac
   if (kind === "sol" || kind === "stable") return null;
   const verdict = tokenCheckVerdict(facts, kind);
   if (verdict === "no_red_flags") return null;
-  return (
+  const chip = (
     <span className={`badge badge--${VERDICT_TONE[verdict]} token-check__chip`} aria-hidden="true">
       {/* The warning triangle on the red chips — High risk and Can't sell (Ashot, 2026-12-02). In the chip's colour. */}
       {VERDICT_TONE[verdict] === "danger" && <ButtonIcon src={triangleAlertUrl} size={14} />}
       {TOKEN_CHECK_VERDICT_LABEL[verdict]}
+    </span>
+  );
+  // "Can't sell" and "No market data": the sentence shows on the chip's hover, here and in the drawer (owner, 2026-12-31).
+  if (!isHoverVerdict(verdict)) return chip;
+  return (
+    <span className="swap-confirm__approve-wrap token-check__tip-wrap">
+      {chip}
+      <span className="swap-confirm__approve-tip token-check__tip token-check__tip--row" role="tooltip">{TOKEN_CHECK_VERDICT_SUMMARY[verdict]}</span>
     </span>
   );
 }
@@ -114,7 +127,9 @@ export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts
   const showVerified = verified === true && VERDICT_TONE[verdict] !== "danger";
   // No answer for this token: nothing is said about its market — no verdict chip, least of all "No market data".
   const chip = !(unanswered && !facts) && verdict !== "no_red_flags";
-  const summary = unanswered && !facts ? TOKEN_CHECK_NO_ANSWER_SUMMARY : verdict === "no_red_flags" ? null : TOKEN_CHECK_VERDICT_SUMMARY[verdict];
+  // "Can't sell" and "No market data" have no sentence under the chip: it shows on the chip's hover (isHoverVerdict).
+  const hoverSummary = chip && isHoverVerdict(verdict) ? TOKEN_CHECK_VERDICT_SUMMARY[verdict] : null;
+  const summary = unanswered && !facts ? TOKEN_CHECK_NO_ANSWER_SUMMARY : verdict === "no_red_flags" || isHoverVerdict(verdict) ? null : TOKEN_CHECK_VERDICT_SUMMARY[verdict];
 
   return (
     <div
@@ -145,9 +160,12 @@ export function TokenCheckDrawer({ symbol, name, iconUrl, iconFallbackUrl, facts
                 "Verified token" when WealthSmith counts the token. No sentence for "No red flags" either. */}
             <span className="token-check__chips">
               {chip && (
-                <span className={`badge badge--${VERDICT_TONE[verdict]} token-check__chip`}>
-                  {VERDICT_TONE[verdict] === "danger" && <ButtonIcon src={triangleAlertUrl} size={14} />}
-                  {TOKEN_CHECK_VERDICT_LABEL[verdict]}
+                <span className={hoverSummary ? "swap-confirm__approve-wrap token-check__tip-wrap" : undefined}>
+                  <span className={`badge badge--${VERDICT_TONE[verdict]} token-check__chip`} {...(hoverSummary ? { tabIndex: 0, "aria-describedby": "token-check-verdict-tip" } : {})}>
+                    {VERDICT_TONE[verdict] === "danger" && <ButtonIcon src={triangleAlertUrl} size={14} />}
+                    {TOKEN_CHECK_VERDICT_LABEL[verdict]}
+                  </span>
+                  {hoverSummary && <span className="swap-confirm__approve-tip swap-confirm__approve-tip--start token-check__tip" role="tooltip" id="token-check-verdict-tip">{hoverSummary}</span>}
                 </span>
               )}
               {showVerified && <span className="badge badge--success token-check__chip">{VERIFIED_TOKEN_LABEL}</span>}

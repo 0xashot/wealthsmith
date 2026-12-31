@@ -9,15 +9,17 @@
  */
 import { useEffect } from "react";
 import LiquidAssetsCard from "../../components/LiquidAssetsCard";
+import PortfolioStakedAssets from "../../components/PortfolioStakedAssets";
 import PageHeader from "../../components/PageHeader";
 import PortfolioAllocationDonuts from "../../components/PortfolioAllocationDonuts";
 import { PORT_DEPLOYMENT_TITLE } from "../../state/approvedCopy";
+import { walletSolLamportsOf } from "../../suggestions/stakeExecution/stakeAmountEntry";
 import { DEMO_TOKEN_CHECKS } from "../../suggestions/tokenCheck/demoTokenChecks";
 import type { TokenCheckFacts } from "../../suggestions/tokenCheck/tokenCheckContracts";
 import { APPROVED_GOLD_MINT } from "../../wallet/goldClass";
 import { TOKEN_2022_PROGRAM_ID } from "../../wallet/token2022PositionAssessment";
 import { positionDisplaySymbol, type WalletPosition } from "../../wallet/walletPosition";
-import { getLiquidPositions } from "../../wallet/walletSummary";
+import { getLiquidPositions, getStakedPositions } from "../../wallet/walletSummary";
 import { rwaGalleryPaxg } from "../rwaTargetTestingScenarios";
 import GoldRailStage, { type GoldStageSetup } from "./GoldRailStage";
 
@@ -47,6 +49,11 @@ export interface GoldPortfolioSetup extends GoldStageSetup {
   checksFail?: boolean | number;
   /** Opens this token's row by itself, by the name in the row. */
   openRow?: string;
+  /**
+   * Staked-SOL tokens with no price, as the wallet read sets them apart (splitCountedPositions, `unpriced`): in no total,
+   * and not in `wallet.others`. With these, or with a staking token among the wallet's own, the page has its Staked Assets table too.
+   */
+  unpriced?: WalletPosition[];
 }
 
 function answerForServer(paxg: GoldPortfolioSetup["paxgCheck"], checks: TokenCheckFacts[] = [], fail: boolean | number = false): void {
@@ -84,7 +91,7 @@ function OpenRow({ symbol }: { symbol: string }) {
 }
 
 /** Called once per frame, by the case's own `render`. */
-export function goldPortfolio({ paxgCheck, checks, checksFail, openRow, ...setup }: GoldPortfolioSetup) {
+export function goldPortfolio({ paxgCheck, checks, checksFail, openRow, unpriced = [], ...setup }: GoldPortfolioSetup) {
   answerForServer(paxgCheck, checks, checksFail);
   const stage: GoldStageSetup = {
     ...setup,
@@ -97,6 +104,10 @@ export function goldPortfolio({ paxgCheck, checks, checksFail, openRow, ...setup
         <section className="dash-section" aria-label={PORT_DEPLOYMENT_TITLE} aria-busy={loading || undefined}>
           <h2 className="dash-section__title">{PORT_DEPLOYMENT_TITLE}</h2>
           <LiquidAssetsCard positions={loading ? [] : getLiquidPositions(positions).map(withChange)} leftOut={loading ? [] : setup.leftOut?.positions} loading={loading} completeness={completeness} />
+          {/* Staked Assets, as RealWalletPortfolio lays it out — only for a case that holds a staking token. Demo: no wallet is reached. */}
+          {(unpriced.length > 0 || getStakedPositions(positions).length > 0) && (
+            <PortfolioStakedAssets positions={loading ? [] : getStakedPositions(positions)} unpriced={loading ? [] : unpriced} loading={loading} completeness={completeness} walletSol={walletSolLamportsOf(getLiquidPositions(positions))} demo />
+          )}
         </section>
         {openRow && <OpenRow symbol={openRow} />}
       </>

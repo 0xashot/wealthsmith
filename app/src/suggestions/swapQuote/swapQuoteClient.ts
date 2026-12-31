@@ -10,7 +10,14 @@ import { scanForTransactionFields } from "./swapQuoteSecurityGuard";
 
 export type SwapQuoteClientResult =
   | { ok: true; assessment: SwapQuoteComparisonAssessment }
-  | { ok: false; error: "unavailable" | "invalid_response" | "transaction_in_response" | "aborted" | "http_error" };
+  | {
+      ok: false; error: "unavailable" | "invalid_response" | "transaction_in_response" | "aborted" | "http_error";
+      /**
+       * 2026-12-30. Our server EXPLICITLY refused the pair: HTTP 422 with `{ "error": "pair_not_approved" }`, and nothing else
+       * (never a failed call, 429, 5xx or a route that did not pass). Read by suggestions/goldPurchaseRefused.ts only.
+       */
+      serverRefused?: "pair_not_approved";
+    };
 
 const VALID_STATUSES: readonly SwapComparisonStatus[] = ["selected", "partial_comparison", "only_route_available", "no_valid_route", "not_ready_for_quote", "not_required", "unresolved"];
 
@@ -69,7 +76,15 @@ export async function fetchSwapQuoteComparison(action: SwapActionContext, opts: 
   try {
     const res = await fetchImpl(`${base}/api/swap-quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: opts.signal });
     if (res.status === 503) return { ok: false, error: "unavailable" };
-    if (!res.ok) return { ok: false, error: "http_error" };
+    if (!res.ok) {
+      if (res.status === 422) {
+        try {
+          const refusal: unknown = await res.json();
+          if (refusal != null && typeof refusal === "object" && (refusal as { error?: unknown }).error === "pair_not_approved") return { ok: false, error: "http_error", serverRefused: "pair_not_approved" };
+        } catch { /* an unreadable refusal is an http error like any other */ }
+      }
+      return { ok: false, error: "http_error" };
+    }
     let json: unknown;
     try {
       json = await res.json();

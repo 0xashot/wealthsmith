@@ -56,25 +56,25 @@ export const SELLING_CASES: GoldCase[] = [
   {
     key: "sell-card-over-limit", title: "Any sale would cost over 1%",
     setup: "PAXG is 12.2%, but even a $50 sale costs more than 1%.",
-    look: ["The card is grey and its Review button is off. No reason is written on the card.", "Hover Review: “Swapping PAXG to USDC would cost more than 1% right now.”"],
+    look: ["The card is grey and its Review button is off. No reason is written on the card.", "It reads “RWA makes up 12.2% of your portfolio, above your 4.0% target.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover Review: “Swapping PAXG to USDC would cost more than 1% right now.”"],
     render: card({ sale: TOO_DEAR }),
   },
   {
     key: "sell-card-no-quote", title: "No price for the sale",
     setup: "PAXG is 12.2%, but the price server does not answer.",
-    look: ["The card is grey and its Review button is off. No reason is written on the card.", "Hover Review: “We couldn’t get a quote for PAXG right now.”"],
+    look: ["The card is grey and its Review button is off. No reason is written on the card.", "It reads “RWA makes up 12.2% of your portfolio, above your 4.0% target.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover Review: “We couldn’t get a quote for PAXG right now.”"],
     render: card({ sale: () => null }),
   },
   {
     key: "sell-card-blocked-other-shows", title: "PAXG cannot be sold: the other Rebalance shows",
     setup: "PAXG is 10.0% and crypto is too low. Selling PAXG costs over 1%.",
-    look: ["Two cards named “Rebalance Your Allocation”.", "First: “Swap $5,786 of USDC above your Safety Buffer into SOL”.", "Below it the grey card about PAXG."],
+    look: ["Two cards named “Rebalance Your Allocation”.", "First: “Swap $5,786 of USDC above your Safety Buffer into SOL”.", "Below it the grey card about PAXG. In bold under its description: “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31)."],
     render: card({ wallet: TWO_THINGS, sale: TOO_DEAR }),
   },
   {
     key: "sell-card-blocked-sol-shows", title: "PAXG cannot be sold, and there is too much crypto",
     setup: "PAXG is 11.6% and crypto is above its target too. Selling PAXG costs over 1%.",
-    look: ["First: “Swap $7,715 of excess SOL to USDC”.", "Below it the grey card about PAXG."],
+    look: ["First: “Swap $7,715 of excess SOL to USDC”.", "Below it the grey card about PAXG. In bold under its description: “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31)."],
     steps: ["Press “Selling costs less again”. The grey card goes away. The card about SOL stays: crypto is further from its target, so PAXG waits."],
     render: card({ wallet: { solUsd: 36000, usdcUsd: 5000, paxg: 1.5 }, sale: TOO_DEAR, pretend: [{ label: "Selling costs less again", run: (c) => c.setOptions({ sale: RISING_COST }) }] }),
   },
@@ -100,19 +100,19 @@ export const SELLING_CASES: GoldCase[] = [
   {
     key: "sell-none-not-movable", title: "PAXG is frozen",
     setup: "PAXG is 12.2%, but its issuer has frozen it in this wallet.",
-    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.”", "Hover its greyed button: “Your PAXG is frozen by its issuer, so it can’t be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
+    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover its greyed button: “Your PAXG is frozen by its issuer, so it can’t be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
     render: card({ wallet: { ...WALLET, paxg: undefined, others: [paxgRow(1, "frozen")] } }),
   },
   {
     key: "sell-none-paused", title: "PAXG transfers are paused",
     setup: "PAXG is 12.2%, but its issuer has paused all PAXG transfers.",
-    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.”", "Hover its greyed button: “PAXG can’t be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
+    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover its greyed button: “PAXG can’t be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
     render: card({ wallet: { ...WALLET, paxg: undefined, others: [paxgRow(1, "paused")] } }),
   },
   {
     key: "sell-none-move-unknown", title: "Not known if PAXG can be moved",
     setup: "PAXG is 12.2%, but the app could not find out whether it can be sent or sold.",
-    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.”", "Hover its greyed button: “We couldn’t check whether your PAXG can be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
+    look: ["The Rebalance card is grey: “RWA makes up 12.2% of your portfolio, above your 4.0% target.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover its greyed button: “We couldn’t check whether your PAXG can be sold right now.”", "Its button cannot be pressed, and it is not the Top Pick. The other cards show as usual."],
     render: card({ wallet: { ...WALLET, paxg: undefined, others: [paxgRow(1, "hook_unresolved")] } }),
   },
   {
@@ -124,7 +124,7 @@ export const SELLING_CASES: GoldCase[] = [
   {
     key: "sell-none-other-no-price", title: "Another token has no price",
     setup: "PAXG is far above its target. The wallet also has a JUP token whose price could not be read.",
-    look: ["No notice above the suggestions.", "A grey Rebalance card: “RWA is above your target.” Its Review button is off.", "Hover Review: “Some of your assets have no price right now, so we can’t size this swap.”"],
+    look: ["No notice above the suggestions.", "A grey Rebalance card: “RWA is above your target. We’ll suggest how much PAXG to swap to USDC once all your assets have a price.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31). Its Review button is off.", "Hover Review: “JUP has no price right now, so we can’t measure your portfolio to size this swap.” It names the token since 2026-12-30."],
     render: card({ wallet: { ...WALLET, others: [NO_PRICE] } }),
   },
   {
@@ -383,7 +383,7 @@ export const SELLING_CASES: GoldCase[] = [
   {
     key: "sell-off-over-limit", title: "RWA is off, and any sale would cost over 1%",
     setup: "Even a $50 sale costs more than 1%.",
-    look: ["The card is grey and its Review button is off. No reason is written on the card.", "Hover Review: “Swapping PAXG to USDC would cost more than 1% right now.”"],
+    look: ["The card is grey and its Review button is off. No reason is written on the card.", "It reads “Your investment method is Crypto Only, but PAXG makes up 12.2% of your portfolio.” and, in bold under it, “Swap PAXG to USDC”, with no amount (the line is new since 2026-12-31).", "Hover Review: “Swapping PAXG to USDC would cost more than 1% right now.”"],
     render: card({ goal: NO_GOLD_GOAL, sale: TOO_DEAR }),
   },
   {
@@ -406,5 +406,40 @@ export const SELLING_CASES: GoldCase[] = [
     look: ["Both cards are still there, and both buttons spin. Neither can be pressed: the card about crypto was worked out before the USDC from the sale arrived.", "Hover over the PAXG card's button: \"Your PAXG sale was sent and is being confirmed.\""],
     steps: ["Wait about 10 seconds, until the sale is through.", "Press “The wallet is read again”. The PAXG card goes away, and the card about crypto now says $8,224 instead of $8,179: the new USDC is counted. Its button works again."],
     render: sell({}, ["Swap", "Approve", { when: "Confirming", press: "Close review details" }], { goal: NO_GOLD_GOAL, wallet: BESIDE, unreadLandings: 1, pretend: [READ_AGAIN] }),
+  },
+  {
+    // Last in the group, so no case the owner already knows by its number moves (added 2026-12-31 with the action line).
+    // REWRITTEN 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD): it showed one grey PAXG card, "Swap PAXG to USDC" with
+    // no amount. With RWA off the sale no longer waits for another token's price. The wallet is the one of "both cards show".
+    key: "sell-off-other-no-price", title: "RWA is off, and another token has no price: the PAXG sale still goes ahead",
+    setup: "The Goal page says Crypto Only. The wallet holds $72 of PAXG, and crypto is far below target. It also has a JUP token whose price could not be read.",
+    look: [
+      "Two Rebalance cards. The first, with Top Pick: “Your investment method is Crypto Only, but you hold PAXG.” and, in bold under it, “Swap $72 of PAXG to USDC”. Its Review button works. It names no percentage: the portfolio's total is not known while JUP has no price.",
+      "Right below it a grey Rebalance card: “Your allocation may be off target. We’ll suggest what to swap once all your assets have a price.” and, in bold under it, “Swap between crypto and stablecoins”. The second sentence and the bold line are new since 2026-12-31; the line names no direction and no amount. Its Review button is off. Hover it: “JUP has no price right now, so we can’t measure your portfolio to size this swap.”",
+      "Until 2026-12-31 there was one grey PAXG card here, with “Swap PAXG to USDC” and no amount.",
+    ],
+    steps: ["Press Review on the first card. The review shows Send and Receive and the swap route. It has no “Current RWA allocation” and no “RWA allocation after swap” row."],
+    render: card({ goal: NO_GOLD_GOAL, wallet: { ...BESIDE, others: [NO_PRICE] } }),
+  },
+  // Two more, last again so that no number moves (2026-12-31, later): the text the owner approved ("approve"), and a correction after review.
+  {
+    key: "sell-off-part-other-no-price", title: "RWA is off, another token has no price, and only part can be sold within 1%",
+    setup: "The Goal page says Crypto Only. The wallet holds $10,800 of PAXG, and selling it all at once would cost more than 1%. It also has a JUP token whose price could not be read.",
+    look: [
+      "The first card: “Your investment method is Crypto Only, but you hold PAXG. A larger swap would cost more than 1% right now.” The second sentence is new since 2026-12-31: before, the card did not say why it suggests only a part.",
+      "In bold under it, “Swap $5,072 of PAXG to USDC”. Its Review button works. It names no percentage.",
+    ],
+    steps: ["Press Review on that card: the same two sentences are the reason there, above Send and Receive."],
+    render: card({ goal: NO_GOLD_GOAL, wallet: { ...MUCH_GOLD, others: [NO_PRICE] } }),
+  },
+  {
+    key: "sell-none-paxg-and-other-no-price", title: "PAXG and another token both have no price: the grey card has no bold line",
+    setup: "RWA is on. SOL $36,000, USDC $8,000, and PAXG and a JUP token whose prices could not be read.",
+    look: [
+      "One grey Rebalance card: “Your allocation may be off target. We’ll suggest what to swap once all your assets have a price.”",
+      "Nothing in bold under it. In other cases it says “Swap between crypto and stablecoins”, but here that may turn out untrue: once PAXG has a price, the app may suggest selling PAXG instead.",
+      "Hover its Review button: “JUP has no price right now, so we can’t measure your portfolio to size this swap.”",
+    ],
+    render: card({ wallet: { solUsd: 36000, usdcUsd: 8000, paxg: 2.2222, paxgPriced: false, others: [NO_PRICE] } }),
   },
 ];

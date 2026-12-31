@@ -8,13 +8,18 @@ import { readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { goldSellBlockedFrom } from "../tokenCheck/useGoldSellBlocked";
 import type { TokenCheckFacts } from "../tokenCheck/tokenCheckContracts";
-import { DCA_GOLD_LIMIT_INFO } from "../../state/approvedCopy";
+import { DCA_GOLD_LIMIT_INFO, DCA_GOLD_UNAVAILABLE_REASON } from "../../state/approvedCopy";
 import type { SavedGoal } from "../../types/goal";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { APPROVED_GOLD_MINT, GOLD_TOP_UP_RECORD, withGoldClass } from "../../wallet/goldClass";
 import { GOLD_FIXTURE_ROWS } from "./goldClass.fixtures";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { withGoldPurchaseButton } from "../swapQuote/goldPurchaseSwapRule";
+import { fetchSwapQuoteComparison, type SwapQuoteClientResult } from "../swapQuote/swapQuoteClient";
+import type { SwapActionContext } from "../swapQuote/swapQuoteContracts";
+import { isGoldPurchaseRefusal, isGoldPurchaseRefused, noteGoldPurchaseQuote, resetGoldPurchaseRefused } from "../goldPurchaseRefused";
+import { createSwapQuoteHandler } from "../../server/swapQuote/httpHandler";
+import { DCA_GOLD_ACTION_ID } from "../dcaReview";
 import { deriveRailSuggestions } from "../useRailSuggestions";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import { GOLD_ADD_CONTRIBUTION_SUGGESTION_ID, GOLD_TOP_UP_SUGGESTION_ID, buildGoldTopUpCard, decideGoldTopUp, goldTopUpSwapAction } from "../goldTopUpSuggestion";
@@ -217,6 +222,74 @@ export async function runGoldTopUpFixtureChecks(): Promise<FixtureCheck[]> {
     const rl = src("components/RealWalletSuggestionsRail.tsx"), watch = src("suggestions/goldPurchaseSent.ts");
     return (/markGoldSaleSent\(topUpKey, goldTopUpSentFrom\(leg\.inputAmountRaw, from, topUpRead\(\), topUpSentAtRef\.current, sentOnReadClock\(rail\?\.goldTopUpScope, topUpSentAtRef\.current\)\)\);/.test(rl)
       && /endGoldTopUp\(scope, sent\.signature, end, Date\.now\(\), newestWalletReadAt\(scope\)\)/.test(watch)) || "the wiring";
+  });
+
+  await add("TU-12: OUR QUOTE SERVER REFUSES THE PAXG PURCHASE (2026-12-30, pre-release audit; no new wording) \u2014 THE REAL QUOTE SERVER with GOLD_DCA_EXECUTION_ENABLED unset, asked by THE REAL BROWSER CLIENT for the plan's own $40 PAXG swap and for the \"Buy PAXG\" card's: HTTP 422 pair_not_approved, no provider asked, and the client says so (`serverRefused`). That refusal is remembered for the visit, and the rail then reads PAXG exactly as with the purchase button switched off, to the character: the plan's row disabled with \"PAXG can\u2019t be bought right now.\", Skip beside it, no PAXG swap prepared, SOL's row unchanged, and no \"Buy PAXG\" card. ONLY THAT REFUSAL: a failed call, 429, 500, 503, a 422 that says something else or cannot be read, a 400 pair_not_approved, an answer with no route, and a pair_not_approved for a request the rule would not allow anyway (over $500, another category, another pair) leave everything as it was. The server's rail is not told and does not change", async () => {
+    const ps = wallet(10500), monthly = { ...ON, monthly_saving_goal: 1000 } as SavedGoal, planWallet = [sol(5400), usdc(8000)];
+    const row = (r: Rail, id: string) => Object.values(r.dcaReviewById ?? {})[0]?.legs.find((l) => l.targetId === id);
+    const open = rail(monthly, planWallet), cardOpen = rail(ON, ps);
+    const planSwap = open.swapActionById?.[DCA_GOLD_ACTION_ID], planLeg = planSwap?.status === "ready" ? planSwap.legs[0] : undefined, cardLeg = legOf(cardOpen);
+    if (!planLeg || !cardLeg || which(cardOpen) !== "buy" || row(open, "paxg")?.action?.disabledReason !== undefined || row(open, "paxg")?.skip != null) return `before: ${JSON.stringify({ planLeg, cardLeg, row: row(open, "paxg") })}`;
+    // The real server, the purchase's own switch unset (every other setting on), behind the real client.
+    let providersAsked = 0;
+    const server = (value: string | undefined) => createSwapQuoteHandler({
+      now: () => NOW, env: (k) => (k === "GOLD_DCA_EXECUTION_ENABLED" ? value : "true"),
+      providers: { jupiter: { providerId: "jupiter", async quoteExactIn() { providersAsked += 1; return { kind: "no_route", latencyMs: 1 }; } }, raydium: { providerId: "raydium", async quoteExactIn() { providersAsked += 1; return { kind: "no_route", latencyMs: 1 }; } } },
+      priceSource: { sourceId: "fixture", async getUsdPrice() { return null; } }, liquiditySource: { sourceId: "fixture", async getPoolLiquidity() { return null; } },
+    });
+    const through = (handler: ReturnType<typeof server>) => (async (_url: string, init: { body: string }) => { const r = await withGoldClass(true, () => handler({ method: "POST", ...JSON.parse(init.body) })); return { ok: r.status === 200, status: r.status, json: async () => r.body }; }) as unknown as typeof fetch;
+    const reply = (status: number, body?: unknown) => (async () => ({ ok: status === 200, status, json: async () => { if (body === undefined) throw new Error("not JSON"); return body; } })) as unknown as typeof fetch;
+    const ask = (leg: SwapActionContext, fetchImpl: typeof fetch) => fetchSwapQuoteComparison(leg, { fetchImpl, apiBase: "" });
+    const refusedPlan = await ask(planLeg, through(server(undefined))), refusedCard = await ask(cardLeg, through(server(undefined)));
+    for (const r of [refusedPlan, refusedCard]) if (JSON.stringify(r) !== JSON.stringify({ ok: false, error: "http_error", serverRefused: "pair_not_approved" })) return `the refusal: ${JSON.stringify(r)}`;
+    if (providersAsked !== 0 || !withGoldClass(true, () => isGoldPurchaseRefusal(planLeg, refusedPlan) && isGoldPurchaseRefusal(cardLeg, refusedCard))) return `asked ${providersAsked}, or not read as the refusal`;
+    // Everything that is NOT that refusal.
+    const noRoute = await ask(planLeg, through(server("true")));
+    const others: Array<[string, SwapActionContext, SwapQuoteClientResult]> = [
+      ["the call failed", planLeg, await ask(planLeg, (async () => { throw new Error("fetch failed"); }) as unknown as typeof fetch)],
+      ["429", planLeg, await ask(planLeg, reply(429, { error: "rate_limited" }))], ["500", planLeg, await ask(planLeg, reply(500, { error: "internal" }))], ["503", planLeg, await ask(planLeg, reply(503, { error: "pair_not_approved" }))],
+      ["422, another word", planLeg, await ask(planLeg, reply(422, { error: "invalid_mint" }))], ["422, unreadable", planLeg, await ask(planLeg, reply(422))], ["400 pair_not_approved", planLeg, await ask(planLeg, reply(400, { error: "pair_not_approved" }))],
+      ["500 pair_not_approved", planLeg, await ask(planLeg, reply(500, { error: "pair_not_approved" }))], ["the switch on, nobody routes it", planLeg, noRoute],
+      // The server's real refusals of requests the rule does not allow whatever the switch says: they say nothing about the switch.
+      ["over $500", { ...planLeg, inputAmountRaw: "500000001" }, await ask({ ...planLeg, inputAmountRaw: "500000001" }, through(server("true")))],
+      ["another category", { ...planLeg, suggestionCategory: "rebalance" }, await ask({ ...planLeg, suggestionCategory: "rebalance" }, through(server("true")))],
+      ["another pair", { ...planLeg, outputAsset: { ...planLeg.outputAsset, mint: "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re" } }, await ask({ ...planLeg, outputAsset: { ...planLeg.outputAsset, mint: "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re" } }, through(server("true")))],
+    ];
+    if (!noRoute.ok && noRoute.error === "http_error") return `with the switch on the server still refused: ${JSON.stringify(noRoute)}`;
+    if (others.slice(9).some(([, , r]) => r.ok || r.serverRefused !== "pair_not_approved")) return `not the server's own refusals: ${JSON.stringify(others.slice(9).map(([w, , r]) => [w, r]))}`;
+    resetGoldPurchaseRefused();
+    for (const [what, leg, r] of others) {
+      withGoldClass(true, () => noteGoldPurchaseQuote(leg, r));
+      if (isGoldPurchaseRefused() || withGoldClass(true, () => isGoldPurchaseRefusal(leg, r)) || (what !== "over $500" && what !== "another category" && what !== "another pair" && !r.ok && r.serverRefused !== undefined)) return `${what} was read as the refusal: ${JSON.stringify(r)}`;
+    }
+    if (others.length !== 12) return "not every other answer was tried";
+    // The refusal is seen: remembered, once, and it stays.
+    let told = 0;
+    withGoldClass(true, () => noteGoldPurchaseQuote(cardLeg, refusedCard));
+    if (!isGoldPurchaseRefused()) return "the refusal was not remembered";
+    withGoldClass(true, () => noteGoldPurchaseQuote(planLeg, noRoute)); told += isGoldPurchaseRefused() ? 1 : 0;
+    resetGoldPurchaseRefused();
+    if (told !== 1 || isGoldPurchaseRefused()) return "the memory did not stay, or could not be cleared for the next check";
+    // What the rail then shows: the purchase button switched off, to the character.
+    const off = (goal: SavedGoal, positions: WalletPosition[]) => withGoldClass(true, () => withGoldPurchaseButton(false, () => deriveRailSuggestions({ positions, pricedAsOf: NOW, goal, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW, contributionSchedule: { nowMs: NOW, record: null } })));
+    const refused = rail(monthly, planWallet, { goldPurchaseRefused: true }), cardRefused = rail(ON, ps, { goldPurchaseRefused: true });
+    const b = row(refused, "paxg");
+    if (!b || b.state !== "open" || b.action?.label !== "Swap USDC for PAXG" || b.action.disabledReason !== DCA_GOLD_UNAVAILABLE_REASON || DCA_GOLD_UNAVAILABLE_REASON !== "PAXG can\u2019t be bought right now." || b.skip?.kind !== "skip" || b.skip.label !== "Skip" || b.note !== "") return `the row: ${JSON.stringify(b)}`;
+    if (refused.swapActionById?.[DCA_GOLD_ACTION_ID] !== undefined || JSON.stringify(refused.swapActionById ?? {}).includes(APPROVED_GOLD_MINT) || JSON.stringify(row(refused, "sol")) !== JSON.stringify(row(open, "sol"))) return "a PAXG swap is left, or SOL's row changed";
+    if (which(cardRefused) !== "none" || which(rail(monthly, planWallet, { goldPurchaseRefused: true })) !== "none" || legOf(cardRefused) !== undefined) return `the card: ${which(cardRefused)}`;
+    const same = (x: Rail, y: Rail) => JSON.stringify([x.cards, x.dcaReviewById, x.contributionReviewById, Object.keys(x.swapActionById ?? {})]) === JSON.stringify([y.cards, y.dcaReviewById, y.contributionReviewById, Object.keys(y.swapActionById ?? {})]);
+    if (!same(refused, off(monthly, planWallet)) || !same(cardRefused, off(ON, ps))) return "not the rail of the purchase button switched off";
+    // Not told (the server's rail, and every browser before the refusal): nothing changes. With the button already off: nothing more.
+    if (!same(rail(monthly, planWallet, { goldPurchaseRefused: false }), open) || !same(rail(ON, ps, {}), cardOpen) || !same(rail(monthly, planWallet, { goldPurchaseRefused: true }, false), rail(monthly, planWallet, {}, false))) return "the rail changed without the refusal";
+    const railSrc = src("suggestions/useRailSuggestions.ts"), life = src("components/swapQuote/useSwapQuoteComparison.ts"), host = src("components/RealWalletSuggestionsRail.tsx"), client = src("suggestions/swapQuote/swapQuoteClient.ts"), store = src("suggestions/goldPurchaseRefused.ts");
+    return (railSrc.includes("  const goldPurchaseOn = isGoldPurchaseButtonEnabled() && args.goldPurchaseRefused !== true;\n") && railSrc.includes("goldMeasure?.monthlyPlanMayBuyGold === true && goldPurchaseOn && walletPaxgRaw != null") && railSrc.includes("  const goldTopUp = goldPurchaseOn && args.goldSellBlocked !== true")
+      && railSrc.includes("  const goldPurchaseRefused = useGoldPurchaseRefused();\n") && railSrc.includes("    ...(goldPurchaseRefused ? { goldPurchaseRefused } : {}),\n")
+      // The server's copy of the rail is cut at the hook: nothing above it may read the browser's memory.
+      && !railSrc.slice(0, railSrc.indexOf("export function useRailSuggestions(")).replace(/^import [^\n]*\n/gm, "").includes("useGoldPurchaseRefused") && !/isGoldPurchaseRefused|noteGoldPurchaseQuote/.test(railSrc)
+      && (!life || (life.match(/const fetcher: SwapQuoteFetcher = noting\(opts\.fetcher \?\? fetchSwapQuoteComparison\);/g) ?? []).length === 2 && life.includes("  noteGoldPurchaseQuote(leg, result);\n") && !/[^(]opts\.fetcher \?\? fetchSwapQuoteComparison;/.test(life))
+      && (!host || host.includes("      if (step.kind === \"paxg\" && isGoldPurchaseRefused()) { setDcaBusy(null); return; }\n") && host.includes("      if (card.id === GOLD_TOP_UP_SUGGESTION_ID && isGoldPurchaseRefused()) return;\n"))
+      && client.includes("      if (res.status === 422) {\n") && client.includes("(refusal as { error?: unknown }).error === \"pair_not_approved\") return { ok: false, error: \"http_error\", serverRefused: \"pair_not_approved\" };")
+      && !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(store)) || "the wiring";
   });
 
   return checks;

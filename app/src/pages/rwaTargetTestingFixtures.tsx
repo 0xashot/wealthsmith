@@ -2,7 +2,7 @@
  * rwaTargetTestingFixtures — the Dashboard card "Current vs Recommended Allocation" in every RWA-target state, for the
  * internal /testing gallery ("RWA Target" tab; open directly with /testing?tab=rwa_target).
  *
- * THE GOLD CLASS IS OFF IN THE PRODUCT. Each case renders the REAL DashboardBody, fed a sample wallet the way Demo Mode
+ * THE GOLD CLASS WAS OFF IN THE PRODUCT UNTIL 2026-12-30 (it is on since). Each case renders the REAL DashboardBody, fed a sample wallet the way Demo Mode
  * is, inside `withGoldClass(true, …)` — the scope wallet/goldClass.ts provides for fixtures and the internal testing
  * pages, and the same way the Portfolio testing page previews the gold slice. The body's own function is called inside
  * that scope, so its card arithmetic reads the gold class as on for this one synchronous pass and for nothing else;
@@ -23,6 +23,7 @@ import DashboardBody from "../components/DashboardBody";
 import { LendExecutionSeamContext } from "../components/lend/lendExecutionSeam";
 import { useLendWallet } from "../components/lend/useLendWallet";
 import { withGoldClass } from "../wallet/goldClass";
+import { withGoldSaleSuggestion } from "../suggestions/swapQuote/goldSaleSwapRule";
 import { RWA_GALLERY_PRICED_AS_OF, RWA_GALLERY_SCENARIOS, runRwaGalleryRail, type RwaGalleryScenario } from "./rwaTargetTestingScenarios";
 import { RWA_PLAN_GALLERY_CASES } from "./rwaPlanTestingFixtures";
 import { RWA_SALE_GALLERY_CASES } from "./rwaSaleTestingFixtures";
@@ -54,12 +55,13 @@ function RwaDashboardPreview({ scenario }: { scenario: RwaGalleryScenario }) {
   const rebalance = rail.cards.find((c) => c.id === "rebalance_to_plan");
   const reviewRows = rebalance ? rail.reviewDetailsById?.[rebalance.id]?.metrics ?? [] : [];
   // The body's own function, called inside the gold-class scope (see the header). Its hooks run as this component's.
-  const body = withGoldClass(true, () =>
+  // The sale's switch forced off, as when these cases were drawn (it is on in the product since 2026-12-30): no sale hover here.
+  const body = withGoldClass(true, () => withGoldSaleSuggestion(false, () =>
     DashboardBody({
       goal: scenario.goal,
       demo: { positions: scenario.positions, pricedAsOf: RWA_GALLERY_PRICED_AS_OF, netContributionsUsd: 0, targetSummary: rail.targetSummary },
     }),
-  );
+  ));
   return (
     <div className="dashboard__main">
       {body}

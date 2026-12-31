@@ -32,7 +32,7 @@ import { CONTRIBUTION_PLAN_READ_ONLY_NOTICE, type ContributionPlanReviewDetails 
 import { GET_USDC_MOONPAY_URL, type DcaUsdcFunding } from "./dcaUsdcFunding";
 import { GOLD_PLAN_MAX_PURCHASE_USD, GOLD_PLAN_MIN_PURCHASE_USD, type GoldPurchaseBlock } from "./goldPlanPolicy";
 import {
-  DCA_GOLD_AFTER_SOL_NOTE, DCA_BALANCE_UPDATING_REASON, DCA_GOLD_CONFIRMING_NOTE, DCA_GOLD_UNCLEAR_NOTE, DCA_GOLD_LEFT_UNCLEAR_NOTE, DCA_GOLD_LEFT_UNCLEAR_AFTER_SOL_NOTE, DCA_SOL_LAST_FAILED_NOTE, DCA_GOLD_LAST_FAILED_NOTE, DCA_GOLD_LAST_FAILED_AFTER_SOL_NOTE, DCA_GOLD_LIMIT_INFO, DCA_GOLD_LIMIT_INFO_LABEL, DCA_DISCARDED_TOAST, DCA_DISCARD_HINT, DCA_REST_SKIPPED_TOAST, DCA_SKIP_REST_HINT, DCA_GOLD_NEXT_PLAN_INFO, DCA_GOLD_SMALL_INFO, DCA_GOLD_STARTED_INFO, DCA_GOLD_NO_PRICE_INFO, DCA_GOLD_NO_PRICE_INFO_LABEL, DCA_GOLD_NO_PRICE_RETURNS, DCA_GOLD_REVIEW_TITLE, DCA_GOLD_REVIEW_WHY, DCA_NEXT_PLAN_WAITS_REASON, DCA_OTHER_PURCHASE_REASON, DCA_GOLD_NEEDS_USDC_REASON, DCA_GOLD_SKIP_LABEL, DCA_GOLD_SKIPPED_LABEL, DCA_GOLD_SWAP_LABEL,
+  DCA_GOLD_AFTER_SOL_NOTE, DCA_GOLD_KEEPS_CRYPTO_INFO, DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO, DCA_BALANCE_UPDATING_REASON, DCA_GOLD_CONFIRMING_NOTE, DCA_GOLD_UNCLEAR_NOTE, DCA_GOLD_LEFT_UNCLEAR_NOTE, DCA_GOLD_LEFT_UNCLEAR_AFTER_SOL_NOTE, DCA_SOL_LAST_FAILED_NOTE, DCA_GOLD_LAST_FAILED_NOTE, DCA_GOLD_LAST_FAILED_AFTER_SOL_NOTE, DCA_GOLD_LIMIT_INFO, DCA_GOLD_LIMIT_INFO_LABEL, DCA_DISCARDED_TOAST, DCA_DISCARD_HINT, DCA_REST_SKIPPED_TOAST, DCA_SKIP_REST_HINT, DCA_GOLD_NEXT_PLAN_INFO, DCA_GOLD_SMALL_INFO, DCA_GOLD_STARTED_INFO, DCA_GOLD_NO_PRICE_INFO, DCA_GOLD_NO_PRICE_INFO_LABEL, DCA_GOLD_NO_PRICE_RETURNS, DCA_GOLD_REVIEW_TITLE, DCA_GOLD_REVIEW_WHY, DCA_NEXT_PLAN_WAITS_REASON, DCA_OTHER_PURCHASE_REASON, DCA_GOLD_NEEDS_USDC_REASON, DCA_GOLD_SKIP_LABEL, DCA_GOLD_SKIPPED_LABEL, DCA_GOLD_SWAP_LABEL,
   DCA_GOLD_CUT_INFO, DCA_GOLD_TARGET_REACHED_REASON, DCA_GOLD_SKIPPED_INFO_LABEL, DCA_GOLD_SKIPPED_RWA_OFF_INFO, DCA_GOLD_UNAVAILABLE_REASON, DCA_GOLD_CANT_SELL_REASON,
 } from "../state/approvedCopy";
 
@@ -204,10 +204,38 @@ export function dcaGoldPurchaseFunded(funding: DcaUsdcFunding | null | undefined
 
 const withMax = (text: string): string => text.replace("{max}", usd(GOLD_PLAN_MAX_PURCHASE_USD));
 
-/** Why PAXG is not in this plan. `returns`: no price now, and it joins by itself once the price is back. */
-export type GoldLeftOut = { kind: "no_price"; returns: boolean } | { kind: "small"; partUsd: number } | { kind: "next_plan" } | { kind: "started" };
+/** The crypto parts the grey PAXG row may name (owner, 2026-12-31: "4. agree"): exactly SOL, BTC or ETH. */
+export type GoldKeptPartId = "sol" | "btc" | "eth";
+const GOLD_KEPT_PART_NAME: Record<GoldKeptPartId, "SOL" | "BTC" | "ETH"> = { sol: "SOL", btc: "BTC", eth: "ETH" };
+const isGoldKeptPartId = (id: ContributionLegTargetId): id is GoldKeptPartId => id === "sol" || id === "btc" || id === "eth";
+/**
+ * The ONE crypto part that would fall under its $50 beside PAXG, for the sentence that names it. Null with none, with two or
+ * more ("covers both" would be untrue: `goldKeptPartsAreSeveral`), or with a part the sentence may not name.
+ */
+export function goldKeptPartToName(forIds: readonly ContributionLegTargetId[]): GoldKeptPartId | null {
+  const id = forIds.length === 1 ? forIds[0] : null;
+  return id != null && isGoldKeptPartId(id) ? id : null;
+}
+/**
+ * TWO OR MORE of the plan's crypto parts would fall under their $50 beside PAXG (owner, 2026-12-31: "Yes, I approve"): the
+ * row has the sentence that names none of them. Only SOL, BTC and ETH count; with any other part there are no approved words.
+ */
+export function goldKeptPartsAreSeveral(forIds: readonly ContributionLegTargetId[]): boolean {
+  return forIds.length >= 2 && forIds.every(isGoldKeptPartId);
+}
+/** What the grey PAXG row may say of the parts that keep their $50: the one part to name, "several" (two or more), or null: no row. */
+export function goldKeptPartsToSay(forIds: readonly ContributionLegTargetId[]): GoldKeptPartId | "several" | null {
+  return goldKeptPartToName(forIds) ?? (goldKeptPartsAreSeveral(forIds) ? "several" : null);
+}
+
+/** Why PAXG is not in this plan. `returns`: no price now, and it joins by itself once the price is back. `forId`: the one part that keeps its $50, or "several": two or more do. */
+export type GoldLeftOut = { kind: "no_price"; returns: boolean } | { kind: "small"; partUsd: number } | { kind: "keeps_crypto"; partUsd: number; forId: GoldKeptPartId | "several" } | { kind: "next_plan" } | { kind: "started" };
+const goldKeepsCryptoText = (partUsd: number, forId: GoldKeptPartId | "several"): string =>
+  forId === "several" ? DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO.replace("{part}", usd(partUsd))
+    : DCA_GOLD_KEEPS_CRYPTO_INFO.replace("{part}", usd(partUsd)).replace("{asset}", GOLD_KEPT_PART_NAME[forId]);
 const goldLeftOutText = (why: GoldLeftOut): string =>
   why.kind === "small" ? DCA_GOLD_SMALL_INFO.replace("{part}", usd(why.partUsd)).replaceAll("{min}", usd(GOLD_PLAN_MIN_PURCHASE_USD))
+    : why.kind === "keeps_crypto" ? goldKeepsCryptoText(why.partUsd, why.forId)
     : why.kind === "next_plan" ? DCA_GOLD_NEXT_PLAN_INFO
     : why.kind === "started" ? DCA_GOLD_STARTED_INFO
     : why.returns ? `${DCA_GOLD_NO_PRICE_INFO} ${DCA_GOLD_NO_PRICE_RETURNS}` : DCA_GOLD_NO_PRICE_INFO;

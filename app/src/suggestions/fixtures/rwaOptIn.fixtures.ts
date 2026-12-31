@@ -11,7 +11,7 @@ import { GOAL_SECTION_INVESTMENTS } from "../../state/approvedCopy";
 import { deriveRwaTargetShare } from "../rwaTargetSharePolicy";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import type { FixtureCheck } from "./fixtureCheck";
-import { GOLD_CLASS_ENABLED, GOLD_OPT_IN_SCREEN_RECORD, INVESTMENTS_METHOD_RECORD, RWA_SERVER_STEP_RECORD, RWA_SWITCH_RECORD, GOLD_PLAN_STAGE5_RECORD, withGoldClass } from "../../wallet/goldClass";
+import { GOLD_CLASS_ENABLED, turnOnAccountsFor, GOLD_OPT_IN_SCREEN_RECORD, INVESTMENTS_METHOD_RECORD, RWA_SERVER_STEP_RECORD, RWA_SWITCH_RECORD, GOLD_PLAN_STAGE5_RECORD, withGoldClass } from "../../wallet/goldClass";
 
 const src = (rel: string): string => { try { return readFileSync(`src/${rel}`, "utf8"); } catch { return ""; } };
 const SHORT = "To include RWA, choose a timeline longer than 1 year.", BIG = "To include RWA when saving for a big purchase, choose a timeline of 5 years or more.";
@@ -99,11 +99,11 @@ export function runRwaOptInFixtureChecks(): FixtureCheck[] {
     const text = src("components/GoalSettings.tsx");
     return /\} else requestDiscard\(\);/.test(text) && /onClick=\{requestDiscard\}/.test(text) && /const requestDiscard = \(\) => \{\s*if \(hasChanges\) setShowDiscardConfirm\(true\);\s*else discard\(\);/.test(text) && (text.match(/setEditMode\(false\)/g) ?? []).length === 2 || "the switch does not ask";
   });
-  add("GO-4: WHERE IT SHOWS — the Goal page draws it only when asked; the page asks only outside Demo Mode with the gold class on; the onboarding tour's Goal page shows it only when Onboarding asked the Method (the gold class on), with the answer just given and read-only like the rest of that page (2026-12-29: Smith says \"You can change this anytime on your Goal page\"; before that the tour never showed it); the build switch is off, so nobody sees it", () => {
+  add("GO-4: WHERE IT SHOWS — the Goal page draws it only when asked; the page asks only outside Demo Mode with the gold class on; the onboarding tour's Goal page shows it only when Onboarding asked the Method (the gold class on), with the answer just given and read-only like the rest of that page (2026-12-29: Smith says \"You can change this anytime on your Goal page\"; before that the tour never showed it); the build switch is ON since 2026-12-30 (owner: \"got it. turn on for everyone. I'll test one more time on real website\"; it was off, and nobody saw it), so the Goal page of every signed-in user shows it, and Demo Mode still does not", () => {
     const html = (rwaAvailable?: boolean) => renderToStaticMarkup(createElement(GoalSettings, { savedGoal: DEMO_GOAL, onSaveGoal: () => {}, pushToast: () => {}, ...(rwaAvailable === undefined ? {} : { rwaAvailable }) }));
     const page = src("pages/GoalPage.tsx"), tour = src("pages/OnboardingExperience.tsx");
     if (!(!html().includes(GOAL_SECTION_INVESTMENTS) && !html(false).includes(GOAL_SECTION_INVESTMENTS) && html(true).includes(GOAL_SECTION_INVESTMENTS) && html(false) === html()
-      && page.includes("rwaAvailable={!isDemo && isGoldClassEnabled()}") && GOLD_CLASS_ENABLED === false)) return "the card shows where it should not";
+      && page.includes("rwaAvailable={!isDemo && isGoldClassEnabled()}") && GOLD_CLASS_ENABLED === true)) return "the card shows where it should not";
     // The tour: asked for with the very value the panel's Method question is asked with, on the page that cannot be edited.
     if (!tour.includes("  const askMethod = isGoldClassEnabled();\n") || !/<GoalSettings\s[^>]*\beditingDisabled\b[^>]*\brwaAvailable=\{askMethod\}\s*\/>/.test(tour.replace(/\/\/[^\n]*\n/g, "")) || (tour.match(/rwaAvailable/g) ?? []).length !== 1) return "the tour's Goal page does not ask for the card with the Method question's own switch";
     const tourHtml = (goal: SavedGoal, rwaAvailable: boolean) => renderToStaticMarkup(createElement(GoalSettings, { savedGoal: goal, onSaveGoal: () => { throw new Error("the tour's Goal page saved"); }, pushToast: () => {}, editingDisabled: true, rwaAvailable }));
@@ -135,7 +135,9 @@ export function runRwaOptInFixtureChecks(): FixtureCheck[] {
       [INVESTMENTS_METHOD_RECORD.ownerWords.includes("a card with heading Investments, and then have a selector called 'Method'") && INVESTMENTS_METHOD_RECORD.amends === RWA_SWITCH_RECORD.id, "his words of 2026-12-25"],
       [GOLD_OPT_IN_SCREEN_RECORD.ownerWords === "wording ok, start the screen where users switch gold on", "his words as typed"],
       [RWA_SERVER_STEP_RECORD.startedOnHisWords === "yes, start the server step" && RWA_SERVER_STEP_RECORD.newOwnerWords.length === 0 && RWA_SERVER_STEP_RECORD.closesOnceDeployed.record === GOLD_PLAN_STAGE5_RECORD.id
-        && GOLD_PLAN_STAGE5_RECORD.notBuilt[RWA_SERVER_STEP_RECORD.closesOnceDeployed.notBuilt[0]].startsWith("The server's half of the period record") && GOLD_CLASS_ENABLED === false, "the server step closes the lines it names, and the switch stays off"],
+        && GOLD_PLAN_STAGE5_RECORD.notBuilt[RWA_SERVER_STEP_RECORD.closesOnceDeployed.notBuilt[0]].startsWith("The server's half of the period record")
+        // 2026-12-30: the switch is on, and only because the turn-on record goes through that record's list line by line (it was: the switch stays off).
+        && GOLD_CLASS_ENABLED === true && turnOnAccountsFor(GOLD_PLAN_STAGE5_RECORD.id, GOLD_PLAN_STAGE5_RECORD.mustBeSettledBeforeTheSwitchIsOnNow), "the server step closes the lines it names, and the switch is on only with the turn-on record accounting for them"],
       [RWA_SWITCH_RECORD.ownerWords[0].words === "Let's have Include RWA instead, because we'll add tokenized stocks soon." && RWA_SWITCH_RECORD.ownerWords[2].words === "If someone has 1 year timeline - do not let to turn on gold. And tell why on hover. Same if someone turned on gold, dont let to change timeline to 1 year or less", "his later words as typed"],
     ].filter(([ok]) => !ok).map(([, name]) => name);
     return bad.length === 0 || bad.join("; ");

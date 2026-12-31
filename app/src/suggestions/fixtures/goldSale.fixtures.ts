@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { GOLD_FIXTURE_ROWS } from "./goldClass.fixtures";
 import { liquidRowNote } from "../../components/portfolioCompletenessUi";
-import { COUNTED_RWA_RECORD, COUNTED_RWA_TOKENS, deriveGoldValue, deriveRwaValue, holdsUnvaluedCountedRwa, isUnpricedGold, withoutUnpricedGold, isCountedRwaMint, isRwaPosition, GOLD_SALE_CANNOT_MOVE_RECORD, GOLD_SALE_ORDER_RECORD, RWA_OFF_SALE_BESIDE_RECORD, APPROVED_GOLD_MINT, GOLD_CLASS_ENABLED, GOLD_SALE_STAGE6_RECORD, GOLD_STAGES_5_6_REVIEW_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, validateGoldSaleStage6Record, validateGoldStages56ReviewRecord, withGoldClass } from "../../wallet/goldClass";
+import { COUNTED_RWA_RECORD, COUNTED_RWA_TOKENS, deriveGoldValue, deriveRwaValue, holdsUnvaluedCountedRwa, isUnpricedGold, withoutUnpricedGold, isCountedRwaMint, isRwaPosition, GOLD_SALE_CANNOT_MOVE_RECORD, GOLD_SALE_ORDER_RECORD, RWA_OFF_SALE_BESIDE_RECORD, RWA_OFF_SALE_UNPRICED_RECORD, APPROVED_GOLD_MINT, GOLD_CLASS_ENABLED, GOLD_SALE_STAGE6_RECORD, GOLD_STAGES_5_6_REVIEW_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, validateGoldSaleStage6Record, validateGoldStages56ReviewRecord, withGoldClass } from "../../wallet/goldClass";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import type { SavedGoal } from "../../types/goal";
 import { DEMO_GOAL } from "../demoContributionScenario";
@@ -22,6 +22,7 @@ import { GOLD_SALE_MAX_QUOTES, goldSaleQuoteAction, readGoldSaleQuote, stepGoldS
 import { besideHeldIds, besideHolds, GOLD_SALE_SUGGESTION_ID, goldSaleOutcome, isBesideRebalanceCard, rebalanceGoesFirst } from "../goldSaleSuggestion";
 import { clearGoldSaleSent, getGoldSaleSent, goldSaleRefused, goldSaleSentFrom, goldSaleUnsettled, markGoldSaleSent } from "../goldSaleSent";
 import { REBALANCE_SUGGESTION_ID } from "../rebalanceSuggestion";
+import { GOLD_SALE_IMPACT_TEXT, GOLD_SALE_IMPACT_TEXT_NO_AMOUNT, GOLD_SALE_OFF_DESCRIPTION, GOLD_SALE_OFF_PARTIAL_DESCRIPTION, GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION, REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION, REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT, REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION } from "../../state/approvedCopy";
 import { rebalanceInput } from "../rebalanceSent";
 import { rebalanceRefused, type RebalanceSent } from "../rebalanceSent";
 import { goldTopUpEnded, goldTopUpRefused, goldTopUpSentFrom, goldTopUpUnsettled } from "../goldSaleSent";
@@ -44,7 +45,8 @@ import { runGoldSaleSizing } from "../useGoldSaleSizing";
 import { GOLD_SALE_LANE_POLICY, GOLD_SALE_SUGGESTION_ENABLED, goldSaleAllowance, goldSaleApproves, isGoldSaleExecutionEnabled, isGoldSaleSuggestionEnabled, withGoldSaleSuggestion } from "../swapQuote/goldSaleSwapRule";
 import { SWAP_GOLD_SALE_COST_POLICY } from "../swapQuote/swapQuotePolicy";
 import { compareSwapQuotes } from "../swapQuote/swapQuoteComparison";
-import type { SwapQuoteFetcher } from "../swapQuote/swapQuoteClient";
+import { fetchSwapQuoteComparison, type SwapQuoteFetcher } from "../swapQuote/swapQuoteClient";
+import { isGoldPurchaseRefusal } from "../goldPurchaseRefused";
 import type { SwapQuoteComparisonAssessment } from "../swapQuote/swapQuoteContracts";
 import { createSwapQuoteHandler } from "../../server/swapQuote/httpHandler";
 import { createSwapExecuteHandler } from "../../server/swapExecution/executionHandler";
@@ -150,7 +152,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     return (got[0] === "ok" && /^estimated_cost_high/.test(got[1]) && got[2] === "ok" && /^price_impact_high/.test(got[3]) && (thin.body as SwapQuoteComparisonAssessment).blockingReasons.includes("liquidity_low")
       && SWAP_GOLD_SALE_COST_POLICY.maxTotalCostPctInclusive === 1 && p.unreadPool === ORCA_PAXG && p.poolUsdOn20261222 < p.poolMinimumUsd) || JSON.stringify({ got, thin: (thin.body as SwapQuoteComparisonAssessment).blockingReasons });
   });
-  await add("SL-4: NOTHING CAN SELL PAXG TODAY (AMENDED 2026-12-24: selling is built, GT-*) — with the sale's own server switch unset and every other one on, the server that builds transactions refuses the category \"gold_sale\", and a PAXG sale under any other name (his answer 1; while the gold class is on, AMENDED 2026-12-29), (503) before any call; the quote route does not know the category with the class off or the switch unset, \"TRUE\" or \"1\", nor for another mint, direction or decimals, and asks no provider; both switches are off in the build", async () => {
+  await add("SL-4: NOTHING CAN SELL PAXG TODAY (AMENDED 2026-12-24: selling is built, GT-*) — with the sale's own server switch unset and every other one on, the server that builds transactions refuses the category \"gold_sale\", and a PAXG sale under any other name (his answer 1; while the gold class is on, AMENDED 2026-12-29), (503) before any call; the quote route does not know the category with the class off or the switch unset, \"TRUE\" or \"1\", nor for another mint, direction or decimals, and asks no provider; both browser switches are ON in the build since 2026-12-30 (owner: \"got it. turn on for everyone. I'll test one more time on real website\"; they were off), each can still be forced off, and with the class off the sale's switch alone opens nothing", async () => {
     let built = 0;
     const execute = createSwapExecuteHandler({ quoteEndpoint: "https://example.invalid/quote", env: (k) => (k === "GOLD_SALE_EXECUTION_ENABLED" ? undefined : "true"), fetchImpl: (async () => { built += 1; throw new Error("no network in fixtures"); }) as unknown as typeof fetch });
     const r = await withGoldClass(true, () => withGoldSaleSuggestion(true, () => execute({ method: "POST", body: { actionId: GOLD_SALE_SUGGESTION_ID, legId: "x", inputMint: APPROVED_GOLD_MINT, outputMint: USDC, inputSymbol: "PAXG", outputSymbol: "USDC", inputDecimals: 6, outputDecimals: 6, inputAmountRaw: "277816", slippageBps: 50, takerPublicKey: "11111111111111111111111111111111", category: "gold_sale" } })));
@@ -169,7 +171,10 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     const on = quoteServer();
     for (const over of [{ inputMint: GLDX }, { inputMint: USDC, outputMint: APPROVED_GOLD_MINT }, { outputDecimals: 9 }]) { const a = await on.ask("277816", over); if (a.status !== 400) return `${JSON.stringify(over)}: ${a.status}`; }
     return (r.status === 503 && (r.body as { error?: string }).error === "execution_disabled" && builtWhileOn === 0 && on.calls.n === 0
-      && GOLD_CLASS_ENABLED === false && GOLD_SALE_SUGGESTION_ENABLED === false && isGoldSaleSuggestionEnabled() === false && withGoldSaleSuggestion(true, () => isGoldSaleSuggestionEnabled()) === false) || JSON.stringify({ r, built });
+      // 2026-12-30: both browser switches are ON in the build (GOLD_TURN_ON_RECORD; they were off). Each can still be forced off, and
+      // with the class off the sale's switch alone opens nothing — the state before, and the one a switch-off goes back to.
+      && GOLD_CLASS_ENABLED === true && GOLD_SALE_SUGGESTION_ENABLED === true && isGoldSaleSuggestionEnabled() === true && withGoldSaleSuggestion(false, () => isGoldSaleSuggestionEnabled()) === false
+      && withGoldClass(false, () => isGoldSaleSuggestionEnabled() === false && withGoldSaleSuggestion(true, () => isGoldSaleSuggestionEnabled()) === false)) || JSON.stringify({ r, built });
   });
 
   // ---------------- The stepping ----------------
@@ -232,11 +237,12 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       && [full, limited].every(({ rail }) => { const s = rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID]; const l = s?.status === "ready" && s.legs.length === 1 ? s.legs[0] : null; const sizing = rail === full.rail ? full.request?.fullRaw : null; return l != null && l.suggestionCategory === "gold_sale" && l.inputAsset.mint === APPROVED_GOLD_MINT && l.outputAsset.mint === USDC && (sizing == null || l.inputAmountRaw === sizing) && Math.abs((l.inputAmountUsd ?? 0) - usdOf(l.inputAmountRaw)) < 0.01 && Object.entries(rail.swapActionById ?? {}).every(([id, a]) => id === GOLD_SALE_SUGGESTION_ID || !JSON.stringify(a).includes(APPROVED_GOLD_MINT)); })
       && (!modal || !/goldSale|GoldSale/.test(modal)) && (!offer || /"gold_sale"\] as const;/.test(offer))) || JSON.stringify({ a: a?.description, b: b?.description, rows: rows(full.rail), n: limited.asked.length });
   });
-  await add("SL-9: NO SALE POSSIBLE — the card stays, greyed, never Top Pick, with the reason (over 1% / no quote), no amount and no review; On Track does not show; while the quotes are being asked there is no card yet; the 8 quotes fit the quote server's own limit for one caller", () => {
+  await add("SL-9: NO SALE POSSIBLE — the card stays, greyed, never Top Pick, with the reason (over 1% / no quote), no amount and no review; AMENDED 2026-12-31 (owner: \"2. Agree\"): under its description the action line with no amount, \"Swap PAXG to USDC\"; On Track does not show; while the quotes are being asked there is no card yet; the 8 quotes fit the quote server's own limit for one caller", () => {
     const over = scenario("over_limit"), silent = scenario("no_quote");
     const o = saleCard(over.rail), s = saleCard(silent.rail);
     const checking = runRailWithSale(over.sc.goal, over.sc.positions, { forKey: "", outcome: "checking" });
-    const bad = [o, s].some((c) => !c || c.status !== "disabled" || c.is_top_pick || c.impact_text !== "" || c.description !== "RWA makes up 12.2% of your portfolio, above your 4.0% target.");
+    // Until 2026-12-31 the greyed card had no action line (impact_text === ""). The owner's "2. Agree": the line with no amount, on every greyed PAXG sale card.
+    const bad = [o, s].some((c) => !c || c.status !== "disabled" || c.is_top_pick || c.impact_text !== "Swap PAXG to USDC" || c.impact_text !== GOLD_SALE_IMPACT_TEXT_NO_AMOUNT || c.description !== "RWA makes up 12.2% of your portfolio, above your 4.0% target.");
     return (!bad && o?.disabled_reason_text === "Swapping PAXG to USDC would cost more than 1% right now." && o.disabled_reason_on_hover === true && s?.disabled_reason_on_hover === true && s?.disabled_reason_text === "We couldn\u2019t get a quote for PAXG right now."
       && over.rail.reviewDetailsById[GOLD_SALE_SUGGESTION_ID] === undefined && [over.rail, silent.rail, checking].every((r) => !r.cards.some((c) => c.type.startsWith("on_track"))) && saleCard(checking) === undefined
       && GOLD_SALE_MAX_QUOTES <= SWAP_RATE_LIMIT_CONFIG.perCallerBurst) || JSON.stringify({ o, s });
@@ -288,16 +294,20 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     }
     return requestOf(OPTED_IN, one) !== null || "the control wallet gives no sale";
   });
-  await add("SL-23: AN ASSET HAS NO PRICE (owner, 2026-12-29: \"yes, build the full version, wording ok\") — the Rebalance the known values call for shows GREYED, its reason on the Review button, with no percentage, amount, swap or review: the PAXG sale (RWA on or off) and the crypto / stablecoin one, both ways; nothing when the known values call for nothing or something else holds the measurement; no line above the cards", () => {
+  await add("SL-23: AN ASSET HAS NO PRICE (owner, 2026-12-29: \"yes, build the full version, wording ok\") — the Rebalance the known values call for shows GREYED, its reason on the Review button, with no percentage, amount, swap or review: the PAXG sale (RWA on or off) and the crypto / stablecoin one, both ways; AMENDED 2026-12-31: the PAXG card keeps an action line with no amount, \"Swap PAXG to USDC\", the crypto / stablecoin one has none; AMENDED AGAIN 2026-12-31: the reason ends \"\u2026, so we can\u2019t measure your portfolio to size this swap.\" (the owner's words) and the description of the PAXG card with RWA above its target is the owner's \"RWA is above your target. We\u2019ll suggest how much PAXG to swap to USDC once all your assets have a price.\", the other two descriptions as they were; AMENDED LATER ON 2026-12-31 (owner: \"3. Agree\"): the crypto / stablecoin card reads \"Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.\" above its own action line, \"Swap between crypto and stablecoins\", which names no direction and no amount; AMENDED 2026-12-31 (owner: \"1. agree\", RWA_OFF_SALE_UNPRICED_RECORD): WITH RWA OFF the PAXG sale is no longer greyed for another asset's price, so no greyed PAXG card stands in for it (the sale itself: SL-36); nothing when the known values call for nothing or something else holds the measurement; no line above the cards", () => {
     const noPrice = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
-    const WHY = "Some of your assets have no price right now, so we can\u2019t size this swap.", off = { ...OPTED_IN, rwa_opt_in: false } as SavedGoal, plain = { ...DEMO_GOAL } as SavedGoal;
+    // Since 2026-12-30 the button names the asset (UNPRICED_ASSET_RECORD; UA-5, UA-6): here it is JUP. Its ending is the owner's of 2026-12-31 (wordingAmended20261231).
+    const WHY = "JUP has no price right now, so we can\u2019t measure your portfolio to size this swap.", off = { ...OPTED_IN, rwa_opt_in: false } as SavedGoal, plain = { ...DEMO_GOAL } as SavedGoal;
     const grey = (goal: SavedGoal, ps: WalletPosition[], saleOn = true) => {
       const r = runRailWithSale(goal, ps, saleOn ? { forKey: "", outcome: "checking" } : undefined, saleOn), cards = r.cards.filter((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.id === "rebalance_to_plan");
       const c = cards[0];
       if ((r as { notice?: string }).notice) return "a notice";
       if (cards.length !== 1 || !c) return cards.length === 0 ? "none" : "two cards";
-      if (c.status !== "disabled" || c.is_top_pick || c.disabled_reason_text !== WHY || c.disabled_reason_on_hover !== true || c.impact_text !== "" || /[0-9]/.test(c.description) || r.swapActionById?.[c.id] || r.reviewDetailsById[c.id]) return JSON.stringify(c);
-      return `${c.id === GOLD_SALE_SUGGESTION_ID ? "sale" : "rebalance"}: ${c.description}`;
+      if (c.status !== "disabled" || c.is_top_pick || c.disabled_reason_text !== WHY || c.disabled_reason_on_hover !== true || /[0-9]/.test(c.description + c.impact_text) || r.swapActionById?.[c.id] || r.reviewDetailsById[c.id]) return JSON.stringify(c);
+      // AMENDED 2026-12-31 (owner: "it should be similar to other rebalance cards, including the description + actionable text"): the
+      // PAXG card has its action line, without an amount; the crypto / stablecoin one had none until later that day (owner: "3. Agree"),
+      // and has one that names no direction since.
+      return `${c.id === GOLD_SALE_SUGGESTION_ID ? "sale" : "rebalance"}: ${c.description} | ${c.impact_text}`;
     };
     const got = [
       grey(OPTED_IN, [sol(16470), usdc(9450), paxg(1), noPrice]), grey(off, [sol(16470), usdc(9450), paxg(1), noPrice]),
@@ -308,11 +318,26 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       // RWA off, the buffer short: the PAXG sale shows beside Top Up, so its greyed one does too. Too much crypto but no loose SOL to sell: no card would be there.
       grey(off, [sol(16470), usdc(1500), paxg(1), noPrice]), grey(plain, [sol(12), { ...sol(26000), id: "jito", type: "token", symbol: "JitoSOL", mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", detection: "direct_wallet_balance" } as unknown as WalletPosition, usdc(4000), noPrice], false),
     ];
-    const want = ["sale: RWA is above your target.", "sale: Your investment method is Crypto Only, but you hold PAXG.", "rebalance: Your allocation may be off target.", "rebalance: Your allocation may be off target.", "none", "none", "none", "sale: Your investment method is Crypto Only, but you hold PAXG.", "none"];
+    // AMENDED 2026-12-31 (owner: "1. agree"): the two RWA-off wallets (the 2nd and the 8th) read "sale: Your investment method is Crypto
+    // Only, but you hold PAXG. | Swap PAXG to USDC" until then. The sale now goes ahead, so while its quotes are still being checked
+    // (as here) nothing greyed stands in its place, and with crypto inside its range there is no other card of the two: "none". SL-36 has the sale.
+    const want = ["sale: RWA is above your target. We\u2019ll suggest how much PAXG to swap to USDC once all your assets have a price. | Swap PAXG to USDC", "none", "rebalance: Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price. | Swap between crypto and stablecoins", "rebalance: Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price. | Swap between crypto and stablecoins", "none", "none", "none", "none", "none"];
     if (JSON.stringify(got) !== JSON.stringify(want)) return JSON.stringify(got);
-    return (/externalPricesLoading: manual\.pricesLoading,/.test(src("components/DashboardBody.tsx")) && /args\.externalPricesLoading === true \|\| goldSaleCardKnown != null/.test(src("suggestions/useRailSuggestions.ts"))) || "wiring: a price on its way";
+    // The crypto / stablecoin card's two texts are the constants, word for word as the owner was shown them (2026-12-31, "3. Agree"), with
+    // nothing in them that names a direction, a token or a figure; and the builder gives every greyed card of this kind a line, but
+    // for the one state in which a PAXG sale may take its place (AMENDED 2026-12-31, after review: SL-37).
+    if (REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION !== "Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price." || REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT !== "Swap between crypto and stablecoins" || /SOL|USDC|PAXG|RWA|[0-9$%]/.test(REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION + REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT)
+      || !src("suggestions/rebalanceSuggestion.ts").includes('impactTextOverride: of.kind === "sale" ? GOLD_SALE_IMPACT_TEXT_NO_AMOUNT : of.paxgSaleMayFollow === true ? "" : REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT,')) return "the crypto / stablecoin card's texts";
+    // RWA off and the USDC ITSELF with no price: the one greyed PAXG card, as before 2026-12-31, naming the USDC.
+    const usdcNoPrice = { ...usdc(9450), priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
+    const offUsdc = runRailWithSale(off, [sol(16470), usdcNoPrice, paxg(1)], { forKey: "", outcome: "checking" }).cards.filter((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.id === "rebalance_to_plan");
+    if (offUsdc.length !== 1 || offUsdc[0].id !== GOLD_SALE_SUGGESTION_ID || offUsdc[0].status !== "disabled" || offUsdc[0].description !== REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION || offUsdc[0].impact_text !== GOLD_SALE_IMPACT_TEXT_NO_AMOUNT || offUsdc[0].disabled_reason_text !== WHY.replace("JUP", "USDC")) return `USDC with no price: ${JSON.stringify(offUsdc)}`;
+    // The line is the sale card's own with the amount taken out, and it is drawn by the card's one action-line element, greyed or not.
+    if (GOLD_SALE_IMPACT_TEXT_NO_AMOUNT !== "Swap PAXG to USDC" || GOLD_SALE_IMPACT_TEXT.replace("{amount} of ", "") !== GOLD_SALE_IMPACT_TEXT_NO_AMOUNT || !src("components/SuggestionCard.tsx").includes('{card.impact_text && <p className="suggestion-card__impact">{card.impact_text}</p>}')) return "the action line";
+    return (/externalPricesLoading: manual\.pricesLoading,/.test(src("components/DashboardBody.tsx")) && /args\.externalPricesLoading === true \|\| \(goldSaleCardKnown != null && !offSaleGoesAhead\) \|\| rebalanceCardKnown != null \? null/.test(src("suggestions/useRailSuggestions.ts"))
+      && /goldSaleRequestAsked\?\.wholeUnknown === true && args\.externalPricesLoading === true \? null : goldSaleRequestAsked;/.test(src("suggestions/useRailSuggestions.ts"))) || "wiring: a price on its way";
   });
-  await add("SL-22: PAXG THAT CANNOT BE MOVED (owner, 2026-12-28; GOLD_SALE_CANNOT_MOVE_RECORD) — where a sale would be suggested, RWA on or off, the card is greyed with its reason, whatever a quote says and without waiting for one; every other card is as it was; none under 10%, under $50, or with no price; a movable account is still sold from", () => {
+  await add("SL-22: PAXG THAT CANNOT BE MOVED (owner, 2026-12-28; GOLD_SALE_CANNOT_MOVE_RECORD) — where a sale would be suggested, RWA on or off, the card is greyed with its reason, whatever a quote says and without waiting for one; AMENDED 2026-12-31 (owner: \"2. Agree\"): under its unchanged description the action line with no amount, \"Swap PAXG to USDC\", with an RWA target and with RWA off; every other card is as it was; none under 10%, under $50, or with no price; a movable account is still sold from", () => {
     const rest = [sol(16470), usdc(9450)], offGoal = { ...OPTED_IN, rwa_opt_in: false } as SavedGoal;
     const held = (n: number, withdrawalState: string | undefined, transferabilityState?: string, priced = true) => ({ ...paxg(n, priced), withdrawalState, transferabilityState }) as WalletPosition;
     const states: Array<[string | undefined, string | undefined, string]> = [
@@ -326,7 +351,9 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       const without = runRailWithSale(goal, ps, undefined, false).cards.filter((c) => !c.type.startsWith("on_track")).map((c) => c.id).join();
       for (const s of [{ forKey: "", outcome: "checking" as const }, { forKey: req.key, outcome: "ready" as const, amountRaw: req.fullRaw, full: true, costPct: 0.1, costUsd: 1, receiveUsdc: "1" }]) {
         const r = runRailWithSale(goal, ps, s), c = saleCard(r);
-        if (c?.status !== "disabled" || c.is_top_pick || c.disabled_reason_text !== reason || c.disabled_reason_on_hover !== true || c.impact_text !== "" || r.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]) return `${t}: ${JSON.stringify(c)}`;
+        // Until 2026-12-31: impact_text === "". The description is the one from before (the share as each method states it), and no amount anywhere on the card.
+        const said = goal === OPTED_IN ? /^RWA makes up [0-9.]+% of your portfolio, above your [0-9.]+% target\.$/ : /^Your investment method is Crypto Only, but PAXG makes up [0-9.]+% of your portfolio\.$/;
+        if (c?.status !== "disabled" || c.is_top_pick || c.disabled_reason_text !== reason || c.disabled_reason_on_hover !== true || c.impact_text !== "Swap PAXG to USDC" || !said.test(c.description) || /\$/.test(c.description + c.impact_text) || r.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]) return `${t}: ${JSON.stringify(c)}`;
         if (r.cards.filter((x) => x.id !== GOLD_SALE_SUGGESTION_ID).map((x) => x.id).join() !== without) return `${t}: the other cards changed`;
       }
     }
@@ -367,7 +394,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     return indicated === 4 || `${indicated} runs with a sale indicated`;
   });
 
-  await add("SL-20: RWA OFF AND PAXG HELD (owner, 2026-12-25: \"if rwa is off, let's tell user to sell his paxg\") — all of it, at any share from $50, never switched on or switched off alike; in parts when the cost calls for it; greyed when no sale is possible; no On Track meanwhile; beside the Safety Buffer's card, below it; not without a saved goal, a price, a movable token, a measurable portfolio, nor while the wallet's plan record is still being read", () => {
+  await add("SL-20: RWA OFF AND PAXG HELD (owner, 2026-12-25: \"if rwa is off, let's tell user to sell his paxg\") — all of it, at any share from $50, never switched on or switched off alike; in parts when the cost calls for it; greyed when no sale is possible; no On Track meanwhile; beside the Safety Buffer's card, below it; not without a saved goal, a price, a movable token, nor while the wallet's plan record is still being read; AMENDED 2026-12-31 (owner: \"1. agree\"): another asset with no price no longer stops it (SL-36), the USDC with no price still does", () => {
     const off: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, ready = (r: { key: string; fullRaw: string }, amountRaw = r.fullRaw, limited = false): GoldSaleSizing => ({ forKey: r.key, outcome: "ready", amountRaw, full: amountRaw === r.fullRaw, ...(limited ? { limitedByCost: true as const } : {}), costPct: 0.6, costUsd: 6, receiveUsdc: "1073" });
     const wallet = [sol(16470), usdc(9450), paxg(0.3)], req = requestOf(off, wallet);
     if (!req || req.fullRaw !== "300000" || !req.rwaOff || !req.reachesTarget || requestOf(DEMO_GOAL, wallet)?.fullRaw !== "300000") return `the request: ${JSON.stringify(req)}`;
@@ -387,8 +414,12 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       if (cards.length !== 2 || cards[0].id === GOLD_SALE_SUGGESTION_ID || cards[1].id !== GOLD_SALE_SUGGESTION_ID) return `beside the buffer: ${cards.map((c) => c.id).join()}`;
     }
     const unknown = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
-    const none: Array<[string, WalletPosition[]]> = [["under $50", [sol(16470), usdc(9450), paxg(0.0138)]], ["no price", [sol(16470), usdc(9450), paxg(1, false)]], ["unknown value", [...wallet, unknown]], ["no PAXG", [sol(16470), usdc(9450)]]];
+    const none: Array<[string, WalletPosition[]]> = [["under $50", [sol(16470), usdc(9450), paxg(0.0138)]], ["no price", [sol(16470), usdc(9450), paxg(1, false)]], ["the USDC with no price", [sol(16470), { ...usdc(9450), priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition, paxg(0.3)]], ["PAXG and another asset with no price", [sol(16470), usdc(9450), paxg(1, false), unknown]], ["under $50, another asset with no price", [sol(16470), usdc(9450), paxg(0.0138), unknown]], ["no PAXG", [sol(16470), usdc(9450)]]];
     for (const [label, ps] of none) if (requestOf(off, ps) !== null) return `${label}: a sale was asked for`;
+    // AMENDED 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD). Until then "unknown value" was in the list above: no sale.
+    // Another asset with no price: the very same sale (same amounts, same key), marked as measured from an incomplete whole.
+    const beside = requestOf(off, [...wallet, unknown]);
+    if (!beside || beside.key !== req.key || beside.fullRaw !== req.fullRaw || beside.minRaw !== req.minRaw || beside.wholeUnknown !== true || req.wholeUnknown !== undefined) return `unknown value: ${JSON.stringify(beside)}`;
     return requestOf(null as unknown as SavedGoal, wallet) === null || "without a saved goal";
   });
 
@@ -479,7 +510,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     }
     const g = counted(0, 1080), x = counted(1, 1080);
     const on = withGoldClass(true, () => [isRwaPosition(g), isRwaPosition(x), isRwaPosition(counted(0, 1080, { mint: "FakeGLDx" })), isRwaPosition(counted(0, 1080, { side: "borrowed" })), deriveRwaValue([g, x, paxg(1)]), deriveGoldValue([g, x, paxg(1)])]);
-    const off = [isRwaPosition(g), isCountedRwaMint(g.mint), deriveRwaValue([g, x])];
+    const off = withGoldClass(false, () => [isRwaPosition(g), isCountedRwaMint(g.mint), deriveRwaValue([g, x])]);
     return (out.length === 0 && seen.size === 24 && on.join() === "true,true,false,false,5760,3600" && off.join() === "false,false,0" && COUNTED_RWA_TOKENS.map((t) => t.mint).join() === `${GLDX},AymATz4TCL9sWNEEV9Kvyz45CHVhDZ6kUgjTJPzLpU9P`
       && COUNTED_RWA_RECORD.ownerWords === "yes, count GLDx and XAUt0 as RWA everywhere") || `${out.join(" ; ")} | ${on.join()} | ${off.join()}`;
   });
@@ -492,7 +523,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     const saw = [alone.r.request === null && !alone.c, both.r.request?.fullRaw === "100000" && both.r.request.reachesTarget === false && /to move closer to your target/.test(both.c?.description ?? "") && /RWA makes up 22\.9%/.test(both.c?.description ?? ""),
       offBoth.r.request?.fullRaw === "500000" && (offBoth.c?.description ?? "").includes(`PAXG makes up ${pct((1800 / 29220) * 100)}`) && offBoth.d.includes(pct((7800 / 29220) * 100)) && offBoth.d.includes(pct((6000 / 29220) * 100)) && !offBoth.d.includes("=0.0%"),
       offAlone.r.request === null && !offAlone.c, heavy.direction === "crypto_to_stables" && heavy.sourceCandidates.length > 0 && !heavy.sourceCandidates.some((c) => c.positionId === "x-GLDx"),
-      withGoldClass(true, () => !isCleanupCandidate(counted(0, 0, { valueUsd: null, priceUsd: null, amount: "5" })) && isProtectedFromBurn(GLDX)), isCleanupCandidate(counted(0, 0, { valueUsd: null, priceUsd: null, amount: "5" })) && !isProtectedFromBurn(GLDX)];
+      withGoldClass(true, () => !isCleanupCandidate(counted(0, 0, { valueUsd: null, priceUsd: null, amount: "5" })) && isProtectedFromBurn(GLDX)), withGoldClass(false, () => isCleanupCandidate(counted(0, 0, { valueUsd: null, priceUsd: null, amount: "5" })) && !isProtectedFromBurn(GLDX))];
     return saw.every(Boolean) || `${saw.join()} | ${both.c?.description} | ${offBoth.c?.description} | ${offBoth.d}`;
   });
   await add("SL-26: PAXG WITH NO PRICE BESIDE GLDx \u2014 the RWA share is not shown, and the GLDx is not called crypto", () => {
@@ -509,7 +540,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     const months = [false, true].map((u) => JSON.stringify(at(OPTED_IN, u).dcaReviewById ?? {}));
     const left = withGoldClass(true, () => [holdsUnvaluedCountedRwa(splitCountedPositions([sol(1), lost]).leftOut), holdsUnvaluedCountedRwa([{ ...lost, amount: "0" }]), holdsUnvaluedCountedRwa([{ ...lost, mint: "FakeGLDx" }]), holdsUnvaluedCountedRwa([])]);
     const lifted = existsSync("src/components") ? /holdsUnvaluedCountedRwa\(leftOutPositions/.test(src("suggestions/useRailSuggestions.ts")) && /rwaAboveTargetHeld && isGoldSaleSuggestionEnabled\(\) && deriveGoldValue\(/.test(src("components/DashboardBody.tsx")) : true;
-    return (months[0].includes("PAXG") && months[0] !== months[1] && /can’t be bought right now/.test(months[1]) && !/can’t be bought right now/.test(months[0]) && plain.includes(GOLD_TOP_UP_SUGGESTION_ID) && !paused.includes(GOLD_TOP_UP_SUGGESTION_ID) && left.join() === "true,false,false,false" && holdsUnvaluedCountedRwa([lost]) === false
+    return (months[0].includes("PAXG") && months[0] !== months[1] && /can’t be bought right now/.test(months[1]) && !/can’t be bought right now/.test(months[0]) && plain.includes(GOLD_TOP_UP_SUGGESTION_ID) && !paused.includes(GOLD_TOP_UP_SUGGESTION_ID) && left.join() === "true,false,false,false" && withGoldClass(false, () => holdsUnvaluedCountedRwa([lost])) === false
       && lifted) || JSON.stringify({ plain, paused, left, lifted, months });
   });
 
@@ -530,7 +561,7 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     return (shows.every((x) => x === INFO) && hides.every((x) => x === "") && flags === "false true,true false,false false" && COUNTED_RWA_RECORD.laterOwnerWords === "yes, all OK, show the three information cards") || JSON.stringify({ shows, hides, flags });
   });
 
-  await add("SL-29: RWA OFF — THE PAXG SALE BESIDE THE REBALANCE CARD (owner, 2026-12-30: \"beside\"; RWA_OFF_SALE_BESIDE_RECORD) — $72 of PAXG in $28,700 with crypto 28.6 points under its target: BOTH cards show, each with its own review and swap, the crypto card the very one it is with the sale switched off; the same with too much crypto, and when PAXG is the one further from its target; the crypto card does not wait for the sale's quotes; ONE AT A TIME: while one is on its way the other's button waits, and it is worked out again from the read that shows how it ended; PAXG alone: the sale alone; an asset with no price: one greyed card; WITH AN RWA TARGET NOTHING CHANGES: one of the two, as recorded before this change", () => {
+  await add("SL-29: RWA OFF — THE PAXG SALE BESIDE THE REBALANCE CARD (owner, 2026-12-30: \"beside\"; RWA_OFF_SALE_BESIDE_RECORD) — $72 of PAXG in $28,700 with crypto 28.6 points under its target: BOTH cards show, each with its own review and swap, the crypto card the very one it is with the sale switched off; the same with too much crypto, and when PAXG is the one further from its target; the crypto card does not wait for the sale's quotes; ONE AT A TIME: while one is on its way the other's button waits, and it is worked out again from the read that shows how it ended; PAXG alone: the sale alone; an asset with no price: the sale beside the GREYED crypto card (AMENDED 2026-12-31, owner: \"1. agree\"; it was one greyed card, the sale's); WITH AN RWA TARGET NOTHING CHANGES: one of the two, as recorded before this change", () => {
     const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, wait: GoldSaleSizing = { forKey: "", outcome: "checking" };
     type Rail = ReturnType<typeof runRailWithSale>;
     const answers = (goal: SavedGoal, ps: WalletPosition[]) => { const r = requestOf(goal, ps); if (!r) throw new Error("no sale asked for"); return { req: r, ready: sizeFromFixtureCost(r, () => 0.6).sizing, over: sizeFromFixtureCost(r, () => 1.3).sizing }; };
@@ -566,9 +597,12 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
     // 2) PAXG alone (crypto inside its range): the sale alone, Top Pick, as before.
     const alone = [sol(16470), usdc(9450), paxg(0.3)];
     if (shown(runRailWithSale(OFF, alone, answers(OFF, alone).ready)) !== "sale*") return `PAXG alone: ${shown(runRailWithSale(OFF, alone, answers(OFF, alone).ready))}`;
-    // 3) An asset with no price, and both would be there: ONE greyed card, the sale's.
+    // 3) An asset with no price, and both would be there. AMENDED 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD): the
+    // sale goes ahead, Top Pick and first, BESIDE the greyed crypto / stablecoin card; while its quotes are checked, that card alone.
+    // Until then this read "sale(grey)": one greyed card, the sale's.
     const noPrice = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
-    if (shown(runRailWithSale(OFF, [...found, noPrice], wait)) !== "sale(grey)") return `no price: ${shown(runRailWithSale(OFF, [...found, noPrice], wait))}`;
+    const noPriceShown = [shown(runRailWithSale(OFF, [...found, noPrice], answers(OFF, [...found, noPrice]).ready)), shown(runRailWithSale(OFF, [...found, noPrice], wait)), shown(runRailWithSale(OFF, [...found, noPrice], answers(OFF, [...found, noPrice]).over))].join(" / ");
+    if (noPriceShown !== "sale*,rebalance(grey) / rebalance(grey) / sale(grey),rebalance(grey)") return `no price: ${noPriceShown}`;
     // 4) WITH AN RWA TARGET: what these wallets showed BEFORE this change (recorded 2026-12-30 from the unchanged code, same answers).
     const blocked = scenario("gold_blocked_rebalance_shows").sc.positions as WalletPosition[], first = scenario("gold_first").sc.positions as WalletPosition[];
     const before: Array<[string, WalletPosition[], string, string, string]> = [
@@ -770,6 +804,149 @@ export async function runGoldSaleFixtureChecks(): Promise<FixtureCheck[]> {
       && /const sentNotBefore = \(sent: GoldSaleSent\): number => Math\.max\(sent\.sentAtMs, sent\.readAtMs \?\? 0, sent\.sentAtReadClockMs \?\? 0\);/.test(lib)
       && (lib.match(/sentNotBefore\(sent\)/g) ?? []).length === 3
       && /export function noteWalletReadAt\(scope: string \| null \| undefined, readAtMs: number \| null \| undefined, receivedAtMs: number = Date\.now\(\)\): void \{/.test(store)) || "the wiring";
+  });
+
+  await add("SL-35: THE SERVER'S SALE SWITCH IS OFF (2026-12-30, pre-release audit: what happens, nothing changed) \u2014 THE REAL QUOTE SERVER with GOLD_SALE_EXECUTION_ENABLED unset behind THE REAL BROWSER CLIENT: the sizing quote is answered 400 invalid_category before any provider is asked, the client reads it as an ordinary failed answer (not the purchase's remembered refusal), the sizing ends \"unavailable\" after ONE request, and the card is greyed with \"We couldn\u2019t get a quote for PAXG right now.\", no amount and no review (since 2026-12-31, owner \"2. Agree\": with the action line that has no amount, \"Swap PAXG to USDC\"). NOTHING LOOPS: one request for one wallet read (the hook asks again only when the request or the read changes; it has no timer), and a second run asks once more, not more", async () => {
+    const { sc, request } = scenario("full");
+    if (!request) return "no sale to size";
+    const s = quoteServer({ env: undefined });
+    const count = { posts: 0 }, statuses: string[] = [], posted = () => count.posts;
+    const fetchImpl = (async (_url: string, init: { body: string }) => { count.posts += 1; const b = JSON.parse(init.body); const r = await s.ask(b.inputAmountRaw, { category: b.category }); statuses.push(`${r.status} ${(r.body as { error?: string }).error ?? ""}`); return { ok: r.status === 200, status: r.status, json: async () => r.body }; }) as unknown as typeof fetch;
+    const results: unknown[] = [];
+    const fetcher: SwapQuoteFetcher = async (action, o) => { const r = await fetchSwapQuoteComparison(action, { ...o, fetchImpl, apiBase: "" }); results.push([r, isGoldPurchaseRefusal(action, r)]); return r; };
+    const sizing = await runGoldSaleSizing(request, fetcher, new AbortController().signal);
+    if (sizing?.outcome !== "unavailable" || posted() !== 1 || statuses.join() !== "400 invalid_category" || s.calls.n !== 0 || JSON.stringify(results) !== JSON.stringify([[{ ok: false, error: "http_error" }, false]])) return JSON.stringify({ sizing, posts: count.posts, statuses, results, providers: s.calls.n });
+    await runGoldSaleSizing(request, fetcher, new AbortController().signal);
+    if (posted() !== 2) return `a second read asked ${posted() - 1} times`;
+    const card = saleCard(runRailWithSale(sc.goal, sc.positions, sizing)), rail = runRailWithSale(sc.goal, sc.positions, sizing);
+    const hook = src("suggestions/useGoldSaleSizing.ts");
+    return (card?.status === "disabled" && card.disabled_reason_text === "We couldn\u2019t get a quote for PAXG right now." && card.disabled_reason_on_hover === true && card.impact_text === "Swap PAXG to USDC" && !card.is_top_pick
+      && rail.reviewDetailsById[GOLD_SALE_SUGGESTION_ID] === undefined && rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID] === undefined
+      && (!hook || (hook.includes("  }, [requestJson, readAtMs]);\n") && !/setInterval|setTimeout\(\(\) => \{?\s*void runGoldSaleSizing/.test(hook) && (hook.match(/runGoldSaleSizing\(/g) ?? []).length === 2))) || JSON.stringify({ card });
+  });
+
+  await add("SL-36: RWA OFF, ANOTHER ASSET HAS NO PRICE (owner, 2026-12-31: \"1. agree\"; RWA_OFF_SALE_UNPRICED_RECORD) \u2014 the sale of all the PAXG goes ahead exactly as with every asset priced (same amount, same swap, Review enabled), under the approved sentence with no percentage and its own action line with the amount; its review has Send and Receive and no share of the portfolio; the crypto / stablecoin card is its own GREYED card beside it, never the Top Pick; cut by the 1% limit: the smaller amount, and (AMENDED LATER ON 2026-12-31, owner \"approve\") the sentence that says why, on the card and as the review's reason, where it was the same sentence; greyed with its own reason when it cannot be made (AMENDED LATER ON 2026-12-31, owner \"2. Agree\": that greyed card too carries \"Swap PAXG to USDC\", no amount; and \"3. Agree\": the greyed crypto / stablecoin card reads its amended sentence above \"Swap between crypto and stablecoins\"); below Top Up Your Safety Buffer as before; no On Track; UNCHANGED: PAXG itself or the USDC with no price, under $50, a price still on its way, and Crypto & RWA", () => {
+    const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, wait: GoldSaleSizing = { forKey: "", outcome: "checking" };
+    const jup = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
+    const usdcNoPrice = (n: number) => ({ ...usdc(n), priceUsd: undefined, valueUsd: undefined }) as unknown as WalletPosition;
+    const WHY = "JUP has no price right now, so we can\u2019t measure your portfolio to size this swap.", HOLD = "Your investment method is Crypto Only, but you hold PAXG.";
+    // The greyed crypto / stablecoin card, as amended later on 2026-12-31 ("3. Agree"); until then "Your allocation may be off target." and no line.
+    const GREY = "Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price. | Swap between crypto and stablecoins";
+    if (REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION !== HOLD || /[0-9%{]/.test(HOLD) || !GOLD_SALE_OFF_DESCRIPTION.includes("{current}%") || !GOLD_SALE_OFF_PARTIAL_DESCRIPTION.includes("{current}%")) return "the sentences";
+    type Rail = ReturnType<typeof runRailWithSale>;
+    const two = (r: Rail) => r.cards.filter((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.type === "rebalance_to_plan");
+    const line = (r: Rail) => two(r).map((c) => `${c.id === GOLD_SALE_SUGGESTION_ID ? "sale" : "rebalance"}${c.is_top_pick ? "*" : ""}${c.status === "disabled" ? "(grey)" : ""}: ${c.description} | ${c.impact_text} | ${c.disabled_reason_text ?? ""}`).join(" ;; ");
+    const sized = (ps: WalletPosition[], cost: FixtureCost = () => 0.6) => { const r = requestOf(OFF, ps); if (!r) throw new Error("no sale asked for"); return { req: r, rail: runRailWithSale(OFF, ps, sizeFromFixtureCost(r, cost).sizing) }; };
+    // 1) The wallet of the real test (SL-29) with JUP unpriced: crypto is under its target, so both cards are called for.
+    const found = [sol(10000), usdc(18628), paxg(0.02)], priced = sized(found), a = sized([...found, jup]);
+    if (a.req.wholeUnknown !== true || priced.req.wholeUnknown !== undefined || a.req.key !== priced.req.key || a.req.fullRaw !== "20000" || !a.req.rwaOff) return `the request: ${JSON.stringify(a.req)}`;
+    if (line(a.rail) !== `sale*: ${HOLD} | Swap $72 of PAXG to USDC |  ;; rebalance(grey): ${GREY} | ${WHY}`) return `both: ${line(a.rail)}`;
+    const [sale, grey] = two(a.rail);
+    if (a.rail.cards[0] !== sale || sale.status === "disabled" || sale.disabled_reason_text || grey.disabled_reason_on_hover !== true || grey.is_top_pick) return "the order, or the buttons";
+    // The very swap it is with every asset priced, and nothing for the greyed card.
+    if (JSON.stringify(a.rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID]) !== JSON.stringify(priced.rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID]) || a.rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID]?.status !== "ready") return "the swap changed";
+    if (a.rail.swapActionById?.rebalance_to_plan || a.rail.reviewDetailsById.rebalance_to_plan) return "the greyed card has a swap or a review";
+    // The review: the sentence, Send and Receive, and no share of a portfolio that is not all known. Priced, the two rows are there.
+    const review = a.rail.reviewDetailsById[GOLD_SALE_SUGGESTION_ID], rows = (r: Rail) => r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]?.metrics.map((m) => `${m.label}=${m.value}/${m.subValue ?? ""}`).join(" | ");
+    if (review?.summary.reason !== HOLD || rows(a.rail) !== "Send=0.02 PAXG/$72 | Receive=~72 USDC/$72" || rows(priced.rail) !== "Send=0.02 PAXG/$72 | Receive=~72 USDC/$72 | Current RWA allocation=0.3%/ | RWA allocation after swap=0.0%/") return `the review: ${review?.summary.reason} / ${rows(a.rail)} / ${rows(priced.rail)}`;
+    if (/%|RWA allocation|makes up/.test(JSON.stringify([sale, review?.summary, review?.metrics]))) return "a share of the portfolio is stated";
+    if (a.rail.cards.some((c) => c.type.startsWith("on_track")) || (a.rail as { notice?: string }).notice) return "On Track, or a notice";
+    // While the quotes are being checked: the greyed crypto card alone, and no greyed PAXG card in the sale's place.
+    if (line(runRailWithSale(OFF, [...found, jup], wait)) !== `rebalance(grey): ${GREY} | ${WHY}`) return `checking: ${line(runRailWithSale(OFF, [...found, jup], wait))}`;
+    // 2) Crypto inside its range: the sale alone. Priced, it reads the sentence with the percentage.
+    const alone = [sol(16470), usdc(9450), paxg(0.3)], b = sized([...alone, jup]);
+    if (line(b.rail) !== `sale*: ${HOLD} | Swap $1,080 of PAXG to USDC | ` || line(sized(alone).rail) !== "sale*: Your investment method is Crypto Only, but PAXG makes up 4.0% of your portfolio. Swap $1,080 of PAXG to USDC. | Swap $1,080 of PAXG to USDC | ") return `alone: ${line(b.rail)}`;
+    // 3) CUT BY THE 1% LIMIT: the same amount as with every asset priced. Until later on 2026-12-31 it read HOLD alone and did not say why
+    // it was smaller; the owner approved the sentence that does ("approve"), with no percentage. Uncut sales (1, 2, 5) keep HOLD.
+    const CUT = "Your investment method is Crypto Only, but you hold PAXG. A larger swap would cost more than 1% right now.";
+    const big = [sol(16470), usdc(9450), paxg(3)], rising: FixtureCost = (usd) => (usd > 3000 ? 1.4 : 0.5), cut = sized([...big, jup], rising), cutPriced = sized(big, rising);
+    const cutLeg = cut.rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID], cutLegPriced = cutPriced.rail.swapActionById?.[GOLD_SALE_SUGGESTION_ID];
+    if (cutLeg?.status !== "ready" || cutLegPriced?.status !== "ready" || cutLeg.legs[0].inputAmountRaw !== cutLegPriced.legs[0].inputAmountRaw || BigInt(cutLeg.legs[0].inputAmountRaw) >= 3000000n) return "cut by the limit: the amount";
+    const cutCard = saleCard(cut.rail), cutCardPriced = saleCard(cutPriced.rail);
+    if (GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION !== CUT || CUT !== `${HOLD} A larger swap would cost more than 1% right now.` || cutCard?.description !== CUT || cutCard.impact_text !== cutCardPriced?.impact_text || !/^Swap \$[0-9,]+ of PAXG to USDC$/.test(cutCard.impact_text) || !cutCardPriced?.description.endsWith("A larger swap would cost more than 1% right now.") || cutCard.status === "disabled") return `cut by the limit: ${cutCard?.description} | ${cutCard?.impact_text}`;
+    const cutReview = cut.rail.reviewDetailsById[GOLD_SALE_SUGGESTION_ID];
+    if (cutReview?.summary.reason !== CUT || cutReview.metrics.map((m) => m.label).join() !== "Send,Receive" || /makes up|RWA allocation/.test(JSON.stringify([cutCard, cutReview.summary, cutReview.metrics]))) return `cut by the limit, the review: ${JSON.stringify(cutReview?.summary)}`;
+    // Smaller for another reason than cost (no route that large): never said to be the cost.
+    const noRoute = runRailWithSale(OFF, [...big, jup], { forKey: requestOf(OFF, [...big, jup])?.key ?? "", outcome: "ready", amountRaw: "1000000", full: false, costPct: 0.5, costUsd: 18, receiveUsdc: "3582" });
+    if (saleCard(noRoute)?.description !== HOLD || noRoute.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]?.summary.reason !== HOLD) return `smaller, but not for its cost: ${saleCard(noRoute)?.description}`;
+    // 4) IT CANNOT BE MADE: greyed, its own reason on the button as before, the sentence with no percentage; the crypto card greyed beside it.
+    // AMENDED LATER ON 2026-12-31 (owner: "2. Agree"): under that sentence the action line with no amount. Until then the line was empty.
+    const frozen = { ...paxg(0.02), withdrawalState: "currently_unavailable", transferabilityState: "frozen" } as WalletPosition;
+    const cannot: Array<[string, Rail, string]> = [
+      ["over 1%", runRailWithSale(OFF, [...found, jup], { forKey: a.req.key, outcome: "none_within_limit" }), "Swapping PAXG to USDC would cost more than 1% right now."],
+      ["no quote", runRailWithSale(OFF, [...found, jup], { forKey: a.req.key, outcome: "unavailable" }), "We couldn\u2019t get a quote for PAXG right now."],
+      ["frozen", runRailWithSale(OFF, [sol(10000), usdc(18628), frozen, jup], wait), "Your PAXG is frozen by its issuer, so it can\u2019t be sold right now."],
+    ];
+    for (const [label, r, reason] of cannot) {
+      if (line(r) !== `sale(grey): ${HOLD} | Swap PAXG to USDC | ${reason} ;; rebalance(grey): ${GREY} | ${WHY}`) return `${label}: ${line(r)}`;
+      if (r.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]) return `${label}: a swap or a review`;
+    }
+    // 5) The Safety Buffer short as well: below Top Up, the sale alone and active, as with every asset priced.
+    const short = sized([sol(16470), usdc(1500), paxg(1), jup]).rail;
+    if (short.cards.map((c) => c.id).join() !== sized([sol(16470), usdc(1500), paxg(1)]).rail.cards.map((c) => c.id).join() || short.cards.length !== 2 || short.cards[1].id !== GOLD_SALE_SUGGESTION_ID || line(short) !== `sale: ${HOLD} | Swap $3,600 of PAXG to USDC | `) return `the buffer short: ${short.cards.map((c) => c.id).join()} ${line(short)}`;
+    // 6) UNCHANGED BY "1. agree". Each line is what the rail showed before 2026-12-31 (recorded from the unchanged code, same wallets, same answers),
+    // but for the greyed crypto / stablecoin card's words, which the owner amended later that day (GREY above).
+    const asBefore: Array<[string, SavedGoal, WalletPosition[], string]> = [
+      ["PAXG itself and JUP with no price", OFF, [sol(10000), usdc(18628), paxg(0.02, false), jup], `rebalance(grey): ${GREY} | ${WHY}`],
+      ["the USDC with no price", OFF, [sol(10000), usdcNoPrice(18628), paxg(0.02)], `sale(grey): ${HOLD} | Swap PAXG to USDC | ${WHY.replace("JUP", "USDC")}`],
+      ["the USDC and JUP with no price", OFF, [sol(10000), usdcNoPrice(18628), paxg(0.02), jup], `sale(grey): ${HOLD} | Swap PAXG to USDC | USDC and 1 more have no price right now, so we can\u2019t measure your portfolio to size this swap.`],
+      ["under $50", OFF, [sol(10000), usdc(18628), paxg(0.0138), jup], `rebalance(grey): ${GREY} | ${WHY}`],
+      ["Crypto & RWA, RWA above its target", OPTED_IN, [sol(16470), usdc(9450), paxg(1), jup], `sale(grey): RWA is above your target. We\u2019ll suggest how much PAXG to swap to USDC once all your assets have a price. | Swap PAXG to USDC | ${WHY}`],
+    ];
+    for (const [label, goal, ps, want] of asBefore) {
+      if (requestOf(goal, ps) !== null) return `${label}: a sale was asked for`;
+      const r = runRailWithSale(goal, ps, wait);
+      if (line(r) !== want || r.swapActionById?.[GOLD_SALE_SUGGESTION_ID] || r.reviewDetailsById[GOLD_SALE_SUGGESTION_ID]) return `${label}: ${line(r)}`;
+    }
+    // A price still on its way (an amount entered by hand): no sale yet and nothing greyed, as before.
+    const loading = withGoldClass(true, () => withGoldPurchaseButton(false, () => withGoldSaleSuggestion(true, () => deriveRailSuggestions({
+      positions: [...found, jup], pricedAsOf: NOW, goal: OFF, dataMode: "real_wallet", externalMeasurementPositions: [], externalPricesLoading: true,
+      marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW, goldSaleSizing: wait,
+    }))));
+    if (loading.goldSaleRequest || loading.cards.some((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.type === "rebalance_to_plan")) return "a price on its way";
+    // The decision: the owner's words, what was put, and the record of 2026-12-30 left as it was decided.
+    const rec = RWA_OFF_SALE_UNPRICED_RECORD;
+    return (rec.ownerWords === "1. agree" && rec.decidedAt === "2026-12-31" && rec.decidedByRole === "ws_product_owner" && rec.behaviourChanged === true && rec.amends[0] === RWA_OFF_SALE_BESIDE_RECORD.id
+      && rec.toldToOwner.startsWith("The Crypto Only card doesn't really need JUP's price.") && rec.toldToOwner.endsWith("I recommend that, but it's a rule change, so it's your call.") && rec.repeatedAs.includes("(my recommendation), or keep it greyed.")
+      // The point that a cut sale did not say why was closed later that day (textsApproved20261231, SL-38).
+      && !rec.proposedNeedsOwnerApproval.some((x) => x.includes("A larger swap would cost more than 1% right now."))
+      && RWA_OFF_SALE_BESIDE_RECORD.proposedNeedsOwnerApproval.includes("An asset with no price: still one greyed card (the sale's when PAXG would be sold), not two with the same reason.")) || "the record";
+  });
+
+  await add("SL-37: THE GREYED CRYPTO / STABLECOIN CARD HAS NO ACTION LINE WHILE A PAXG SALE MAY TAKE ITS PLACE (2026-12-31, after review) \u2014 Crypto & RWA with a target, the RWA value itself not known (PAXG with no price; or GLDx / XAUt0 with none beside PAXG worth selling) AND another asset with no price: the description and the button's reason as they were, no \"Swap between crypto and stablecoins\"; the same wallets with every price: the PAXG sale is the card; EVERYWHERE ELSE the line stays: PAXG priced, no PAXG, GLDx alone, GLDx beside under $50 of PAXG, no RWA target, Crypto Only (the sale is a card of its own), the sale's switch off", () => {
+    const OFF: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: false }, jup = { ...sol(0), id: "x", type: "token", symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", amount: "1000000", uiAmount: 1, decimals: 6, priceUsd: undefined, valueUsd: undefined } as unknown as WalletPosition;
+    const SAYS = "Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.", LINE = "Swap between crypto and stablecoins", WHY = "JUP has no price right now, so we can\u2019t measure your portfolio to size this swap.";
+    const run = (goal: SavedGoal, positions: WalletPosition[], o: { unvalued?: boolean; saleOff?: boolean; sizing?: GoldSaleSizing } = {}) => withGoldClass(true, () => withGoldPurchaseButton(false, () => withGoldSaleSuggestion(o.saleOff !== true, () => deriveRailSuggestions({
+      positions, pricedAsOf: NOW, goal, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW,
+      ...(o.unvalued ? { countedRwaUnvalued: true } : {}), ...(o.saleOff ? {} : { goldSaleSizing: o.sizing ?? { forKey: "", outcome: "checking" } }),
+    }))));
+    const two = (r: ReturnType<typeof run>) => r.cards.filter((c) => c.id === GOLD_SALE_SUGGESTION_ID || c.id === REBALANCE_SUGGESTION_ID);
+    const grey = (r: ReturnType<typeof run>) => { const c = two(r); return c.length === 1 && c[0].id === REBALANCE_SUGGESTION_ID && c[0].status === "disabled" && c[0].description === SAYS && c[0].disabled_reason_text === WHY && c[0].disabled_reason_on_hover === true && !c[0].is_top_pick ? `[${c[0].impact_text}]` : JSON.stringify(c); };
+    const base = [sol(36000), usdc(8000)], much = 8000 / 3600, gldx = (usd: number) => counted(0, usd, { mint: GLDX });
+    const got = {
+      paxgNoPrice: grey(run(OPTED_IN, [...base, paxg(much, false), jup])), gldxNoValue: grey(run(OPTED_IN, [...base, paxg(0.5), jup], { unvalued: true })),
+      paxgPriced: grey(run(OPTED_IN, [...base, paxg(0.5), jup])), noPaxg: grey(run(OPTED_IN, [...base, jup])), gldxAlone: grey(run(OPTED_IN, [...base, jup], { unvalued: true })), gldxSmallPaxg: grey(run(OPTED_IN, [...base, paxg(0.01), jup], { unvalued: true })),
+      noTarget: grey(run({ ...DEMO_GOAL } as SavedGoal, [...base, jup])), offPaxgNoPrice: grey(run(OFF, [...base, paxg(much, false), jup])), offGldx: grey(run(OFF, [...base, jup], { unvalued: true })), saleOff: grey(run(OPTED_IN, [...base, paxg(much, false), jup], { saleOff: true })),
+    };
+    const want = { paxgNoPrice: "[]", gldxNoValue: "[]", paxgPriced: `[${LINE}]`, noPaxg: `[${LINE}]`, gldxAlone: `[${LINE}]`, gldxSmallPaxg: `[${LINE}]`, noTarget: `[${LINE}]`, offPaxgNoPrice: `[${LINE}]`, offGldx: `[${LINE}]`, saleOff: `[${LINE}]` };
+    if (JSON.stringify(got) !== JSON.stringify(want)) return JSON.stringify(got);
+    // WHY: once everything has a price, the card in that place is the PAXG sale (and with GLDx alone it is not).
+    const after = (ps: WalletPosition[]) => { const first = run(OPTED_IN, ps), q = first.goldSaleRequest; return two(q ? run(OPTED_IN, ps, { sizing: sizeFromFixtureCost(q, () => 0.6).sizing }) : first).map((c) => `${c.id === GOLD_SALE_SUGGESTION_ID ? "sale" : "rebalance"} ${c.status}`).join(); };
+    const jupPriced = { ...jup, priceUsd: 100, valueUsd: 100 } as WalletPosition, later = [after([...base, paxg(much), jupPriced]), after([...base, paxg(0.5), gldx(5000), jupPriced]), after([...base, gldx(6000), jupPriced])];
+    return (later[0].startsWith("sale ") && !later[0].includes("rebalance") && later[1].startsWith("sale ") && !later[1].includes("rebalance") && !later[2].includes("sale")) || JSON.stringify(later);
+  });
+
+  await add("SL-38: THE RECORD'S LATER ANSWERS, WORD FOR WORD (RWA_OFF_SALE_UNPRICED_RECORD) \u2014 amendedLater20261231: items 2 and 3 as they were put, \"1. Agree / 2. Agree / 3. Agree\", each quoted sentence the constant on screen, both amended parts of the record pointing to it, and the writer's note no longer says that the line is true everywhere with an RWA target; textsApproved20261231: the question, \"approve\", who the texts apply to, and both texts", () => {
+    const rec = RWA_OFF_SALE_UNPRICED_RECORD, am = rec.amendedLater20261231, tx = rec.textsApproved20261231;
+    if (am.ownerWords !== "1. Agree\n2. Agree\n3. Agree") return "the answer";
+    if (am.item2ToldToOwner !== "the other greyed PAXG cards: the cards where the sale can't happen right now: cost over 1%, no quote, PAXG frozen, can't be sold, couldn't check. Today they show only the description. My suggestion is to add the same amount-less line to all of them: 'RWA makes up 12.2% of your portfolio, above your 4.0% target.' + bold 'Swap PAXG to USDC'. And for Crypto Only: 'Your investment method is Crypto Only, but PAXG makes up 4.0% of your portfolio.' + bold 'Swap PAXG to USDC'. I'd leave the amount out because in these states the size that can actually be sold isn't known: the 1% cost limit decides it. The reasons on the Review hover stay as they are.") return "item 2";
+    if (am.item3ToldToOwner !== `the ordinary grey Rebalance: I suggest giving it the same shape as the PAXG card you just reworded: '${REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION}' + bold '${REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT}'. It names no direction, because the unpriced asset may be the one that decides it.` || !am.item2ToldToOwner.includes(`'${GOLD_SALE_IMPACT_TEXT_NO_AMOUNT}'`)) return "item 3";
+    if (!rec.wording.greyedSale.includes("amendedLater20261231") || !rec.unchanged[1].startsWith("(ITS SENTENCE AND \u201cNO ACTION LINE\u201d WERE SUPERSEDED LATER ON 2026-12-31: `amendedLater20261231`, item 3.")) return "no pointer";
+    if (am.notAskedOfOwner.some((x) => /so the line is true there too/.test(x)) || !am.notAskedOfOwner[2].includes("the line is left out in one state")) return "the untrue statement";
+    return (tx.question === "Do you approve these two texts?" && tx.ownerWords === "approve" && tx.putAsApplying === "only to Crypto Only users who hold PAXG while another asset has no price"
+      && tx.card.putAs === "when the 1% cost limit makes the sale smaller" && tx.card.text === GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION
+      && tx.smithAi.putAs === "so it doesn't tell the user the card is unavailable while the PAXG swap is active" && tx.smithAi.text === "The greyed Rebalance card is the crypto and stablecoin one. The PAXG swap is a separate card and is available."
+      && tx.smithAi.knownGap.startsWith("The server asks no quotes")) || "the two texts";
   });
 
   return checks;

@@ -62,7 +62,7 @@ export const DASHBOARD_CASES: GoldCase[] = [
   { key: "dash-small", title: "A small portfolio: a smaller RWA target", setup: "$5,000 in all, and $3,000 of it is the Safety Buffer. RWA is $144.",
     look: ["Recommended RWA is $123, not $200 (4% of $5,000), because the Safety Buffer comes first.", "RWA is already above $123."], render: stage({ solUsd: 1856, usdcUsd: 3000, paxg: 0.04 }) },
   // ---- RWA off ----
-  { key: "dash-off-no-paxg", title: "RWA off, no PAXG", setup: "RWA was never switched on. This is the card every user has today.",
+  { key: "dash-off-no-paxg", title: "RWA off, no PAXG", setup: "RWA was never switched on. This is the card of every user without RWA, and of every user while gold is switched off.",
     look: ["Two rows on each side: Crypto and Stables. RWA is nowhere.", "The hover box of Current Crypto says -2.5%, and the one of Recommended Crypto says +2.5%."], render: stage({ solUsd: 16470, usdcUsd: 10530 }, { goal: NO_GOLD_GOAL, focusOn: "Current Crypto" }) },
   { key: "dash-off-paxg", title: "RWA off, PAXG in the wallet", setup: "The user holds $1,080 of PAXG but never switched RWA on.",
     look: ["Current has an RWA row with $1,080. Recommended has one with $0 and an empty bar.", "The hover box of Current RWA says Current $1,080, Recommended $0, Difference +4.0%. The one of Recommended RWA says -4.0%.", "The Recommended amounts add up to the whole $27,000.", "The first suggestion is to sell all the PAXG: \"Swap $1,080 of PAXG to USDC.\""], render: stage({ solUsd: 16470, usdcUsd: 9450, paxg: 0.3 }, { goal: NO_GOLD_GOAL }) },

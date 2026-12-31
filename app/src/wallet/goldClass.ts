@@ -1,6 +1,11 @@
 /**
  * goldClass — tokenized gold as its OWN asset class (gold stage 1).
  *
+ * SWITCHED ON 2026-12-30 (GOLD_TURN_ON_RECORD below; owner: "got it. turn on for everyone. I'll test one more time on real
+ * website"). `GOLD_CLASS_ENABLED` is now true. Every "is false", "it is off" and "today" in the text below and in the dated
+ * records is what stood when it was written; what the app does with the switch OFF is unchanged, still built, and still
+ * proved by the fixtures inside `withGoldClass(false, ...)` — that is how it is switched back off.
+ *
  * ONE SWITCH. `GOLD_CLASS_ENABLED` is false. While it is false the approved gold mint is not in the token
  * registry (`lookupMint` does not know it), so no position is ever stamped `assetClass: "gold"` and every
  * reader below finds nothing: a wallet holding PAXG reads exactly as it did before this file existed
@@ -79,8 +84,11 @@
  */
 import type { WalletPosition } from "./walletPosition";
 
-/** THE switch. False: nothing the user sees or the engine outputs changes. Turning it on is a release of all three repos together. */
-export const GOLD_CLASS_ENABLED: boolean = false;
+/**
+ * THE switch. False: nothing the user sees or the engine outputs changes. Turning it on is a release of all three repos together.
+ * ON since 2026-12-30 (GOLD_TURN_ON_RECORD).
+ */
+export const GOLD_CLASS_ENABLED: boolean = true;
 
 /** The one approved gold token: PAX Gold on Solana (Paxos). Exact mint; Token-2022; 6 decimals (read from the mint, fixture GC-6). */
 export const APPROVED_GOLD_MINT = "5GgRAEmv8ZxF2PR5hY72Qs5x1bnQ6UK2RbTPoqJ3wSwW" as const;
@@ -236,6 +244,173 @@ export function allocationBaseUsd(totalUsd: number, positions: readonly WalletPo
 }
 
 /**
+ * ADDED 2026-12-30. TURNING THE SWITCH ON. It stands HERE, above the older records and out of date order, only because
+ * their checks run when this file loads and must be able to read it. Every older record below is unchanged and stays readable.
+ *
+ * `ownerWords` is the owner's reply, verbatim, as it was passed on to the preparer (who did not see the chat). `toldToOwner` is
+ * what the owner had been told when giving it, as passed on with the reply — not the owner's words. Everything else is the
+ * preparer's description.
+ *
+ * WHAT THIS ENTRY DOES TO THE ONES BELOW. Two frozen lists end in "Turning the switch on." (GOLD_CLASS_DECISION.notDecidedHere,
+ * GOLD_RWA_TARGET_RECORD.stillNotDecided): this is that decision. Five frozen lists say what must be settled before the switch is
+ * on; `accountsFor` goes through each of them line by line, in their order, and names the later record that settled the line.
+ * None of those lists is rewritten. The checks of the older records still refuse a build with the switch on — unless this entry
+ * quotes the owner's words and accounts for every line of their list (`turnOnIsRecorded`, `turnOnAccountsFor`).
+ *
+ * WHAT IT DOES NOT DO. It decides NOTHING else. Every line of every `proposedNeedsOwnerApproval`, `notDecided`,
+ * `stillNotDecided`, `known` and `notCovered` list in this file stands exactly as written, and is now reachable by users.
+ *
+ * ADDED 2026-12-31. Three answers of the owner of that day, each verbatim as passed on to the writer (who did not see the chat),
+ * each with what the owner had been asked or told. The number that opens an answer is the owner's own: the place of the question
+ * in the list that was put to them. (1) The signing device of the real-wallet test: `realWalletTest.signingDeviceAnswer`; the
+ * item is taken off `forTheOwnerToConfirm`. (2) and (3) `answersOf20261231`: holders of PAXG who were never asked the Method
+ * question, and the legal note. None of the three changes what the app does.
+ */
+export const GOLD_TURN_ON_RECORD = {
+  id: "gold_turn_on_v1",
+  decidedAt: "2026-12-30",
+  decidedByRole: "ws_product_owner",
+  authoredByAutomatedAgent: false,
+  ownerWords: "got it. turn on for everyone. I'll test one more time on real website",
+  /** As passed on to the preparer with the owner's reply; not the owner's words. */
+  toldToOwner: "Gold is released to all users by switching the three code constants on and deploying backend + frontend together with the two server settings GOLD_DCA_EXECUTION_ENABLED and GOLD_SALE_EXECUTION_ENABLED set to \"true\"; the owner tests on the real site right after the deploy.",
+  /** The three constants of this repo and its copies. The two server settings are not in any repo: whoever deploys sets them. */
+  switchedOn: ["GOLD_CLASS_ENABLED", "GOLD_PURCHASE_BUTTON_ENABLED", "GOLD_SALE_SUGGESTION_ENABLED"],
+  serverSettingsToSetAtDeploy: ["GOLD_DCA_EXECUTION_ENABLED", "GOLD_SALE_EXECUTION_ENABLED"],
+  /** Each frozen must-be-settled list, line by line, in its order. `by` names the record that settled the line; the preparer's words. */
+  accountsFor: [
+    { record: "gold_rwa_review_stages_1_4_v1", lines: [
+      { was: "monthly plan's review still names the two-way target", now: "settled", by: "gold_monthly_plan_stage5_v1 (\"A\", decision 5: the plan's review names the three shares) and gold_rwa_fifth_answers_v1, answer 8." },
+      { was: "decision 2 is not decided", now: "settled", by: "gold_rwa_answers_to_the_review_v1 (\"no fixed size, cost limit decides, 1% is ok\"); built: gold_sale_suggestion_stage6_v1, gold_buy_sell_v1." },
+      { was: "The opt-in screen", now: "settled", by: "The screen: gold_opt_in_screen_v1, rwa_switch_v1, investments_method_v1. The copies: rwa_server_step_v1. They are deployed with this switch, as it was put to the owner." },
+    ] },
+    { record: "gold_rwa_answers_to_the_review_v1", lines: [
+      { was: "monthly plan's review still names the two-way target", now: "settled", by: "gold_monthly_plan_stage5_v1 (\"A\", decision 5) and gold_rwa_fifth_answers_v1, answer 8." },
+      { was: "The opt-in screen", now: "settled", by: "gold_opt_in_screen_v1, rwa_switch_v1, investments_method_v1; rwa_server_step_v1. Deployed with this switch, as it was put to the owner." },
+    ] },
+    { record: "gold_monthly_plan_stage5_v1", lines: [
+      { was: "The server must accept the PAXG part", now: "settled", by: "rwa_server_step_v1, builtNotDeployed[0] (closesOnceDeployed). Deployed with this switch, as it was put to the owner; the preparer has not read the live server." },
+      { was: "The PAXG purchase: until it works", now: "settled", by: "gold_buy_sell_v1 (built). Tried with real money: see the last line of this list." },
+      { was: "The opt-in screen", now: "settled", by: "gold_opt_in_screen_v1, rwa_switch_v1, investments_method_v1; rwa_server_step_v1. Deployed with this switch, as it was put to the owner." },
+    ] },
+    { record: "gold_sale_suggestion_stage6_v1", lines: [
+      { was: "The gold sale: until it works", now: "settled", by: "gold_buy_sell_v1, closes[1]. Tried with real money: see the last line of this list." },
+    ] },
+    { record: "gold_buy_sell_v1", lines: [
+      { was: "One real purchase and one real sale", now: "settled_in_the_owners_words_signing_device_confirmed", by: "The owner's own words in the session of 2026-12-30, after a real-wallet test of the gold flow (realWalletTest below): \"buying worked\", later \"selling worked as well\" and \"I'm done all fine\". The device that signed was not stated that day, and the frozen line asks for it. Asked on 2026-12-31 whether the local purchase and sale were signed on the Ledger, the owner answered \"6. yes.\" (realWalletTest.signingDeviceAnswer). The owner turned the switch on knowing a second test was still to come (\"I'll test one more time on real website\")." },
+    ] },
+  ],
+  /**
+   * THE REAL-WALLET TEST THE LAST LINE ABOVE RESTS ON (added later on 2026-12-30; it replaces "reported to the preparer as
+   * passed"). `ownerWords` are the owner's, from the session of 2026-12-30, in the order they were said, as they were passed
+   * on to the writer of this entry (who did not see the chat). The figures are the session's own account of the test. No
+   * transaction signature is kept in this repo.
+   */
+  realWalletTest: {
+    date: "2026-12-30",
+    where: "Run locally against production data: Vahan's frontend on localhost, a real wallet, real mainnet PAXG. Not the real website.",
+    ownerWords: ["buying worked", "selling worked as well", "I'm done all fine"],
+    whatWasDone: "Bought 0.020336 PAXG for about $73, then sold all of it; on chain the wallet held 0 PAXG afterwards.",
+    /**
+     * The frozen line reads "signed on his Ledger". Nothing the owner said on 2026-12-30 names the device that signed, and
+     * until 2026-12-31 this read "not_stated". It is the owner's answer of that day, below, and nothing else, that names it.
+     */
+    signingDevice: "ledger",
+    /** ADDED 2026-12-31. `asked` is the question as it was put to the owner; `ownerWords` is the answer, verbatim, as passed on. */
+    signingDeviceAnswer: {
+      answeredAt: "2026-12-31",
+      asked: "Your test. Was the local purchase and sale signed on the Ledger? The record currently says 'device not stated'.",
+      ownerWords: "6. yes.",
+    },
+  },
+  /** Open with the owner. Not claimed as done by this entry. (Until 2026-12-31 the signing device stood here too: answered, see realWalletTest.signingDeviceAnswer.) */
+  forTheOwnerToConfirm: [
+    "The owner's own test on the real website (\"I'll test one more time on real website\"): its result is not recorded here.",
+  ],
+  /**
+   * SWITCHING BACK OFF (added 2026-12-30; plain data, shown to no user). Three brakes, fastest first, and what each one does.
+   * The preparer's description of the code as it stands; none of it was put to the owner.
+   */
+  switchingBackOff: {
+    brakes: [
+      {
+        n: 1, speed: "fastest: one server setting and a backend restart, no build",
+        how: "Server setting GOLD_DCA_EXECUTION_ENABLED off (anything but \"true\"), then restart the backend.",
+        effect: "Every PAXG purchase is refused by the server (the quote: 422 pair_not_approved; the transaction: 400 pair_not_approved). In the browser the plan's PAXG row becomes disabled, with its approved reason and Skip, and the \"Buy PAXG\" card goes, once that visit has seen the refusal (suggestions/goldPurchaseRefused.ts); until its first refused quote a visit still shows the live button. Sales are untouched.",
+      },
+      {
+        n: 2, speed: "one server setting and a backend restart, no build",
+        how: "Server setting GOLD_SALE_EXECUTION_ENABLED off, then restart the backend.",
+        effect: "Every PAXG sale in the app is refused while the gold class is on, and the suggested sale's card is greyed (\"We couldn\u2019t get a quote for PAXG right now.\"). PAXG then has NO exit in the app: use it only if the sales themselves are the problem.",
+      },
+      {
+        n: 3, speed: "full: a code change and a deploy of both",
+        how: "The three constants (switchedOn above) set to false in the design system, the frontend's copy and the backend's copy, and both redeployed.",
+        effect: "Open PAXG parts of a plan close as Skipped. PAXG held in the app becomes an ordinary counted token, with no suggested-sale card; it sells like any other token (PAXG_SALE_AS_TODAY_RECORD).",
+      },
+    ],
+    /** Brake 3 only: these pin the constants as true, and must be turned back with them. */
+    revertFirst: {
+      /** 2026-12-31: OB-14 added (it returns "the build switch is off" when GOLD_CLASS_ENABLED is not true). GT-54 names no constant: it reads the build's state unforced. */
+      designSystemFixtures: ["GC-1", "GC-21", "OB-2", "OB-14", "GO-4", "GO-5", "RT-1", "RT-36", "RS-11", "RS-17", "SL-4", "RP-20", "GT-54"],
+      /** 2026-12-31: the last two added. Every file of backend/src/__tests__ that expects one of the three constants to be true, by search. */
+      backendTests: ["paxgSaleAsToday", "allocationRwa", "goldSellBlocked", "goldQuoteSwitchesUnset", "priceMissDiscover"],
+    },
+    /** Brake 3 only. An owner decision if a rollback ever happens: there is no approved alternative. */
+    untrueSentenceAfterBrake3: {
+      sentence: "RWA is switched off in your goal.",
+      why: "A PAXG part closed by brake 3 reads as skipped with this sentence (state/approvedCopy.ts, DCA_GOLD_SKIPPED_RWA_OFF_INFO), also for a user whose goal still has RWA switched on. For that user it is untrue.",
+      approvedAlternative: null,
+    },
+  },
+  /**
+   * ADDED 2026-12-31. Two answers of the owner of that day. `toldToOwner` is what the owner had been told, as passed on with the
+   * answer — not the owner's words. `ownerWords` is the answer, verbatim. `recordedAs` is the writer's description. Neither
+   * changes what the app does: nothing was built from them.
+   */
+  answersOf20261231: {
+    answeredAt: "2026-12-31",
+    decidedByRole: "ws_product_owner",
+    authoredByAutomatedAgent: false,
+    /** A decision: the behaviour as built stands. */
+    neverAskedTheMethodQuestion: {
+      toldToOwner: "People who already hold PAXG and were never asked the Method question. As built, from the deploy on they get 'Swap all your PAXG to USDC' (Top Pick for larger holdings), and Smith AI says the same. Your words were 'if rwa is off, let's tell user to sell his paxg'; treating 'never asked' as 'off' was the builder's reading. I recommend showing no sale card until they have chosen a Method once.",
+      ownerWords: "1. no need to change anything.",
+      recordedAs: "A goal whose Method question was never answered is treated as Crypto Only, as built (userSwitchedGoldOn: only a stored `true` counts as on). The recommendation was not taken.",
+      neverAskedIsTreatedAs: "crypto_only",
+      behaviourChanged: false,
+    },
+    /** A note, not a rule: nothing in the app reads it. */
+    legal: {
+      toldToOwner: "Nothing in the app restricts RWA by region, and I can't see whether your terms page covers it. That's your call.",
+      ownerWords: "5. no need for now",
+      recordedAs: "No restriction of RWA by region is built, and none is asked for now. Whether the terms page covers RWA was not looked at by the writer.",
+      behaviourChanged: false,
+    },
+  },
+} as const;
+
+/** The owner's reply of 2026-12-30, exactly as typed. Pinned so it cannot be tidied unnoticed. */
+const TURN_ON_WORDS_AS_TYPED = "got it. turn on for everyone. I'll test one more time on real website";
+
+/** Is the owner's decision to turn the switch on recorded, in the owner's words? Read by the checks of the two lists that end in "Turning the switch on." */
+export function turnOnIsRecorded(): boolean {
+  const r = GOLD_TURN_ON_RECORD;
+  return r.decidedByRole === "ws_product_owner" && r.authoredByAutomatedAgent === false && r.decidedAt === "2026-12-30" && r.ownerWords === TURN_ON_WORDS_AS_TYPED;
+}
+
+/**
+ * Does the turn-on record account for EVERY line of this older record's must-be-settled list — same count, same order, each
+ * line found by its own words, each one settled and naming what settled it? An empty list needs no accounting.
+ */
+export function turnOnAccountsFor(recordId: string, frozenList: readonly string[]): boolean {
+  if (frozenList.length === 0) return true;
+  if (!turnOnIsRecorded()) return false;
+  const mine: ReadonlyArray<{ was: string; now: string; by: string }> | undefined = GOLD_TURN_ON_RECORD.accountsFor.find((a) => a.record === recordId)?.lines;
+  return mine !== undefined && mine.length === frozenList.length && mine.every((e, i) => frozenList[i].includes(e.was) && e.now.startsWith("settled") && e.by !== "");
+}
+
+/**
  * OWNER DECISIONS, 2026-12-22 (ws_product_owner, Ashot Gyulzatyan) — encoded, not authored, by the preparer.
  * Only what he decided. His words are verbatim; in the second he typed "PAXF". The sentence stays as he typed
  * it; on 2026-12-23 he confirmed that PAXF means PAXG ("yes PAXG" — GOLD_CLASS_FOLLOW_UP_WORDS, question 1).
@@ -327,7 +502,8 @@ export function validateGoldClassDecision(): { valid: boolean; errors: string[] 
   if (f[1].status !== "not_answered" || !d.notDecidedHere.some((s) => s.includes("percentages leave gold out"))) errors.push("question 2 was not answered and must stay undecided");
   if (f[2].status !== "recorded_for_a_later_stage" || !d.notDecidedHere.some((s) => s.includes("leave HELD gold out"))) errors.push("reply 3 is for the plan stage; held gold in the plan's measure stays undecided");
   if (d.notDecidedHere.some((s) => /no price does|protected from burn/.test(s))) errors.push("burn protection and the no-price case were decided on 2026-12-23");
-  if (GOLD_CLASS_ENABLED !== false && d.notDecidedHere.some((s) => s.startsWith("Turning the switch on"))) errors.push("the switch is on, but no decision to turn it on is recorded");
+  // 2026-12-30: that line of the frozen list is answered by GOLD_TURN_ON_RECORD, in the owner's words; without it the switch may not be on.
+  if (GOLD_CLASS_ENABLED !== false && d.notDecidedHere.some((s) => s.startsWith("Turning the switch on")) && !turnOnIsRecorded()) errors.push("the switch is on, but no decision to turn it on is recorded");
   return { valid: errors.length === 0, errors };
 }
 
@@ -420,7 +596,7 @@ export function validateGoldRwaTargetRecord(): { valid: boolean; errors: string[
   // What was built beyond his words must be listed as not decided.
   if (!r.stillNotDecided.some((s) => s.includes("over its own target")) || !r.stillNotDecided.some((s) => s.includes("unpriced PAXG")) || !r.stillNotDecided.some((s) => s.includes("half shares"))) errors.push("what was built as PROPOSED must be listed as not decided");
   if (r.stillNotDecided.length !== 12) errors.push("the undecided list and this check change together");
-  if (GOLD_CLASS_ENABLED !== false && r.stillNotDecided.some((s) => s.startsWith("Turning the switch on"))) errors.push("the switch is on, but no decision to turn it on is recorded");
+  if (GOLD_CLASS_ENABLED !== false && r.stillNotDecided.some((s) => s.startsWith("Turning the switch on")) && !turnOnIsRecorded()) errors.push("the switch is on, but no decision to turn it on is recorded");
   return { valid: errors.length === 0, errors };
 }
 
@@ -519,7 +695,8 @@ export function validateGoldRwaReviewRecord(): { valid: boolean; errors: string[
   if (!r.builtBeyondHisWords[0].includes("also while RWA is below its target")) errors.push("the three-way targets below target must head the list of what was built beyond his words");
   if (!r.builtBeyondHisWords.some((s) => s.includes("stop at the target")) || !r.builtBeyondHisWords.some((s) => s.includes("10% sale line"))) errors.push("the buying target and the sale-line rounding must stay listed as not his words");
   if (!r.mustBeSettledBeforeTheSwitchIsOn.some((s) => s.includes("decision 2 is not decided"))) errors.push("the undecided gold sale must stay among what blocks the switch");
-  if (GOLD_CLASS_ENABLED !== false && r.mustBeSettledBeforeTheSwitchIsOn.length > 0) errors.push("the switch is on while the review still lists what must be settled first");
+  // 2026-12-30: the frozen list still blocks, unless GOLD_TURN_ON_RECORD accounts for every line of it.
+  if (GOLD_CLASS_ENABLED !== false && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOn)) errors.push("the switch is on while the review still lists what must be settled first");
   return { valid: errors.length === 0, errors };
 }
 
@@ -684,7 +861,7 @@ export function validateGoldRwaAnswersRecord(): { valid: boolean; errors: string
   // What the answers left as built-beyond-his-words must still be listed as proposed.
   for (const key of ["market adjustment figure", "The dash shown in place", "staking suggestion can show"]) if (!r.proposedNeedsOwnerApproval.some((s) => s.includes(key))) errors.push(`still proposed, but missing from the list: ${key}`);
   if (!r.proposedNeedsOwnerApproval[0].includes("plain table share") || !r.proposedNeedsOwnerApproval.some((s) => s.includes("PAXG with no price counts as under target")) || !r.proposedNeedsOwnerApproval.some((s) => s.includes("bars and the cards can disagree"))) errors.push("what answer 1 was built with beyond his words must be listed as proposed");
-  if (GOLD_CLASS_ENABLED !== false && r.mustBeSettledBeforeTheSwitchIsOnNow.length > 0) errors.push("the switch is on while this record still lists what must be settled first");
+  if (GOLD_CLASS_ENABLED !== false && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOnNow)) errors.push("the switch is on while this record still lists what must be settled first");
   return { valid: errors.length === 0, errors };
 }
 
@@ -754,7 +931,7 @@ export function validateGoldPlanStage5Record(): { valid: boolean; errors: string
   for (const b of r.builtFromHisWords) if (!onRecord.includes(b.words)) errors.push(`not a reply on record: ${b.words}`);
   if (!r.notBuilt[0].includes("The purchase itself")) errors.push("the unbuilt purchase must head the not-built list");
   if (r.proposedNeedsOwnerApproval.length !== 10) errors.push("the proposed list and this check change together");
-  if (GOLD_CLASS_ENABLED !== false && r.mustBeSettledBeforeTheSwitchIsOnNow.length > 0) errors.push("the switch is on while this record still lists what must be settled first");
+  if (GOLD_CLASS_ENABLED !== false && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOnNow)) errors.push("the switch is on while this record still lists what must be settled first");
   return { valid: errors.length === 0, errors };
 }
 
@@ -853,7 +1030,7 @@ export function validateGoldSaleStage6Record(): { valid: boolean; errors: string
   for (const b of r.builtFromHisWords) if (!onRecord.includes(b.words)) errors.push(`not a reply on record: ${b.words}`);
   if (!r.notBuilt[0].includes("The sale itself")) errors.push("the unbuilt sale must head the not-built list");
   if (r.proposedNeedsOwnerApproval.length !== 8 || !r.notDecided[0].includes("staking SOL")) errors.push("the proposed and undecided lists and this check change together");
-  if (GOLD_CLASS_ENABLED !== false && r.mustBeSettledBeforeTheSwitchIsOnNow.length > 0) errors.push("the switch is on while this record still lists what must be settled first");
+  if (GOLD_CLASS_ENABLED !== false && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOnNow)) errors.push("the switch is on while this record still lists what must be settled first");
   return { valid: errors.length === 0, errors };
 }
 
@@ -1115,6 +1292,90 @@ export const RWA_OFF_SALE_BESIDE_RECORD = {
   ],
 } as const;
 
+/**
+ * 2026-12-31. AMENDS RWA_OFF_SALE_BESIDE_RECORD (its line "An asset with no price: still one greyed card…", which the owner had
+ * not been asked) and the unpriced-Rebalance rule of 2026-12-29, for one user: RWA switched off (Method "Crypto Only"), PAXG
+ * held, and ANOTHER asset with no price. `toldToOwner` is what was put to the owner, word for word, and `repeatedAs` the short
+ * form the owner answered; `ownerWords` is the reply as typed. `recordedAs` and everything else are the writer's words.
+ * RWA_OFF_SALE_BESIDE_RECORD stays above as it was decided on 2026-12-30.
+ */
+export const RWA_OFF_SALE_UNPRICED_RECORD = {
+  id: "rwa_off_sale_unpriced_v1",
+  decidedAt: "2026-12-31",
+  decidedByRole: "ws_product_owner",
+  amends: ["rwa_off_sale_beside_v1", "the unpriced-Rebalance rule of 2026-12-29 (state/approvedCopy.ts, REBALANCE_UNPRICED_REASON)"],
+  toldToOwner: "The Crypto Only card doesn't really need JUP's price. For Crypto Only the app sells all the PAXG, so the amount doesn't depend on the rest of the portfolio. Yet the card is still greyed with 'JUP has no price\u2026 to size this swap', which isn't quite true there. The alternative is to let that sale go ahead even while another asset has no price. I recommend that, but it's a rule change, so it's your call.",
+  repeatedAs: "Crypto Only card: let that sale go ahead even when another asset has no price (my recommendation), or keep it greyed.",
+  ownerWords: "1. agree",
+  recordedAs: "With RWA off, another asset's missing price no longer greys the sale of all the PAXG: it goes ahead as it would with every asset priced (all the PAXG, from $50, total cost within 1%, in parts when the cost calls for it, the same checks that the PAXG can be moved and sold, the same swap), provided the PAXG itself has a price. The crypto / stablecoin Rebalance card is still greyed for the missing price, as its own card beside the sale.",
+  behaviourChanged: true,
+  built: "suggestions/goldSaleSizing.ts, deriveGoldOffSaleRequest: an unknown value no longer returns none; the request is marked `wholeUnknown`. suggestions/goldSaleSuggestion.ts, buildGoldSaleCard: no share of the portfolio on the card or in the review then. suggestions/useRailSuggestions.ts: the greyed stand-in no longer takes the sale's place with RWA off; the crypto / stablecoin card is the greyed one.",
+  /** No sentence was written for the rule itself (two were approved later that day: `textsApproved20261231`). Every one is an approved constant of state/approvedCopy.ts, used where it is true. */
+  wording: {
+    description: "REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION (approved 2026-12-29), the Crypto Only sentence with no percentage, in place of GOLD_SALE_OFF_DESCRIPTION: PAXG's share of a portfolio with a value missing cannot be trusted. AMENDED LATER ON 2026-12-31 (textsApproved20261231): a sale cut by the 1% limit reads GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION.",
+    actionLine: "GOLD_SALE_IMPACT_TEXT, with the amount, as on every PAXG sale card.",
+    review: "The review's Send and Receive rows and its Swap Route part. Its two rows that are shares of the whole portfolio (REVIEW_LABEL_CURRENT_RWA_ALLOCATION, GOLD_SALE_AFTER_LABEL) are left out.",
+    greyedSale: "When that sale cannot be made (PAXG frozen, blocked or not checked, over 1%, no quote) the card is greyed with the same reason on its button as before, and the same sentence with no percentage in place of GOLD_SALE_OFF_BLOCKED_DESCRIPTION. AMENDED LATER ON 2026-12-31 (amendedLater20261231): under that sentence the action line with no amount, GOLD_SALE_IMPACT_TEXT_NO_AMOUNT.",
+  },
+  /**
+   * LATER ON 2026-12-31, a separate answer of the owner's. Shown three proposals, the owner answered "1. Agree\n2. Agree\n3. Agree";
+   * items 2 and 3 are these, as they were put. Two parts of this record were amended for them, and only these two:
+   * `wording.greyedSale` above (item 2: the action line with no amount), and the second line of `unchanged` below (item 3: the
+   * crypto / stablecoin greyed card's sentence, and its "no action line"), which points here.
+   */
+  amendedLater20261231: {
+    ownerWords: "1. Agree\n2. Agree\n3. Agree",
+    item2ToldToOwner: "the other greyed PAXG cards: the cards where the sale can't happen right now: cost over 1%, no quote, PAXG frozen, can't be sold, couldn't check. Today they show only the description. My suggestion is to add the same amount-less line to all of them: 'RWA makes up 12.2% of your portfolio, above your 4.0% target.' + bold 'Swap PAXG to USDC'. And for Crypto Only: 'Your investment method is Crypto Only, but PAXG makes up 4.0% of your portfolio.' + bold 'Swap PAXG to USDC'. I'd leave the amount out because in these states the size that can actually be sold isn't known: the 1% cost limit decides it. The reasons on the Review hover stay as they are.",
+    item3ToldToOwner: "the ordinary grey Rebalance: I suggest giving it the same shape as the PAXG card you just reworded: 'Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.' + bold 'Swap between crypto and stablecoins'. It names no direction, because the unpriced asset may be the one that decides it.",
+    built: [
+      "Item 2: suggestions/goldSaleSuggestion.ts, buildGoldSaleCard: every greyed PAXG sale card (over the 1% limit, no quote, PAXG frozen, cannot be sold, could not be checked; with an RWA target and with RWA off) carries GOLD_SALE_IMPACT_TEXT_NO_AMOUNT (\u201cSwap PAXG to USDC\u201d) under its description. Descriptions, button reasons and the sale cards that can be made did not change.",
+      "Item 3: suggestions/rebalanceSuggestion.ts, buildRebalanceUnpricedCard: the crypto / stablecoin card greyed for a missing price reads REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION as amended (\u201cYour allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.\u201d) above REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT (\u201cSwap between crypto and stablecoins\u201d). Its button's reason did not change.",
+    ],
+    /** The writer's, not the owner's words. */
+    notAskedOfOwner: [
+      "The Crypto Only greyed sale shown while another asset has no price (REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, no percentage) gets the same line: item 2 quoted the sentence with the percentage only.",
+      "The line is the constant approved earlier that day for the card greyed for a missing price, renamed from REBALANCE_UNPRICED_RWA_IMPACT_TEXT: one sentence, one constant.",
+      "With an RWA target the line is left out in one state (corrected after review the same day: this said it was true there too). While the RWA value itself is not known (PAXG with no price, or GLDx / XAUt0 with none beside at least $50 of PAXG) and another asset has no price, the prices may bring a PAXG sale in this card's place, and \u201cSwap between crypto and stablecoins\u201d would be untrue. The card then has its description alone (suggestions/useRailSuggestions.ts, `paxgSaleMayFollow`). In every other state the line stays: with an RWA target and the RWA value known, the greyed card is the PAXG sale's own when PAXG would be sold; with RWA off the sale is a card of its own beside this one.",
+    ],
+  },
+  /**
+   * TWO TEXTS, a separate answer of the owner's on 2026-12-31. Both were put as applying `putAsApplying`; asked `question`, the
+   * owner answered `ownerWords`. `putAs` is how each one was introduced, word for word. The first closed an open point of
+   * `proposedNeedsOwnerApproval` below (a sale cut by the 1% limit did not say why it was smaller).
+   */
+  textsApproved20261231: {
+    question: "Do you approve these two texts?",
+    ownerWords: "approve",
+    putAsApplying: "only to Crypto Only users who hold PAXG while another asset has no price",
+    card: {
+      putAs: "when the 1% cost limit makes the sale smaller",
+      text: "Your investment method is Crypto Only, but you hold PAXG. A larger swap would cost more than 1% right now.",
+      built: "state/approvedCopy.ts, GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION; suggestions/goldSaleSuggestion.ts, buildGoldSaleCard: the description of the sale that can be made, and the reason in its review, only when the request is `wholeUnknown` and the answer is `limitedByCost`. A sale that is not cut keeps REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION.",
+    },
+    smithAi: {
+      putAs: "so it doesn't tell the user the card is unavailable while the PAXG swap is active",
+      text: "The greyed Rebalance card is the crypto and stablecoin one. The PAXG swap is a separate card and is available.",
+      built: "The server's half (not in this repo), services/smithAi/prompt.ts: added after RWA_OFF_SALE_RECORD.smithAi.instruction only when that instruction is given AND the suggestions listed in the same prompt hold the crypto / stablecoin Rebalance card greyed for a missing price.",
+      /** Known and left as it is. */
+      knownGap: "The server asks no quotes, so it cannot know that the sale costs over 1% or has no quote right now: the sentence then still says that the PAXG swap is available, while the app shows that card greyed.",
+    },
+  },
+  /** What the owner was not asked. Each follows a rule the product already has; none adds a word. */
+  proposedNeedsOwnerApproval: [
+    "When the token with no price is the USDC itself, or the PAXG: as before (USDC: the one greyed PAXG card naming it; PAXG: no PAXG card). The sale is paid in USDC, whose dollars the review states, and the Safety Buffer is measured from it.",
+    "While the price of an amount entered by hand (BTC, ETH) is still on its way: no card yet, as before; the sale shows once it has arrived or is known to be missing.",
+    "Any counted holding whose value is not known counts as \u201canother asset with no price\u201d, also a position inside a protocol.",
+    "The sale card's place and its claim to the Top Pick use PAXG's share of the known values, as the greyed card's place did.",
+  ],
+  unchanged: [
+    "With an RWA target (Method \"Crypto & RWA\"), RWA above its target and another asset with no price: the one greyed PAXG card, REBALANCE_UNPRICED_RWA_DESCRIPTION above \u201cSwap PAXG to USDC\u201d, its button naming the asset.",
+    "(ITS SENTENCE AND \u201cNO ACTION LINE\u201d WERE SUPERSEDED LATER ON 2026-12-31: `amendedLater20261231`, item 3. The rest stands.) The crypto / stablecoin card with an asset unpriced: greyed, \u201cYour allocation may be off target.\u201d, no action line, its button naming the asset; shown only where that card would be there otherwise. A greyed card is never the Top Pick.",
+    "Below \"Top Up Your Safety Buffer\" only the PAXG sale shows; no On Track while PAXG is to be sold; not while a PAXG purchase is on its way; not on a read that missed the USDC; under $50 no card.",
+    "The two cards are made one after the other (RWA_OFF_SALE_BESIDE_RECORD).",
+    "What Smith AI is told is the engine's own answer (RWA_OFF_SALE_RECORD.smithAi): it is told of the sale on exactly the reads on which the app can show one, so now also while another asset has no price. (One sentence was added for that state later on 2026-12-31: `textsApproved20261231`.)",
+  ],
+} as const;
+
 /** 2026-12-28, on case C16 ("how do we solve C16"): the card said "52% of your portfolio" beside bars that show 50.9%. */
 export const GOLD_COUNT_RECORD = {
   id: "gold_count_v1",
@@ -1331,7 +1592,7 @@ export function validateGoldBuySellRecord(): { valid: boolean; errors: string[] 
   if (r.ownerWords.length !== 2 || r.authoredByAutomatedAgent !== true) errors.push("two replies of his are recorded, and an automated agent wrote this entry");
   if (!GOLD_PLAN_STAGE5_RECORD.notBuilt[r.closes[0].notBuilt[0]].includes("The purchase itself") || !GOLD_SALE_STAGE6_RECORD.notBuilt[r.closes[1].notBuilt[0]].includes("The sale itself") || !RWA_SERVER_STEP_RECORD.stillOpen[r.closes[2].stillOpen[0]].includes("Buying and selling")) errors.push("an entry this one closes says something else");
   if (r.approvedByOwner.length !== 7 || r.proposedNeedsOwnerApproval.length !== 1) errors.push("the approved list, the proposed list and this check change together");
-  if (GOLD_CLASS_ENABLED !== false && r.mustBeSettledBeforeTheSwitchIsOnNow.length > 0) errors.push("the switch is on while this record still lists what must be settled first");
+  if (GOLD_CLASS_ENABLED !== false && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOnNow)) errors.push("the switch is on while this record still lists what must be settled first");
   return { valid: errors.length === 0, errors };
 }
 
@@ -1403,3 +1664,171 @@ export const SALE_USDC_NOT_CONTRIBUTED_RECORD = {
     "Another device does not hear of the sale: what is kept apart is remembered per wallet, in the browser that sent it.",
   ],
 } as const;
+
+/**
+ * 2026-12-30. SETTLES the fifth line of GOLD_PLAN_STAGE5_RECORD.proposedNeedsOwnerApproval ("When less than $50 is left beside
+ * the PAXG part, that rest is kept in USDC." — goldPlanPolicy.ts, P5). That list is left as it was written; this entry is what
+ * holds now. The owner was shown that a contribution of about $50 to $62 bought no SOL in the month its PAXG part was bought, with two
+ * options and a table of contributions, and answered with the words quoted. `optionAsPutToOwner` is the option chosen, word for word.
+ *
+ * AMENDED 2026-12-31 (this entry was not committed yet): `answersOf20261231`. Three things about this rule were put to the owner,
+ * numbered 2, 3 and 4 in a longer list, and answered one by one. (2) The figure on the grey PAXG row no longer grows while PAXG
+ * is left out for this reason. (3) Nothing changes: which contributions leave PAXG out depends on the plan. (4) The sentence
+ * names the one part that would fall under $50: SOL, BTC or ETH. `built` and the proposed list below were rewritten to match.
+ *
+ * AMENDED AGAIN 2026-12-31, later that day: `answersOf20261231.severalParts`. The first line this entry still listed as
+ * proposed (two or more crypto parts under $50: no PAXG row) was put to the owner with a sentence for that case, and approved
+ * ("Yes, I approve"). The row is now shown with that sentence, and the line is taken off the proposed list: it is settled.
+ */
+export const GOLD_PLAN_KEEPS_CRYPTO_RECORD = {
+  id: "gold_plan_keeps_crypto_v1",
+  decidedAt: "2026-12-30",
+  decidedByRole: "ws_product_owner",
+  settles: { record: "gold_monthly_plan_stage5_v1", proposedLine: 4 },
+  ownerWords: "Keeps its $50",
+  optionAsPutToOwner: "SOL keeps its $50. PAXG is only bought when the contribution covers both. A plan of $60 or more gets SOL $50 plus PAXG $10; a plan of $50 to $59.99 never buys PAXG through the plan.",
+  /** APPROVED with the same answer, as it was shown that day. {part} is the PAXG amount that could not be bought. Since 2026-12-31 the name is a placeholder: `answersOf20261231.sentenceNamesThePart.approvedSentence` (state/approvedCopy.ts, DCA_GOLD_KEEPS_CRYPTO_INFO). */
+  approvedSentence: "PAXG\u2019s part is {part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.",
+  built: "suggestions/goldPlanPolicy.ts (goldPartBesideCrypto, goldPartKeepingCrypto, splitWithGoldPart, goldLeftOutWhy), suggestions/dcaReview.ts (the grey PAXG row, goldKeptPartToName, goldKeptPartsToSay), suggestions/useRailSuggestions.ts. A crypto part the plan would buy without PAXG is still bought: the PAXG part is cut to what the contribution has beyond it, and under $10 there is no PAXG in that contribution. What its share does then, and which part the row names: answersOf20261231. Fixtures RP-9, RP-9b, RP-9c, RP-9d, RP-9e, RP-9f, RP-9g, RP-9h, RP-9i, RP-9j.",
+  unchanged: ["Every split in which no crypto part dropped out.", "$10 smallest PAXG purchase, $500 per purchase, stop at the target, nothing carried past a purchase.", "The $50 minimum of SOL, BTC and ETH."],
+  /** What the owner was not asked. Chosen by the builder. (Until the last answer of 2026-12-31 its first line was: two or more crypto parts under $50, no PAXG row. Settled: `answersOf20261231.severalParts`.) */
+  proposedNeedsOwnerApproval: [
+    "With no crypto part to keep (the plan buys none without PAXG, or the contribution is under $50), what is left beside the PAXG part, when under $50, is still kept in USDC.",
+    "A USDC part is not protected: when the rest is too small for both a SOL and a USDC part, it goes to one of them as before.",
+    "While PAXG has no price, a plan PAXG would be left out of for this reason has no PAXG row (the no-price row would promise that PAXG is added when the price is back).",
+  ],
+  /**
+   * THE OWNER'S ANSWERS OF 2026-12-31. `toldToOwner` is what was put to the owner, word for word; `ownerWords` the reply as typed.
+   * `recordedAs` and everything else are the writer's words.
+   */
+  answersOf20261231: {
+    answeredAt: "2026-12-31",
+    decidedByRole: "ws_product_owner",
+    /** A decision: the share no longer adds up while PAXG is left out for this reason. */
+    numberStopsGrowing: {
+      toldToOwner: "The number on the grey PAXG row keeps growing, then mostly disappears. Someone contributes $55 a month. PAXG is left out every month, and the row says 'PAXG\u2019s part is $11', next month $13, then $16, and after a year $33. Then they raise the plan to $60. The app buys only $10 of PAXG (so SOL keeps $50), and the other $23 is forgotten. No money is lost, it all went to SOL. But the row showed a number that looked like a promise. My recommendation: stop the number growing while PAXG is left out. It stays at $11.",
+      ownerWords: "2. Agree on this",
+      recordedAs: "While PAXG is left out of a contribution because a crypto part must keep its $50, and for this reason only, its share does not add up: a finished contribution PAXG was left out of for this reason leaves what had added up exactly as it was before that contribution. The row shows the same figure every month: what had added up before, plus this contribution's own share. Every other adding-up is unchanged: under the smallest purchase the share adds up as before.",
+      /** $55 a month with $8.80 added up at 4% ($2.20 a month): the row, month after month; then the plan raised to $60. */
+      workedExample: { rowEveryMonthUsd: 11, /** The growing held until this answer, 2026-12-31. */ rowsUntil20261231Usd: [11, 13, 15], raisedTo60: { boughtUsd: 10, notCarriedUsd: 1 } },
+      builtIn: "suggestions/goldPlanPolicy.ts, goldPartKeepingCrypto (the period keeps an own share of 0), read by goldAddedUpBefore; suggestions/useRailSuggestions.ts. Fixtures RP-9d, RP-9e.",
+      behaviourChanged: true,
+    },
+    /** Noted. Nothing was changed. */
+    largerPlansToo: {
+      toldToOwner: "Which contribution sizes leave PAXG out depends on the plan. You saw: 'a plan of $50 to $59 never buys PAXG.' That is true when the whole plan goes to SOL. If part of the plan stays in USDC, SOL's part is smaller, so the same thing happens at bigger amounts. Example: a $110 plan that is SOL $52 + USDC $58 buys no PAXG. Nothing is broken; I only want you to know it isn't just tiny plans. My recommendation: leave it.",
+      ownerWords: "3. Agree",
+      recordedAs: "Left as built. Which contributions leave PAXG out depends on the plan's split, not only on its size: `optionAsPutToOwner` names $50 to $59.99 for a plan that goes to SOL alone, and with a USDC part the same happens at larger amounts ($110 = SOL $52 + USDC $58 buys no PAXG; fixture RP-9b, the split alone). The whole engine says the same: `wholeEngineExample`, fixture RP-9h.",
+      /** WHOLE ENGINE, Medium 4%: a wallet of SOL $16,480 + USDC $9,450 and $110 a month. The plan is SOL $55 + USDC $55 every month; the grey row's figure month by month; what has added up from the third month on. */
+      wholeEngineExample: { fixture: "RP-9h", solUsd: 16480, usdcUsd: 9450, monthlyUsd: 110, plan: { solUsd: 55, usdcUsd: 55 }, rowsUsd: [4.4, 8.8, 13, 13, 13], rowFromThirdMonth: "keeps its $50, for SOL", addedUpUsd: 8.8 },
+      behaviourChanged: false,
+    },
+    /** A decision: the sentence names the one part that would fall under $50. */
+    sentenceNamesThePart: {
+      toldToOwner: "The sentence names SOL, but sometimes it's BTC or ETH. If the user added BTC or ETH to their plan, that part can be the one that would fall under $50. The approved sentence says '\u2026less than $50 for SOL', which would be wrong, so right now the app shows no PAXG row at all in that case. My recommendation: the same sentence with the right name, '\u2026would leave less than $50 for BTC.' (or ETH).",
+      ownerWords: "4. agree",
+      /** {asset} is exactly one of `names`. */
+      approvedSentence: "PAXG\u2019s part is {part}, but buying it would leave less than $50 for {asset}. PAXG joins your plan when your contribution covers both.",
+      names: ["SOL", "BTC", "ETH"],
+      recordedAs: "When exactly ONE crypto part would fall under its $50, the review has the grey PAXG row and the sentence names that part: SOL as before, BTC or ETH. This takes the place of the first line this entry listed as proposed on 2026-12-30 (BTC and ETH added by hand keep their $50 like SOL; with one of them the review had no row). With two or more such parts there was still no row when this was answered; that was settled later the same day: `severalParts`.",
+      builtIn: "state/approvedCopy.ts (DCA_GOLD_KEEPS_CRYPTO_INFO), suggestions/dcaReview.ts (goldKeptPartToName), suggestions/useRailSuggestions.ts. Fixtures RP-9f, RP-9g.",
+      behaviourChanged: true,
+    },
+    /**
+     * A decision, later the same day: two or more crypto parts would fall under $50, and the row is shown with a sentence
+     * that names none of them. `toldToOwner` is the question as it was passed on to the writer; the proposal shown with it
+     * was not passed on word for word, so only its sentence is quoted (`approvedSentence`), and `shownWith` is the writer's.
+     */
+    severalParts: {
+      toldToOwner: "Do you approve the two wordings, or should I leave them for later and prepare the commit?",
+      shownWith: "Two proposals. This one: when two or more crypto parts would fall under $50 beside PAXG (until then: no PAXG row), show the grey row with the sentence in `approvedSentence`. The other was three Smith AI answers about RWA (backend, src/qdrant/knowledgeBase.ts: rwa_002, rwa_003, rwa_004).",
+      ownerWords: "Yes, I approve",
+      /** {part} is the PAXG amount that could not be bought. No part is named. */
+      approvedSentence: "PAXG\u2019s part is {part}, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all.",
+      recordedAs: "When TWO OR MORE of the plan's crypto parts (SOL, BTC, ETH) would fall under their $50 beside PAXG, the review has the grey PAXG row with this sentence. Exactly one such part keeps the sentence that names it (`sentenceNamesThePart`). Nothing else changes: PAXG is left out of that contribution as before, and its share does not add up while it is (`numberStopsGrowing`). This takes the place of the first line this entry still listed as proposed.",
+      /** WHOLE ENGINE, Medium 4%, $8.80 added up, BTC and ETH added by hand: $170 a month, and $56.67 a month paid quarterly ($170 a quarter). */
+      workedExample: { monthlyUsd: 170, plan: { btcUsd: 68, ethUsd: 51, solUsd: 51 }, wouldDrop: ["eth", "sol"], rowPartUsd: 15, rowUntilThisAnswer: "no row", quarterly: { perMonthUsd: 56.67, perQuarterUsd: 170.01, rowPartUsd: 15.6 } },
+      builtIn: "state/approvedCopy.ts (DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO), suggestions/dcaReview.ts (goldKeptPartsAreSeveral, goldKeptPartsToSay), suggestions/useRailSuggestions.ts. Fixtures RP-9f, RP-9g. Review case plan-two-parts-keep-50 (pages/goldTesting/planCases.tsx).",
+      behaviourChanged: true,
+    },
+  },
+} as const;
+
+/** The owner's three answers of 2026-12-31 about this rule, as passed on. Pinned so they cannot be tidied unnoticed. */
+const NUMBER_STOPS_GROWING_ANSWER_AS_PASSED_ON = "2. Agree on this";
+const LARGER_PLANS_ANSWER_AS_PASSED_ON = "3. Agree";
+const SENTENCE_NAMES_THE_PART_ANSWER_AS_PASSED_ON = "4. agree";
+/** The owner's answer of 2026-12-31 about two or more parts, and the question it answered, as passed on. */
+const SEVERAL_PARTS_ANSWER_AS_PASSED_ON = "Yes, I approve";
+const SEVERAL_PARTS_QUESTION_AS_PASSED_ON = "Do you approve the two wordings, or should I leave them for later and prepare the commit?";
+
+export function validateGoldPlanKeepsCryptoRecord(): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const r = GOLD_PLAN_KEEPS_CRYPTO_RECORD;
+  if (r.decidedAt !== "2026-12-30" || r.decidedByRole !== "ws_product_owner" || r.ownerWords !== "Keeps its $50") errors.push("the decision drifted");
+  if (!GOLD_PLAN_STAGE5_RECORD.proposedNeedsOwnerApproval[r.settles.proposedLine].startsWith("When less than $50 is left beside the PAXG part")) errors.push("it settles another line than the one it names");
+  if (!r.optionAsPutToOwner.startsWith("SOL keeps its $50.") || !r.approvedSentence.includes("{part}")) errors.push("the option or the sentence drifted");
+  // Two or more parts under $50 is settled (severalParts): it may not come back onto the proposed list.
+  if (r.proposedNeedsOwnerApproval.length !== 3 || !r.proposedNeedsOwnerApproval[0].startsWith("With no crypto part to keep") || r.proposedNeedsOwnerApproval.some((s) => s.includes("two or more crypto parts"))) errors.push("the proposed list and this check change together");
+  // The answers of 2026-12-31: quoted, dated, with what the owner had been told.
+  const later = r.answersOf20261231, grows = later.numberStopsGrowing, larger = later.largerPlansToo, names = later.sentenceNamesThePart;
+  if (later.answeredAt !== "2026-12-31" || later.decidedByRole !== "ws_product_owner") errors.push("the answers of 2026-12-31 must be the product owner's, dated");
+  if (grows.ownerWords !== NUMBER_STOPS_GROWING_ANSWER_AS_PASSED_ON || !grows.toldToOwner.includes("stop the number growing while PAXG is left out. It stays at $11.") || !grows.toldToOwner.includes("$55 a month") || grows.behaviourChanged !== true || !grows.recordedAs.includes("for this reason only") || !grows.recordedAs.includes("exactly as it was before")) errors.push("the answer about the growing number must quote the owner and what the owner was told");
+  if (grows.workedExample.rowEveryMonthUsd !== 11 || grows.workedExample.raisedTo60.boughtUsd !== 10 || grows.workedExample.raisedTo60.notCarriedUsd !== 1) errors.push("the worked example drifted");
+  if (larger.ownerWords !== LARGER_PLANS_ANSWER_AS_PASSED_ON || !larger.toldToOwner.includes("a $110 plan that is SOL $52 + USDC $58 buys no PAXG") || !larger.toldToOwner.includes("My recommendation: leave it.") || larger.behaviourChanged !== false) errors.push("the note about larger plans must quote the owner and what the owner was told, and change nothing");
+  if (names.ownerWords !== SENTENCE_NAMES_THE_PART_ANSWER_AS_PASSED_ON || !names.toldToOwner.includes("the same sentence with the right name") || names.behaviourChanged !== true || names.names.join() !== "SOL,BTC,ETH") errors.push("the answer about the name in the sentence must quote the owner and what the owner was told");
+  // The sentence of 2026-12-31 is the sentence of 2026-12-30 with the name made a placeholder, and nothing else.
+  if (names.approvedSentence.replace("{asset}", "SOL") !== r.approvedSentence || names.approvedSentence.split("{asset}").length !== 2) errors.push("the sentence with the name must be the approved sentence, word for word");
+  // Two or more parts: the owner's words and the question as passed on; the sentence names no part and differs from the other only where it must.
+  const several = later.severalParts;
+  if (several.ownerWords !== SEVERAL_PARTS_ANSWER_AS_PASSED_ON || several.toldToOwner !== SEVERAL_PARTS_QUESTION_AS_PASSED_ON || several.behaviourChanged !== true || !several.recordedAs.includes("TWO OR MORE") || !several.recordedAs.includes("Exactly one such part keeps the sentence that names it")) errors.push("the answer about two or more parts must quote the owner and the question the owner was asked");
+  if (several.approvedSentence !== names.approvedSentence.replace("{asset}", "another part of your plan").replace("covers both", "covers them all") || several.approvedSentence.includes("{asset}") || several.approvedSentence.split("{part}").length !== 2 || /SOL|BTC|ETH/.test(several.approvedSentence)) errors.push("the sentence for two or more parts must be the approved one, word for word, and name no part");
+  if (several.workedExample.monthlyUsd !== 170 || several.workedExample.wouldDrop.join() !== "eth,sol" || several.workedExample.rowPartUsd !== 15) errors.push("the worked example of two parts drifted");
+  return { valid: errors.length === 0, errors };
+}
+
+/** The owner's words after the real-wallet test of 2026-12-30, in order, as passed on. Pinned so they cannot be tidied unnoticed. */
+const REAL_TEST_WORDS_AS_PASSED_ON = "buying worked | selling worked as well | I'm done all fine";
+
+/** The owner's three answers of 2026-12-31, as passed on. Pinned so they cannot be tidied unnoticed. */
+const SIGNING_DEVICE_ANSWER_AS_PASSED_ON = "6. yes.";
+const NEVER_ASKED_ANSWER_AS_PASSED_ON = "1. no need to change anything.";
+const LEGAL_ANSWER_AS_PASSED_ON = "5. no need for now";
+
+/** The check of GOLD_TURN_ON_RECORD (2026-12-30; the answers of 2026-12-31): the owner's words as typed, and every frozen must-be-settled list gone through line by line. */
+export function validateGoldTurnOnRecord(): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const r = GOLD_TURN_ON_RECORD;
+  if (!turnOnIsRecorded()) errors.push("the turn-on decision must be the product owner's, dated 2026-12-30, quoted as typed");
+  if (!r.toldToOwner.includes("GOLD_DCA_EXECUTION_ENABLED") || !r.toldToOwner.includes("GOLD_SALE_EXECUTION_ENABLED")) errors.push("what the owner was told must name the two server settings");
+  if (r.switchedOn.join() !== "GOLD_CLASS_ENABLED,GOLD_PURCHASE_BUTTON_ENABLED,GOLD_SALE_SUGGESTION_ENABLED") errors.push("the three constants and this check change together");
+  const frozen: Array<[string, readonly string[]]> = [
+    [GOLD_RWA_REVIEW_RECORD.id, GOLD_RWA_REVIEW_RECORD.mustBeSettledBeforeTheSwitchIsOn],
+    [GOLD_RWA_ANSWERS_RECORD.id, GOLD_RWA_ANSWERS_RECORD.mustBeSettledBeforeTheSwitchIsOnNow],
+    [GOLD_PLAN_STAGE5_RECORD.id, GOLD_PLAN_STAGE5_RECORD.mustBeSettledBeforeTheSwitchIsOnNow],
+    [GOLD_SALE_STAGE6_RECORD.id, GOLD_SALE_STAGE6_RECORD.mustBeSettledBeforeTheSwitchIsOnNow],
+    [GOLD_BUY_SELL_RECORD.id, GOLD_BUY_SELL_RECORD.mustBeSettledBeforeTheSwitchIsOnNow],
+  ];
+  if (r.accountsFor.length !== frozen.length) errors.push("every record with a must-be-settled list must be accounted for");
+  for (const [id, list] of frozen) if (list.length === 0 || !turnOnAccountsFor(id, list)) errors.push(`the must-be-settled list of ${id} is not accounted for line by line`);
+  // The one line nothing in this repo proves. It may not be recorded as plainly settled: it rests on the owner's own words after
+  // the test, quoted. Its "signed on his Ledger" was not stated on 2026-12-30; it rests on the owner's answer of 2026-12-31,
+  // quoted and dated, to the question as it was put. Without that answer the device may not be named.
+  const real = r.accountsFor.find((a) => a.record === GOLD_BUY_SELL_RECORD.id)?.lines[0], test = r.realWalletTest, device = test.signingDeviceAnswer;
+  if (!real || real.now !== "settled_in_the_owners_words_signing_device_confirmed" || !real.by.includes("was not stated that day") || !real.by.includes(`"${SIGNING_DEVICE_ANSWER_AS_PASSED_ON}"`) || !real.by.includes("2026-12-31") || !real.by.includes("realWalletTest")) errors.push("the real purchase and sale must stay recorded as the owner's words, with the signing device as the owner answered on 2026-12-31");
+  if (test.ownerWords.join(" | ") !== REAL_TEST_WORDS_AS_PASSED_ON || test.date !== "2026-12-30" || !test.where.includes("localhost") || !test.where.includes("Not the real website")) errors.push("the real-wallet test must quote the owner's words and say where it was run");
+  if (test.signingDevice !== "ledger" || device.ownerWords !== SIGNING_DEVICE_ANSWER_AS_PASSED_ON || device.answeredAt !== "2026-12-31" || !device.asked.includes("signed on the Ledger") || !device.asked.includes("device not stated")) errors.push("the signing device must be the Ledger only by the owner's answer of 2026-12-31, quoted as passed on with the question");
+  if (r.forTheOwnerToConfirm.length !== 1 || r.forTheOwnerToConfirm.some((s) => s.includes("Ledger")) || !r.forTheOwnerToConfirm[0].includes("real website") || !r.forTheOwnerToConfirm[0].includes("not recorded")) errors.push("the owner's test on the real website must stay listed for the owner to confirm, and the answered signing device must not");
+  // The two other answers of 2026-12-31: quoted, dated, with what the owner had been told, and changing no behaviour.
+  const later = r.answersOf20261231, never = later.neverAskedTheMethodQuestion, legal = later.legal;
+  if (later.answeredAt !== "2026-12-31" || later.decidedByRole !== "ws_product_owner" || later.authoredByAutomatedAgent !== false) errors.push("the answers of 2026-12-31 must be the product owner's, dated");
+  if (never.ownerWords !== NEVER_ASKED_ANSWER_AS_PASSED_ON || !never.toldToOwner.includes("never asked the Method question") || !never.toldToOwner.includes("Swap all your PAXG to USDC") || !never.toldToOwner.includes("I recommend showing no sale card") || never.neverAskedIsTreatedAs !== "crypto_only" || never.behaviourChanged !== false || !never.recordedAs.includes("as built")) errors.push("the never-asked decision must quote the owner and what the owner was told, and stand as built");
+  if (userSwitchedGoldOn(undefined) !== false || userSwitchedGoldOn(null) !== false) errors.push("a Method question never answered must read as Crypto Only, as the owner let stand");
+  if (legal.ownerWords !== LEGAL_ANSWER_AS_PASSED_ON || !legal.toldToOwner.includes("restricts RWA by region") || !legal.toldToOwner.includes("terms page") || legal.behaviourChanged !== false) errors.push("the legal note must quote the owner and what the owner was told");
+  // Switching back off: three brakes, and what the full one needs first.
+  const off = r.switchingBackOff;
+  if (off.brakes.length !== 3 || off.brakes.map((b) => b.n).join() !== "1,2,3" || !off.brakes[0].how.includes(r.serverSettingsToSetAtDeploy[0]) || !off.brakes[1].how.includes(r.serverSettingsToSetAtDeploy[1]) || !off.brakes[1].effect.includes("NO exit")) errors.push("the three brakes and this check change together");
+  if (off.revertFirst.designSystemFixtures.length !== 13 || off.revertFirst.backendTests.length !== 5 || off.untrueSentenceAfterBrake3.approvedAlternative !== null) errors.push("what a full switch-off needs first must stay listed");
+  if (!GOLD_CLASS_DECISION.notDecidedHere.some((s) => s.startsWith("Turning the switch on")) || !GOLD_RWA_TARGET_RECORD.stillNotDecided.some((s) => s.startsWith("Turning the switch on"))) errors.push("the frozen lists this entry answers were rewritten");
+  return { valid: errors.length === 0, errors };
+}

@@ -375,6 +375,7 @@ export const SUGGESTION_ON_TRACK_DESCRIPTION =
  * his RWA is under its target he keeps the sentence above, as before he switched gold on. Reachable only while
  * GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is above 0 — it is off, so
  * no user sees this today. (Until that approval this sentence was marked as proposed.)
+ * (2026-12-30: the switch is ON since that day: wallet/goldClass.ts, GOLD_TURN_ON_RECORD.)
  */
 export const SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET =
   "Your Safety Buffer is fully funded, and your allocation is within the current review range.";
@@ -923,13 +924,58 @@ export const SUGGESTIONS_UNAVAILABLE =
  * The Rebalance card shows greyed, with the reason as its Review button's tooltip — for the crypto / stablecoin Rebalance and
  * the PAXG sale alike. The old line above the cards ("Some assets are not priced yet, so suggestions may be incomplete.") is gone.
  * No percentage on the card: the share cannot be trusted while a value is missing.
+ *
+ * ENDING AMENDED 2026-12-31 (see rebalanceUnpricedNamedReason below): until then this sentence ended "…, so we can\u2019t size this
+ * swap." The owner's new ending was given for the sentence that names the asset; the same ending applied by the builder here, so
+ * the three sentences match — told to the owner 2026-12-31, not objected to.
  */
-export const REBALANCE_UNPRICED_REASON = "Some of your assets have no price right now, so we can\u2019t size this swap.";
-export const REBALANCE_UNPRICED_RWA_DESCRIPTION = "RWA is above your target.";
-/** This one and the next: APPROVED 2026-12-29 ("both texts ok"). */
-/** Names no direction: the asset with no price may be the very one that decides it (review 2026-12-29). */
-export const REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION = "Your allocation may be off target.";
+export const REBALANCE_UNPRICED_REASON = "Some of your assets have no price right now, so we can\u2019t measure your portfolio to size this swap.";
+/**
+ * APPROVED 2026-12-30 ("As you recommend" — wallet/verifiedTokenIdentity.ts, UNPRICED_ASSET_RECORD): the same tooltip NAMES the
+ * asset when one can be named; the sentence above stays for when none can. `others`: how many more assets have no price.
+ *
+ * WORDING AMENDED 2026-12-31 (UNPRICED_ASSET_RECORD.wordingAmended20261231). As approved on 2026-12-30 the sentences ended
+ * "…, so we can\u2019t size this swap." On the greyed PAXG card, whose action line reads GOLD_SALE_IMPACT_TEXT_NO_AMOUNT while the
+ * hover named JUP, the owner: "but we are telling to swap paxg to usdc". Shown a proposal, the owner answered with the words now
+ * used: "this JUP has no price right now, so we can\u2019t measure your portfolio to size this swap."
+ */
+export const rebalanceUnpricedNamedReason = (symbol: string, others: number): string =>
+  others > 0
+    ? `${symbol} and ${others} more have no price right now, so we can\u2019t measure your portfolio to size this swap.`
+    : `${symbol} has no price right now, so we can\u2019t measure your portfolio to size this swap.`;
+/**
+ * REBALANCE_UNPRICED_RWA_DESCRIPTION (the greyed PAXG card's description while RWA is above its target) is declared in the stage 6
+ * block since 2026-12-31, beside GOLD_SALE_IMPACT_TEXT_NO_AMOUNT: its sentence, as amended by the owner that day, names the
+ * sale, and every sentence that does lives in that block (fixture RS-12).
+ */
+/** These two: APPROVED 2026-12-29 ("both texts ok"). The Crypto Only one did not change on 2026-12-31; the crypto / stablecoin one was amended that day (below). */
+/**
+ * Names no direction: the asset with no price may be the very one that decides it (review 2026-12-29).
+ *
+ * AMENDED 2026-12-31, LATER THAT DAY. Until then it read "Your allocation may be off target." and the card had no action line.
+ * The owner was shown, as item 3 of three: "the ordinary grey Rebalance: I suggest giving it the same shape as the PAXG card you
+ * just reworded: 'Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.' + bold 'Swap
+ * between crypto and stablecoins'. It names no direction, because the unpriced asset may be the one that decides it." The owner
+ * answered: "1. Agree\n2. Agree\n3. Agree". The Review button's hover (REBALANCE_UNPRICED_REASON, rebalanceUnpricedNamedReason) did not change.
+ */
+export const REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION = "Your allocation may be off target. We\u2019ll suggest what to swap once all your assets have a price.";
+/**
+ * APPROVED 2026-12-31 (the same answer: "3. Agree"). The action line of that greyed card, in bold under the description, through
+ * the same impact_text path as every Rebalance card's line. No direction and no amount. The crypto / stablecoin Rebalance is USDC
+ * to SOL (from the wallet, or withdrawn from Kamino first) or SOL to USDC, so the line is true wherever that is the card that follows.
+ * NOT SHOWN IN ONE STATE (corrected 2026-12-31, after review; this comment said "True of every card it stands in for"): with an RWA
+ * target, while the RWA value itself is not known (PAXG with no price; or GLDx / XAUt0 with none, beside PAXG worth selling), the
+ * prices may bring a PAXG sale in this card's place. The card then has its description alone (useRailSuggestions.ts, `paxgSaleMayFollow`).
+ */
+export const REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT = "Swap between crypto and stablecoins";
+/**
+ * Since 2026-12-31 (owner: "1. agree" — wallet/goldClass.ts, RWA_OFF_SALE_UNPRICED_RECORD) also the description of the Crypto Only
+ * PAXG sale card that goes ahead while ANOTHER asset has no price, above GOLD_SALE_IMPACT_TEXT: the sentence states no share of a
+ * portfolio whose value is not all known. The greyed card keeps it when the USDC itself has no price. Not a word changed.
+ * (Later that day: a sale CUT BY THE 1% LIMIT reads GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION instead, and says why it is smaller.)
+ */
 export const REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION = "Your investment method is Crypto Only, but you hold PAXG.";
+/** The two PAXG cards also carry an action line with no amount (owner, 2026-12-31): GOLD_SALE_IMPACT_TEXT_NO_AMOUNT (named REBALANCE_UNPRICED_RWA_IMPACT_TEXT until later that day), in the stage 6 block with the sale's other words. */
 /** Real-wallet suggestion rail: header sub-copy + loading state. */
 export const SUGGESTIONS_RAIL_DESC = "Personalized based on your plan.";
 export const SUGGESTIONS_LOADING = "Preparing your suggestions…";
@@ -1125,6 +1171,15 @@ export const leftOutTokensNote = (count: number): string =>
   count === 1
     ? "1 token we couldn\u2019t verify isn\u2019t included in your totals."
     : `${count} tokens we couldn\u2019t verify aren\u2019t included in your totals.`;
+/**
+ * APPROVED 2026-12-30 ("As you recommend" — UNPRICED_ASSET_RECORD). Staked-SOL tokens from Sanctum's list that have no
+ * sourced price: listed with no value and left out of the totals, like the tokens above. Said in the Staked Assets card,
+ * where those rows are. A wallet with both kinds reads both sentences, each as approved.
+ */
+export const unpricedTokensNote = (count: number): string =>
+  count === 1
+    ? "1 token without a price isn\u2019t included in your totals."
+    : `${count} tokens without a price aren\u2019t included in your totals.`;
 /** Under a left-out token's name in the list. */
 /** Current vs Recommended Allocation — current is live; recommended is unavailable. */
 export const ALLOCATION_CURRENT_CAPTION =
@@ -1134,7 +1189,7 @@ export const ALLOCATION_LABEL_STABLES = "Stables";
 /**
  * OWNER WORDING 2026-12-23 (gold stage 1). The label of the gold slice / row. Ashot, 2026-12-23, on the three shares: "gold is rwa right?
  * we can say % crypto %stablecoins %rwa". Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on — it is off, so no user
- * sees this word today.
+ * sees this word today. (2026-12-30: the switch is ON since that day: wallet/goldClass.ts, GOLD_TURN_ON_RECORD.)
  */
 export const ALLOCATION_LABEL_GOLD = "RWA";
 /**
@@ -1149,6 +1204,7 @@ export const FS_TOTAL_VALUE_CAPTION_WITH_RWA = "Crypto + Stablecoins + RWA";
  * shows no percentage). "PAXG" is the per-asset name he asked to keep ("Yes keep PAXG where it says sol usdc etc").
  * Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is
  * above 0 — it is off, so no user sees this today. (Until that approval this sentence was marked as proposed.)
+ * (2026-12-30: the switch is ON since that day: wallet/goldClass.ts, GOLD_TURN_ON_RECORD.)
  */
 export const ALLOCATION_RWA_UNPRICED = "We couldn\u2019t price your PAXG, so your RWA share isn\u2019t shown.";
 /**
@@ -1280,7 +1336,7 @@ export const GOAL_SAVED_TOAST = "Goal settings saved";
  * INVESTMENTS › METHOD ON THE GOAL PAGE (2026-12-25, components/GoalSettings.tsx). Ashot, in place of the "Include RWA" switch and its
  * description: "let's have a card with heading Investments, and then have a selector called 'Method' - inside we'll have ... Crypto &
  * RWA, Crypto Only. Later on we'll add more options there. and we don't need this description". Heading, label and options are his.
- * Shown only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on; it is off.
+ * Shown only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on; it is off. (2026-12-30: the switch is ON since that day: wallet/goldClass.ts, GOLD_TURN_ON_RECORD.)
  */
 export const GOAL_SECTION_INVESTMENTS = "Investments";
 export const GOAL_FIELD_METHOD = "Method";
@@ -2349,6 +2405,7 @@ export const DCA_REVIEW_DONE_LABEL = "Done";
  * (the asset is "PAXG" and the class "RWA" by his own words: "Yes keep PAXG where it says sol usdc etc", "RWA is good").
  * Reachable only while GOLD_CLASS_ENABLED (wallet/goldClass.ts) is on AND the user switched gold on AND his share is
  * above 0 — it is off, so no user sees any of this today. {amount} is a dollar figure.
+ * (2026-12-30: the switch is ON since that day: wallet/goldClass.ts, GOLD_TURN_ON_RECORD.)
  */
 /** APPROVED 2026-12-24 ("wording ok"). The PAXG row's button, like "Swap USDC for SOL". */
 export const DCA_GOLD_SWAP_LABEL = "Swap USDC for PAXG";
@@ -2423,6 +2480,18 @@ export const DCA_GOLD_NO_PRICE_INFO = "We couldn\u2019t load the PAXG price, so 
 export const DCA_GOLD_NO_PRICE_RETURNS = "If the price comes back before you buy anything, PAXG will be added.";
 /** APPROVED 2026-12-29 ("yes, build the grey row for both, wording ok"): the same row, PAXG's part being too small for a purchase… */
 export const DCA_GOLD_SMALL_INFO = "PAXG\u2019s part is {part}, but the smallest purchase is {min}. PAXG joins your plan once its part adds up to {min}.";
+/**
+ * APPROVED 2026-12-30 ("Keeps its $50"): the same row, PAXG's part being large enough for a purchase, but SOL keeps its $50 and the
+ * contribution does not cover both. {part} is the PAXG amount that could not be bought.
+ * APPROVED 2026-12-31 ("4. agree"): the same sentence with the right name. {asset} is exactly SOL, BTC or ETH: the ONE part that
+ * would fall under $50. With two or more such parts this sentence is not used ("covers both" would be untrue): the one below is.
+ */
+export const DCA_GOLD_KEEPS_CRYPTO_INFO = "PAXG\u2019s part is {part}, but buying it would leave less than $50 for {asset}. PAXG joins your plan when your contribution covers both.";
+/**
+ * APPROVED 2026-12-31 ("Yes, I approve"): the same row when TWO OR MORE of the plan's crypto parts (SOL, BTC, ETH) would fall
+ * under $50. It names none of them. Until this answer that plan's review had no PAXG row. Exactly one part: the sentence above.
+ */
+export const DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO = "PAXG\u2019s part is {part}, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all.";
 /** …and RWA switched on after something was bought in this plan. */
 export const DCA_GOLD_NEXT_PLAN_INFO = "You already bought part of this plan, so its amounts can\u2019t change. PAXG will join your next plan.";
 /** …or after its USDC arrived, or while its SOL purchase is being confirmed ("yes, add the row for both situations, wording ok"). */
@@ -2461,6 +2530,37 @@ export const GOLD_SALE_PARTIAL_DESCRIPTION = "RWA makes up {current}% of your po
 export const GOLD_SALE_ONE_ACCOUNT_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target. Swap {amount} of PAXG to USDC to move closer to your target.";
 /** APPROVED 2026-12-24 ("all approved"). The card's own line, like "Swap $5,520 of SOL to USDC". */
 export const GOLD_SALE_IMPACT_TEXT = "Swap {amount} of PAXG to USDC";
+/**
+ * THE SAME LINE WITH NO AMOUNT, for the greyed card shown while another asset has no price (REBALANCE_UNPRICED_RWA_DESCRIPTION,
+ * REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION). APPROVED 2026-12-31 — the owner, on review case G16, where that card read only
+ * "RWA is above your target.": "in G16 the Rebalance Your Allocation card text 'RWA is above your target.' looks strange and
+ * incomplete"; shown this line without an amount, the answer: "it should be similar to other rebalance cards, including the
+ * description + actionable text". No figure: none can be trusted while a value is missing. NOT on the crypto / stablecoin
+ * greyed card ("Your allocation may be off target."): that one names no direction, and no line was approved for it.
+ *
+ * AMENDED 2026-12-31, LATER THAT DAY — ON EVERY GREYED PAXG SALE CARD, and renamed (it was REBALANCE_UNPRICED_RWA_IMPACT_TEXT: it is
+ * no longer only the unpriced card's). The owner was shown, as item 2 of three: "the other greyed PAXG cards: the cards where the
+ * sale can't happen right now: cost over 1%, no quote, PAXG frozen, can't be sold, couldn't check. Today they show only the
+ * description. My suggestion is to add the same amount-less line to all of them: 'RWA makes up 12.2% of your portfolio, above your
+ * 4.0% target.' + bold 'Swap PAXG to USDC'. And for Crypto Only: 'Your investment method is Crypto Only, but PAXG makes up 4.0% of
+ * your portfolio.' + bold 'Swap PAXG to USDC'. I'd leave the amount out because in these states the size that can actually be sold
+ * isn't known: the 1% cost limit decides it. The reasons on the Review hover stay as they are." The owner answered:
+ * "1. Agree\n2. Agree\n3. Agree". So the line is on the greyed card of suggestions/goldSaleSuggestion.ts too (GOLD_SALE_BLOCKED_DESCRIPTION,
+ * GOLD_SALE_OFF_BLOCKED_DESCRIPTION, and REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION while another asset has no price). Descriptions and
+ * hover reasons as they were. The crypto / stablecoin greyed card got a line of its own the same day ("3. Agree"):
+ * REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT.
+ */
+export const GOLD_SALE_IMPACT_TEXT_NO_AMOUNT = "Swap PAXG to USDC";
+/**
+ * THE GREYED PAXG CARD'S DESCRIPTION while RWA is above its target and another asset has no price. Until 2026-12-31 it read
+ * "RWA is above your target." and was declared with the other unpriced-Rebalance sentences (REBALANCE_UNPRICED_REASON); moved
+ * here because it names the sale now. AMENDED 2026-12-31 — the owner, after the action line above was added: "let's update the
+ * description to 'RWA is above your target. We\u2019ll suggest how much PAXG to swap to USDC once all your assets have a price.'"
+ * No figure: none can be trusted while a value is missing. The action line above stays; the Crypto Only description
+ * (REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION) and the crypto / stablecoin one (REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION) did not change.
+ * (LATER THAT DAY the crypto / stablecoin one was amended by the owner too: see its declaration.)
+ */
+export const REBALANCE_UNPRICED_RWA_DESCRIPTION = "RWA is above your target. We\u2019ll suggest how much PAXG to swap to USDC once all your assets have a price.";
 /** APPROVED 2026-12-24 ("wording ok"). No sale can be suggested: the greyed card, and its two reasons. */
 export const GOLD_SALE_BLOCKED_DESCRIPTION = "RWA makes up {current}% of your portfolio, above your {target}% target.";
 /**
@@ -2469,6 +2569,14 @@ export const GOLD_SALE_BLOCKED_DESCRIPTION = "RWA makes up {current}% of your po
  */
 export const GOLD_SALE_OFF_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio. Swap {amount} of PAXG to USDC.";
 export const GOLD_SALE_OFF_PARTIAL_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio. Swap {amount} of PAXG to USDC. A larger swap would cost more than 1% right now.";
+/**
+ * APPROVED 2026-12-31 (the owner: "approve"). GOLD_SALE_OFF_PARTIAL_DESCRIPTION for the sale that goes ahead while ANOTHER asset has
+ * no price: no percentage, because the portfolio's value is not all known. Put to the owner for "when the 1% cost limit makes the
+ * sale smaller", as applying "only to Crypto Only users who hold PAXG while another asset has no price"
+ * (wallet/goldClass.ts, RWA_OFF_SALE_UNPRICED_RECORD.textsApproved20261231). A sale that is not cut keeps
+ * REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION alone.
+ */
+export const GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION = "Your investment method is Crypto Only, but you hold PAXG. A larger swap would cost more than 1% right now.";
 export const GOLD_SALE_OFF_BLOCKED_DESCRIPTION = "Your investment method is Crypto Only, but PAXG makes up {current}% of your portfolio.";
 export const GOLD_SALE_OVER_LIMIT_REASON = "Swapping PAXG to USDC would cost more than 1% right now.";
 /** The same, found out only when Swap was pressed (its title and the purchase's own line: SWAP_CONFIRM_GOLD_OVER_LIMIT_TITLE). */

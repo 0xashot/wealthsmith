@@ -266,7 +266,7 @@ async function loadToken2022Assessments(
 
 async function loadTokenPrices(
   mints: string[]
-): Promise<Map<string, { priceUsd: number; change24hPct?: number }>> {
+): Promise<{ prices: Map<string, { priceUsd: number; change24hPct?: number }>; confirmedNoPrice: Set<string> }> {
   const mod = await import("./tokenPrices");
   return mod.fetchTokenPrices(mints);
 }
@@ -310,6 +310,12 @@ export interface WalletPortfolio extends PortfolioState {
    * know. These rows are for DISPLAY only — their quoted price and value are already removed.
    */
   leftOutTokens: WalletPosition[];
+  /**
+   * Staked-SOL tokens from Sanctum's list with no sourced price (verifiedTokenIdentity.ts, isUnpricedListLst; owner,
+   * 2026-12-30). `positions` NEVER contains them either. For the Staked Assets table only: shown with no value, with
+   * their own actions. Never a clean-up candidate, so never among `leftOutTokens`.
+   */
+  unpricedTokens: WalletPosition[];
 }
 
 /**
@@ -648,15 +654,16 @@ export function useWalletPortfolio(): WalletPortfolio {
       /** USDC's price came from the Kamino step's own retry (the price pass had none) — fresh, just fetched. */
       let usdcPricedNow = false;
       if (priceMints.length > 0) {
-        const prices = await withTimeout(
+        // `confirmedNoPrice`: the mints BOTH feeds answered for with no price. A failure or a timeout confirms nothing.
+        const { prices, confirmedNoPrice } = await withTimeout(
           loadTokenPrices(priceMints),
           PROTOCOL_TIMEOUT_MS,
           "token_prices"
-        ).catch(() => new Map<string, { priceUsd: number; change24hPct?: number }>());
+        ).catch(() => ({ prices: new Map<string, { priceUsd: number; change24hPct?: number }>(), confirmedNoPrice: new Set<string>() }));
         if (cancelled || myReq !== reqId.current) return;
         if (prices.size > 0) {
           // …and a Meteora LP row's fees earned, from the same prices (lpFeesEarned).
-          merged = merged.map((p) => priceFeesEarned(applyPrice(p, prices), prices));
+          merged = merged.map((p) => priceFeesEarned(applyPrice(p, prices, confirmedNoPrice), prices));
           pricedAsOf = Date.now();
           sourcedUsdcPriceUsd = prices.get(KLEND_DIRECT_IDENTITY.liquidityMint)?.priceUsd ?? null;
           // Step 17C — fill the Steakhouse existing-position USD from the fresh USDC price. applyPrice
@@ -716,7 +723,7 @@ export function useWalletPortfolio(): WalletPortfolio {
             // USDC's price missed by the price pass: ask the feed for it alone, once more.
             if (sourcedUsdcPriceUsd == null && !stale()) {
               sourcedUsdcPriceUsd = await readWithOneRetry("USDC price", async () => {
-                const one = await loadTokenPrices([KLEND_DIRECT_IDENTITY.liquidityMint]);
+                const { prices: one } = await loadTokenPrices([KLEND_DIRECT_IDENTITY.liquidityMint]);
                 return one.get(KLEND_DIRECT_IDENTITY.liquidityMint)?.priceUsd ?? null;
               }, { firstMs: 5_000, pauseMs: 1_000, secondMs: 5_000, cancelled: stale, firstMiss: "empty" });
               if (sourcedUsdcPriceUsd != null && pricedAsOf == null) usdcPricedNow = true;
@@ -909,5 +916,5 @@ export function useWalletPortfolio(): WalletPortfolio {
   // Split here, once, so no consumer can forget to. A token moves from "left out" to "counted" when
   // its verified listing and price arrive, which is the last step of a read.
   const split = useMemo(() => splitCountedPositions(state.positions), [state.positions]);
-  return { ...state, positions: split.counted, leftOutTokens: split.leftOut, refresh };
+  return { ...state, positions: split.counted, leftOutTokens: split.leftOut, unpricedTokens: split.unpriced, refresh };
 }

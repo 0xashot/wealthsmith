@@ -5,10 +5,15 @@
  * (server/swapExecution/executionHandler.ts) now uses this rule too. It builds ONE unsigned transaction, checked and
  * simulated, only with SWAP_EXECUTION_ENABLED and both switches below on. The user signs; nothing here signs or sends.
  *
- * TWO SWITCHES, BOTH OFF, on top of the gold class switch (wallet/goldClass.ts):
+ * SWITCHED ON 2026-12-30 (wallet/goldClass.ts, GOLD_TURN_ON_RECORD; owner: "got it. turn on for everyone. I'll test one more time on
+ * real website"): GOLD_PURCHASE_BUTTON_ENABLED is true. The server's GOLD_DCA_EXECUTION_ENABLED is a setting of the deploy, not of this file.
+ *
+ * TWO SWITCHES (both were off when this was written, 2026-12-24; the browser's is ON since 2026-12-30, see above), on top of the gold class switch (wallet/goldClass.ts):
  *   GOLD_DCA_EXECUTION_ENABLED   the server's, read as every lane reads its own: exactly "true", anything else is off.
  *                                Off -> USDC -> PAXG is not an approved pair and is refused before any provider is asked.
  *   GOLD_PURCHASE_BUTTON_ENABLED the browser's (below). Off -> the PAXG row's button is shown, disabled, with "Skip PAXG".
+ *   2026-12-30: with the browser's on and the server's off, a visit reads PAXG as with the browser's off once our quote server
+ *   has refused the pair (422 pair_not_approved): suggestions/goldPurchaseRefused.ts.
  *
  * WHY A RULE AND NOT A REGISTRY ENTRY. A registry entry has no switch, no limit and no direction. This rule is one way
  * only (USDC -> the exact approved mint), category "dca" only, and never over $500 of USDC. AMENDED 2026-12-28 (owner: "yes,
@@ -28,7 +33,7 @@ import { APPROVED_GOLD_MINT, APPROVED_GOLD_TOKEN, isGoldClassEnabled } from "../
 export const GOLD_DCA_EXECUTION_ENABLED_KEY = "GOLD_DCA_EXECUTION_ENABLED" as const;
 
 /** The browser's switch for the PAXG row's button. False: the button is disabled and the user may skip the part. */
-export const GOLD_PURCHASE_BUTTON_ENABLED: boolean = false;
+export const GOLD_PURCHASE_BUTTON_ENABLED: boolean = true;
 let scopedButton: boolean | null = null;
 /** For fixtures and the internal testing pages ONLY; synchronous, like wallet/goldClass.withGoldClass. */
 export function withGoldPurchaseButton<T>(enabled: boolean, run: () => T): T {

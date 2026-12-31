@@ -35,6 +35,7 @@ import SkeletonDeployCard from "./SkeletonDeployCard";
 import AssetIdentity from "./AssetIdentity";
 import { LP_UNCLAIMED_FEES_ARIA, LP_UNCLAIMED_FEES_INFO, borrowCostText, TOTAL_NOT_VERIFIED_REASON, VALUE_EXCLUDES_UNPRICED } from "../state/approvedCopy";
 import NoTotal from "./NoTotal";
+import { earningAssetsRows } from "./earningAssetsRows";
 import InfoPopover from "./InfoPopover";
 
 /**
@@ -87,6 +88,11 @@ interface Props {
   /** Value column header ("Value" for both Staked and Yield). */
   valueHeader: string;
   positions: WalletPosition[];
+  /**
+   * Rows listed LAST, with no value, that are NOT in the total: staked-SOL tokens without a sourced price (owner,
+   * 2026-12-30). The caption then says how many (unpricedTokensNote). They keep their row actions.
+   */
+  leftOut?: WalletPosition[];
   /** True while prices are still loading — shows a content-shaped skeleton instead of premature "—". */
   loading?: boolean;
   /** Primary asset-cell label; defaults to the symbol. */
@@ -140,6 +146,7 @@ export default function EarningAssetsCard({
   caption,
   valueHeader,
   positions,
+  leftOut = [],
   loading,
   primaryLabel = (p) => p.symbol,
   subLabel = (p) => p.protocol,
@@ -172,13 +179,8 @@ export default function EarningAssetsCard({
     );
   }
 
-  // By group first (when the host gives one), then priced rows (largest value on top), unpriced after in detected order.
-  const group = (p: WalletPosition) => rowGroup?.(p) ?? 0;
-  const rows = [...positions].sort((a, b) => group(a) - group(b) || (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
-  const priced = rows.filter((p) => typeof p.valueUsd === "number");
-  const totalUsd =
-    priced.length > 0 ? priced.reduce((s, p) => s + (p.valueUsd as number), 0) : null;
-  const anyUnpriced = priced.length < rows.length;
+  // What is listed and totalled (earningAssetsRows.ts): the counted rows, then those left out of the totals.
+  const { rows, countedCount, totalUsd, anyUnpriced, leftOutNote } = earningAssetsRows(positions, leftOut, (p) => rowGroup?.(p) ?? 0);
 
   return (
     <section className="card" aria-labelledby={headingId}>
@@ -186,11 +188,12 @@ export default function EarningAssetsCard({
         {title}
       </h3>
       <p className="deploy-card__total">
-        {rows.length === 0 ? "$0" : totalUsd != null ? usdValue(totalUsd) : <NoTotal reason={TOTAL_NOT_VERIFIED_REASON} />}
+        {countedCount === 0 ? "$0" : totalUsd != null ? usdValue(totalUsd) : <NoTotal reason={TOTAL_NOT_VERIFIED_REASON} />}
       </p>
       <p className="card__caption">
         {caption}
         {anyUnpriced && totalUsd != null ? ` ${VALUE_EXCLUDES_UNPRICED}` : ""}
+        {leftOutNote ? ` ${leftOutNote}` : ""}
       </p>
 
       {/* Empty category: just the $0 total + caption above — no table, no "none detected". */}

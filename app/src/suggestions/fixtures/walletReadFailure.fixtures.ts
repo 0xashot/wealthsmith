@@ -95,7 +95,7 @@ export function runWalletReadFailureFixtureChecks(): FixtureCheck[] {
   const portfolio = readFileSync(`${process.cwd()}/src/components/RealWalletPortfolio.tsx`, "utf8");
   const railSrc = readFileSync(`${process.cwd()}/src/components/RealWalletSuggestionsRail.tsx`, "utf8");
   add("WRF-8: the Portfolio shows the note; the suggestions panel stops waiting when the refresh failed; an unread wallet is not $0 or the hand-added assets alone",
-    portfolio.includes("const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();")
+    portfolio.includes("const { status, positions, leftOutTokens, unpricedTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();")
       && /\{warning && status !== "idle" && \(\s*<p className="live-wallet__warning" role="status">/.test(portfolio)
       && railSrc.includes("const keptReadShown = useKeptReadShown();")
       && railSrc.includes("const awaitingFreshRead = !keptReadShown && rail != null && rail.available && rail.cards.length > 0 && visibleCards.length === 0;")

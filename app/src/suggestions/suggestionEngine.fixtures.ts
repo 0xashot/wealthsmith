@@ -88,6 +88,7 @@ import { runRwaSurfacesFixtureChecks } from "./fixtures/rwaSurfaces.fixtures";
 import { runRwaPlanFixtureChecks } from "./fixtures/rwaPlan.fixtures";
 import { runGoldTopUpFixtureChecks } from "./fixtures/goldTopUp.fixtures";
 import { runGoldSaleFixtureChecks } from "./fixtures/goldSale.fixtures";
+import { runUnpricedAssetFixtureChecks } from "./fixtures/unpricedAsset.fixtures";
 import { runGoldTradeFixtureChecks } from "./fixtures/goldTrade.fixtures";
 import { runRwaOptInFixtureChecks } from "./fixtures/rwaOptIn.fixtures";
 import { runOnboardingRwaFixtureChecks } from "./fixtures/onboardingRwa.fixtures";
@@ -250,6 +251,7 @@ export async function printFixtureResults(): Promise<void> {
     ...runRwaSurfacesFixtureChecks(),
     ...(await runRwaPlanFixtureChecks()),
     ...(await runGoldSaleFixtureChecks()),
+    ...(await runUnpricedAssetFixtureChecks()),
     ...(await runGoldTopUpFixtureChecks()),
     ...(await runGoldTradeFixtureChecks()),
     ...runRwaOptInFixtureChecks(),

@@ -31,8 +31,20 @@
  *       The same while LESS THAN $10 IS MISSING to the target: no purchase that small is made, so nothing adds up
  *       (added after the review of stages 5 and 6). That
  *       nothing adds up then is DECIDED (owner, 2026-12-24, answer 5, at $50).
- *   P5. WHAT IS LEFT BESIDE THE PAXG PART IS UNDER $50 (a contribution of about $50 to $100): it is kept in USDC, so no swap under
- *       the app's own $50 minimum is suggested.
+ *   P5. DECIDED (owner, 2026-12-30: "Keeps its $50" — GOLD_PLAN_KEEPS_CRYPTO_RECORD). A crypto part the plan would buy
+ *       without PAXG keeps its $50: the PAXG part is cut to what the contribution has beyond it, and under $10 there is no
+ *       PAXG in that contribution. Until then all of the rest was kept in USDC and no SOL was bought.
+ *       DECIDED (owner, 2026-12-31, "2. Agree on this" — the record's answersOf20261231): while PAXG is left out FOR THIS
+ *       REASON its share does NOT add up. A finished contribution it was left out of leaves what had added up exactly as it
+ *       was, so the grey row reads the same figure every month ($11, not $11, $13, $16…). `goldPartKeepingCrypto` writes
+ *       that into the period's memory (own share 0). Under the smallest purchase the share adds up as before.
+ *       DECIDED (owner, 2026-12-31, "4. agree"): the grey row names the ONE part that would drop (SOL, BTC or ETH).
+ *       DECIDED (owner, 2026-12-31, "Yes, I approve"): with two or more such parts the row is shown too, with a sentence
+ *       that names none of them ("…for another part of your plan… covers them all."). Until then that plan had no row.
+ *       NOTED (owner, 2026-12-31, "3. Agree", nothing changed): which contributions leave PAXG out depends on the plan; with
+ *       a USDC part the same happens at larger amounts ($110 = SOL $52 + USDC $58 buys no PAXG).
+ *       STILL PROPOSED: with NO crypto part to keep (the plan buys none, or the contribution is under $50), what is
+ *       left beside the PAXG part, when under $50, is kept in USDC as before.
  *   P6. Every kind of contribution counts (weekly, quarterly, occasional), each by its own amount.
  *   P7. A MONTH ALREADY STARTED keeps its planned PAXG amount, but the purchase offered is cut to what is missing to the
  *       target on this read ("stop at the target"); under $10 missing it reads as target reached and may be skipped. The
@@ -48,7 +60,7 @@
  * PURE. No fetching, no switch read, no wording. Every caller hands it a user who HAS an RWA target; for everyone else
  * `splitWithGoldPart(args, null)` is `computeContributionAllocationSplit(args)`, the very same result.
  */
-import { CONTRIBUTION_SPLIT_MIN_LEG_USD, computeContributionAllocationSplit, type ContributionAllocationSplit } from "./contributionAllocationSplit";
+import { CONTRIBUTION_SPLIT_MIN_LEG_USD, computeContributionAllocationSplit, type ContributionAllocationSplit, type ContributionLegTargetId } from "./contributionAllocationSplit";
 import { contributionPeriodStatus, goldSwapAwaitingConfirmation, type ContributionPeriodRecord, type GoldPlanMemory } from "./contributionSchedule";
 import { GOLD_PURCHASE_LANE_POLICY } from "./swapQuote/goldPurchaseSwapRule";
 
@@ -72,7 +84,9 @@ export interface GoldPlanPart {
  * host keeps (any period's); `periodId` the period being split, or null for a new occasional contribution.
  *   the same period (split again, nothing done in it yet) → what it was opened with;
  *   an earlier one whose PAXG part was bought or skipped  → 0 (P1);
- *   an earlier one that was finished with no PAXG part    → what it was opened with + its own share;
+ *   an earlier one that was finished with no PAXG part    → what it was opened with + its own share (its own share is 0
+ *                                                           when PAXG was left out so that a crypto part kept its $50:
+ *                                                           owner, 2026-12-31 — `goldPartKeepingCrypto`);
  *   an earlier one left unfinished                        → what it was opened with (P2).
  */
 export function goldAddedUpBefore(stored: ContributionPeriodRecord | null | undefined, periodId: string | null): number {
@@ -116,15 +130,26 @@ export function goldLeftOutForPrice(args: { goldPriced: boolean; bufferComplete:
   return !args.goldPriced && args.bufferComplete && decideGoldPart({ sharePct: args.sharePct, contributionUsd: args.contributionUsd, addedUpBeforeUsd: args.addedUpBeforeUsd, mayBuy: true, roomUsd: args.recommendedRwaUsd ?? 0 }).buyUsd > 0;
 }
 
+type SplitArgs = Parameters<typeof computeContributionAllocationSplit>[0];
+
 /**
  * RWA is on, below its target and PAXG has a price, and still this contribution has no PAXG part (owner, 2026-12-29: the review says why):
  *   "small"     its share, with what had added up, is under the smallest purchase;
  *   "next_plan" something was bought before RWA was switched on, so the amounts are fixed;
- *   "started"   they are fixed (`fixed`), and nothing counts as bought yet: its USDC arrived, or SOL is being confirmed.
+ *   "started"   they are fixed (`fixed`), and nothing counts as bought yet: its USDC arrived, or SOL is being confirmed;
+ *   "keeps_crypto" its part is large enough, but buying it would leave a crypto part under its $50 (owner, 2026-12-30).
  * null: nothing to say — it has a part, it is finished, or RWA is at its target.
+ * WHICH FIGURE (review 2026-12-31). Left out for a crypto part's $50, the answer is "keeps_crypto" with the part the split
+ * itself could not buy (`now.keepsCrypto`, from this plan's own amount) — asked FIRST, never the smallest-purchase row: that
+ * plan keeps an own share of 0, and a share guessed in its place may come to less than $10. Every other own share of 0 (RWA
+ * switched on after a purchase; PAXG could not be bought when the plan opened) is read as the share of the NEXT plan, whose
+ * amount the caller gives in the cadence's own amount (`now.nextUsd`: $150 for $50 a month paid quarterly, never the $50).
  */
-export function goldLeftOutWhy(record: ContributionPeriodRecord, now: { sharePct: number; mayBuy: boolean; roomUsd: number; /** The amount of the next plan, from the goal; null: not known, and this plan's is used. */ nextUsd: number | null; fixed: boolean }): { kind: "small"; partUsd: number } | { kind: "next_plan" } | { kind: "started" } | null {
+export function goldLeftOutWhy(record: ContributionPeriodRecord, now: { sharePct: number; mayBuy: boolean; roomUsd: number; /** The amount of the next plan, from the goal, in the cadence's own amount (one week's, one quarter's); null: not known, and this plan's is used. */ nextUsd: number | null; fixed: boolean; /** `goldPartBesideCrypto(...).leftOut` for this plan on this read. */ keepsCrypto?: { partUsd: number; forIds: ContributionLegTargetId[] } | null }): { kind: "small"; partUsd: number } | { kind: "keeps_crypto"; partUsd: number; forIds: ContributionLegTargetId[] } | { kind: "next_plan" } | { kind: "started" } | null {
   if (!now.mayBuy || !goldRoomIsEnough(now.roomUsd) || contributionPeriodStatus(record) === "completed" || record.legs.length === 0 || record.legs.some((l) => l.targetId === "paxg")) return null;
+  // Its part is large enough, and the crypto part keeps its $50 (2026-12-30): the next plan would leave it out as well. The
+  // figure is the split's own, and it is answered before any share is worked out here (review 2026-12-31).
+  if (now.keepsCrypto) return { kind: "keeps_crypto", partUsd: now.keepsCrypto.partUsd, forIds: now.keepsCrypto.forIds };
   const share = amount(record.goldPlan?.ownUsd) || (amount(now.nextUsd ?? record.contributionUsd) * amount(now.sharePct)) / 100;
   const partUsd = share > 0 ? cents(amount(record.goldPlan?.beforeUsd) + share) : 0;
   if (partUsd === 0) return null;
@@ -144,19 +169,77 @@ export function goldPartOffered(plannedUsd: number, roomUsd: number): number {
   return plannedUsd <= roomUsd + 1e-9 ? plannedUsd : Math.floor(roomUsd + 1e-9);
 }
 
-type SplitArgs = Parameters<typeof computeContributionAllocationSplit>[0];
+/** Is every crypto part named in `ids` still bought when `restUsd` is split? (No ids: nothing to keep.) */
+const restKeepsCrypto = (args: SplitArgs, restUsd: number, ids: readonly ContributionLegTargetId[]): boolean => {
+  if (ids.length === 0) return true;
+  if (restUsd < CONTRIBUTION_SPLIT_MIN_LEG_USD) return false;
+  const rest = computeContributionAllocationSplit({ ...args, monthlyContributionUsd: restUsd });
+  // No split at all is not this rule's business: `splitWithGoldPart` answers it as before (null).
+  return !rest || ids.every((id) => rest.legs.some((l) => l.targetId === id && l.applies));
+};
 
-/** One contribution split with its PAXG part taken off the top. No part (null, or $0) → the split exactly as it was. */
+/**
+ * THE CRYPTO PART KEEPS ITS $50 (owner, 2026-12-30: "Keeps its $50" — wallet/goldClass.ts, GOLD_PLAN_KEEPS_CRYPTO_RECORD).
+ * PAXG comes off the top, but never so that a crypto part the plan WOULD buy without PAXG (SOL, BTC, ETH: at least $50)
+ * is no longer bought. Then the PAXG part is cut to the most that still leaves those parts in the plan; and when that is
+ * under the smallest PAXG purchase ($10) there is NO PAXG in this contribution — and its share does not add up while that
+ * is so (owner, 2026-12-31; `goldPartKeepingCrypto`).
+ *   `buyUsd`   what PAXG gets: the part itself wherever no crypto part would drop out (no change), a smaller one, or 0;
+ *   `leftOut`  set only when it is 0 for this reason: the part that could not be bought, and the crypto parts that would
+ *              not have been bought beside even the smallest PAXG purchase.
+ * Amounts stay whole dollars (cents when the contribution has cents), like the part itself.
+ */
+export function goldPartBesideCrypto(args: SplitArgs, part: GoldPlanPart | null): { buyUsd: number; leftOut: { partUsd: number; forIds: ContributionLegTargetId[] } | null } {
+  const wantUsd = part && part.buyUsd > 0 ? part.buyUsd : 0;
+  const plain = wantUsd > 0 ? computeContributionAllocationSplit(args) : null;
+  if (!plain) return { buyUsd: wantUsd, leftOut: null };
+  const C = args.monthlyContributionUsd;
+  const kept = plain.legs.filter((l) => l.applies && l.targetId !== "usdc" && l.targetId !== "paxg").map((l) => l.targetId);
+  const keeps = (goldUsd: number): boolean => restKeepsCrypto(args, cents(C - goldUsd), kept);
+  if (keeps(wantUsd)) return { buyUsd: wantUsd, leftOut: null };
+  // The most that still keeps them, from the smallest purchase up to the part itself, in the contribution's own unit.
+  const scale = Number.isInteger(C) ? 1 : 100;
+  let lo = GOLD_PLAN_MIN_PURCHASE_USD * scale, hi = Math.floor(wantUsd * scale + 1e-6) - 1;
+  if (hi < lo || !keeps(lo / scale)) {
+    const rest = cents(C - GOLD_PLAN_MIN_PURCHASE_USD);
+    const beside = rest >= CONTRIBUTION_SPLIT_MIN_LEG_USD ? computeContributionAllocationSplit({ ...args, monthlyContributionUsd: rest }) : null;
+    return { buyUsd: 0, leftOut: { partUsd: wantUsd, forIds: kept.filter((id) => !beside?.legs.some((l) => l.targetId === id && l.applies)) } };
+  }
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (keeps(mid / scale)) lo = mid; else hi = mid - 1;
+  }
+  return { buyUsd: lo / scale, leftOut: null };
+}
+
+/**
+ * THE PART AS THE PERIOD KEEPS IT (owner, 2026-12-31: "2. Agree on this"). While PAXG is left out of a contribution because a
+ * crypto part must keep its $50 — this reason only — its share does not add up: the part comes back with nothing to buy and
+ * an own share of 0, so that the finished contribution leaves what had added up exactly as it was before it
+ * (`goldAddedUpBefore`). Every other part comes back as it is, the very same object: a part that is bought, cut, under the
+ * smallest purchase, or not allowed. `args` null (no split on this read): the part as it is.
+ */
+export function goldPartKeepingCrypto(args: SplitArgs | null, part: GoldPlanPart | null): GoldPlanPart | null {
+  if (!args || !part || !goldPartBesideCrypto(args, part).leftOut) return part;
+  return { buyUsd: 0, memory: { ...part.memory, ownUsd: 0 } };
+}
+
+/**
+ * One contribution split with its PAXG part taken off the top. No part (null, or $0) → the split exactly as it was.
+ * The part is first cut, or left out, so that the crypto parts keep their $50 (`goldPartBesideCrypto`).
+ */
 export function splitWithGoldPart(args: SplitArgs, part: GoldPlanPart | null): ContributionAllocationSplit | null {
   const plain = computeContributionAllocationSplit(args);
   if (!plain || !part || !(part.buyUsd > 0)) return plain;
+  const buyUsd = goldPartBesideCrypto(args, part).buyUsd;
+  if (!(buyUsd > 0)) return plain;
   const C = args.monthlyContributionUsd;
-  const restUsd = cents(C - part.buyUsd);
-  // P5: what is left is under the app's own minimum — kept in USDC, never a swap that small.
+  const restUsd = cents(C - buyUsd);
+  // What is left is under the app's own minimum, and no crypto part would have been bought anyway: kept in USDC, never a swap that small.
   const tiny = restUsd < CONTRIBUTION_SPLIT_MIN_LEG_USD;
   const rest = tiny ? null : computeContributionAllocationSplit({ ...args, monthlyContributionUsd: restUsd });
   if (!tiny && !rest) return null;
-  const legs = [...(rest ? rest.legs : restUsd > 0 ? [{ targetId: "usdc" as const, usd: restUsd, applies: true }] : []), { targetId: "paxg" as const, usd: part.buyUsd, applies: true }];
+  const legs = [...(rest ? rest.legs : restUsd > 0 ? [{ targetId: "usdc" as const, usd: restUsd, applies: true }] : []), { targetId: "paxg" as const, usd: buyUsd, applies: true }];
   return {
     ...plain,
     legs: legs.sort((a, b) => b.usd - a.usd),

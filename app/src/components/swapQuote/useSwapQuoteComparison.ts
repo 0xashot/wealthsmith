@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SwapActionContext } from "../../suggestions/swapQuote/swapQuoteContracts";
 import { fetchSwapQuoteComparison, swapQuoteRequestKey, type SwapQuoteFetcher, type SwapQuoteClientResult } from "../../suggestions/swapQuote/swapQuoteClient";
+import { noteGoldPurchaseQuote } from "../../suggestions/goldPurchaseRefused";
 
 export interface LegResult { legId: string; result: SwapQuoteClientResult }
 export type ComparisonPhase = "idle" | "loading" | "done";
@@ -78,6 +79,16 @@ export function comparisonSelectedARoute(result: SwapQuoteClientResult): boolean
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Every answer asked from here is shown to goldPurchaseRefused (2026-12-30): our server's explicit refusal of the PAXG
+ * purchase is remembered for the visit, and the rail then reads PAXG as not available. Nothing else is read from an answer.
+ */
+const noting = (fetcher: SwapQuoteFetcher): SwapQuoteFetcher => async (leg, o) => {
+  const result = await fetcher(leg, o);
+  noteGoldPurchaseQuote(leg, result);
+  return result;
+};
+
+/**
  * Fetch the comparison BEFORE the review opens, and leave it where the hook will find it.
  *
  * Resolves when every leg has an answer or `maxWaitMs` has passed, whichever is first — it never
@@ -90,7 +101,7 @@ export async function prefetchSwapQuoteComparison(
 ): Promise<void> {
   if (legs.length === 0) return;
   const slippageBps = opts.slippageBps ?? 50;
-  const fetcher: SwapQuoteFetcher = opts.fetcher ?? fetchSwapQuoteComparison;
+  const fetcher: SwapQuoteFetcher = noting(opts.fetcher ?? fetchSwapQuoteComparison);
   const work = Promise.all(
     legs.map(async (leg) => {
       const key = swapQuoteRequestKey(leg, slippageBps);
@@ -113,7 +124,7 @@ export interface UseSwapQuoteOptions { enabled: boolean; slippageBps?: number; f
 export function useSwapQuoteComparison(legs: SwapActionContext[], opts: UseSwapQuoteOptions): UseSwapQuoteState {
   const { enabled } = opts;
   const slippageBps = opts.slippageBps ?? 50;
-  const fetcher: SwapQuoteFetcher = opts.fetcher ?? fetchSwapQuoteComparison;
+  const fetcher: SwapQuoteFetcher = noting(opts.fetcher ?? fetchSwapQuoteComparison);
   // Start from the session cache when it already holds the whole answer (the prefetch put it there), so the
   // first paint is the decided route rather than a loading state that is replaced one frame later.
   const [initial] = useState(() => (enabled ? readAllCached(legs, slippageBps, Date.now()) : null));

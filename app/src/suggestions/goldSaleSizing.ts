@@ -6,6 +6,9 @@
  * decides, 1% is ok". Unpriced PAXG: no sale ("agree on both"). A user with no RWA target: never ("A").
  * AMENDED 2026-12-25 (owner: "if rwa is off, let's tell user to sell his paxg" — RWA_OFF_SALE_RECORD): with RWA switched off
  * all of it is to be sold, at any share (`deriveGoldOffSaleRequest`). The 10% line is for users with an RWA target only.
+ * AMENDED 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD in wallet/goldClass.ts): with RWA switched off ANOTHER
+ * asset with no price no longer holds that sale back — all the PAXG goes whatever the rest is worth. The request then says the
+ * whole is not known (`wholeUnknown`), and nothing made from the whole is shown. With an RWA target nothing changed.
  *
  * Two steps. `deriveGoldSaleRequest` works out the full amount from the wallet. `stepGoldSale` then says which amount to
  * ask a live quote for next, or gives the answer. It asks nothing itself: the host asks (useGoldSaleSizing.ts), and the
@@ -51,6 +54,11 @@ export interface GoldSaleRequest {
   rwaOff?: true;
   /** The PAXG held cannot be sold, or it is not known to be sellable: nothing is quoted, and the card says why. */
   cannotMove?: GoldCannotMove;
+  /**
+   * RWA switched off only (owner, 2026-12-31): another asset has no price, so `wholeUsd` is too small by an amount nobody knows
+   * and `currentRwaPct` too large. The sale itself is all the PAXG either way. No figure made from the whole may be shown.
+   */
+  wholeUnknown?: true;
 }
 
 /** `frozen`: by the issuer. `blocked`: anything else that is known to stop it. `unknown`: it could not be read. */
@@ -93,19 +101,37 @@ export function deriveGoldSaleRequest(assessment: RebalanceAssessment, positions
 /** What does not stop the sale of a user with RWA off: it depends on no target, and USDC only helps the Safety Buffer. PROPOSED. */
 const NOT_A_REASON_WITH_RWA_OFF: readonly string[] = ["target_blocked", "target_unavailable", "target_unresolved", "no_allocatable_assets", "safety_buffer_incomplete", "safety_buffer_unresolved"];
 
+/** The gate's word for a counted holding whose value is not known (an asset with no price). */
+const UNKNOWN_VALUE_REASON = "unknown_asset_value";
+
+/**
+ * PURE. One of the sale's OWN two tokens is held with no value: the PAXG it sells, or the USDC it is paid in (the review counts
+ * a USDC as a dollar, and the Safety Buffer is measured from it). By the exact mints.
+ */
+function saleTokenUnvalued(positions: readonly WalletPosition[]): boolean {
+  return positions.some((p) => (p.mint === APPROVED_GOLD_TOKEN.mint || p.mint === SWAP_USDC.mint) && p.side !== "borrowed" && !(typeof p.valueUsd === "number" && Number.isFinite(p.valueUsd)));
+}
+
 /**
  * PURE. RWA IS SWITCHED OFF (the caller knows: a saved goal says so): the sale of all the PAXG held, from $50, at any share.
- * Still none when the portfolio cannot be measured (an unknown value or debt), or the PAXG has no price.
+ * Still none when the portfolio cannot be measured for another reason (a debt that cannot be read, a stale or malformed value),
+ * or the PAXG has no price.
+ * AMENDED 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD): ANOTHER asset with no price does not stop it. The
+ * amount is all the PAXG, which depends on nothing else held; only the share of the portfolio does, and the request marks it
+ * as not known (`wholeUnknown`). Not when the token with no value is the PAXG or the USDC itself: as before, none.
  */
 export function deriveGoldOffSaleRequest(assessment: RebalanceAssessment, positions: readonly WalletPosition[]): GoldSaleRequest | null {
   if (!isGoldSaleSuggestionEnabled()) return null;
-  if (assessment.calculationGate.reasons.some((r) => !NOT_A_REASON_WITH_RWA_OFF.includes(r))) return null;
+  const reasons = assessment.calculationGate.reasons.filter((r) => !NOT_A_REASON_WITH_RWA_OFF.includes(r));
+  if (reasons.some((r) => r !== UNKNOWN_VALUE_REASON)) return null;
+  const wholeUnknown = reasons.length > 0;
+  if (wholeUnknown && saleTokenUnvalued(positions)) return null;
   const goldUsd = deriveGoldValue(positions);
   const wholeUsd = assessment.recognizedLiabilitiesUsd > 0 ? assessment.netWorthUsd : assessment.grossAssetValueUsd;
   if (!(goldUsd > 0) || !(wholeUsd > 0)) return null;
   const all = saleRequest(positions, null, { goldUsd, wholeUsd, currentRwaPct: (goldUsd / wholeUsd) * 100, targetRwaPct: 0 });
   const otherRwaUsd = Math.max(0, deriveRwaValue(positions) - goldUsd);
-  return all && { ...all, rwaOff: true, ...(otherRwaUsd > 0 ? { otherRwaUsd } : {}) };
+  return all && { ...all, rwaOff: true, ...(otherRwaUsd > 0 ? { otherRwaUsd } : {}), ...(wholeUnknown ? { wholeUnknown: true as const } : {}) };
 }
 
 /** PURE. Null: freely movable. A state nobody has read is unknown, never "movable" and never "frozen". */

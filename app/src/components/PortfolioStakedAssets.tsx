@@ -69,6 +69,11 @@ const stakedItemName = (label: string, p: WalletPosition): string => `${label} $
 interface Props {
   /** The staked rows: recognized liquid staking tokens, native stake, and staked JUP. */
   positions: WalletPosition[];
+  /**
+   * Staked-SOL tokens from Sanctum's list with no sourced price (verifiedTokenIdentity.ts, isUnpricedListLst): listed
+   * last, with no value and their own actions; never in the card's total. The card says how many there are.
+   */
+  unpriced?: WalletPosition[];
   loading?: boolean;
   onManageOpen?: () => void;
   completeness?: PortfolioCompletenessResult | null;
@@ -110,7 +115,9 @@ interface Props {
   initialJupStakeDrawer?: boolean;
 }
 
-export default function PortfolioStakedAssets({ positions, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, initialLstDrawerId, walletSol, walletJup = 0n, initialReview = null, demo = false, lstQuoteFetcher, initialLstSwap = null, nowSeconds, initialJupStake = null, initialJupStakeDrawer = false }: Props) {
+export default function PortfolioStakedAssets({ positions: counted, unpriced, loading, onManageOpen, completeness, onConnectWallet, onClosedAfterSend, epochSeconds, epochEndsInSeconds, initialStakeListId, initialLstDrawerId, walletSol, walletJup = 0n, initialReview = null, demo = false, lstQuoteFetcher, initialLstSwap = null, nowSeconds, initialJupStake = null, initialJupStakeDrawer = false }: Props) {
+  // Every row of the table: what counts, then the staked-SOL tokens with no price (left out of the totals, 2026-12-30).
+  const positions = unpriced && unpriced.length > 0 ? [...counted, ...unpriced] : counted;
   // The clock behind a JUP unstake's chip. It runs only while one is waiting.
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
   const now = nowSeconds ?? clock;
@@ -275,7 +282,8 @@ export default function PortfolioStakedAssets({ positions, loading, onManageOpen
         title={PORT_STAKED_TITLE}
         caption={PORT_STAKED_CAPTION}
         valueHeader="Value"
-        positions={positions}
+        positions={counted}
+        leftOut={unpriced}
         loading={loading}
         onManageOpen={onManageOpen}
         completeness={completeness}

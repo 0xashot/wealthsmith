@@ -63,7 +63,7 @@ const LISTED_SPLIT = splitCountedPositions(LISTED_TOKEN_POSITIONS);
 
 /**
  * Gold as its own asset class (wallet/goldClass.ts) — how a PAXG holder's Portfolio would read with the switch ON.
- * The switch is OFF in the product; this page builds the row inside `withGoldClass(true, …)`, by the wallet read's
+ * The switch was off in the product until 2026-12-30 (it is on since); this page builds the row inside `withGoldClass(true, …)`, by the wallet read's
  * own naming and pricing steps. Fixture figures only ($3,600 is a round number, not a quote).
  */
 const GOLD_ROW: WalletPosition | null = withGoldClass(true, () => {
@@ -77,7 +77,7 @@ const GOLD_PREVIEW_POSITIONS: WalletPosition[] = [
 ];
 
 /**
- * The Balance Overview donuts with the gold class ON. `isGoldPosition` asks the switch (off in the product), so the
+ * The Balance Overview donuts with the gold class ON. `isGoldPosition` asks the switch (off in the product until 2026-12-30), so the
  * preview calls the real component's own function inside `withGoldClass(true, …)`: the slices are worked out there, in
  * one synchronous pass. The chart it returns only draws the slices it is handed and never asks the switch.
  */
@@ -145,7 +145,7 @@ export default function PortfolioTestingPage() {
       </section>
 
       <section className="portfolio-testing__group">
-        <h2 className="portfolio-testing__group-title">Gold as its own class (switched off in the product)</h2>
+        <h2 className="portfolio-testing__group-title">Gold as its own class (switched on in the product since 2026-12-30)</h2>
         <p className="testing-page__subtext">
           Internal preview of the gold class with its switch on: $5,400 SOL, $4,200 USDC and 0.5 PAXG.
           Gold is a third slice, outside Crypto and Stables. The label, colour and icon are proposals.

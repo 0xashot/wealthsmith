@@ -28,6 +28,7 @@ export interface SavedGoal {
    * today) means OFF, exactly like `false`. Only `true` is on. Written by the Goal page's Investments
    * card (Method: Crypto & RWA, 2026-12-25), which shows only while GOLD_CLASS_ENABLED is on; the server stores it as walletGoal.rwa_opt_in. The engine reads it ONLY through `userSwitchedGoldOn`
    * (wallet/goldClass.ts), which also requires GOLD_CLASS_ENABLED — so while that switch is off this field does nothing.
+   * 2026-12-30: that switch is ON since that day (wallet/goldClass.ts, GOLD_TURN_ON_RECORD), so a stored `true` now takes effect.
    */
   rwa_opt_in?: boolean;
 }

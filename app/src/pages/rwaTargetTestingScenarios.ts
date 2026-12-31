@@ -8,6 +8,10 @@
  * wallet read's own steps, and the target summary comes from the real rail (`deriveRailSuggestions`), exactly as a
  * connected wallet's would with the switch on. Nothing here turns the switch on for the app.
  *
+ * SINCE 2026-12-30 THE THREE SWITCHES ARE ON IN THE PRODUCT (wallet/goldClass.ts, GOLD_TURN_ON_RECORD). These cases are stages 1 to 4: they were drawn
+ * while the suggested sale and the PAXG purchase had their own switches off ("10% or more: sale indicated, no card"). So the
+ * rail is run with those two FORCED OFF, and each case still shows what its label says. With them on: the Sale and Plan cases.
+ *
  * Round fixture figures only (PAXG $3,600, SOL $150) — not quotes. No real wallet address is in this file.
  */
 import type { SavedGoal } from "../types/goal";
@@ -17,6 +21,8 @@ import { applyPrice, toTokenPosition } from "../wallet/portfolioPositionDerivati
 import { DEMO_GOAL } from "../suggestions/demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../suggestions/demoMarketConditions";
 import { deriveRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
+import { withGoldPurchaseButton } from "../suggestions/swapQuote/goldPurchaseSwapRule";
+import { withGoldSaleSuggestion } from "../suggestions/swapQuote/goldSaleSwapRule";
 
 export const RWA_GALLERY_PRICED_AS_OF = Date.parse("2026-12-07T10:00:00Z");
 const PAXG_PRICE_USD = 3600;
@@ -58,7 +64,7 @@ export const RWA_GALLERY_SCENARIOS: RwaGalleryScenario[] = [
   {
     key: "no_gold",
     label: "1 · No gold, gold never switched on",
-    when: "SOL $16,470 + USDC $10,530. No RWA target. The card is the one every user has today: two rows on each side.",
+    when: "SOL $16,470 + USDC $10,530. No RWA target. The card is the one a user without RWA has, and every user while gold is switched off: two rows on each side.",
     goal: NOT_SWITCHED_ON,
     positions: [sol(16470), usdc(10530)],
   },
@@ -151,7 +157,7 @@ export const RWA_GALLERY_SCENARIOS: RwaGalleryScenario[] = [
 
 /** The real rail on one scenario's wallet, with the gold class on (fixtures and the testing page only). */
 export function runRwaGalleryRail(sc: RwaGalleryScenario): RailSuggestions {
-  const data = withGoldClass(true, () =>
+  const data = withGoldClass(true, () => withGoldSaleSuggestion(false, () => withGoldPurchaseButton(false, () =>
     deriveRailSuggestions({
       positions: sc.positions,
       pricedAsOf: RWA_GALLERY_PRICED_AS_OF,
@@ -162,6 +168,6 @@ export function runRwaGalleryRail(sc: RwaGalleryScenario): RailSuggestions {
       marketConditionsCacheState: DEMO_MARKET_CACHE_STATE,
       targetGeneratedAt: RWA_GALLERY_PRICED_AS_OF,
     }),
-  );
+  )));
   return { ...data, loading: false };
 }

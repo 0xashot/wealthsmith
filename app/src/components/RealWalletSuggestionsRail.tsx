@@ -26,6 +26,7 @@ import type { SuggestionReviewDetails } from "../suggestions/engineTypes";
 import type { SwapActionReadiness } from "../suggestions/swapQuote/swapQuoteContracts";
 import type { SwapQuoteFetcher } from "../suggestions/swapQuote/swapQuoteClient";
 import { prefetchSwapQuoteComparison } from "./swapQuote/useSwapQuoteComparison";
+import { isGoldPurchaseRefused } from "../suggestions/goldPurchaseRefused";
 import type { RightRailState, SuggestionCardState } from "../types/dashboard";
 import { railOnTrackUnavailableMessage } from "./portfolioCompletenessUi";
 import { useDismissedSuggestions } from "../state/dismissedSuggestions";
@@ -363,6 +364,9 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       if (pendingRef.current !== card.id) return;
       pendingRef.current = null;
       setPendingId(null);
+      // "Buy PAXG", and our quote server has just refused the purchase (goldPurchaseRefused.ts, 2026-12-30): the card is
+      // leaving the rail, so no review opens on it.
+      if (card.id === GOLD_TOP_UP_SUGGESTION_ID && isGoldPurchaseRefused()) return;
       setOpened(snapshot);
     });
   };
@@ -710,6 +714,9 @@ export default function RealWalletSuggestionsRail({ rail, railLabel, onNavigate,
       if (pendingRef.current !== actionId) return;
       pendingRef.current = null;
       if (answer !== "open") { setDcaBusy(null); sayGoldNotOpened(answer, step, askedPeriodId); return; }
+      // Our quote server has just refused the PAXG purchase (goldPurchaseRefused.ts, 2026-12-30): nothing opens. The row is
+      // already drawn again from the rail: disabled, with its approved reason, and Skip.
+      if (step.kind === "paxg" && isGoldPurchaseRefused()) { setDcaBusy(null); return; }
       setDcaStep(step.kind === "paxg" ? { ...step, goldRecord: getContributionPeriodRecord(step.periodScope) } : step);
     });
   };

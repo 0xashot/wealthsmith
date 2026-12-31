@@ -13,13 +13,25 @@
  * the PAXG shows BESIDE the crypto / stablecoin card, and neither waits for the other (useRailSuggestions does not ask
  * `rebalanceGoesFirst` then). They are still made one after the other: `besideHolds`. With an RWA target the order above stands.
  *
+ * AMENDED 2026-12-31 (owner: "1. agree" — RWA_OFF_SALE_UNPRICED_RECORD in wallet/goldClass.ts): WITH RWA SWITCHED OFF the sale goes
+ * ahead while ANOTHER asset has no price (`request.wholeUnknown`). The share of the portfolio cannot be trusted then, so the card
+ * reads the sentence with no percentage (REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, approved 2026-12-29) above its own action
+ * line with the amount, and the review leaves out its two RWA allocation rows. Nothing was written for it.
+ * AMENDED LATER THAT DAY (owner: "approve"): when the 1% limit cut that sale, the sentence also says so, still with no percentage
+ * (GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION), on the card and as the review's reason.
+ *
+ * AMENDED 2026-12-31, LATER (owner: "2. Agree" — state/approvedCopy.ts, GOLD_SALE_IMPACT_TEXT_NO_AMOUNT): THE GREYED CARD (the sale
+ * cannot be made now: over the 1% limit, no quote, PAXG frozen, cannot be sold, could not be checked) carries the action line
+ * with NO amount under its description, with an RWA target and with RWA switched off alike, also while another asset has no
+ * price. No amount: what can be sold within the limit is not known. Its description and its button's reason did not change.
+ *
  * PROPOSED, NEEDS OWNER APPROVAL:
  *   - When the sale cannot be suggested, the card stays, greyed, and says why. On Track is hidden either way (decided).
  *   - Every sentence (state/approvedCopy.ts, the stage 6 block).
  */
 import {
-  GOLD_SALE_AFTER_LABEL, GOLD_SALE_BLOCKED_DESCRIPTION, GOLD_SALE_BLOCKED_REASON, GOLD_SALE_FROZEN_REASON, GOLD_SALE_FULL_DESCRIPTION, GOLD_SALE_IMPACT_TEXT,
-  GOLD_SALE_NO_QUOTE_REASON, GOLD_SALE_NOT_CHECKED_REASON, GOLD_SALE_OFF_BLOCKED_DESCRIPTION, GOLD_SALE_OFF_DESCRIPTION, GOLD_SALE_OFF_PARTIAL_DESCRIPTION, GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, GOLD_SALE_OVER_LIMIT_REASON, GOLD_SALE_PARTIAL_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION,
+  GOLD_SALE_AFTER_LABEL, GOLD_SALE_BLOCKED_DESCRIPTION, GOLD_SALE_BLOCKED_REASON, GOLD_SALE_FROZEN_REASON, GOLD_SALE_FULL_DESCRIPTION, GOLD_SALE_IMPACT_TEXT, GOLD_SALE_IMPACT_TEXT_NO_AMOUNT,
+  GOLD_SALE_NO_QUOTE_REASON, GOLD_SALE_NOT_CHECKED_REASON, GOLD_SALE_OFF_BLOCKED_DESCRIPTION, GOLD_SALE_OFF_DESCRIPTION, GOLD_SALE_OFF_PARTIAL_DESCRIPTION, GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION, GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, GOLD_SALE_OVER_LIMIT_REASON, GOLD_SALE_PARTIAL_DESCRIPTION, REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION,
 } from "../state/approvedCopy";
 import { APPROVED_GOLD_TOKEN } from "../wallet/goldClass";
 import type { EngineSuggestion, SuggestionGuardrail } from "./engineTypes";
@@ -102,6 +114,8 @@ export function buildGoldSaleCard(request: GoldSaleRequest | null, outcome: Gold
   const ratio = Math.min(Math.abs(delta) / 100, 1);
   // The 10% line means nothing with RWA off: its share is simply rounded, and a small one never reads "0.0".
   const off = request.rwaOff === true;
+  // Another asset has no price (RWA off only, owner 2026-12-31): the whole is not known, so no share of it is stated anywhere.
+  const wholeUnknown = off && request.wholeUnknown === true;
   const shown = (pct: number) => (off ? (pct > 0 ? Math.max(0.1, pct) : 0) : rwaShareShownPct(pct)).toFixed(1);
   const shares = { current: shown(request.currentRwaPct), target: pct1(request.targetRwaPct).slice(0, -1) };
   const common = {
@@ -120,7 +134,9 @@ export function buildGoldSaleCard(request: GoldSaleRequest | null, outcome: Gold
   if (outcome.outcome !== "ready") {
     return {
       ...common, action_kind: "disabled", is_actionable: false,
-      descriptionOverride: fill(off ? GOLD_SALE_OFF_BLOCKED_DESCRIPTION : GOLD_SALE_BLOCKED_DESCRIPTION, shares),
+      descriptionOverride: wholeUnknown ? REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION : fill(off ? GOLD_SALE_OFF_BLOCKED_DESCRIPTION : GOLD_SALE_BLOCKED_DESCRIPTION, shares),
+      // The action line with no amount (owner, 2026-12-31: "2. Agree"), as on the card greyed for a missing price.
+      impactTextOverride: GOLD_SALE_IMPACT_TEXT_NO_AMOUNT,
       disabledReasonOverride: outcome.outcome === "cannot_move" ? CANNOT_MOVE_REASON[outcome.why] : outcome.outcome === "none_within_limit" ? GOLD_SALE_OVER_LIMIT_REASON : GOLD_SALE_NO_QUOTE_REASON,
       // The reason is the greyed Review button's tooltip, never a line on the card (owner, 2026-12-29: G5, "same for G6", "same for G12, G13, G14").
       disabledReasonOnHover: true,
@@ -132,7 +148,8 @@ export function buildGoldSaleCard(request: GoldSaleRequest | null, outcome: Gold
   const amount = usd0(amountUsd);
   // The whole of one token account, and there is more PAXG in another, or GLDx / XAUt0: the target is not reached, and cost is not why.
   const reaches = outcome.full && request.reachesTarget;
-  const text = fill(off ? (outcome.limitedByCost ? GOLD_SALE_OFF_PARTIAL_DESCRIPTION : GOLD_SALE_OFF_DESCRIPTION) : reaches ? GOLD_SALE_FULL_DESCRIPTION : outcome.limitedByCost ? GOLD_SALE_PARTIAL_DESCRIPTION : GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, { ...shares, amount });
+  // Another asset with no price: no percentage. Cut by the 1% limit, the sentence says so (owner, 2026-12-31: "approve"); not cut, the plain one.
+  const text = wholeUnknown ? (outcome.limitedByCost ? GOLD_SALE_OFF_UNPRICED_PARTIAL_DESCRIPTION : REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION) : fill(off ? (outcome.limitedByCost ? GOLD_SALE_OFF_PARTIAL_DESCRIPTION : GOLD_SALE_OFF_DESCRIPTION) : reaches ? GOLD_SALE_FULL_DESCRIPTION : outcome.limitedByCost ? GOLD_SALE_PARTIAL_DESCRIPTION : GOLD_SALE_ONE_ACCOUNT_DESCRIPTION, { ...shares, amount });
   // The review's two RWA shares count every RWA token, as the Dashboard does; the card's own share is what the sale is about.
   const otherUsd = request.otherRwaUsd ?? 0;
   const nowText = otherUsd > 0 ? shown(((request.goldUsd + otherUsd) / request.wholeUsd) * 100) : shares.current;
@@ -149,8 +166,11 @@ export function buildGoldSaleCard(request: GoldSaleRequest | null, outcome: Gold
         metrics: [
           { ...metric("Send", `${tokens.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${APPROVED_GOLD_TOKEN.symbol}`, "count"), subValue: amount },
           { ...metric("Receive", `~${Math.round(receive).toLocaleString("en-US")} USDC`, "count"), subValue: usd0(receive) },
-          metric(REVIEW_LABEL_CURRENT_RWA_ALLOCATION, `${nowText}%`, "percent"),
-          metric(GOLD_SALE_AFTER_LABEL, `${shown((leftUsd / request.wholeUsd) * 100)}%`, "percent"),
+          // Both are shares of the whole portfolio: left out while a value in it is missing, never shown from a whole that is too small.
+          ...(wholeUnknown ? [] : [
+            metric(REVIEW_LABEL_CURRENT_RWA_ALLOCATION, `${nowText}%`, "percent"),
+            metric(GOLD_SALE_AFTER_LABEL, `${shown((leftUsd / request.wholeUsd) * 100)}%`, "percent"),
+          ]),
           // No cost here (owner, 2026-12-28: "remove the estimated cost box from the top"): the Swap Route part below shows the live quote's.
         ],
       }),

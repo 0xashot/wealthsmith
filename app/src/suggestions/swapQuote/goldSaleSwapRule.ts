@@ -6,7 +6,10 @@
  * simulated, only with SWAP_EXECUTION_ENABLED and both switches below on. While GOLD_SALE_EXECUTION_ENABLED is off it
  * refuses EVERY sale of PAXG, whatever the request calls itself (his "all recommended"). The user signs.
  *
- * TWO SWITCHES, BOTH OFF, on top of the gold class switch (wallet/goldClass.ts):
+ * SWITCHED ON 2026-12-30 (wallet/goldClass.ts, GOLD_TURN_ON_RECORD; owner: "got it. turn on for everyone. I'll test one more time on
+ * real website"): GOLD_SALE_SUGGESTION_ENABLED is true. The server's GOLD_SALE_EXECUTION_ENABLED is a setting of the deploy, not of this file.
+ *
+ * TWO SWITCHES (both were off when this was written, 2026-12-24; the browser's is ON since 2026-12-30, see above), on top of the gold class switch (wallet/goldClass.ts):
  *   GOLD_SALE_EXECUTION_ENABLED   the server's: exactly "true", anything else is off. Off -> the category "gold_sale" does
  *                                 not exist for the quote route (400 invalid_category, as before this file).
  *   GOLD_SALE_SUGGESTION_ENABLED  the browser's (below). Off -> no quote is asked, no card, nothing held back.
@@ -29,7 +32,7 @@ import { SWAP_GOLD_SALE_COST_POLICY } from "./swapQuotePolicy";
 export const GOLD_SALE_EXECUTION_ENABLED_KEY = "GOLD_SALE_EXECUTION_ENABLED" as const;
 
 /** The browser's switch for the suggested sale. False: the rail is exactly what it was before stage 6. */
-export const GOLD_SALE_SUGGESTION_ENABLED: boolean = false;
+export const GOLD_SALE_SUGGESTION_ENABLED: boolean = true;
 let scopedSuggestion: boolean | null = null;
 /** For fixtures and the internal testing pages ONLY; synchronous, like wallet/goldClass.withGoldClass. */
 export function withGoldSaleSuggestion<T>(enabled: boolean, run: () => T): T {

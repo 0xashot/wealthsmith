@@ -93,7 +93,7 @@ Contact Us
 
 ## What is WealthSmith?
 
-WealthSmith helps users understand their crypto portfolio, goal progress, and suggested next actions.
+WealthSmith helps users understand their crypto portfolio, projected growth, and suggested next actions.
 
 It combines portfolio data, goal inputs, and deterministic product logic to show insights such as Safety Buffer, Projected Growth, Current vs Recommended Allocation, and Smith AI Suggestions.
 

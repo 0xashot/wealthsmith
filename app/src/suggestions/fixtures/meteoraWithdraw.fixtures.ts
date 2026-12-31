@@ -10,6 +10,7 @@
  *         the field in dollars (only Max collects the fees), the tokens-only line, the banner under the description,
  *         Manage only when Add and Withdraw are not available, and no "Out of range" chip (a Meteora row has no range)
  */
+import { earningAssetsRows } from "../../components/earningAssetsRows";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FixtureCheck } from "./fixtureCheck";
@@ -157,13 +158,13 @@ export async function runMeteoraWithdrawFixtureChecks(): Promise<FixtureCheck[]>
     const row = (id: string, valueUsd: number): { id: string; valueUsd: number; legs?: unknown[] } => ({ id, valueUsd });
     const lending = row("kamino-usdc-lending", 15_526), vault = row("kamino-vault-x", 2), jup = row("jupiter-lend-usdc", 30);
     const pools = METEORA_WALKTHROUGH_ROWS.map((r, i) => ({ ...r, valueUsd: [4, 900, 50][i] }));
-    const order = [pools[0], vault, pools[1], lending, jup, pools[2]]
-      .sort((a, b) => yieldRowGroup(a) - yieldRowGroup(b) || (b.valueUsd ?? -1) - (a.valueUsd ?? -1)).map((r) => r.valueUsd);
+    // The card's own order (components/earningAssetsRows.ts, where it moved on 2026-12-30), not a copy of it.
+    const order = earningAssetsRows([pools[0], vault, pools[1], lending, jup, pools[2]] as never, [], yieldRowGroup as never).rows.map((r) => r.valueUsd);
     const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
     const table = readFileSync(join(root, "components/PortfolioYieldStrategies.tsx"), "utf8");
     add("MWD-5: Kamino, Jupiter Lend and vault rows come first, then Meteora (and any two-token pool) rows — each group by value (Ashot, 2026-12-12)",
       order.join(",") === "15526,30,2,900,50,4" && yieldRowGroup({ legs: [1, 2] }) === 1 && yieldRowGroup({}) === 0
-        && /group\(a\) - group\(b\) \|\| \(b\.valueUsd/.test(card) && /rowGroup=\{yieldRowGroup\}/.test(table), order.join(","));
+        && card.includes("earningAssetsRows(positions, leftOut, (p) => rowGroup?.(p) ?? 0)") && /group\(a\) - group\(b\) \|\| \(b\.valueUsd/.test(readFileSync(join(root, "components/earningAssetsRows.ts"), "utf8")) && /rowGroup=\{yieldRowGroup\}/.test(table), order.join(","));
   }
   return checks;
 }

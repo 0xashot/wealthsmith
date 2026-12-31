@@ -20,7 +20,7 @@ import type { FixtureCheck } from "./fixtureCheck";
 import { GOLD_FIXTURE_ROWS } from "./goldClass.fixtures";
 import {
   APPROVED_GOLD_MINT, GOLD_CLASS_DECISION, GOLD_CLASS_ENABLED, GOLD_RWA_TARGET_RECORD, GOLD_RWA_TARGET_RECORD_VALIDATION,
-  userSwitchedGoldOn, validateGoldClassDecision, validateGoldRwaReviewRecord, validateGoldRwaTargetRecord, withGoldClass, GOLD_RWA_REVIEW_RECORD,
+  userSwitchedGoldOn, turnOnAccountsFor, validateGoldClassDecision, validateGoldRwaReviewRecord, validateGoldRwaTargetRecord, withGoldClass, GOLD_RWA_REVIEW_RECORD,
   GOLD_THREE_PART_RECORD, GOLD_RWA_ANSWERS_RECORD, GOLD_RWA_ANSWERS_RECORD_VALIDATION, validateGoldRwaAnswersRecord, validateGoldRwaSurfacesRecord,
   GOLD_RWA_FOURTH_ANSWERS_RECORD, validateGoldRwaFourthAnswersRecord,
 } from "../../wallet/goldClass";
@@ -42,6 +42,8 @@ import type { SafetyBufferAssessment } from "../safetyBufferAssessment";
 import { recommendedAllocation } from "../recommendedAllocationDisplay";
 import { buildGrowthTargetAllocationPolicyResult } from "../growthTargetAllocationPolicy";
 import { deriveRailSuggestions } from "../useRailSuggestions";
+import { withGoldSaleSuggestion } from "../swapQuote/goldSaleSwapRule";
+import { withGoldPurchaseButton } from "../swapQuote/goldPurchaseSwapRule";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import { ALLOCATION_RWA_UNPRICED, REVIEW_LABEL_CURRENT_RWA_ALLOCATION, SUGGESTION_COPY, SUGGESTION_ON_TRACK_DESCRIPTION, SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET } from "../../state/approvedCopy";
@@ -51,8 +53,14 @@ const { NOW, sol, usdc, bonk, paxg } = GOLD_FIXTURE_ROWS;
 /** Medium, 5 Years, Build Long-Term Wealth — the table cell is 4. He switched gold on. */
 const OPTED_IN: SavedGoal = { ...DEMO_GOAL, rwa_opt_in: true };
 
-const rail = (on: boolean, goal: SavedGoal, ps: WalletPosition[]) => withGoldClass(on, () =>
-  deriveRailSuggestions({ positions: splitCountedPositions(ps).counted, pricedAsOf: NOW, goal, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW }));
+/**
+ * STAGES 1 TO 4 ONLY (2026-12-30). These checks were written before the suggested sale and the purchase existed, and while their
+ * two browser switches were off. Both are on since 2026-12-30 (GOLD_TURN_ON_RECORD), so `rail` forces them off: what is proved
+ * here is what the gold class alone does. With them on: goldSale.fixtures.ts (SL-*), rwaPlan.fixtures.ts (RP-*), goldTopUp, goldTrade.
+ */
+const stages1to4 = <T,>(run: () => T): T => withGoldSaleSuggestion(false, () => withGoldPurchaseButton(false, run));
+const rail = (on: boolean, goal: SavedGoal, ps: WalletPosition[]) => withGoldClass(on, () => stages1to4(() =>
+  deriveRailSuggestions({ positions: splitCountedPositions(ps).counted, pricedAsOf: NOW, goal, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW })));
 /**
  * Everything the rail hands back, as text — for "identical to before" comparisons. The one field left out is the
  * completeness result's `evaluatedAt`, which is the wall clock at the moment of the call (two calls never agree on it).
@@ -81,7 +89,7 @@ export function runRwaTargetFixtureChecks(): FixtureCheck[] {
   };
 
   // ---------------- Stage 1: the user's own "gold switched on" answer ----------------
-  add("RT-1: STAGE 1 — the saved answer is optional and absent means OFF: only a stored `true` is on, no saved goal carries it today, and with the build switch off nobody has switched gold on", () => {
+  add("RT-1: STAGE 1 — the saved answer is optional and absent means OFF: only a stored `true` is on, the demo goal and a new goal do not carry it, and with the build switch forced off (it is on since 2026-12-30) nobody has switched gold on", () => {
     return (savedRwaOptIn(null) === false && savedRwaOptIn(undefined) === false && savedRwaOptIn(DEMO_GOAL) === false && savedRwaOptIn({ rwa_opt_in: false }) === false
       && savedRwaOptIn({ rwa_opt_in: "true" as unknown as boolean }) === false && savedRwaOptIn({ rwa_opt_in: 1 as unknown as boolean }) === false && savedRwaOptIn(OPTED_IN) === true
       && !("rwa_opt_in" in initialSavedGoal) && !("rwa_opt_in" in DEMO_GOAL)
@@ -89,8 +97,8 @@ export function runRwaTargetFixtureChecks(): FixtureCheck[] {
       && JSON.stringify(carryRwaOptIn(DEMO_GOAL)) === "{}" && JSON.stringify(carryRwaOptIn(null)) === "{}" && JSON.stringify({ ...DEMO_GOAL, ...carryRwaOptIn(DEMO_GOAL) }) === JSON.stringify(DEMO_GOAL)
       && carryRwaOptIn(OPTED_IN).rwa_opt_in === true && carryRwaOptIn({ rwa_opt_in: false }).rwa_opt_in === false && JSON.stringify(carryRwaOptIn({ rwa_opt_in: "true" as unknown as boolean })) === "{}"
       && (!src("components/GoalSettings.tsx") || (src("components/GoalSettings.tsx").includes("onSaveGoal(goalFromDraft(draft, savedGoal, rwaAvailable));") && /\.\.\.carryRwaOptIn\(saved\),/.test(src("state/goalDraft.ts"))))
-      // The build switch is off: even a stored `true` is not "switched on".
-      && GOLD_CLASS_ENABLED === false && userSwitchedGoldOn(true) === false && deriveRwaTargetShare(OPTED_IN).hasTarget === false
+      // With the build switch off (forced: it is on since 2026-12-30) even a stored `true` is not "switched on".
+      && GOLD_CLASS_ENABLED === true && withGoldClass(false, () => userSwitchedGoldOn(true) === false && deriveRwaTargetShare(OPTED_IN).hasTarget === false)
       && withGoldClass(true, () => userSwitchedGoldOn(true) === true && userSwitchedGoldOn(false) === false && userSwitchedGoldOn(undefined) === false && userSwitchedGoldOn(null) === false)) || "the stored answer is read loosely";
   });
 
@@ -584,8 +592,10 @@ export function runRwaTargetFixtureChecks(): FixtureCheck[] {
       && GOLD_RWA_TARGET_RECORD.ownerWords.find((w) => w.n === 2)?.answer === "Why we need to sell $500 at a time?"
       && r.oldStillNotDecided.length === 12 && r.oldBuiltBeyondHisWords.length === 7 && r.oldMustBeSettled.length === 3
       && r.oldBuiltBeyondHisWords.filter((e) => e.now === "still_proposed").length === 3
-      // Only the answered line left the must-be-settled list; the switch is still off.
-      && r.mustBeSettledBeforeTheSwitchIsOnNow.length === 2 && r.mustBeSettledBeforeTheSwitchIsOnNow[0].includes("63.5% crypto / 36.5% stablecoin") && GOLD_CLASS_ENABLED === false
+      // Only the answered line left the must-be-settled list (the switch was still off). Since 2026-12-30 it is on, and this
+      // record's check passes only because GOLD_TURN_ON_RECORD goes through the two lines left, one by one.
+      && r.mustBeSettledBeforeTheSwitchIsOnNow.length === 2 && r.mustBeSettledBeforeTheSwitchIsOnNow[0].includes("63.5% crypto / 36.5% stablecoin")
+      && GOLD_CLASS_ENABLED === true && turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOnNow) && !turnOnAccountsFor(r.id, [...r.mustBeSettledBeforeTheSwitchIsOnNow, "one more line"])
       && r.proposedNeedsOwnerApproval.length === 12 && r.decidedNotBuilt.length === 2
       // The approved wording, letter for letter.
       && r.approvedWording[0] === ALLOCATION_RWA_UNPRICED && r.approvedWording[1] === SUGGESTION_ON_TRACK_DESCRIPTION_WITH_RWA_TARGET && r.approvedWording[2] === REVIEW_LABEL_CURRENT_RWA_ALLOCATION

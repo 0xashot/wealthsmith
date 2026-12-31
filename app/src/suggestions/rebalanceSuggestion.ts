@@ -20,8 +20,10 @@ import { notApplicableProtocolSelection } from "./protocolSelection";
 import { buildReviewDetails, pctMetric, metric } from "./suggestionReviewDetails";
 import type { RebalanceAssessment, RebalanceUsdcSource, NativeSolRebalanceSourceAssessment } from "./rebalanceAssessment";
 import { cryptoToStablesSourceGate } from "./rebalanceAssessment";
-import { REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION, REBALANCE_UNPRICED_REASON, REBALANCE_UNPRICED_RWA_DESCRIPTION, REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION } from "../state/approvedCopy";
+import { GOLD_SALE_IMPACT_TEXT_NO_AMOUNT, REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION, REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT, REBALANCE_UNPRICED_REASON, rebalanceUnpricedNamedReason, REBALANCE_UNPRICED_RWA_DESCRIPTION, REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION, REVIEW_LABEL_CURRENT_RWA_ALLOCATION } from "../state/approvedCopy";
 import { rwaShareShownPct } from "./rwaTargetSharePolicy";
+import type { WalletPosition } from "../wallet/walletPosition";
+import { unpricedAssetsNamed } from "../wallet/verifiedTokenIdentity";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -345,15 +347,32 @@ export function rebalanceIfPricesWereKnown(assessment: RebalanceAssessment): Reb
  * `sale`: the PAXG sale (RWA over its line, or RWA switched off) — it stands in that card's place; `allocation`: the crypto /
  * stablecoin one. The caller asks the real cards' own rules first (rebalanceIfPricesWereKnown), so none shows that never would.
  */
-export function buildRebalanceUnpricedCard(of: { kind: "sale"; saleCardId: string; rwaOff: boolean; deltaPct: number } | { kind: "allocation"; deltaPct: number }, generatedAt: number): EngineSuggestion {
+/**
+ * WHICH ASSET HAS NO PRICE (owner, 2026-12-30: "As you recommend" — wallet/verifiedTokenIdentity.ts, UNPRICED_ASSET_RECORD):
+ * the greyed button's words, naming it. `positions`: the ones the Rebalance was measured from.
+ *   one asset → "{SYMBOL} has no price right now, …";  several → "{SYMBOL} and {n} more have no price right now, …".
+ * Which one is named, and how the others are counted: wallet/verifiedTokenIdentity.ts, unpricedAssetsNamed. Nothing to
+ * name → the sentence of 2026-12-29.
+ */
+export function rebalanceUnpricedReason(positions: readonly WalletPosition[]): string {
+  const { named, others } = unpricedAssetsNamed(positions);
+  return named == null ? REBALANCE_UNPRICED_REASON : rebalanceUnpricedNamedReason(named, others);
+}
+
+export function buildRebalanceUnpricedCard(of: { kind: "sale"; saleCardId: string; rwaOff: boolean; deltaPct: number } | { kind: "allocation"; deltaPct: number; /** The prices may bring a PAXG sale in this card's place: no action line. */ paxgSaleMayFollow?: boolean }, generatedAt: number, /** rebalanceUnpricedReason: the asset, named. */ reason: string = REBALANCE_UNPRICED_REASON): EngineSuggestion {
   const ratio = Math.min(Math.abs(of.deltaPct) / 100, 1);
   return {
     ...(of.kind === "sale" ? { id: of.saleCardId, cardTypeOverride: of.saleCardId } : { id: REBALANCE_SUGGESTION_ID }), category: "rebalance",
     reason_codes: [of.kind === "sale" ? "rwa_above_target" : of.deltaPct > 0 ? "crypto_overweight" : "crypto_underweight"],
     title_key: "suggestion.rebalance.title", description_key: "suggestion.rebalance.unpriced.description",
     descriptionOverride: of.kind === "allocation" ? REBALANCE_UNPRICED_ALLOCATION_DESCRIPTION : of.rwaOff ? REBALANCE_UNPRICED_RWA_OFF_DESCRIPTION : REBALANCE_UNPRICED_RWA_DESCRIPTION,
+    // The PAXG sale keeps its action line, without the amount (owner, 2026-12-31: "similar to other rebalance cards, including the
+    // description + actionable text"). The crypto / stablecoin one had none until later that day (owner: "3. Agree"): its line
+    // names no direction, as its description names none. No line while the card that follows may be a PAXG sale (`paxgSaleMayFollow`,
+    // 2026-12-31, after review): "crypto and stablecoins" would then be untrue.
+    impactTextOverride: of.kind === "sale" ? GOLD_SALE_IMPACT_TEXT_NO_AMOUNT : of.paxgSaleMayFollow === true ? "" : REBALANCE_UNPRICED_ALLOCATION_IMPACT_TEXT,
     action_kind: "disabled", is_actionable: false, is_top_pick: false,
-    disabledReasonOverride: REBALANCE_UNPRICED_REASON, disabledReasonOnHover: true,
+    disabledReasonOverride: reason, disabledReasonOnHover: true,
     delta_percent: of.deltaPct, protocolSelection: notApplicableProtocolSelection("selection_not_required"),
     guardrails: [{ code: "pricing_available", status: "failed" }],
     scores: { impact: ratio * 0.9, urgency: ratio, efficiency: null }, engine_version: SUGGESTION_ENGINE_VERSION, timestamp: generatedAt,

@@ -54,7 +54,7 @@ interface Props {
 }
 
 export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, onReadFailedChange }: Props) {
-  const { status, positions, leftOutTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();
+  const { status, positions, leftOutTokens, unpricedTokens, warning, pricedAsOf, loading: reading, partialRead, usdcMissing, refresh } = useWalletPortfolio();
   // The wallet could not be read and there is nothing earlier to show: the page becomes its own error page
   // (WalletReadErrorPage, 2026-12-14). It stays up while "Try again" reads again, and goes once a read works.
   const [readFailed, setReadFailed] = useState(false);
@@ -149,6 +149,8 @@ export default function RealWalletPortfolio({ pushToast, goal, onSuggestions, on
                 sent re-reads the wallet. */}
             <PortfolioStakedAssets
               positions={staked}
+              // Staked-SOL tokens with no price: listed last with no value, in no total, with their own actions (2026-12-30).
+              unpriced={settled ? unpricedTokens : []}
               loading={!settled}
               onManageOpen={onManageOpen}
               completeness={rail.portfolioCompleteness}

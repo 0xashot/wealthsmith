@@ -2,7 +2,10 @@
  * Gold as its own asset class (gold stage 1) — wallet/goldClass.ts.
  *
  * TWO HALVES.
- *   SWITCH OFF (GOLD_CLASS_ENABLED = false, today): a wallet holding PAXG reads exactly as before — an unnamed
+ *   SINCE 2026-12-30 THE SWITCH IS ON (GOLD_TURN_ON_RECORD: "got it. turn on for everyone. I'll test one more time on real
+ *   website"). Every switch-off check below still runs, inside `withGoldClass(false, …)`: that is the state the app goes
+ *   back to if the switch is turned off again. "today" in the older lines means the day they were written.
+ *   SWITCH OFF (GOLD_CLASS_ENABLED = false, until 2026-12-30): a wallet holding PAXG reads exactly as before — an unnamed
  *   token with Jupiter's verified listing, on the crypto side. GC-1..GC-5.
  *   A row that ARRIVES already stamped (a server snapshot) on a build whose switch is off is not gold either;
  *   the stamp alone only keeps it out of Trim and cleanup. GC-23.
@@ -27,8 +30,8 @@ import { PublicKey } from "@solana/web3.js";
 import type { FixtureCheck } from "./fixtureCheck";
 import { PAXG_MINT_ACCOUNT_BASE64 } from "./token2022PaxosLayout.fixtures";
 import {
-  APPROVED_GOLD_MINT, APPROVED_GOLD_TOKEN, GOLD_CLASS_DECISION, GOLD_CLASS_DECISION_VALIDATION, GOLD_CLASS_ENABLED, GOLD_CLASS_FOLLOW_UP_WORDS,
-  allocationBaseUsd, carriesGoldStamp, dashboardCurrentBars, deriveGoldValue, isGoldClassEnabled, isGoldPosition, isUnpricedGold, validateGoldClassDecision, withGoldClass, withoutUnpricedGold,
+  APPROVED_GOLD_MINT, APPROVED_GOLD_TOKEN, GOLD_CLASS_DECISION, GOLD_CLASS_DECISION_VALIDATION, GOLD_CLASS_ENABLED, GOLD_CLASS_FOLLOW_UP_WORDS, GOLD_TURN_ON_RECORD, turnOnAccountsFor, turnOnIsRecorded, validateGoldTurnOnRecord,
+  allocationBaseUsd, carriesGoldStamp, dashboardCurrentBars, deriveGoldValue, userSwitchedGoldOn, isGoldClassEnabled, isGoldPosition, isUnpricedGold, validateGoldClassDecision, withGoldClass, withoutUnpricedGold,
   GOLD_COUNT_RECORD, PAXG_SALE_AS_TODAY_RECORD,
 } from "../../wallet/goldClass";
 import { lookupMint, TOKEN_REGISTRY, type WalletPosition } from "../../wallet/walletPosition";
@@ -51,7 +54,7 @@ import { assessTokenCheck, tokenCheckSubject } from "../tokenCheck/tokenCheckRul
 import { deriveRailSuggestions } from "../useRailSuggestions";
 import { DEMO_GOAL } from "../demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
-import { ALLOCATION_LABEL_GOLD } from "../../state/approvedCopy";
+import { ALLOCATION_LABEL_GOLD, DCA_GOLD_SKIPPED_RWA_OFF_INFO, DCA_GOLD_UNAVAILABLE_REASON, GOLD_SALE_NO_QUOTE_REASON } from "../../state/approvedCopy";
 
 const NOW = Date.parse("2026-12-07T10:00:00Z");
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -107,36 +110,70 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     catch (e) { checks.push({ name, pass: false, detail: `threw: ${e instanceof Error ? e.message : String(e)}` }); }
   };
 
-  // ---------------- SWITCH OFF: today ----------------
-  add("GC-1: the switch is OFF, and the scoped test value never leaks (restored after a throw too)", () => {
-    const seen: { inside: boolean } = { inside: false };
-    try { withGoldClass(true, () => { seen.inside = isGoldClassEnabled(); throw new Error("x"); }); } catch { /* expected */ }
-    const nested = withGoldClass(true, () => withGoldClass(false, () => isGoldClassEnabled()) === false && isGoldClassEnabled() === true);
-    return GOLD_CLASS_ENABLED === false && isGoldClassEnabled() === false && seen.inside === true && nested === true;
+  // ---------------- SWITCH OFF: until 2026-12-30, and again whenever it is switched back off (each check forces it off) ----------------
+  add("GC-1: the switch is ON (owner, 2026-12-30: \"got it. turn on for everyone. I'll test one more time on real website\"), either state can be forced for a check, and the scoped test value never leaks (restored after a throw too)", () => {
+    const seen: { inside: boolean | null } = { inside: null };
+    try { withGoldClass(false, () => { seen.inside = isGoldClassEnabled(); throw new Error("x"); }); } catch { /* expected */ }
+    const afterThrow = isGoldClassEnabled();
+    const nested = withGoldClass(false, () => withGoldClass(true, () => isGoldClassEnabled()) === true && isGoldClassEnabled() === false)
+      && withGoldClass(true, () => withGoldClass(false, () => isGoldClassEnabled()) === false && isGoldClassEnabled() === true);
+    const r = GOLD_TURN_ON_RECORD, v = validateGoldTurnOnRecord();
+    return (GOLD_CLASS_ENABLED === true && isGoldClassEnabled() === true && seen.inside === false && afterThrow === true && nested === true
+      && v.valid && turnOnIsRecorded() && r.ownerWords === "got it. turn on for everyone. I'll test one more time on real website" && r.decidedAt === "2026-12-30" && r.decidedByRole === "ws_product_owner"
+      && r.switchedOn.length === 3 && r.accountsFor.length === 5 && r.accountsFor.map((a) => a.lines.length).join() === "3,2,3,1,1"
+      // An older record's list is accepted only line by line: a missing, extra or unknown line still refuses the switch.
+      && turnOnAccountsFor("gold_buy_sell_v1", ["One real purchase and one real sale, signed on his Ledger."]) === true
+      && turnOnAccountsFor("gold_buy_sell_v1", ["One real purchase and one real sale, signed on his Ledger.", "Anything else."]) === false
+      && turnOnAccountsFor("gold_buy_sell_v1", ["Something the owner was never asked."]) === false && turnOnAccountsFor("no_such_record", ["x"]) === false) || v.errors.join("; ") || "unexpected result";
   });
-  add("GC-2: switch off — the gold mint is not an approved token: lookupMint misses, TOKEN_REGISTRY does not hold it, the row is the unnamed listed token", () => {
+  add("GC-1b: THE REAL TEST AND THE WAY BACK, AS RECORDED (2026-12-30, later; the signing device answered 2026-12-31) \u2014 the line \"One real purchase and one real sale, signed on his Ledger.\" is not plainly settled: it rests on the owner's own words after the real-wallet test (\"buying worked\", \"selling worked as well\", \"I'm done all fine\"), run locally and not on the real website; the signing device, NOT STATED that day, is the Ledger by the owner's answer of 2026-12-31 (\"6. yes.\") to the question as it was put, and only the owner's own test on the real website stays on the list for the owner to confirm. SWITCHING BACK OFF: three brakes in order (the purchase's server setting, the sale's server setting, the three constants), the sentences they lead to are the approved ones, the full one lists the 13 checks and 5 backend tests to turn back first, and the sentence that would then be untrue has no approved alternative", () => {
+    const r = GOLD_TURN_ON_RECORD, v = validateGoldTurnOnRecord(), line = r.accountsFor[4].lines[0], t = r.realWalletTest, off = r.switchingBackOff;
+    if (!v.valid) return v.errors.join("; ");
+    if (line.now !== "settled_in_the_owners_words_signing_device_confirmed" || /reported to the preparer as passed/.test(line.by) || !line.by.includes("\"buying worked\"") || !line.by.includes("\"selling worked as well\"") || !line.by.includes("\"I'm done all fine\"") || !line.by.includes("was not stated that day") || !line.by.includes("Asked on 2026-12-31 whether the local purchase and sale were signed on the Ledger, the owner answered \"6. yes.\"")) return `the line: ${JSON.stringify(line)}`;
+    const d = t.signingDeviceAnswer;
+    if (t.signingDevice !== "ledger" || d.ownerWords !== "6. yes." || d.answeredAt !== "2026-12-31" || d.asked !== "Your test. Was the local purchase and sale signed on the Ledger? The record currently says 'device not stated'.") return `the signing device: ${JSON.stringify([t.signingDevice, d])}`;
+    if (t.ownerWords.join("|") !== "buying worked|selling worked as well|I'm done all fine" || t.date !== "2026-12-30" || !t.whatWasDone.includes("0.020336 PAXG") || !t.whatWasDone.includes("about $73") || !t.whatWasDone.includes("0 PAXG afterwards") || !t.where.includes("localhost")) return `the test: ${JSON.stringify(t)}`;
+    if (r.forTheOwnerToConfirm.length !== 1 || r.forTheOwnerToConfirm[0] !== "The owner's own test on the real website (\"I'll test one more time on real website\"): its result is not recorded here.") return "what is left for the owner";
+    const [buy, sell, full] = off.brakes;
+    return (off.brakes.length === 3 && buy.how.includes("GOLD_DCA_EXECUTION_ENABLED") && buy.effect.includes("422 pair_not_approved") && buy.effect.includes("goldPurchaseRefused") && DCA_GOLD_UNAVAILABLE_REASON === "PAXG can\u2019t be bought right now."
+      && sell.how.includes("GOLD_SALE_EXECUTION_ENABLED") && sell.effect.includes(GOLD_SALE_NO_QUOTE_REASON) && sell.effect.includes("NO exit")
+      && r.switchedOn.every((c) => full.how.includes("three constants") && c.endsWith("_ENABLED")) && full.effect.includes("Skipped")
+      && off.revertFirst.designSystemFixtures.join() === "GC-1,GC-21,OB-2,OB-14,GO-4,GO-5,RT-1,RT-36,RS-11,RS-17,SL-4,RP-20,GT-54" && off.revertFirst.backendTests.join() === "paxgSaleAsToday,allocationRwa,goldSellBlocked,goldQuoteSwitchesUnset,priceMissDiscover"
+      && off.untrueSentenceAfterBrake3.sentence === DCA_GOLD_SKIPPED_RWA_OFF_INFO && off.untrueSentenceAfterBrake3.approvedAlternative === null) || JSON.stringify(off);
+  });
+  add("GC-1c: THE OWNER'S TWO OTHER ANSWERS OF 2026-12-31, AS RECORDED \u2014 holders of PAXG who were never asked the Method question: \"1. no need to change anything.\", so never asked is treated as Crypto Only, as built (a stored answer of null or nothing is not on; only true is), and nothing changed; the legal note: \"5. no need for now\", no behaviour. Each is kept with what the owner had been told, word for word", () => {
+    const r = GOLD_TURN_ON_RECORD, v = validateGoldTurnOnRecord(), a = r.answersOf20261231, never = a.neverAskedTheMethodQuestion, legal = a.legal;
+    if (!v.valid) return v.errors.join("; ");
+    if (a.answeredAt !== "2026-12-31" || a.decidedByRole !== "ws_product_owner" || a.authoredByAutomatedAgent !== false) return `whose and when: ${JSON.stringify([a.answeredAt, a.decidedByRole])}`;
+    if (never.ownerWords !== "1. no need to change anything." || never.neverAskedIsTreatedAs !== "crypto_only" || never.behaviourChanged !== false
+      || never.toldToOwner !== "People who already hold PAXG and were never asked the Method question. As built, from the deploy on they get 'Swap all your PAXG to USDC' (Top Pick for larger holdings), and Smith AI says the same. Your words were 'if rwa is off, let's tell user to sell his paxg'; treating 'never asked' as 'off' was the builder's reading. I recommend showing no sale card until they have chosen a Method once.") return `never asked: ${JSON.stringify(never)}`;
+    if (legal.ownerWords !== "5. no need for now" || legal.behaviourChanged !== false || legal.toldToOwner !== "Nothing in the app restricts RWA by region, and I can't see whether your terms page covers it. That's your call.") return `legal: ${JSON.stringify(legal)}`;
+    // As built, measured with the switch on: only a stored `true` is on.
+    return withGoldClass(true, () => userSwitchedGoldOn(undefined) === false && userSwitchedGoldOn(null) === false && userSwitchedGoldOn(false) === false && userSwitchedGoldOn(true) === true) || "never asked does not read as Crypto Only";
+  });
+  add("GC-2: switch off — the gold mint is not an approved token: lookupMint misses, TOKEN_REGISTRY does not hold it, the row is the unnamed listed token", () => withGoldClass(false, () => {
     const p = paxg(false, 1);
     return (lookupMint(APPROVED_GOLD_MINT) === undefined && TOKEN_REGISTRY[APPROVED_GOLD_MINT] === undefined && p.name === "Unknown token" && p.assetClass === undefined
       && p.listing?.symbol === "PAXG" && isGoldPosition(p) === false && deriveGoldValue([p]) === 0 && p.valueUsd === PRICE) || JSON.stringify({ name: p.name, cls: p.assetClass });
-  });
-  add("GC-3: switch off — PAXG still counts as crypto: an on-target wallet plus 3 PAXG is told to move $4,776 of crypto to stables (target 56%), and SOL is the source", () => {
+  }));
+  add("GC-3: switch off — PAXG still counts as crypto: an on-target wallet plus 3 PAXG is told to move $4,776 of crypto to stables (target 56%), and SOL is the source", () => withGoldClass(false, () => {
     const base = rebalance([sol(5400), usdc(4200)]);
     const withGold = rebalance([sol(5400), usdc(4200), paxg(false, 3)]);
     return (base.direction === "within_threshold" && withGold.direction === "crypto_to_stables" && withGold.otherClassifiedAssetValueUsd === 0
       && withGold.allocatableAssetValueUsd === 20400 && withGold.cryptoAssetValueUsd === 16200 && withGold.requiredCorrectionUsd === 4776
       && withGold.sourceCandidates.some((c) => c.symbol === "SOL")) || `${withGold.direction} ${withGold.allocatableAssetValueUsd} ${withGold.cryptoAssetValueUsd} ${withGold.requiredCorrectionUsd}`;
-  });
-  add("GC-4: switch off — the look-alike ticker rule is unchanged: Jupiter's verified PAXG listing is still accepted for the real mint, and PAXG with no price is still left out of the totals", () => {
+  }));
+  add("GC-4: switch off — the look-alike ticker rule is unchanged: Jupiter's verified PAXG listing is still accepted for the real mint, and PAXG with no price is still left out of the totals", () => withGoldClass(false, () => {
     const l = sanitizeTokenListing({ id: APPROVED_GOLD_MINT, isVerified: true, symbol: "PAXG", name: "PAX Gold", tags: ["verified", "rwa"] }, APPROVED_GOLD_MINT);
     // Left out as before — but no longer a Burn candidate (owner, 2026-12-23, question 5; the full check is GC-26). A candidate
     // for the SALE again, as before the gold work (owner, 2026-12-29: "yes, let the Sell card offer PAXG while gold is off"; GC-31).
     return l?.symbol === "PAXG" && isLeftOutToken(paxg(false, 1, false)) === true && isProtectedFromBurn(APPROVED_GOLD_MINT) === true && lookupMint(APPROVED_GOLD_MINT) === undefined
       && isCleanupCandidate(paxg(false, 1, false)) === true && isBurnCandidate(paxg(false, 1, false)) === false;
-  });
-  add("GC-5: switch off — every gold reader returns the untouched number when no position is gold", () => {
+  }));
+  add("GC-5: switch off — every gold reader returns the untouched number when no position is gold", () => withGoldClass(false, () => {
     const ps = [sol(5400), usdc(4200), paxg(false, 3)];
     return allocationBaseUsd(20400, ps) === 20400 && deriveGoldValue(ps) === 0 && !deriveAssetAllocation(ps).segments.some((s) => s.id === "gold");
-  });
+  }));
 
   // ---------------- SWITCH ON: recognition ----------------
   add("GC-6: switch on — the approved mint is in the registry: PAXG, PAX Gold, 6 decimals (as the recorded mint itself says), Token-2022, class gold", () => {
@@ -160,7 +197,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
       && forgedValue === 0 && r.otherClassifiedAssetValueUsd === 0) || `${refused} ${fake.name} ${r.otherClassifiedAssetValueUsd}`;
   });
   add("GC-9: the token drawer opens for PAXG; switch on it is judged like a stablecoin (owner, 2026-12-28: \"yes, treat PAXG like stablecoins\") — a $46k pool, 93% in the top 10 and mostly selling give no \"Use caution\" and no orange dot, with the holders and trades still listed; a failed sale test still says so; its main pool is neither shown nor judged (owner, 2026-12-29: \"Stop judging paxg\"); a trust score, were one sent, adds no row (free sources, 2026-12-29); no verified mark at the source changes nothing (our own list says it, D5), and the green chip is never beside a red one (D6); switch off it is an ordinary token", () => {
-    const off = tokenCheckSubject(paxg(false, 1)), on = tokenCheckSubject(paxg(true, 1));
+    const off = withGoldClass(false, () => tokenCheckSubject(paxg(false, 1))), on = withGoldClass(true, () => tokenCheckSubject(paxg(true, 1)));
     const facts = { mint: APPROVED_GOLD_MINT, found: true, symbol: "PAXG", name: "PAX Gold", trustScore: 41, verified: true, mintAuthority: "active", freezeAuthority: "active", honeypot: null, holderCount: 1870, top10Pct: 93.17, liquidityUsd: 46_000, firstTradedAt: null, volume24hUsd: 1, buys24h: 120, sells24h: 310, observedAt: new Date(NOW).toISOString() } as unknown as Parameters<typeof assessTokenCheck>[0] & object;
     const of = (o: object, kind: "gold" | "token" = "gold") => assessTokenCheck({ ...facts, ...o } as typeof facts, NOW, kind), g = of({});
     return (off?.kind === "token" && on?.kind === "gold" && on.mint === APPROVED_GOLD_MINT && of({}, "token").verdict === "caution"
@@ -258,7 +295,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     const others = ["suggestions/rebalanceAssessment.ts", "suggestions/trimAssessment.ts", "suggestions/useRailSuggestions.ts", "suggestions/contributionProductInput.ts", "wallet/assetAllocation.ts", "wallet/portfolioPositionDerivation.ts", "tokenCleanup/leftOutCleanupRail.ts", "suggestions/tokenCleanup/tokenCleanupBuilder.ts", "components/PortfolioAllocationDonuts.tsx", "components/DashboardBody.tsx"];
     if (!src(readers[0])) return true; // source not present in this runner
     const bad = others.filter((f) => /isGoldClassEnabled|GOLD_CLASS_ENABLED|withGoldClass/.test(src(f)));
-    return (readers.every((f) => /isGoldClassEnabled\(\)/.test(src(f))) && bad.length === 0 && /export const GOLD_CLASS_ENABLED: boolean = false;/.test(src("wallet/goldClass.ts"))
+    return (readers.every((f) => /isGoldClassEnabled\(\)/.test(src(f))) && bad.length === 0 && /export const GOLD_CLASS_ENABLED: boolean = true;/.test(src("wallet/goldClass.ts"))
       && /return isGoldClassEnabled\(\) && carriesGoldStamp\(p\);/.test(src("wallet/goldClass.ts"))) || `also read in: ${bad.join(", ")}`;
   });
   add("GC-22: the class and the token are a dated owner decision quoting his words, and it records what he has NOT decided", () => {
@@ -285,6 +322,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     const stamped = paxg(true, 3); // as a server with its switch on would send it
     const unpricedStamped = paxg(true, 1, false);
     const ps = [sol(5400), usdc(4200), stamped];
+    return withGoldClass(false, () => { // this build: switch off (forced: the switch itself is on since 2026-12-30)
     const off = rebalance(ps); // this build: switch off
     const today = rebalance([sol(5400), usdc(4200), paxg(false, 3)]);
     const trim = deriveTrimAssessment({ positions: [...ps, bonk(900)], generatedAt: NOW });
@@ -297,6 +335,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
       && isCleanupCandidate(stamped) === false && isCleanupCandidate(unpricedStamped) === false
       // …and the same row on a build whose switch is on IS gold.
       && withGoldClass(true, () => isGoldPosition(stamped) && deriveGoldValue(ps) === 10800)) || `${isGoldPosition(stamped)} ${deriveGoldValue(ps)} ${off.otherClassifiedAssetValueUsd} ${off.requiredCorrectionUsd}/${today.requiredCorrectionUsd} ${trimmed?.reviewEligibilityState}`;
+    });
   });
   add("GC-24: gold is a HELD TOKEN only: the same stamp and mint on a borrowed row, or on a row that is not a wallet token, is not gold and carries no stamp", () => {
     const held = paxg(true, 1);
@@ -339,7 +378,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     }
     // Switch off, the row is otherwise exactly as before: unnamed, not stamped, left out of the totals.
     const off = paxg(false, 1, false);
-    return off.name === "Unknown token" && off.assetClass === undefined && isLeftOutToken(off) === true && isGoldPosition(off) === false;
+    return withGoldClass(false, () => off.name === "Unknown token" && off.assetClass === undefined && isLeftOutToken(off) === true && isGoldPosition(off) === false);
   });
   add("GC-30: OWNER, 2026-12-23, \"Both I think\" — PAXG WITH NO PRICE IS PROTECTED FROM THE SELL OFFER AS WELL AS BURN while the switch is ON: with a sale route found for it there is no \"sell it\" card, with none there is no Burn card, while an unlisted token beside it still gets its sell card. AMENDED 2026-12-29 (\"yes, let the Sell card offer PAXG while gold is off\"): switch OFF, the sale route puts it in the Sell card; never a Burn card either way", () => {
     const junk: WalletPosition = { ...tokenRow(false, UNLISTED_MINT, 5, null, false), id: "junk" };
@@ -357,7 +396,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     }
     return true;
   });
-  add("GC-31: OWNER, 2026-12-29, \"yes, let the Sell card offer PAXG while gold is off\" — switch OFF, left-out PAXG is sold as before the gold work: a quote that passes means Sell, it is in the Sell card with its whole balance to USDC, and its drawer offers Sell; a quote that says burn or finds no route means NO suggestion and no Burn button; switch ON it is not a candidate at all", () => {
+  add("GC-31: OWNER, 2026-12-29, \"yes, let the Sell card offer PAXG while gold is off\" — switch OFF, left-out PAXG is sold as before the gold work: a quote that passes means Sell, it is in the Sell card with its whole balance to USDC, and its drawer offers Sell; a quote that says burn or finds no route means NO suggestion and no Burn button; switch ON it is not a candidate at all", () => withGoldClass(false, () => {
     const nowIso = new Date(NOW).toISOString();
     const gold = paxg(false, 1, false); // switch off, no price: left out
     if (isGoldClassEnabled() !== false || isLeftOutToken(gold) !== true) return "the row is not a left-out PAXG with the switch off";
@@ -404,7 +443,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
     const r = PAXG_SALE_AS_TODAY_RECORD, card = src("components/LiquidAssetsCard.tsx");
     return (r.leftOutSaleDecided.ownerWords === "yes, let the Sell card offer PAXG while gold is off" && r.leftOutSaleDecided.decidedAt === "2026-12-29" && r.leftOutSaleDecided.unchangedWhileTheClassIsOn === true
       && r.needsOwnerDecision.length === 0 && (!card || (card.includes("leftOutDrawerAction(position, dispositions.get(tokenCheckOpen.mint))") && !/d\.kind === "sell" \? SELL_ACTION_LABEL/.test(card)))) || "the record, or the drawer's button does not ask leftOutDrawerAction";
-  });
+  }));
   add("GC-27: ANSWER 4 — switch on, PAXG with no price stops ONLY the portfolio total: every card, review and plan equals the same wallet's without it (Rebalance and the monthly plan included), and the total reads as not verified", () => {
     const rail = (ps: WalletPosition[]) => withGoldClass(true, () => deriveRailSuggestions({ positions: splitCountedPositions(ps).counted, pricedAsOf: NOW, goal: DEMO_GOAL, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(NOW), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: NOW }));
     const unpriced = paxg(true, 1, false);
@@ -421,7 +460,7 @@ export function runGoldClassFixtureChecks(): FixtureCheck[] {
       && withGoldClass(true, () => deriveValueBreakdown(whole).anyUnpriced === true && isUnpricedGold(unpriced) && withoutUnpricedGold(whole).length === 2)
       // Priced gold is never taken out, and with no unpriced gold the list is the very same array (switch off: always).
       && withGoldClass(true, () => { const ps = [sol(1), paxg(true, 1)]; return withoutUnpricedGold(ps) === ps; })
-      && (() => { const ps = [sol(1), unpriced, paxg(false, 1, false)]; return withoutUnpricedGold(ps) === ps && isUnpricedGold(unpriced) === false; })()) || `${lines.join(" ; ")} | ${base.portfolioCompleteness?.netWorthState} / ${held.portfolioCompleteness?.netWorthState}`;
+      && withGoldClass(false, () => { const ps = [sol(1), unpriced, paxg(false, 1, false)]; return withoutUnpricedGold(ps) === ps && isUnpricedGold(unpriced) === false; })) || `${lines.join(" ; ")} | ${base.portfolioCompleteness?.netWorthState} / ${held.portfolioCompleteness?.netWorthState}`;
   });
   add("GC-30: ASSET ALLOCATION LEAVES NOTHING OUT (Ashot, 2026-12-28, D12: \"yes, always show Other with the hover list, fix the color\") — a sixth and seventh small token are \"Other\" however small, listed largest first, the slices add up to the whole and to 100%; five tokens or fewer have no \"Other\"; while PAXG is held its colour is no other token's, also inside \"Other\" or with no price", () => {
     const t = (symbol: string, usd: number) => ({ ...bonk(usd), id: symbol, symbol, name: symbol, mint: `Mint${symbol}` }) as WalletPosition;

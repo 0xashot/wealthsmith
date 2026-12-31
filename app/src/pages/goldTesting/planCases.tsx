@@ -115,9 +115,9 @@ export const PLAN_CASES: GoldCase[] = [
     render: plan({ record: (now) => openedMonth({ solUsd: 5400, usdcUsd: 3100 }, lastMonth(now), now - MIN), wallet: { solUsd: 5400, usdcUsd: 4100 } }),
   },
   {
-    key: "plan-small-contribution", title: "Very small amount: PAXG and USDC, no SOL",
-    setup: "The user saves $55 a month. $2.20 a month is for PAXG, and after five months that is $11.",
-    look: ["PAXG is $11. The other $44 stays in USDC, because a SOL purchase is at least $50.", "There is no SOL row this month."],
+    key: "plan-small-contribution", title: "Very small amount: SOL keeps its $50, no PAXG",
+    setup: "The user saves $55 a month. $2.20 a month is for PAXG, and after five months that is $11. Buying it would leave $44, less than the smallest SOL purchase of $50.",
+    look: ["SOL is 100%, $55.", "Below it, a PAXG row with \"—\". Its info icon: \"PAXG’s part is $11, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.\"", "The figure stays at $11 for as long as PAXG is left out for this reason: next month the icon says $11 again. (Until 2026-12-31 it kept growing: $13 next month, then $15.)", "Until 2026-12-30 this month was PAXG $11 and USDC $44, with no SOL."],
     render: plan({ goal: goal({ monthly_saving_goal: 55 }), record: (now) => lastMonth(now, { beforeUsd: 6.6, ownUsd: 2.2 }) }),
   },
   // ── No PAXG, or less of it ──
@@ -551,5 +551,33 @@ export const PLAN_CASES: GoldCase[] = [
     look: ["The $1,000 plan is still there, with \"Discard Plan\" beside \"Close\"."],
     steps: ["Press Discard Plan. The review closes, the plan card is gone, and a message says \"Plan discarded.\""],
     render: plan({ goal: OCCASIONAL_ANY, record: (now) => occasional(now, true) }),
+  },
+  // ── SOL keeps its $50 (owner, 2026-12-30) ──
+  {
+    key: "plan-sol-keeps-50", title: "$60 a month: SOL $50 and PAXG $10",
+    setup: "The user saves $60 a month. $2.40 a month is for PAXG, and with what added up before that is $11. Buying all of it would leave $49 for SOL.",
+    look: ["SOL is $50 and PAXG is $10: PAXG gets what the $60 has beyond SOL's $50.", "There is no \"—\" row and no info icon: PAXG is in the plan.", "The $1 that was not bought is not carried over."],
+    render: plan({ goal: goal({ monthly_saving_goal: 60 }), record: (now) => lastMonth(now, { beforeUsd: 6.4, ownUsd: 2.4 }) }),
+  },
+  // ── Our server refuses the purchase (2026-12-30; suggestions/goldPurchaseRefused.ts). No new wording. ──
+  {
+    key: "plan-paxg-server-refuses", title: "Our server refuses the PAXG purchase",
+    setup: "PAXG purchases are switched off on our server, and this visit has already been told so: the app asked for a PAXG quote and the server refused the pair. Without that, this $200-a-month user would buy $16 of PAXG with the plan and see a \"Buy PAXG\" card for $360.",
+    look: ["The PAXG row has no text. Hover the greyed button: \"PAXG can\u2019t be bought right now.\"", "\"Skip\" is active. \"Swap USDC for PAXG\" is greyed.", "SOL can still be bought.", "Close the review: there is no \"Buy PAXG\" card."],
+    render: plan({ goldPurchaseRefused: true, goal: goal({ monthly_saving_goal: 200 }), record: finishedPeriods(goal({ monthly_saving_goal: 200 }), 1) }),
+  },
+  // ── The row names the part that keeps its $50 (owner, 2026-12-31: "4. agree") ──
+  {
+    key: "plan-btc-keeps-50", title: "$55 a month with BTC added: BTC keeps its $50, no PAXG",
+    setup: "The user saves $55 a month and added BTC by hand, so the whole $55 goes to BTC. $2.20 a month is for PAXG, and with what added up before that is $11. Buying it would leave $44 for BTC.",
+    look: ["BTC is 100%, $55.", "Below it, a PAXG row with \"—\". Its info icon: \"PAXG’s part is $11, but buying it would leave less than $50 for BTC. PAXG joins your plan when your contribution covers both.\"", "Until 2026-12-31 this plan had no PAXG row at all: the sentence could only name SOL.", "The figure stays at $11 next month too."],
+    render: plan({ goal: goal({ monthly_saving_goal: 55 }), btc: "0.0033", record: (now) => lastMonth(now, { beforeUsd: 6.6, ownUsd: 2.2 }) }),
+  },
+  // ── Two or more parts would fall under $50: the row names none of them (owner, 2026-12-31: "Yes, I approve") ──
+  {
+    key: "plan-two-parts-keep-50", title: "$170 a month with BTC and ETH added: two parts keep their $50, no PAXG",
+    setup: "The user saves $170 a month and added BTC and ETH by hand, so the plan is BTC $68, ETH $51 and SOL $51. $6.80 a month is for PAXG, and with what added up before that is $15. Buying even $10 of it would leave less than $50 for ETH and for SOL.",
+    look: ["SOL is $51, BTC is $68 and ETH is $51.", "Below them, a PAXG row with \"—\". Its info icon: \"PAXG’s part is $15, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all.\"", "No part is named: two of them would fall under $50.", "Until 2026-12-31 this plan had no PAXG row at all.", "The figure stays at $15 next month too."],
+    render: plan({ goal: goal({ monthly_saving_goal: 170 }), btc: "0.0033", eth: "0.1", record: (now) => lastMonth(now, { beforeUsd: 6.6, ownUsd: 2.2 }) }),
   },
 ];

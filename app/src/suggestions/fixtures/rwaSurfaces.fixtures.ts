@@ -3,7 +3,7 @@
  * Allocation" (suggestions/rwaAllocationCard.ts, drawn by components/DashboardBody.tsx), the Rebalance / Trim sentences
  * and review rows, and the internal /testing gallery tab "RWA Target".
  *
- * WHO THESE CHECKS ARE ABOUT. The gold class is OFF in the product; it is on here only inside `withGoldClass(true, …)`.
+ * WHO THESE CHECKS ARE ABOUT. The gold class was OFF in the product until 2026-12-30 (GOLD_TURN_ON_RECORD); it is on here only inside `withGoldClass(true, …)`.
  * A user with an RWA target: he switched gold on himself and his table cell is above 0. Everyone else keeps the card as
  * it was — RS-1, and the unedited GC-20 / GC-29 / RT-9.
  *
@@ -17,7 +17,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
 import { GOLD_FIXTURE_ROWS } from "./goldClass.fixtures";
-import { GOLD_CLASS_ENABLED, GOLD_RWA_REVIEW_RECORD, GOLD_RWA_REVIEW_RECORD_VALIDATION, GOLD_RWA_SURFACES_RECORD, GOLD_RWA_TARGET_RECORD, GOLD_RWA_TARGET_RECORD_VALIDATION, deriveGoldValue, isUnpricedGold, validateGoldRwaReviewRecord, validateGoldRwaSurfacesRecord, withGoldClass } from "../../wallet/goldClass";
+import { GOLD_CLASS_ENABLED, turnOnAccountsFor, GOLD_RWA_REVIEW_RECORD, GOLD_RWA_REVIEW_RECORD_VALIDATION, GOLD_RWA_SURFACES_RECORD, GOLD_RWA_TARGET_RECORD, GOLD_RWA_TARGET_RECORD_VALIDATION, deriveGoldValue, isUnpricedGold, validateGoldRwaReviewRecord, validateGoldRwaSurfacesRecord, withGoldClass } from "../../wallet/goldClass";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import { splitCountedPositions } from "../../wallet/verifiedTokenIdentity";
 import { deriveSafetyBuffer, deriveStableValue, deriveValueBreakdown } from "../../wallet/walletSummary";
@@ -215,10 +215,11 @@ export function runRwaSurfacesFixtureChecks(): FixtureCheck[] {
       && near(met.card?.current.rwaPct, 4) && met.rail.rwaMeasurement?.goldSaleIndicated === false && met.rail.rwaMeasurement.monthlyPlanMayBuyGold === false
       && (sale.card?.current.rwaPct ?? 0) >= 10 && sale.rail.rwaMeasurement?.goldSaleIndicated === true && !/PAXG|RWA|gold/i.test(JSON.stringify(sale.rail.cards)) && !sale.rail.cards.some((c) => /^on_track/.test(c.id))
       && unpriced.card?.rwaPriced === false
-      // The product's switch is off; the gallery only ever uses the scope goldClass.ts provides for testing pages.
-      && GOLD_CLASS_ENABLED === false
+      // The product's switch is on since 2026-12-30 (it was off); the gallery still only uses the scopes provided for testing pages,
+      // and forces the sale's and the purchase's switches off, so "sale indicated, no card" is still what the case shows.
+      && GOLD_CLASS_ENABLED === true && (!src("pages/rwaTargetTestingScenarios.ts") || src("pages/rwaTargetTestingScenarios.ts").includes("withGoldClass(true, () => withGoldSaleSuggestion(false, () => withGoldPurchaseButton(false, () =>\n    deriveRailSuggestions({"))
       && (!page || (/\{ id: "rwa_target", label: "RWA Target" \}/.test(page) && /active === "rwa_target" \? RWA_TARGET_GALLERY_CASES/.test(page)))
-      && (!gallery || (/withGoldClass\(true, \(\) =>\n\s*DashboardBody\(\{/.test(gallery) && !/GOLD_CLASS_ENABLED\s*=/.test(gallery)
+      && (!gallery || (/withGoldClass\(true, \(\) => withGoldSaleSuggestion\(false, \(\) =>\n\s*DashboardBody\(\{/.test(gallery) && !/GOLD_CLASS_ENABLED\s*=/.test(gallery)
         // Review 2026-12-23: never with a wallet connected — the body's live hooks would read it with the gold class forced on.
         && /const \{ sessionPublicKey \} = useLendWallet\(useContext\(LendExecutionSeamContext\)\);\n\s*if \(sessionPublicKey\) return <p className="testing-page__cell-label">\{WALLET_CONNECTED_NOTE\}<\/p>;\n\s*return <RwaDashboardPreview scenario=\{scenario\} \/>;/.test(gallery)
         && (gallery.match(/DashboardBody\(\{/g) ?? []).length === 1 && /function RwaDashboardPreview\(/.test(gallery)))) || JSON.stringify({ below: below.card?.current, met: met.card?.current, sale: sale.rail.rwaMeasurement });
@@ -305,7 +306,9 @@ export function runRwaSurfacesFixtureChecks(): FixtureCheck[] {
       && r.mustBeSettledBeforeTheSwitchIsOn[0].includes("63.5% crypto / 36.5% stablecoin") && r.mustBeSettledBeforeTheSwitchIsOn[1].includes("decision 2 is not decided")
       // It quotes no new reply of his: the only reply on record for decision 2 is still his question.
       && GOLD_RWA_TARGET_RECORD.ownerWords.find((w) => w.n === 2)?.answer === "Why we need to sell $500 at a time?"
-      && validateGoldRwaSurfacesRecord().valid && GOLD_RWA_TARGET_RECORD_VALIDATION.valid && GOLD_RWA_TARGET_RECORD.stillNotDecided.length === 12 && GOLD_CLASS_ENABLED === false) || v.errors.join("; ");
+      && validateGoldRwaSurfacesRecord().valid && GOLD_RWA_TARGET_RECORD_VALIDATION.valid&& GOLD_RWA_TARGET_RECORD.stillNotDecided.length === 12
+      // 2026-12-30: the switch is on (it was off here), and this record's check passes only because GOLD_TURN_ON_RECORD goes through its three lines.
+      && GOLD_CLASS_ENABLED === true && turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOn) && !turnOnAccountsFor(r.id, r.mustBeSettledBeforeTheSwitchIsOn.slice(0, 2))) || v.errors.join("; ");
   });
 
   // ---------------- The owner's answers to the review, 2026-12-23 ----------------

@@ -125,3 +125,14 @@
   outline: none;
   box-shadow: var(--shadow-control-focus);
 }
+
+/* "Can't sell": its sentence on the chip's hover (owner, 2026-12-31). Below the chip, so the drawer's header never covers it. */
+/* Above the sections that follow, which would otherwise paint over the tip. */
+.token-check__verdict { position: relative; z-index: 1; }
+.token-check__tip-wrap { display: inline-flex; }
+/* Doubled class: the shared tip rules load after this file. */
+.swap-confirm__approve-tip.token-check__tip { top: calc(100% + 8px); bottom: auto; }
+/* On a table row the tip stands to the right of the chip, on one line: the table scrolls, so a tip above or below the first or last
+   row would be cut off or make the table scroll. Not laid out at all until the chip is hovered. */
+.swap-confirm__approve-tip.token-check__tip--row { top: 50%; bottom: auto; left: calc(100% + 8px); right: auto; transform: translateY(-50%); max-width: none; white-space: nowrap; display: none; }
+.token-check__tip-wrap:hover .token-check__tip--row { display: block; }

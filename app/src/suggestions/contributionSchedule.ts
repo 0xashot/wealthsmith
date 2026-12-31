@@ -127,7 +127,8 @@ export type LegCompletionKind = "in_app_swap" | "usdc_arrived" | "usdc_held" | "
  * record because one contribution's share can be under the smallest purchase: Medium, 5 Years, $200 a month is $8.
  *   sharePct   his share when the period was split (4 for Medium, 5 Years);
  *   beforeUsd  what earlier contributions added up to and no purchase has used yet;
- *   ownUsd     this contribution's own share (0 while gold may not be bought — nothing adds up then).
+ *   ownUsd     this contribution's own share. 0 while gold may not be bought — nothing adds up then; and 0, since 2026-12-31,
+ *              in a contribution PAXG is left out of so that a crypto part keeps its $50 (goldPlanPolicy.goldPartKeepingCrypto).
  * The rules are goldPlanPolicy.ts's. Present ONLY on the record of a user with an RWA target.
  */
 export interface GoldPlanMemory { sharePct: number; beforeUsd: number; ownUsd: number; /** When the page that wrote it had learned the goal's "Include RWA" answer (goldPlanPolicy.goalOlderThanGoldPlan). */ goalAtMs?: number }

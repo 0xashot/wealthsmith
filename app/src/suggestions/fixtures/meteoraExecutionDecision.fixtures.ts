@@ -59,7 +59,7 @@ export function runMeteoraExecutionDecisionFixtureChecks(): FixtureCheck[] {
   const card = readFileSync(join(root, "components/EarningAssetsCard.tsx"), "utf8");
   add("MXD-4: read on chain — DLMM each position's feeX / feeY, DAMM v2 the SDK's unclaimed LP fee; priced after the legs in the portfolio read",
     dlmm.includes("pos.positionData.feeX") && dlmm.includes("feesEarned: feeLegs(") && reader.includes("getUnClaimLpFee(pool, o.positionState)") && reader.includes("feesEarned: feeLegs(")
-      && portfolio.includes("priceFeesEarned(applyPrice(p, prices), prices)"), "readers");
+      && portfolio.includes("priceFeesEarned(applyPrice(p, prices, confirmedNoPrice), prices)"), "readers");
   add("MXD-4: the APY cell shows the unclaimed fees with an info icon (hover: \"Unclaimed fees\", no label under it) for a row that has them, and the APY otherwise",
     card.includes("{p.feesEarned ? (") && card.includes("<InfoPopover label={LP_UNCLAIMED_FEES_ARIA} strategy=\"fixed\" size=\"sm\">{LP_UNCLAIMED_FEES_INFO}</InfoPopover>") && !card.includes("LP_FEES_EARNED_LABEL") && card.includes("formatApy(p.apy)")
       // …only beside an amount (no icon beside "—").

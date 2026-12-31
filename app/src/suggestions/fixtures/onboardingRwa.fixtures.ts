@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import OnboardingPanel from "../../components/OnboardingPanel";
+import GoalSettings from "../../components/GoalSettings";
 import PortfolioAllocationDonuts from "../../components/PortfolioAllocationDonuts";
 import { GOAL_METHOD_CRYPTO_ONLY, GOAL_METHOD_CRYPTO_RWA, PORT_BALANCE_EMPTY, PORT_BALANCE_EMPTY_RWA } from "../../state/approvedCopy";
 import { draftFromSaved, goalFromDraft } from "../../state/goalDraft";
@@ -20,7 +21,7 @@ import { SCRIPT_CONNECTED, SCRIPT_WELCOME, goalTourMessage, portfolioTourMessage
 import { buildSavedGoal, goalSetupSteps, initialOnboardingAnswers, onboardingOptions, onboardingRwaSharePct, onboardingStepIds, stepOrdinal, type OnboardingAnswers } from "../../state/onboardingState";
 import { sessionFlags } from "../../state/sessionFlags";
 import type { SavedGoal } from "../../types/goal";
-import { GOLD_CLASS_ENABLED, withGoldClass } from "../../wallet/goldClass";
+import { GOLD_CLASS_ENABLED, isGoldClassEnabled, withGoldClass } from "../../wallet/goldClass";
 import { rwaShareCellPct } from "../rwaTargetSharePolicy";
 import type { FixtureCheck } from "./fixtureCheck";
 
@@ -87,7 +88,7 @@ export function runOnboardingRwaFixtureChecks(): FixtureCheck[] {
     checks.push(r === true ? { name, pass: true, detail: "" } : { name, pass: false, detail: r });
   };
 
-  add("OB-1: SWITCH OFF, NOTHING CHANGED — with the gold class off every step, option, message, tour text and saved goal is byte for byte what it was before 2026-12-29 (compared with the record taken from the untouched code), and so is the panel's markup", () => {
+  add("OB-1: SWITCH OFF, NOTHING CHANGED — with the gold class off every step, option, message, tour text and saved goal is byte for byte what it was before 2026-12-29 (compared with the record taken from the untouched code), and so is the panel's markup", () => withGoldClass(false, () => {
     const now = flowWithoutMethod(), dump = JSON.stringify(now);
     const moved = Object.keys(BEFORE.sections).filter((k) => sha(JSON.stringify(now[k])).slice(0, 16) !== BEFORE.sections[k]);
     if (moved.length > 0) return `changed since the record: ${moved.join(", ")}`;
@@ -102,11 +103,11 @@ export function runOnboardingRwaFixtureChecks(): FixtureCheck[] {
     if (connected.some((h) => sha(h) !== BEFORE.panelConnected)) return `the connected panel's markup changed: ${chips(connected[0]).join(" / ")}`;
     if (welcome.some((h) => sha(h) !== BEFORE.panelDisconnected)) return "the welcome panel's markup changed";
     return true;
-  });
+  }));
 
-  add("OB-2: THE SWITCH DECIDES, AND IT IS OFF — the Onboarding page reads the gold class once and hands it to the panel as `askMethod` (and to the tour's Goal page, OB-11); the panel shows the goal question's five answers and \"Step 2 of 9\" without it, the two Method answers and \"Step 2 of 10\" with it; nothing else in Onboarding reads the switch", () => {
+  add("OB-2: THE SWITCH DECIDES, AND IT IS ON SINCE 2026-12-30 (owner: \"got it. turn on for everyone. I'll test one more time on real website\"; it was off) — the Onboarding page reads the gold class once and hands it to the panel as `askMethod` (and to the tour's Goal page, OB-11); the panel shows the goal question's five answers and \"Step 2 of 9\" without it, the two Method answers and \"Step 2 of 10\" with it; nothing else in Onboarding reads the switch", () => {
     const off = panelHtml("connected", false), on = panelHtml("connected", true);
-    if (GOLD_CLASS_ENABLED !== false) return "the build switch is on";
+    if (GOLD_CLASS_ENABLED !== true) return "the build switch is off";
     if (chips(off).join() !== FINANCIAL_GOAL_OPTIONS.map((o) => o.label).join() || !off.includes("Step 2 of 9") || off !== withGoldClass(true, () => panelHtml("connected", false))) return `switch off: ${chips(off).join(" / ")}`;
     if (chips(on).join("|") !== `${GOAL_METHOD_CRYPTO_RWA}|${GOAL_METHOD_CRYPTO_ONLY}` || !on.includes("Step 2 of 10")) return `switch on: ${chips(on).join(" / ")}`;
     const page = src("pages/OnboardingExperience.tsx"), reads = (rel: string) => (src(rel).match(/isGoldClassEnabled\(|userSwitchedGoldOn\(|GOLD_CLASS_ENABLED/g) ?? []).length;
@@ -221,9 +222,9 @@ export function runOnboardingRwaFixtureChecks(): FixtureCheck[] {
     const goal = (over: Partial<SavedGoal>): SavedGoal => ({ ...buildSavedGoal(A), ...over });
     const empty = (g?: SavedGoal) => renderToStaticMarkup(createElement(PortfolioAllocationDonuts, { positions: [], completeness: null, ...(g ? { goal: g } : {}) }));
     const says = (html: string) => (html.includes(PORT_BALANCE_EMPTY_RWA) ? "rwa" : html.includes(PORT_BALANCE_EMPTY) ? "plain" : "neither");
-    const got = [says(withGoldClass(true, () => empty(goal({ rwa_opt_in: true })))), says(withGoldClass(true, () => empty(goal({ rwa_opt_in: false })))), says(withGoldClass(true, () => empty(goal({})))), says(withGoldClass(true, () => empty())), says(empty(goal({ rwa_opt_in: true }))), says(empty())];
+    const got = [says(withGoldClass(true, () => empty(goal({ rwa_opt_in: true })))), says(withGoldClass(true, () => empty(goal({ rwa_opt_in: false })))), says(withGoldClass(true, () => empty(goal({})))), says(withGoldClass(true, () => empty())), says(withGoldClass(false, () => empty(goal({ rwa_opt_in: true })))), says(withGoldClass(false, () => empty()))];
     if (got.join() !== "rwa,plain,plain,plain,plain,plain") return `the empty Portfolio says: ${got.join()}`;
-    if (empty(goal({ rwa_opt_in: true })) !== empty()) return "with the switch off the empty Portfolio differs for a goal with RWA";
+    if (withGoldClass(false, () => empty(goal({ rwa_opt_in: true })) !== empty())) return "with the switch off the empty Portfolio differs for a goal with RWA";
     return src("components/RealWalletPortfolio.tsx").includes("completeness={rail.portfolioCompleteness} goal={goal} />") || "the Portfolio does not pass the goal to its charts";
   });
 
@@ -261,6 +262,38 @@ export function runOnboardingRwaFixtureChecks(): FixtureCheck[] {
     if (letters.join("") !== "ABCDE" || keys.length !== 20 || new Set(keys).size !== keys.length || keys.some((k) => !k.startsWith("onb-"))) return `groups ${letters.join("")}, ${keys.length} cases, ${new Set(keys).size} different keys`;
     if (!["onb-rwa-goal-tour", "onb-crypto-only-goal-tour", "onb-off-goal-tour"].every((k) => keys.includes(k))) return "the tour's Goal page has no case";
     return (!/onboarding/i.test(gold) && !gold.includes('letter: "H"')) || "the gold page still lists Onboarding";
+  });
+
+  add("OB-14: A REVIEW CASE THAT FORCES THE SWITCH OFF STILL SHOWS IT OFF NOW THAT THE BUILD IS ON (2026-12-30) \u2014 the review page calls the Onboarding page's own function inside the scope (pages/goldTesting/onboardingCases.tsx, ExperienceInScope); React draws the page's children AFTER that call has returned, when the build's own value (on) is back, so a child that asked the switch then would read ON (measured here with a probe). The page asks once, inside its own function, and hands the answer down as props (OB-2). Its two children that show the switch, drawn here exactly that way (read in the scope, drawn after it): forced off \u2014 the goal question's five answers, \"Step 2 of 9\", no Method answer, and the tour's Goal page has no Investments card even for a goal saved with RWA on; forced on \u2014 the two Method answers, \"Step 2 of 10\" and the Investments card", () => {
+    if (GOLD_CLASS_ENABLED !== true) return "the build switch is off";
+    const seen: { inScope: boolean | null; child: boolean | null } = { inScope: null, child: null };
+    const Probe = () => { seen.child = isGoldClassEnabled(); return null; };
+    const goal = { ...buildSavedGoal(SETS[0]), rwa_opt_in: true } as SavedGoal;
+    // As pages/OnboardingExperience.tsx does it: one read in the page's own function, then the children as elements.
+    const Scoped = ({ on, stage }: { on: boolean; stage: "goal" | null }) => withGoldClass(on, () => {
+      const askMethod = isGoldClassEnabled();
+      seen.inScope = askMethod;
+      return createElement("div", null, createElement(Probe),
+        stage === "goal" ? createElement(GoalSettings, { savedGoal: goal, onSaveGoal: noop, pushToast: noop, editingDisabled: true, rwaAvailable: askMethod }) : null,
+        createElement(OnboardingPanel, { mode: "connected", onConnectWallet: noop, onTryDemo: noop, onDisconnect: noop, onComplete: noop, onTour: noop, tourStage: null, tourGoal: null, onSetTourStage: noop, askMethod }));
+    });
+    const page = (on: boolean, stage: "goal" | null) => {
+      const shown = sessionFlags.onboardingIntroShown;
+      sessionFlags.onboardingIntroShown = true;
+      try { return renderToStaticMarkup(createElement(Scoped, { on, stage })); } finally { sessionFlags.onboardingIntroShown = shown; }
+    };
+    const off = page(false, null);
+    // The concern itself, measured: inside the scope the switch reads off, and a child drawn afterwards reads the build (on).
+    if (seen.inScope !== false || seen.child !== true || isGoldClassEnabled() !== true) return `the scope: inside ${seen.inScope}, a child ${seen.child}`;
+    const on = page(true, null), offGoal = page(false, "goal"), onGoal = page(true, "goal");
+    const method = GOAL_METHOD_CRYPTO_RWA.replace("&", "&amp;"), investments = (html: string) => />Investments</.test(html);
+    if (chips(off).join() !== FINANCIAL_GOAL_OPTIONS.map((o) => o.label).join() || !off.includes("Step 2 of 9") || off.includes(method) || /\bRWA\b/.test(off)) return `forced off: ${chips(off).join(" / ")}`;
+    if (chips(on).join("|") !== `${GOAL_METHOD_CRYPTO_RWA}|${GOAL_METHOD_CRYPTO_ONLY}` || !on.includes("Step 2 of 10")) return `forced on: ${chips(on).join(" / ")}`;
+    if (investments(offGoal) || /\bRWA\b/.test(offGoal)) return "forced off: the tour's Goal page shows the Investments card";
+    if (!investments(onGoal) || !onGoal.includes(method)) return "forced on: the tour's Goal page has no Investments card";
+    const pageSrc = src("pages/OnboardingExperience.tsx"), cases = src("pages/goldTesting/onboardingCases.tsx");
+    if (pageSrc && (!pageSrc.includes("        rwaAvailable={askMethod}\n") || !pageSrc.includes("  const askMethod = isGoldClassEnabled();\n") || (pageSrc.match(/askMethod/g) ?? []).length !== 4)) return "the page no longer hands its one read to both children";
+    return (!cases || (cases.includes("  return withGoldClass(goldClassOn, () => OnboardingExperience(props));\n") && (cases.match(/render: chatAsToday\(/g) ?? []).length === 2 && cases.includes("return <OnboardingStage steps={steps} goldClassOn={false} />; };"))) || "the review page no longer forces the switch this way";
   });
 
   return checks;

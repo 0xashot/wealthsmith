@@ -1,7 +1,8 @@
 /**
  * useGoldSaleSizing — asks our own quote server the amounts `stepGoldSale` names, one after another, and hands back the
  * answer (RWA target, stage 6). With no request it does nothing: no request exists while GOLD_SALE_SUGGESTION_ENABLED or
- * the gold class is off, so no call is ever made today. Quotes only: nothing here builds, signs or sends anything.
+ * the gold class is off (both are ON since 2026-12-30: wallet/goldClass.ts, GOLD_TURN_ON_RECORD, so calls are made). Quotes only:
+ * nothing here builds, signs or sends anything.
  */
 import { useEffect } from "react";
 import { goldSaleQuoteAction, readGoldSaleQuote, stepGoldSale, type GoldSaleQuoteAnswer, type GoldSaleRequest, type GoldSaleSizing } from "./goldSaleSizing";

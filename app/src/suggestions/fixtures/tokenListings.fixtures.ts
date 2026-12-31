@@ -431,7 +431,7 @@ export async function runTokenListingsFixtureChecks(): Promise<FixtureCheck[]> {
     const hook = readFileSync(join(process.cwd(), "src/wallet/useWalletPortfolio.ts"), "utf8");
     const card = readFileSync(join(process.cwd(), "src/components/LiquidAssetsCard.tsx"), "utf8");
     const page = readFileSync(join(process.cwd(), "src/components/RealWalletPortfolio.tsx"), "utf8");
-    const split = /const split = useMemo\(\(\) => splitCountedPositions\(state\.positions\), \[state\.positions\]\);\s*return \{ \.\.\.state, positions: split\.counted, leftOutTokens: split\.leftOut, refresh \};/.test(hook);
+    const split = /const split = useMemo\(\(\) => splitCountedPositions\(state\.positions\), \[state\.positions\]\);\s*return \{ \.\.\.state, positions: split\.counted, leftOutTokens: split\.leftOut, unpricedTokens: split\.unpriced, refresh \};/.test(hook);
     // The total is the COUNTED rows' sum; left-out rows are appended after it is taken.
     const total = /const priced = counted\.filter\(\(p\) => typeof p\.valueUsd === "number"\);/.test(card) && /const rows = \[\.\.\.counted, \.\.\.leftOut\];/.test(card) &&
       /leftOut\.length > 0 \? ` \$\{leftOutTokensNote\(leftOut\.length\)\}` : ""/.test(card) && /if \(leftOutIds\.has\(p\.id\)\) return \{\};/.test(card) && !/Not included in totals/.test(card);

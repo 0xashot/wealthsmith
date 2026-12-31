@@ -86,7 +86,7 @@ Send your private key
 ### Approved definition
 
 ```text
-WealthSmith helps users understand their crypto portfolio, goal progress, and suggested next actions.
+WealthSmith helps users understand their crypto portfolio, projected growth, and suggested next actions.
 ```
 
 ### Expanded definition
@@ -2241,7 +2241,7 @@ Recommended content IDs:
 
 ```json
 {
-  "glossary.wealthsmith": "WealthSmith helps users understand their crypto portfolio, goal progress, and suggested next actions.",
+  "glossary.wealthsmith": "WealthSmith helps users understand their crypto portfolio, projected growth, and suggested next actions.",
   "glossary.smith_ai": "Smith AI is WealthSmith’s explanation and guidance assistant.",
   "glossary.safety_buffer": "Safety Buffer is the stablecoin reserve WealthSmith uses to prioritize protection before additional risk or yield opportunities.",
   "glossary.top_pick": "Top Pick is the one actionable suggestion WealthSmith marks as the highest-priority next step.",

@@ -12,23 +12,25 @@
  */
 import { readFileSync } from "node:fs";
 import type { FixtureCheck } from "./fixtureCheck";
-import { APPROVED_GOLD_MINT, GOLD_RWA_FIFTH_ANSWERS_RECORD, GOLD_SOL_FIRST_RECORD, GOLD_CLASS_ENABLED, GOLD_PLAN_STAGE5_RECORD, GOLD_RWA_ANSWERS_RECORD, RWA_ALLOCATION_CARD_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, withGoldClass, GOLD_SMALLEST_PURCHASE_RECORD } from "../../wallet/goldClass";
+import { APPROVED_GOLD_MINT, GOLD_RWA_FIFTH_ANSWERS_RECORD, GOLD_SOL_FIRST_RECORD, GOLD_CLASS_ENABLED, GOLD_PLAN_STAGE5_RECORD, GOLD_RWA_ANSWERS_RECORD, RWA_ALLOCATION_CARD_RECORD, validateGoldPlanStage5Record, validateGoldRwaAnswersRecord, validateGoldPlanKeepsCryptoRecord, withGoldClass, GOLD_SMALLEST_PURCHASE_RECORD, GOLD_PLAN_KEEPS_CRYPTO_RECORD } from "../../wallet/goldClass";
 import type { WalletPosition } from "../../wallet/walletPosition";
 import type { SavedGoal } from "../../types/goal";
 import { DEMO_GOAL } from "../demoContributionScenario";
+import { DCA_GOLD_KEEPS_CRYPTO_INFO, DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO } from "../../state/approvedCopy";
 import { computeContributionAllocationSplit } from "../contributionAllocationSplit";
-import { GOLD_PLAN_MAX_PURCHASE_USD, GOLD_PLAN_MIN_PURCHASE_USD, decideGoldPart, goldAddedUpBefore, goldPartAtLimit, splitWithGoldPart } from "../goldPlanPolicy";
+import { GOLD_PLAN_MAX_PURCHASE_USD, GOLD_PLAN_MIN_PURCHASE_USD, decideGoldPart, goldAddedUpBefore, goldLeftOutWhy, goldPartAtLimit, goldPartBesideCrypto, goldPartKeepingCrypto, splitWithGoldPart } from "../goldPlanPolicy";
 import {
   contributionPeriodProgress, markLegCompleted, markSolSwapSent, mergeContributionPeriodRecords, parseContributionPeriodRecord, periodCompleted, periodNeedsReopening, periodSplitMoved, reconcileWithRemote, skipGoldPart, unskipGoldPart,
   type ContributionPeriodRecord,
 } from "../contributionSchedule";
 import { getContributionPeriodRecord, recordGoldPartSkipped, recordGoldPartUnskipped, replaceContributionPeriodRecord } from "../contributionPeriodStore";
 import { buildGetUsdcSuggestion, computeDcaUsdcFunding, dcaCanUseWalletUsdc } from "../dcaUsdcFunding";
-import { buildDcaReview, DCA_GOLD_ACTION_ID, withDcaPartsDone, withDcaReviewPaused, type DcaReview } from "../dcaReview";
+import { buildDcaReview, DCA_GOLD_ACTION_ID, goldKeptPartsAreSeveral, goldKeptPartsToSay, goldKeptPartToName, withDcaPartsDone, withDcaReviewPaused, type DcaReview } from "../dcaReview";
 import { deriveRwaAllocationCard } from "../rwaAllocationCard";
 import { deriveRailSuggestions } from "../useRailSuggestions";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../demoMarketConditions";
 import { classifySwapPair } from "../swapQuote/swapPairRegistry";
+import { withGoldSaleSuggestion } from "../swapQuote/goldSaleSwapRule";
 import { GOLD_PURCHASE_BUTTON_ENABLED, GOLD_PURCHASE_LANE_POLICY, goldPurchaseAllowance, isGoldDcaExecutionEnabled, isGoldPurchaseButtonEnabled, withGoldPurchaseButton } from "../swapQuote/goldPurchaseSwapRule";
 import { createSwapQuoteHandler } from "../../server/swapQuote/httpHandler";
 import { createSwapExecuteHandler } from "../../server/swapExecution/executionHandler";
@@ -205,8 +207,9 @@ export async function runRwaPlanFixtureChecks(): Promise<FixtureCheck[]> {
     for (const base of bases) for (const C of [1000, 2500, 1234.56]) for (const held of [[], ["btc", "eth"], ["btc"]]) {
       const args = { ...base, monthlyContributionUsd: C, targetCryptoPct: 63.5, heldGrowthTargetIds: held, riskLevel: "medium" };
       const part = decideGoldPart({ sharePct: 4, contributionUsd: C, addedUpBeforeUsd: 60, mayBuy: true, roomUsd: 1e9 });
-      const mine = splitWithGoldPart(args, part), rest = computeContributionAllocationSplit({ ...args, monthlyContributionUsd: Math.round((C - part.buyUsd) * 100) / 100 });
-      if (!mine || !rest || !(part.buyUsd >= 50)) return "no split";
+      // (Since 2026-12-30 the part may be cut so that BTC, ETH and SOL keep their $50: the rest is then the split of what PAXG left, RP-9c.)
+      const mine = splitWithGoldPart(args, part), boughtUsd = mine?.legs.find((l) => l.targetId === "paxg")?.usd ?? 0, rest = computeContributionAllocationSplit({ ...args, monthlyContributionUsd: Math.round((C - boughtUsd) * 100) / 100 });
+      if (!mine || !rest || !(part.buyUsd >= 50) || !(boughtUsd >= 10) || boughtUsd > part.buyUsd) return "no split";
       const others = mine.legs.filter((l) => l.targetId !== "paxg");
       if (JSON.stringify(others) !== JSON.stringify(rest.legs)) return `${JSON.stringify(base)} $${C}: ${JSON.stringify(others)} is not ${JSON.stringify(rest.legs)}`;
       if (Math.round(mine.legs.reduce((s, l) => s + l.usd, 0) * 100) !== Math.round(C * 100) || mine.contributionUsd !== C) return `$${C}: does not add up`;
@@ -214,11 +217,257 @@ export async function runRwaPlanFixtureChecks(): Promise<FixtureCheck[]> {
     }
     return true;
   });
-  await add("RP-9: PROPOSED — when less than $50 is left beside the PAXG part the rest is kept in USDC (no swap under the app's own $50 minimum): $90 with $50 added up → PAXG $50, USDC $40; an unusable portfolio still gives no split", () => {
+  await add("RP-9: THE REST UNDER $50 — DECIDED 2026-12-30 (\"Keeps its $50\"): $90 with $50 added up was PAXG $50 + USDC $40 and no SOL; now SOL $50 + PAXG $40. STILL PROPOSED, and unchanged: with no crypto part to keep (crypto far over its target, so the plan buys none) the rest is kept in USDC — PAXG $50, USDC $40; an unusable portfolio still gives no split", () => {
     const args = { totalUsd: 100_000, stableUsd: 36_500, monthlyContributionUsd: 90, targetCryptoPct: 63.5, riskLevel: "medium" };
     const part = decideGoldPart({ sharePct: 4, contributionUsd: 90, addedUpBeforeUsd: 46.4, mayBuy: true, roomUsd: 1e9 });
-    const s = splitWithGoldPart(args, part);
-    return (JSON.stringify(s?.legs) === JSON.stringify([{ targetId: "paxg", usd: 50, applies: true }, { targetId: "usdc", usd: 40, applies: true }]) && splitWithGoldPart({ ...args, totalUsd: 0 }, part) === null) || JSON.stringify(s?.legs);
+    const s = splitWithGoldPart(args, part), over = splitWithGoldPart({ ...args, stableUsd: 5_000 }, part);
+    return (JSON.stringify(s?.legs) === JSON.stringify([{ targetId: "sol", usd: 50, applies: true }, { targetId: "paxg", usd: 40, applies: true }])
+      && JSON.stringify(over?.legs) === JSON.stringify([{ targetId: "paxg", usd: 50, applies: true }, { targetId: "usdc", usd: 40, applies: true }]) && splitWithGoldPart({ ...args, totalUsd: 0 }, part) === null) || JSON.stringify([s?.legs, over?.legs]);
+  });
+  await add("RP-9b: \"Keeps its $50\" (owner, 2026-12-30) — THE TABLE THE OWNER WAS SHOWN, to the dollar: $55 at 4% with nothing added up → SOL $55 (the share is $2.20); with $8.80 added up → SOL $55 and NO PAXG ($11 could not be bought); 100% crypto, 5%, $8 added up: $59 → SOL $59, no PAXG ($10); $60 → SOL $50 + PAXG $10 (cut from $11); $80 → SOL $68 + PAXG $12; $100 → SOL $87 + PAXG $13; $110 with a USDC part (47% crypto, 4%): SOL $52 + USDC $58, no PAXG ($12) — beside it USDC alone would have been left; at 50% crypto SOL is still bought beside PAXG, so nothing changes: SOL $98 + PAXG $12", () => {
+    const row = (C: number, cryptoPct: number, sharePct: number, before: number) => {
+      const args = { totalUsd: 1_000_000, stableUsd: 1_000_000 * (1 - cryptoPct / 100), monthlyContributionUsd: C, targetCryptoPct: cryptoPct, riskLevel: "medium" };
+      const part = decideGoldPart({ sharePct, contributionUsd: C, addedUpBeforeUsd: before, mayBuy: true, roomUsd: 1e9 }), out = goldPartBesideCrypto(args, part).leftOut;
+      return `${splitWithGoldPart(args, part)?.legs.map((l) => `${l.targetId} ${l.usd}`).join(" + ")}${out ? ` (left out ${out.partUsd} for ${out.forIds.join()})` : ""}`;
+    };
+    const got = [row(55, 59.8, 4, 0), row(55, 59.8, 4, 8.8), row(59, 100, 5, 8), row(60, 100, 5, 8), row(80, 100, 5, 8), row(100, 100, 5, 8), row(110, 47, 4, 8), row(110, 50, 4, 8)];
+    const want = ["sol 55", "sol 55 (left out 11 for sol)", "sol 59 (left out 10 for sol)", "sol 50 + paxg 10", "sol 68 + paxg 12", "sol 87 + paxg 13", "usdc 58 + sol 52 (left out 12 for sol)", "sol 98 + paxg 12"];
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  });
+  await add("RP-9c: \"Keeps its $50\" CHANGES NOTHING WHERE NO CRYPTO PART DROPPED OUT — over 4 portfolios x 11 contributions ($40 to $1,234.56) x SOL / SOL+BTC / SOL+BTC+ETH x 3 amounts added up, against the rule as it stood until 2026-12-30 (written out here): wherever that split still bought every crypto part the plan buys without PAXG, the split is the very same; everywhere else every such part is bought again, the parts add up to the contribution, and PAXG gets $10 or more, never more than its part, or nothing; BTC dropping out is reported as BTC, never as SOL", () => {
+    type Args = Parameters<typeof computeContributionAllocationSplit>[0];
+    const before30 = (args: Args, buyUsd: number) => {
+      const plain = computeContributionAllocationSplit(args);
+      if (!plain || !(buyUsd > 0)) return plain;
+      const restUsd = Math.round((args.monthlyContributionUsd - buyUsd) * 100) / 100, tiny = restUsd < 50;
+      const rest = tiny ? null : computeContributionAllocationSplit({ ...args, monthlyContributionUsd: restUsd });
+      if (!tiny && !rest) return null;
+      const legs = [...(rest ? rest.legs : restUsd > 0 ? [{ targetId: "usdc" as const, usd: restUsd, applies: true }] : []), { targetId: "paxg" as const, usd: buyUsd, applies: true }];
+      return { ...plain, legs: legs.sort((a, b) => b.usd - a.usd), cryptoUsd: rest ? rest.cryptoUsd : 0, usdcUsd: rest ? rest.usdcUsd : restUsd, growthSubAllocated: rest ? rest.growthSubAllocated : false };
+    };
+    let same = 0, changed = 0, btcOnly = 0;
+    for (const base of [{ totalUsd: 100_000, stableUsd: 36_500 }, { totalUsd: 100_000, stableUsd: 52_000 }, { totalUsd: 100_000, stableUsd: 60_000 }, { totalUsd: 100_000, stableUsd: 5_000 }])
+      for (const C of [40, 55, 59, 60, 61.5, 90, 110, 140, 180, 250, 1234.56]) for (const held of [[], ["btc"], ["btc", "eth"]]) for (const added of [0, 8.8, 60]) {
+        const args = { ...base, monthlyContributionUsd: C, targetCryptoPct: 63.5, heldGrowthTargetIds: held, riskLevel: "medium" }, at = `${JSON.stringify(base)} $${C} ${held.join()} +${added}`;
+        const part = decideGoldPart({ sharePct: 4, contributionUsd: C, addedUpBeforeUsd: added, mayBuy: true, roomUsd: 1e9 });
+        const plain = computeContributionAllocationSplit(args), was = before30(args, part.buyUsd), now = splitWithGoldPart(args, part), out = goldPartBesideCrypto(args, part);
+        if (!plain || !was || !now) return `${at}: no split`;
+        const crypto = plain.legs.filter((l) => l.applies && l.targetId !== "usdc").map((l) => l.targetId);
+        const bought = (s: typeof now, id: string) => s.legs.some((l) => l.targetId === id && l.applies);
+        if (crypto.every((id) => bought(was, id))) { same++; if (JSON.stringify(now) !== JSON.stringify(was) || out.leftOut != null || out.buyUsd !== part.buyUsd) return `${at}: changed with nothing dropped: ${JSON.stringify(now.legs)} was ${JSON.stringify(was.legs)}`; continue; }
+        changed++;
+        const gold = now.legs.find((l) => l.targetId === "paxg")?.usd ?? 0;
+        if (!crypto.every((id) => bought(now, id))) return `${at}: a crypto part is still dropped: ${JSON.stringify(now.legs)}`;
+        if (Math.round(now.legs.reduce((sum, l) => sum + l.usd, 0) * 100) !== Math.round(C * 100)) return `${at}: does not add up`;
+        if (gold !== out.buyUsd || gold > part.buyUsd || (gold > 0 && gold < GOLD_PLAN_MIN_PURCHASE_USD) || (gold === 0) !== (out.leftOut != null)) return `${at}: PAXG ${gold} of ${part.buyUsd}`;
+        if (gold === 0 && (JSON.stringify(now) !== JSON.stringify(plain) || out.leftOut?.partUsd !== part.buyUsd || out.leftOut.forIds.length === 0 || !out.leftOut.forIds.every((id) => crypto.includes(id)))) return `${at}: left out wrongly: ${JSON.stringify(out)}`;
+        if (out.leftOut && !out.leftOut.forIds.includes("sol")) btcOnly++;
+      }
+    return (same > 250 && changed >= 20 && btcOnly > 0) || `same ${same}, changed ${changed}, BTC or ETH alone ${btcOnly}`;
+  });
+  await add("RP-9d: \"Keeps its $50\" — WHOLE ENGINE (SOL $14,000, USDC $9,450; Medium, 4%): a $55 plan with $8.80 added up is SOL $55 with no PAXG part, and its review has the grey PAXG row with the approved sentence and the amount, $11; THE SHARE DOES NOT ADD UP in a month PAXG was left out of for this reason (owner, 2026-12-31: \"2. Agree on this\"; until then it did, and January said $13): the month keeps an own share of 0, and finished, January opens with the same $8.80 added up, is SOL $55 again and says $11 again; with nothing added up the row is the smallest-purchase one ($2.20); a $60 plan is SOL $50 + PAXG $10 with no row; $59 is SOL $59 and says $11; once SOL is bought the row goes with the finished plan, and it never reads \"PAXG will join your next plan\"", () => {
+    const held = [sol(14000), usdc(9450)], goal = (usd: number): SavedGoal => ({ ...OPTED_IN, monthly_saving_goal: usd });
+    const text = (part: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.`;
+    const row = (r: Rail) => reviewOf(r)?.leftOut?.info.text ?? (reviewOf(r) ? "no row" : "no review");
+    const nov = finishedNovember({ beforeUsd: 6.6, ownUsd: 2.2 });
+    const dec = run(goal(55), held, nov), decRec = rec(dec)!;
+    const jan = run(goal(55), held, finish(decRec), Date.UTC(2027, 0, 7, 10));
+    const sixty = run(goal(60), held, nov), fiftyNine = run(goal(59), held, nov), none = run(goal(55), held);
+    // SOL sent and landed outside this read: the amounts are fixed, and the plan is finished.
+    const bought = run(goal(55), held, markLegCompleted(decRec, "sol", "in_app_swap", DEC));
+    const got = {
+      dec: [legsText(decRec), decRec.goldPlan?.beforeUsd, decRec.goldPlan?.ownUsd, row(dec), reviewOf(dec)?.leftOut?.amountText],
+      jan: [legsText(rec(jan)), rec(jan)?.goldPlan?.beforeUsd, rec(jan)?.goldPlan?.ownUsd, row(jan)],
+      sixty: [legsText(rec(sixty)), row(sixty)], fiftyNine: [legsText(rec(fiftyNine)), row(fiftyNine)], none: [legsText(rec(none)), row(none)], bought: row(bought),
+    };
+    const want = {
+      dec: ["sol 55", 8.8, 0, text("$11"), "—"], jan: ["sol 55", 8.8, 0, text("$11")],
+      sixty: ["sol 50, paxg 10", "no row"], fiftyNine: ["sol 59", text("$11")], none: ["sol 55", "PAXG\u2019s part is $2.20, but the smallest purchase is $10. PAXG joins your plan once its part adds up to $10."], bought: "no row",
+    };
+    return (JSON.stringify(got) === JSON.stringify(want) && DCA_GOLD_KEEPS_CRYPTO_INFO.replace("{asset}", "SOL") === text("{part}") && validateGoldPlanKeepsCryptoRecord().valid) || JSON.stringify(got);
+  });
+  await add("RP-9e: THE FIGURE ON THE GREY ROW STOPS GROWING (owner, 2026-12-31: \"2. Agree on this\") — WHOLE ENGINE, twelve months of a $55 plan from nothing, each month finished (SOL $55 bought): at 4% ($2.20 a month) the row reads $2.20, $4.40, $6.60, $8.80 (under the smallest purchase: adds up as before), then $11 in every one of the eight months that follow, with $8.80 added up throughout (until 2026-12-31 it read $11, $13, $15 … $26 and $24.20 had added up); the plan raised to $60 in month 13 buys SOL $50 + PAXG $10 ($8.80 + $2.40 = $11.20; $1 is not carried), and the month after starts from nothing. At 5% ($2.75 a month): $2.75, $5.50, $8.25, then $11 nine times with $8.25 added up; $60 buys SOL $50 + PAXG $10 ($8.25 + $3 = $11.25). The policy alone says the same, and leaves every other part as it is: bought, cut, under $10, or not allowed", () => {
+    const held = [sol(14000), usdc(9450)];
+    const SOL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.`;
+    const SMALL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but the smallest purchase is $10. PAXG joins your plan once its part adds up to $10.`;
+    const row = (r: Rail) => reviewOf(r)?.leftOut?.info.text ?? (reviewOf(r) ? "no row" : "no review");
+    const year = (base: SavedGoal) => {
+      const rows: string[] = [], before: Array<number | undefined> = [];
+      let prev: ContributionPeriodRecord | null = null;
+      for (let m = 0; m < 12; m++) {
+        const r = run({ ...base, monthly_saving_goal: 55 }, held, prev, Date.UTC(2026, 11 + m, 7, 10)), mine = rec(r);
+        if (!mine || legsText(mine) !== "sol 55") return { rows: [`month ${m + 1}: ${legsText(mine)}`], before, sharePct: mine?.goldPlan?.sharePct, raised: "", after: undefined };
+        rows.push(row(r)); before.push(mine.goldPlan?.beforeUsd);
+        prev = finish(mine);
+      }
+      const raised = rec(run({ ...base, monthly_saving_goal: 60 }, held, prev, Date.UTC(2027, 11, 7, 10)))!;
+      const after = rec(run({ ...base, monthly_saving_goal: 60 }, held, finish(raised), Date.UTC(2028, 0, 7, 10)));
+      return { rows, before, sharePct: prev!.goldPlan?.sharePct, raised: `${legsText(raised)} (${raised.goldPlan?.beforeUsd} + ${raised.goldPlan?.ownUsd})`, after: after?.goldPlan?.beforeUsd };
+    };
+    const four = year(OPTED_IN), five = year({ ...OPTED_IN, risk_tolerance: "high" });
+    const wantFour = { rows: [SMALL_ROW("$2.20"), SMALL_ROW("$4.40"), SMALL_ROW("$6.60"), SMALL_ROW("$8.80"), ...Array(8).fill(SOL_ROW("$11"))], before: [0, 2.2, 4.4, 6.6, ...Array(8).fill(8.8)], sharePct: 4, raised: "sol 50, paxg 10 (8.8 + 2.4)", after: 0 };
+    const wantFive = { rows: [SMALL_ROW("$2.75"), SMALL_ROW("$5.50"), SMALL_ROW("$8.25"), ...Array(9).fill(SOL_ROW("$11"))], before: [0, 2.75, 5.5, ...Array(9).fill(8.25)], sharePct: 5, raised: "sol 50, paxg 10 (8.25 + 3)", after: 0 };
+    if (JSON.stringify(four) !== JSON.stringify(wantFour)) return `4%: ${JSON.stringify(four)}`;
+    if (JSON.stringify(five) !== JSON.stringify(wantFive)) return `5%: ${JSON.stringify(five)}`;
+    // The policy alone. Left out for a crypto part's $50: nothing to buy and an own share of 0. Every other part: the very same object.
+    const args = (C: number) => ({ totalUsd: 1_000_000, stableUsd: 0, monthlyContributionUsd: C, targetCryptoPct: 100, riskLevel: "medium" });
+    const part = (C: number, before: number, mayBuy = true) => decideGoldPart({ sharePct: 4, contributionUsd: C, addedUpBeforeUsd: before, mayBuy, roomUsd: 1e9 });
+    const out = part(55, 8.8), kept = goldPartKeepingCrypto(args(55), out);
+    const same = [part(55, 0), part(60, 8.8), part(1000, 0), part(55, 8.8, false)].map((p, i) => goldPartKeepingCrypto(args([55, 60, 1000, 55][i]), p) === p);
+    const w = GOLD_PLAN_KEEPS_CRYPTO_RECORD.answersOf20261231.numberStopsGrowing.workedExample;
+    return (out.buyUsd === 11 && out.memory.ownUsd === 2.2 && JSON.stringify(kept) === JSON.stringify({ buyUsd: 0, memory: { sharePct: 4, beforeUsd: 8.8, ownUsd: 0 } }) && same.join() === "true,true,true,true"
+      && goldPartKeepingCrypto(null, out) === out && goldPartKeepingCrypto(args(55), null) === null && JSON.stringify(splitWithGoldPart(args(55), kept)) === JSON.stringify(splitWithGoldPart(args(55), out))
+      && w.rowEveryMonthUsd === 11 && w.raisedTo60.boughtUsd === 10 && w.raisedTo60.notCarriedUsd === 1) || JSON.stringify([out, kept, same]);
+  });
+  await add("RP-9f: THE GREY ROW NAMES THE ONE PART THAT WOULD FALL UNDER $50 (owner, 2026-12-31: \"4. agree\") — WHOLE ENGINE (SOL $14,000, USDC $9,450; Medium, 4%, $8.80 added up): BTC added by hand and $55 a month → BTC $55, no PAXG, and the row says \"…less than $50 for BTC.\" (until 2026-12-31: no row); ETH added by hand → ETH $55 and \"…for ETH.\"; neither → SOL $55 and \"…for SOL.\", as before; BTC added and $120 → BTC $69 + SOL $51 and \"…for SOL.\" (BTC would still be bought); BTC and ETH added and $170 → BTC $68 + ETH $51 + SOL $51, PAXG left out for ETH and SOL: TWO parts, and the row says \"PAXG\u2019s part is $15, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all.\" (owner, 2026-12-31: \"Yes, I approve\"; until then: NO ROW), its share still not adding up; the same paid quarterly ($56.67 a month, $170.01 a quarter: BTC $68.01 + ETH $51 + SOL $51) says the same with its own figure, $15.60; at $60 PAXG is in the plan and there is no row. The naming sentence is the approved one with only the name changed, and no other name can be said; the sentence for two or more names none, and is said for two or more of SOL, BTC and ETH only", () => {
+    const held = [sol(14000), usdc(9450)], nov = finishedNovember({ beforeUsd: 6.6, ownUsd: 2.2 });
+    const typed = (symbol: string, uiAmount: number, priceUsd: number) => ({ id: `manual-${symbol.toLowerCase()}`, source: "wallet", type: "token", symbol, name: symbol, amount: String(uiAmount), uiAmount, decimals: 8, priceUsd, valueUsd: uiAmount * priceUsd, detection: "manual_entry" }) as unknown as WalletPosition;
+    const BTC = typed("BTC", 0.0033, 90000), ETH = typed("ETH", 0.1, 3000);
+    const text = (part: string, asset: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for ${asset}. PAXG joins your plan when your contribution covers both.`;
+    // Two or more parts (owner, 2026-12-31: "Yes, I approve"), written out here in full: no part is named.
+    const several = (part: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all.`;
+    const at = (usd: number, external: WalletPosition[]) => {
+      const r = runRwaPlanRail({ goal: { ...OPTED_IN, monthly_saving_goal: usd }, positions: held, external }, nov, DEC);
+      return [legsText(rec(r)), reviewOf(r)?.leftOut?.info.text ?? (reviewOf(r) ? "no row" : "no review"), rec(r)?.goldPlan?.ownUsd];
+    };
+    const got = { btc: at(55, [BTC]), eth: at(55, [ETH]), sol: at(55, []), solBesideBtc: at(120, [BTC]), two: at(170, [BTC, ETH]), btcIn: at(60, [BTC]) };
+    const want = {
+      btc: ["btc 55", text("$11", "BTC"), 0], eth: ["eth 55", text("$11", "ETH"), 0], sol: ["sol 55", text("$11", "SOL"), 0],
+      solBesideBtc: ["btc 69, sol 51", text("$13", "SOL"), 0], two: ["btc 68, eth 51, sol 51", several("$15"), 0], btcIn: ["btc 50, paxg 10", "no row", 2.4],
+    };
+    if (JSON.stringify(got) !== JSON.stringify(want)) return JSON.stringify(got);
+    // The row itself: PAXG with a dash, the same label, and the reason kept as "several" (no part to name).
+    const twoRail = runRwaPlanRail({ goal: { ...OPTED_IN, monthly_saving_goal: 170 }, positions: held, external: [BTC, ETH] }, nov, DEC), twoRow = reviewOf(twoRail)?.leftOut;
+    const solRow = reviewOf(runRwaPlanRail({ goal: { ...OPTED_IN, monthly_saving_goal: 55 }, positions: held, external: [] }, nov, DEC))?.leftOut;
+    if (twoRow?.symbol !== "PAXG" || twoRow.amountText !== "—" || twoRow.info.label !== solRow?.info.label || JSON.stringify(twoRow.why) !== JSON.stringify({ kind: "keeps_crypto", partUsd: 15, forId: "several" }) || rec(twoRail)?.legs.some((l) => l.targetId === "paxg")) return `the row of two parts: ${JSON.stringify(twoRow)}`;
+    // QUARTERLY, $56.67 a month ($170.01 a quarter), BTC and ETH added, first quarter of 2027 with $8.80 added up: the same sentence.
+    const quarterBefore: ContributionPeriodRecord = { ...nov, periodId: "quarterly:2026-10-01", frequency: "quarterly", dueAtMs: Date.UTC(2026, 9, 1), nextDueAtMs: Date.UTC(2027, 0, 1) };
+    const q = runRwaPlanRail({ goal: { ...OPTED_IN, monthly_saving_goal: 56.67, contribution_frequency: "quarterly" }, positions: held, external: [BTC, ETH] }, quarterBefore, Date.UTC(2027, 0, 7, 10));
+    const quarterly = [rec(q)?.periodId, rec(q)?.contributionUsd, legsText(rec(q)), reviewOf(q)?.leftOut?.info.text ?? (reviewOf(q) ? "no row" : "no review"), rec(q)?.goldPlan?.beforeUsd, rec(q)?.goldPlan?.ownUsd];
+    const wantQuarterly = ["quarterly:2027-01-01", 170.01, "btc 68.01, eth 51, sol 51", several("$15.60"), 8.8, 0];
+    if (JSON.stringify(quarterly) !== JSON.stringify(wantQuarterly)) return `quarterly: ${JSON.stringify(quarterly)}`;
+    // Which part may be named: exactly one, and only SOL, BTC or ETH.
+    const named = [goldKeptPartToName(["sol"]), goldKeptPartToName(["btc"]), goldKeptPartToName(["eth"]), goldKeptPartToName([]), goldKeptPartToName(["eth", "sol"]), goldKeptPartToName(["btc", "eth", "sol"]), goldKeptPartToName(["usdc"]), goldKeptPartToName(["paxg"])];
+    // The policy reports the two parts of the $170 plan: the row counts them, it does not guess.
+    const twoArgs = { totalUsd: 1_000_000, stableUsd: 0, monthlyContributionUsd: 170, targetCryptoPct: 100, heldGrowthTargetIds: ["btc", "eth"], riskLevel: "medium" };
+    const two = goldPartBesideCrypto(twoArgs, decideGoldPart({ sharePct: 4, contributionUsd: 170, addedUpBeforeUsd: 8.8, mayBuy: true, roomUsd: 1e9 })).leftOut;
+    const a = GOLD_PLAN_KEEPS_CRYPTO_RECORD.answersOf20261231.sentenceNamesThePart, b = GOLD_PLAN_KEEPS_CRYPTO_RECORD.answersOf20261231.severalParts;
+    const reviewSource = src("suggestions/dcaReview.ts");
+    // Which plans get the sentence for two or more: two or three of SOL, BTC and ETH, and nothing else. One part is named; none, or a part that is not one of the three, has no row.
+    const lists: Array<Array<"sol" | "btc" | "eth" | "usdc" | "paxg">> = [["sol"], ["btc"], ["eth"], [], ["eth", "sol"], ["btc", "eth", "sol"], ["btc", "sol"], ["usdc"], ["paxg"], ["sol", "usdc"], ["btc", "paxg"]];
+    const said = lists.map((ids) => goldKeptPartsToSay(ids)), severalOf = lists.map((ids) => goldKeptPartsAreSeveral(ids));
+    if (JSON.stringify(said) !== JSON.stringify(["sol", "btc", "eth", null, "several", "several", "several", null, null, null, null]) || severalOf.join() !== "false,false,false,false,true,true,true,false,false,false,false") return `what the row may say: ${JSON.stringify([said, severalOf])}`;
+    const copySource = src("state/approvedCopy.ts");
+    if (DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO !== several("{part}") || DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO !== b.approvedSentence || b.ownerWords !== "Yes, I approve" || b.behaviourChanged !== true
+      || b.workedExample.rowPartUsd !== 15 || b.workedExample.wouldDrop.join() !== "eth,sol" || JSON.stringify(b.workedExample.plan) !== JSON.stringify({ btcUsd: 68, ethUsd: 51, solUsd: 51 })
+      // In the product once each, and only where it belongs: the words in the approved copy, the choice of sentence in the review.
+      || copySource.split("covers them all").length !== 2 || copySource.split("for another part of your plan").length !== 2 || reviewSource.includes("another part of your plan") || reviewSource.includes("covers them all")
+      || !reviewSource.includes('forId === "several" ? DCA_GOLD_KEEPS_CRYPTO_PARTS_INFO.replace("{part}", usd(partUsd))')
+      || !src("suggestions/useRailSuggestions.ts").includes('const goldKeptPart = goldLeftOutNow?.kind === "keeps_crypto" ? goldKeptPartsToSay(goldLeftOutNow.forIds) : null;')) return "the sentence for two or more parts, or where it is chosen, drifted";
+    return (JSON.stringify(named) === JSON.stringify(["sol", "btc", "eth", null, null, null, null, null]) && JSON.stringify(two) === JSON.stringify({ partUsd: 15, forIds: ["eth", "sol"] })
+      && DCA_GOLD_KEEPS_CRYPTO_INFO === a.approvedSentence && DCA_GOLD_KEEPS_CRYPTO_INFO === text("{part}", "{asset}") && DCA_GOLD_KEEPS_CRYPTO_INFO.replace("{asset}", "SOL") === GOLD_PLAN_KEEPS_CRYPTO_RECORD.approvedSentence
+      && a.names.join() === "SOL,BTC,ETH" && reviewSource.includes('const GOLD_KEPT_PART_NAME: Record<GoldKeptPartId, "SOL" | "BTC" | "ETH"> = { sol: "SOL", btc: "BTC", eth: "ETH" };')) || JSON.stringify([named, two]);
+  });
+  await add("RP-9g: THE RECORD OF 2026-12-31 (GOLD_PLAN_KEEPS_CRYPTO_RECORD.answersOf20261231) — the owner's three replies as typed (\"2. Agree on this\", \"3. Agree\", \"4. agree\"), each with what the owner had been told, word for word; two changed what the app does and the note about larger plans changed nothing; the decision of 2026-12-30 above it is as it was; a fourth reply later that day (\"Yes, I approve\") settled two or more parts under $50, with the question the owner was asked and the approved sentence, and that line is off the proposed list; what is still the owner's to decide is listed: no crypto part to keep, the USDC part, no price", () => {
+    const r = GOLD_PLAN_KEEPS_CRYPTO_RECORD, a = r.answersOf20261231, check = validateGoldPlanKeepsCryptoRecord();
+    if (!check.valid) return check.errors.join("; ");
+    const told = [
+      "The number on the grey PAXG row keeps growing, then mostly disappears. Someone contributes $55 a month. PAXG is left out every month, and the row says 'PAXG\u2019s part is $11', next month $13, then $16, and after a year $33. Then they raise the plan to $60. The app buys only $10 of PAXG (so SOL keeps $50), and the other $23 is forgotten. No money is lost, it all went to SOL. But the row showed a number that looked like a promise. My recommendation: stop the number growing while PAXG is left out. It stays at $11.",
+      "Which contribution sizes leave PAXG out depends on the plan. You saw: 'a plan of $50 to $59 never buys PAXG.' That is true when the whole plan goes to SOL. If part of the plan stays in USDC, SOL's part is smaller, so the same thing happens at bigger amounts. Example: a $110 plan that is SOL $52 + USDC $58 buys no PAXG. Nothing is broken; I only want you to know it isn't just tiny plans. My recommendation: leave it.",
+      "The sentence names SOL, but sometimes it's BTC or ETH. If the user added BTC or ETH to their plan, that part can be the one that would fall under $50. The approved sentence says '\u2026less than $50 for SOL', which would be wrong, so right now the app shows no PAXG row at all in that case. My recommendation: the same sentence with the right name, '\u2026would leave less than $50 for BTC.' (or ETH).",
+    ];
+    const got = [a.numberStopsGrowing, a.largerPlansToo, a.sentenceNamesThePart].map((x) => [x.toldToOwner, x.ownerWords, x.behaviourChanged]);
+    const want = [[told[0], "2. Agree on this", true], [told[1], "3. Agree", false], [told[2], "4. agree", true]];
+    return (JSON.stringify(got) === JSON.stringify(want) && a.answeredAt === "2026-12-31" && a.decidedByRole === "ws_product_owner"
+      && r.decidedAt === "2026-12-30" && r.ownerWords === "Keeps its $50" && r.approvedSentence === "PAXG\u2019s part is {part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both."
+      && r.proposedNeedsOwnerApproval.length === 3 && !r.proposedNeedsOwnerApproval.some((s) => s.includes("two or more crypto parts") || s.includes("no PAXG row at all"))
+      && r.proposedNeedsOwnerApproval[0].startsWith("With no crypto part to keep") && r.proposedNeedsOwnerApproval[1].startsWith("A USDC part is not protected") && r.proposedNeedsOwnerApproval[2].startsWith("While PAXG has no price")
+      && a.severalParts.toldToOwner === "Do you approve the two wordings, or should I leave them for later and prepare the commit?" && a.severalParts.ownerWords === "Yes, I approve" && a.severalParts.behaviourChanged === true
+      && a.severalParts.approvedSentence === "PAXG\u2019s part is {part}, but buying it would leave less than $50 for another part of your plan. PAXG joins your plan when your contribution covers them all."
+      && a.severalParts.recordedAs.includes("TWO OR MORE") && a.sentenceNamesThePart.recordedAs.includes("settled later the same day")
+      && !r.built.includes("keeps adding up") && a.numberStopsGrowing.recordedAs.includes("does not add up")) || JSON.stringify(got);
+  });
+  await add("RP-9h: THE KEEPS-$50 ROW, NEVER THE SMALLEST-PURCHASE ONE, AND IN THE PLAN'S OWN AMOUNT (review 2026-12-31) — WHOLE ENGINE. QUARTERLY, $50 a month ($150 a quarter), Medium 4%, SOL $16,558 + USDC $9,450: every quarter is USDC $98 + SOL $52; quarter 1 says \"$6 … smallest purchase\" and $6 adds up; quarters 2 and 3 are left out for SOL's $50, keep an own share of 0 with $6 added up, and say \"PAXG\u2019s part is $12, but buying it would leave less than $50 for SOL…\" (they said \"$8 … smallest purchase\": 4% of the goal's $50 PER MONTH, not of the $150). MONTHLY with a USDC part, the example of the owner's answer 3 (SOL $16,480 + USDC $9,450, $110 a month): SOL $55 + USDC $55 every month, the row $4.40, $8.80, then \"$13 … for SOL\" each month with $8.80 added up, as it was. The policy alone: left out for a crypto part's $50, the answer is the keeps-$50 one with the split's own figure, whatever the next plan's amount is said to be", () => {
+    const SOL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.`;
+    const SMALL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but the smallest purchase is $10. PAXG joins your plan once its part adds up to $10.`;
+    const row = (r: Rail) => reviewOf(r)?.leftOut?.info.text ?? (reviewOf(r) ? "no row" : "no review");
+    const periods = (goal: SavedGoal, held: WalletPosition[], at: number[]) => {
+      let prev: ContributionPeriodRecord | null = null;
+      return at.map((nowMs) => {
+        const r = run(goal, held, prev, nowMs, true), mine = rec(r);
+        prev = mine ? finish(mine) : prev;
+        return [mine?.periodId, mine?.contributionUsd, legsText(mine), mine?.goldPlan?.beforeUsd, mine?.goldPlan?.ownUsd, row(r)];
+      });
+    };
+    const quarterly = periods({ ...OPTED_IN, monthly_saving_goal: 50, contribution_frequency: "quarterly" }, [sol(16558), usdc(9450)], [Date.UTC(2027, 0, 7, 10), Date.UTC(2027, 3, 7, 10), Date.UTC(2027, 6, 7, 10)]);
+    const wantQuarterly = [
+      ["quarterly:2027-01-01", 150, "usdc 98, sol 52", 0, 6, SMALL_ROW("$6")],
+      ["quarterly:2027-04-01", 150, "usdc 98, sol 52", 6, 0, SOL_ROW("$12")],
+      ["quarterly:2027-07-01", 150, "usdc 98, sol 52", 6, 0, SOL_ROW("$12")],
+    ];
+    if (JSON.stringify(quarterly) !== JSON.stringify(wantQuarterly)) return `quarterly: ${JSON.stringify(quarterly)}`;
+    const monthly = periods({ ...OPTED_IN, monthly_saving_goal: 110 }, [sol(16480), usdc(9450)], [0, 1, 2, 3, 4].map((m) => Date.UTC(2026, 11 + m, 7, 10))).map((x) => x.slice(2));
+    const wantMonthly = [["sol 55, usdc 55", 0, 4.4, SMALL_ROW("$4.40")], ["sol 55, usdc 55", 4.4, 4.4, SMALL_ROW("$8.80")], ...Array(3).fill(["sol 55, usdc 55", 8.8, 0, SOL_ROW("$13")])];
+    if (JSON.stringify(monthly) !== JSON.stringify(wantMonthly)) return `monthly: ${JSON.stringify(monthly)}`;
+    // The policy alone: the second quarter as the period keeps it, with the goal's per-month figure handed in as the next plan's
+    // amount (what the caller did until this review), and with the quarter's own.
+    const second: ContributionPeriodRecord = {
+      schemaVersion: 1, status: "pending", periodId: "quarterly:2027-04-01", frequency: "quarterly", dueAtMs: Date.UTC(2027, 3, 1), nextDueAtMs: Date.UTC(2027, 6, 1), contributionUsd: 150,
+      legs: [{ targetId: "usdc", usd: 98, completedAtMs: null, completedBy: null, executedUsd: null }, { targetId: "sol", usd: 52, completedAtMs: null, completedBy: null, executedUsd: null }],
+      baseline: { walletUsdcRaw: "0", manualBtc: null, manualEth: null }, openedAtMs: Date.UTC(2027, 3, 7, 10), goldPlan: { sharePct: 4, beforeUsd: 6, ownUsd: 0 },
+    };
+    const why = (nextUsd: number | null, keepsCrypto: { partUsd: number; forIds: Array<"sol"> } | null) => JSON.stringify(goldLeftOutWhy(second, { sharePct: 4, mayBuy: true, roomUsd: 1e9, nextUsd, fixed: false, keepsCrypto }));
+    const KEEPS = JSON.stringify({ kind: "keeps_crypto", partUsd: 12, forIds: ["sol"] });
+    const pure = [why(50, { partUsd: 12, forIds: ["sol"] }), why(150, { partUsd: 12, forIds: ["sol"] }), why(null, { partUsd: 12, forIds: ["sol"] }), why(50, null), why(150, null)];
+    // (Not left out for a crypto part: the share of the next plan, by the amount handed in — $6 + $2 is small, $6 + $6 is not.)
+    const wantPure = [KEEPS, KEEPS, KEEPS, JSON.stringify({ kind: "small", partUsd: 8 }), "null"];
+    const cited = GOLD_PLAN_KEEPS_CRYPTO_RECORD.answersOf20261231.largerPlansToo.wholeEngineExample;
+    return (JSON.stringify(pure) === JSON.stringify(wantPure)
+      && cited.fixture === "RP-9h" && cited.solUsd === 16480 && cited.usdcUsd === 9450 && cited.monthlyUsd === 110 && JSON.stringify(cited.plan) === JSON.stringify({ solUsd: 55, usdcUsd: 55 })
+      && JSON.stringify(cited.rowsUsd) === JSON.stringify([4.4, 8.8, 13, 13, 13]) && cited.addedUpUsd === 8.8) || JSON.stringify([pure, cited]);
+  });
+  await add("RP-9i: WEEKLY, BI-WEEKLY AND OCCASIONAL KEEPS-$50 RUNS ARE AS THEY WERE (review 2026-12-31) — WHOLE ENGINE (SOL $14,000, USDC $9,450; Medium, 4%), seven contributions each, every one finished: weekly, $240 a month ($55.38 a week): SOL $55.38; the row $2.22, $4.44, $6.66, $8.88, then \"$11.10 … for SOL\" three times with $8.88 added up; bi-weekly, $125 a month ($57.69): $2.31, $4.62, $6.93, $9.24, then \"$11.55 … for SOL\" with $9.24 added up; occasional, $55 each time: $2.20, $4.40, $6.60, $8.80, then \"$11 … for SOL\" with $8.80 added up", () => {
+    const held = [sol(14000), usdc(9450)], DAY = 86_400_000;
+    const SOL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but buying it would leave less than $50 for SOL. PAXG joins your plan when your contribution covers both.`;
+    const SMALL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but the smallest purchase is $10. PAXG joins your plan once its part adds up to $10.`;
+    const seven = (frequency: string, usd: number, stepMs: number) => {
+      let prev: ContributionPeriodRecord | null = null;
+      const rows: string[] = [], before: Array<number | undefined> = [], legs = new Set<string>();
+      for (let i = 0; i < 7; i++) {
+        const r = run({ ...OPTED_IN, monthly_saving_goal: usd, contribution_frequency: frequency }, held, prev, DEC + i * stepMs, true), mine = rec(r);
+        if (!mine) return { rows: [`contribution ${i + 1}: no plan`], before, legs: "" };
+        rows.push(reviewOf(r)?.leftOut?.info.text ?? "no row"); before.push(mine.goldPlan?.beforeUsd); legs.add(legsText(mine));
+        prev = finish(mine);
+      }
+      return { rows, before, legs: [...legs].join(" | ") };
+    };
+    const got = { weekly: seven("weekly", 240, 7 * DAY), biweekly: seven("biweekly", 125, 14 * DAY), occasional: seven("occasional", 55, 40 * DAY) };
+    const want = {
+      weekly: { rows: [SMALL_ROW("$2.22"), SMALL_ROW("$4.44"), SMALL_ROW("$6.66"), SMALL_ROW("$8.88"), ...Array(3).fill(SOL_ROW("$11.10"))], before: [0, 2.22, 4.44, 6.66, 8.88, 8.88, 8.88], legs: "sol 55.38" },
+      biweekly: { rows: [SMALL_ROW("$2.31"), SMALL_ROW("$4.62"), SMALL_ROW("$6.93"), SMALL_ROW("$9.24"), ...Array(3).fill(SOL_ROW("$11.55"))], before: [0, 2.31, 4.62, 6.93, 9.24, 9.24, 9.24], legs: "sol 57.69" },
+      occasional: { rows: [SMALL_ROW("$2.20"), SMALL_ROW("$4.40"), SMALL_ROW("$6.60"), SMALL_ROW("$8.80"), ...Array(3).fill(SOL_ROW("$11"))], before: [0, 2.2, 4.4, 6.6, 8.8, 8.8, 8.8], legs: "sol 55" },
+    };
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  });
+  await add("RP-9j: THE OLDER OWN SHARES OF 0, PER CADENCE (review 2026-12-31) — WHOLE ENGINE (SOL $14,000, USDC $9,450; Medium, 4%; BTC added by hand and bought, SOL still open), for both: RWA switched on after the purchase (no gold record), and PAXG not buyable when the plan opened (RWA at its target then: own share 0). The grey row reads the share of the NEXT plan in the plan's own amount: weekly, $1,000 a month ($230.77 a week) → \"$9.23 … smallest purchase\" (it read \"PAXG will join your next plan\": 4% of the $1,000 per month); bi-weekly, $400 a month ($184.62) → \"$7.38 … smallest purchase\" (the same wrong row); quarterly, $60 a month ($180 a quarter) → \"$7.20 … smallest purchase\" (it said $2.40). MONTHLY IS AS IT WAS: $200 → \"$8 … smallest purchase\". Large enough for a purchase, every cadence still says \"PAXG will join your next plan\": weekly $4,000 a month ($923.08), quarterly $1,000 a month ($3,000)", () => {
+    const low = [sol(14000), usdc(9450)];
+    const SMALL_ROW = (part: string) => `PAXG\u2019s part is ${part}, but the smallest purchase is $10. PAXG joins your plan once its part adds up to $10.`, NEXT = "You already bought part of this plan, so its amounts can\u2019t change. PAXG will join your next plan.";
+    const BTC = { id: "manual-btc", source: "wallet", type: "token", symbol: "BTC", name: "BTC", amount: "0.0033", uiAmount: 0.0033, decimals: 8, priceUsd: 90000, valueUsd: 297, detection: "manual_entry" } as unknown as WalletPosition;
+    const withBtc = (g: SavedGoal, positions: WalletPosition[], r: ContributionPeriodRecord | null = null): Rail => runRwaPlanRail({ goal: g, positions, external: [BTC] }, r, DEC);
+    const at = (frequency: string, usd: number) => {
+      const on: SavedGoal = { ...OPTED_IN, monthly_saving_goal: usd, contribution_frequency: frequency }, off: SavedGoal = { ...on, rwa_opt_in: false };
+      const offRec = rec(withBtc(off, low)), atTarget = rec(withBtc(on, [...low, ...paxg(1.2)]));
+      if (!offRec?.legs.some((l) => l.targetId === "btc") || !atTarget?.legs.some((l) => l.targetId === "btc")) return [`no BTC part: ${legsText(offRec)} / ${legsText(atTarget)}`];
+      const switchedOn = withBtc(on, low, markLegCompleted(offRec, "btc", "manual_entry", DEC)), notBuyable = withBtc(on, low, markLegCompleted(atTarget, "btc", "manual_entry", DEC));
+      return [rec(switchedOn)?.contributionUsd, JSON.stringify(offRec.goldPlan ?? null), JSON.stringify(atTarget.goldPlan ?? null), ...[switchedOn, notBuyable].map((r) => reviewOf(r)?.leftOut?.info.text ?? (reviewOf(r) ? "no row" : "no review"))];
+    };
+    const NONE = "null", ZERO = JSON.stringify({ sharePct: 4, beforeUsd: 0, ownUsd: 0 });
+    const got = { weekly: at("weekly", 1000), biweekly: at("biweekly", 400), quarterly: at("quarterly", 60), monthly: at("monthly", 200), weeklyLarge: at("weekly", 4000), quarterlyLarge: at("quarterly", 1000) };
+    const want = {
+      weekly: [230.77, NONE, ZERO, SMALL_ROW("$9.23"), SMALL_ROW("$9.23")], biweekly: [184.62, NONE, ZERO, SMALL_ROW("$7.38"), SMALL_ROW("$7.38")], quarterly: [180, NONE, ZERO, SMALL_ROW("$7.20"), SMALL_ROW("$7.20")],
+      monthly: [200, NONE, ZERO, SMALL_ROW("$8"), SMALL_ROW("$8")], weeklyLarge: [923.08, NONE, ZERO, NEXT, NEXT], quarterlyLarge: [3000, NONE, ZERO, NEXT, NEXT],
+    };
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
   });
 
   // ---------------- What adds up ----------------
@@ -456,7 +705,7 @@ export async function runRwaPlanFixtureChecks(): Promise<FixtureCheck[]> {
     return (classifySwapPair(USDC, APPROVED_GOLD_MINT) === "unresolved" && classifySwapPair(USDC, APPROVED_GOLD_MINT, null, allowed) === "minor" && classifySwapPair(APPROVED_GOLD_MINT, "So11111111111111111111111111111111111111112", null, allowed) === "unresolved" && classifySwapPair(USDC, GLDX, null, allowed) === "unresolved"
       && p.maxPurchaseUsd === 500 && p.routeMayPassThrough.mint === GLDX && p.poolRuleBlindSpot.poolUsdOn20261222 < p.poolRuleBlindSpot.poolMinimumUsd && p.poolRuleBlindSpot.unreadPool === "FVPtVD8MxN3bU9f8rFyMeyACrYNx31gagRRHKDLwQ2i9") || "the lane is looser than the rule";
   });
-  await add("RP-20: NOTHING CAN BUY PAXG TODAY (AMENDED 2026-12-24: buying is built, GT-*) — with the server's switch unset the server that builds transactions refuses USDC to PAXG (400 pair_not_approved) before any call, also with the class on; both switches are off in the build; the browser prepares the exact $80 swap (6 decimals) only with its own switch on, and never over $500", async () => {
+  await add("RP-20: NOTHING CAN BUY PAXG TODAY (AMENDED 2026-12-24: buying is built, GT-*) — with the server's switch unset the server that builds transactions refuses USDC to PAXG (400 pair_not_approved) before any call, also with the class on; both browser switches are ON in the build since 2026-12-30 (owner: \"got it. turn on for everyone. I'll test one more time on real website\"; they were off), each can still be forced off, and with the class off the button's switch alone opens nothing; the browser prepares the exact $80 swap (6 decimals) only with its own switch on, and never over $500", async () => {
     let calls = 0;
     const handler = createSwapExecuteHandler({ quoteEndpoint: "https://example.invalid/quote", env: (k) => (k === "GOLD_DCA_EXECUTION_ENABLED" ? undefined : "true"), fetchImpl: (async () => { calls += 1; throw new Error("no network in fixtures"); }) as unknown as typeof fetch });
     const r = await withGoldClass(true, () => withGoldPurchaseButton(true, () => handler({ method: "POST", body: { actionId: DCA_GOLD_ACTION_ID, legId: "x", inputMint: USDC, outputMint: APPROVED_GOLD_MINT, inputSymbol: "USDC", outputSymbol: "PAXG", inputDecimals: 6, outputDecimals: 6, inputAmountRaw: "80000000", slippageBps: 50, takerPublicKey: "11111111111111111111111111111111", category: "dca" } })));
@@ -465,7 +714,10 @@ export async function runRwaPlanFixtureChecks(): Promise<FixtureCheck[]> {
     const most = run(sc.goal, sc.positions, sc.record, DEC, true).swapActionById?.[DCA_GOLD_ACTION_ID];
     const leg = on?.status === "ready" ? on.legs[0] : null;
     return (r.status === 400 && (r.body as { error?: string }).error === "pair_not_approved" && calls === 0
-      && GOLD_CLASS_ENABLED === false && GOLD_PURCHASE_BUTTON_ENABLED === false && isGoldPurchaseButtonEnabled() === false && withGoldPurchaseButton(true, () => isGoldPurchaseButtonEnabled()) === false
+      // 2026-12-30: both browser switches are ON in the build (GOLD_TURN_ON_RECORD; they were off). Each can still be forced off, and
+      // with the class off the button's switch alone opens nothing — the state before, and the one a switch-off goes back to.
+      && GOLD_CLASS_ENABLED === true && GOLD_PURCHASE_BUTTON_ENABLED === true && isGoldPurchaseButtonEnabled() === true && withGoldPurchaseButton(false, () => isGoldPurchaseButtonEnabled()) === false
+      && withGoldClass(false, () => isGoldPurchaseButtonEnabled() === false && withGoldPurchaseButton(true, () => isGoldPurchaseButtonEnabled()) === false)
       && off === undefined && leg?.inputAsset.mint === USDC && leg.outputAsset.mint === APPROVED_GOLD_MINT && leg.outputAsset.decimals === 6 && leg.inputAmountRaw === "80000000" && leg.suggestionCategory === "dca"
       && most?.status === "ready" && most.legs[0].inputAmountRaw === "500000000") || JSON.stringify({ r, leg, off });
   });
@@ -484,10 +736,12 @@ export async function runRwaPlanFixtureChecks(): Promise<FixtureCheck[]> {
       && (!copy || (/APPROVED 2026-12-24 \("wording ok"\), except the lines still marked PROPOSED/.test(block) && (block.match(/\/\*\* PROPOSED/g) ?? []).length === 0 && spelled.length === 0))) || `${v.errors.join("; ")} ${spelled.join(",")} ${(block.match(/\/\*\* PROPOSED\./g) ?? []).length}`;
   });
   await add("RP-23: NO RWA TARGET → THE PLAN AS IT WAS — with the month's record kept, for four wallets and six kinds of user (never switched on, switched off, a cell of 0, no contribution amount, weekly, occasional) everything the rail hands back is the same text with the purchase switches on or off, and carries no gold record; with the build switch off a stored `true` changes nothing", () => {
-    const text = (on: boolean, button: boolean, goal: SavedGoal, ps: WalletPosition[], record: ContributionPeriodRecord | null) => withGoldClass(on, () => withGoldPurchaseButton(button, () => JSON.stringify(
+    // The suggested SALE's switch is forced off, as it was when this was written (on in the build since 2026-12-30): with it on, a user with
+    // no RWA target who holds PAXG is told to sell it (RWA_OFF_SALE_RECORD; SL-*), and the rail carries the sale's own fields.
+    const text = (on: boolean, button: boolean, goal: SavedGoal, ps: WalletPosition[], record: ContributionPeriodRecord | null) => withGoldClass(on, () => withGoldSaleSuggestion(false, () => withGoldPurchaseButton(button, () => JSON.stringify(
       deriveRailSuggestions({ positions: ps, pricedAsOf: DEC, goal, dataMode: "real_wallet", externalMeasurementPositions: [], marketConditionsCacheInput: buildDemoMarketCacheInput(DEC), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: DEC, contributionSchedule: { nowMs: DEC, record } }),
       // `goldTopUpWallet` is the wallet's own amounts, handed over to settle a one-off PAXG purchase: nothing on screen.
-      (k, v) => (k === "evaluatedAt" || k === "goldTopUpWallet" ? undefined : v))));
+      (k, v) => (k === "evaluatedAt" || k === "goldTopUpWallet" ? undefined : v)))));
     const nov: ContributionPeriodRecord = { ...finishedNovember({ beforeUsd: 0, ownUsd: 0 }), goldPlan: undefined };
     const zero = { ...DEMO_GOAL, timeline: "1_year" };
     const goals: Array<[string, SavedGoal, SavedGoal]> = [

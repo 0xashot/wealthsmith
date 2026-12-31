@@ -41,7 +41,7 @@ import { fetchSwapExecutionPlan } from "../swapExecution/swapExecutionClient";
 import { eventsForPlanResult } from "../swapExecution/planResolution";
 import { executionReducer, initialExecutionState } from "../swapExecution/executionLifecycle";
 import { SWAP_GOLD_SALE_COST_POLICY } from "../swapQuote/swapQuotePolicy";
-import { goldRulesHoldForSaleOf, withGoldSaleSuggestion } from "../swapQuote/goldSaleSwapRule";
+import { goldRulesHoldForSaleOf } from "../swapQuote/goldSaleSwapRule";
 import { RWA_PLAN_SCENARIOS, runRwaPlanRail } from "../../pages/rwaPlanTestingScenarios";
 import { rwaGalleryPaxg as paxg, rwaGallerySol as sol, rwaGalleryUsdc as usdc } from "../../pages/rwaTargetTestingScenarios";
 
@@ -183,7 +183,7 @@ export async function runGoldTradeFixtureChecks(): Promise<FixtureCheck[]> {
     const unread = said(await txServer({ quote: { ...SELL, priceImpactPct: "not a number" } }).sell());
     return !unread.startsWith("200") && !unread.includes("price_impact_high") || unread;
   });
-  await add("GT-54: UNTIL GOLD IS RELEASED PAXG SELLS AS TODAY (owner, 2026-12-29: \"yes, let PAXG sell as today until gold is released\") — with the gold class OFF and only the main swap switch on, a PAXG sale for USDC passes the same gates as any other token: it is not \"execution_disabled\", its route may pass through any token or name none, Raydium is asked, no total-cost limit of gold's is laid on it and a missing price does not stop it; the quote route selects a route outside GLDx and a Raydium route. With the class ON every one of those is refused exactly as before", async () => {
+  await add("GT-54: UNTIL GOLD IS RELEASED PAXG SELLS AS TODAY (owner, 2026-12-29: \"yes, let PAXG sell as today until gold is released\"; gold IS released since 2026-12-30, so this is the switched-off state, forced for the check) — with the gold class OFF and only the main swap switch on, a PAXG sale for USDC passes the same gates as any other token: it is not \"execution_disabled\", its route may pass through any token or name none, Raydium is asked, no total-cost limit of gold's is laid on it and a missing price does not stop it; the quote route selects a route outside GLDx and a Raydium route. With the class ON every one of those is refused exactly as before", async () => {
     const G = APPROVED_GOLD_MINT, MAIN_ONLY = [SWAP_EXECUTION_ENABLED_KEY];
     const away = quoteOf(G, USDC, "277816", "999000000", { mid: OTHER }), unnamed = quoteOf(G, USDC, "277816", "999000000", { named: false }), fair = quoteOf(G, USDC, "277816", "999000000");
     // The transaction server, class off: what production builds today.
@@ -228,7 +228,8 @@ export async function runGoldTradeFixtureChecks(): Promise<FixtureCheck[]> {
     const quotes = [await chosen(false, away, "jupiter"), await chosen(false, unnamed, "jupiter"), await chosen(false, fair, "raydium"), await chosen(true, away, "jupiter"), await chosen(true, unnamed, "jupiter"), await chosen(true, fair, "raydium"), await chosen(true, fair, "jupiter")];
     if (quotes.join() !== "200 jupiter,200 jupiter,200 raydium,200 null,200 null,200 null,200 jupiter") return `quote route: ${quotes.join()}`;
     const rule = src("suggestions/swapQuote/goldSaleSwapRule.ts"), r = PAXG_SALE_AS_TODAY_RECORD;
-    return (goldRulesHoldForSaleOf(G) === false && withGoldClass(true, () => goldRulesHoldForSaleOf(G) && !goldRulesHoldForSaleOf(OTHER) && !goldRulesHoldForSaleOf(USDC))
+    // Unscoped: the build itself. Gold is on since 2026-12-30, so in the product the gold rules DO hold for a PAXG sale (this pins the switch: it is among what a full switch-off turns back).
+    return (withGoldClass(false, () => goldRulesHoldForSaleOf(G)) === false && goldRulesHoldForSaleOf(G) === true && !goldRulesHoldForSaleOf(OTHER) && withGoldClass(true, () => goldRulesHoldForSaleOf(G) && !goldRulesHoldForSaleOf(OTHER) && !goldRulesHoldForSaleOf(USDC))
       && r.ownerWords === "yes, let PAXG sell as today until gold is released" && r.decidedAt === "2026-12-29" && r.unchangedWhileTheClassIsOn === true && r.needsOwnerDecision.length === 0 && r.leftOutSaleDecided.ownerWords === "yes, let the Sell card offer PAXG while gold is off"
       && (!rule || rule.includes(r.ownerWords))) || "the rule or its record";
   });
@@ -320,7 +321,7 @@ export async function runGoldTradeFixtureChecks(): Promise<FixtureCheck[]> {
     const movable = (n: number) => paxg(n).map((p) => ({ ...p, withdrawalState: "fully_withdrawable" as const }));
     const held = [sol(16470), usdc(14000), ...movable(0.1)], goal = { ...PLAN.goal, rwa_opt_in: false };
     const sent = sentOf(recOf(run(PLAN.record, held)), "100000");
-    const request = (positions: typeof PLAN.positions, record: ContributionPeriodRecord | null) => withGoldSaleSuggestion(true, () => runRwaPlanRail({ ...PLAN, goal, positions }, record)).goldSaleRequest?.fullRaw;
+    const request = (positions: typeof PLAN.positions, record: ContributionPeriodRecord | null) => runRwaPlanRail({ ...PLAN, goal, positions }, record, undefined, undefined, true).goldSaleRequest?.fullRaw; // the sale's switch on, by the runner's own argument
     const pending = request(held, sent), landed = request([sol(16470), usdc(13920), ...movable(0.1222)], sent), never = request(held, null);
     return (pending === undefined && landed === "122200" && never === "100000") || JSON.stringify({ pending, landed, never });
   });
@@ -604,7 +605,7 @@ export async function runGoldTradeFixtureChecks(): Promise<FixtureCheck[]> {
     return (review?.title === "Buy PAXG" && /This is the PAXG part of your \$1,000 monthly contribution: \$80 of USDC from your wallet, swapped for PAXG\./.test(review.whySection.body) && !/SOL/.test(review.whySection.body) && l?.inputAmountRaw === "80000000" && l.outputAsset.mint === APPROVED_GOLD_MINT
       && r.contributionReviewById[DCA_SOL_ACTION_ID]?.title !== "Buy PAXG"
       && (IN_APP_CONFIRM_CATEGORIES as readonly string[]).includes("gold_sale") && (SINGLE_ROUTE_EXECUTION_CATEGORIES as readonly string[]).includes("gold_sale") && showsExitTotalCost({ suggestionCategory: "gold_sale", inputAsset: { mint: APPROVED_GOLD_MINT }, outputAsset: { mint: USDC } })
-      && (!host || (/const stillOpen = target === "paxg" \? goldPartStillOpen\(step\.periodScope, /.test(host) && /if \(answer !== "open"\) \{ setDcaBusy\(null\); sayGoldNotOpened\(answer, step, askedPeriodId\); return; \}\n\s*setDcaStep\(step\.kind === "paxg" \? \{ \.\.\.step, goldRecord: getContributionPeriodRecord\(step\.periodScope\) \} : step\);/.test(host)
+      && (!host || (/const stillOpen = target === "paxg" \? goldPartStillOpen\(step\.periodScope, /.test(host) && /if \(answer !== "open"\) \{ setDcaBusy\(null\); sayGoldNotOpened\(answer, step, askedPeriodId\); return; \}\n(?:\s*\/\/[^\n]*\n)*\s*if \(step\.kind === "paxg" && isGoldPurchaseRefused\(\)\) \{ setDcaBusy\(null\); return; \}\n\s*setDcaStep\(step\.kind === "paxg" \? \{ \.\.\.step, goldRecord: getContributionPeriodRecord\(step\.periodScope\) \} : step\);/.test(host)
         && /swapAroundWallet=\{dcaStep\.kind === "paxg" \? aroundGoldWallet\(dcaStep\) : aroundSolWallet\(dcaStep\)\}/.test(host)
         // Approve: the server first; then the same review must still be open and the quote alive; and what the wallet sent is kept here.
         && /const answer = await goldPartStillOpen\([^\n]*\n\s*if \(dcaStepRef\.current !== step\) return \{ kind: "declined" \};\n\s*if \(answer !== "open"\) \{\n\s*closeDcaStep\(\);\n\s*sayGoldNotOpened\(answer, step, step\.goldRecord\?\.periodId\);\n\s*return [^\n]*\n\s*\}\n\s*if \(!\(Date\.parse\(plan\.expiresAt\) > Date\.now\(\)\)\) return [^\n]*\n[^\n]*\n\s*if \(goldWalletBeingAsked\(goldPurchaseKey\(step\.periodScope\), step\)\) \{ closeDcaStep\(\); return [^\n]*\n\s*const answered = goldWalletAsked\(goldPurchaseKey\(step\.periodScope\), step\);\n\s*try \{\n\s*const outcome = await ask\(\);\n\s*if \(outcome\.kind === "submitted"\) \{\n\s*noteGoldSent\(step, \{ signature: outcome\.signature, lastValidBlockHeight: plan\.lastValidBlockHeight \}\);/.test(host)

@@ -170,6 +170,14 @@ export interface WalletPosition {
    */
   valueUsd?: number | null;
   /**
+   * NO PRICE, AND EVERY SOURCE SAID SO (2026-12-30). `true` only when, on the read that built this row, every price
+   * source asked for its mint ANSWERED and none of them had a price for it (tokenPrices.ts, `confirmedNoPrice`;
+   * set by applyPrice). Absent, or anything but `true`: a source failed or timed out, or it is not known whether it
+   * answered (a row stored before this field existed) — the row is then treated exactly as before 2026-12-30.
+   * It travels with the row, so a reader of a stored row can decide later. Read by verifiedTokenIdentity.ts only.
+   */
+  noPriceConfirmed?: boolean;
+  /**
    * Underlying token legs of a COMPOSITE protocol/LP position (scope B pricing):
    * each leg is priced by its own mint and summed. `side: "debt"` legs subtract
    * (e.g. a Hubble USDH loan). Absent for plain single-asset positions (which are
@@ -529,6 +537,16 @@ const GOLD_TOKEN_INFO: TokenInfo = {
 export function lookupMint(mint: string): TokenInfo | undefined {
   if (mint === APPROVED_GOLD_MINT) return isGoldClassEnabled() ? GOLD_TOKEN_INFO : undefined;
   return TOKEN_REGISTRY[mint];
+}
+
+/**
+ * Does the row hold something? An amount above zero; and a Hubble row, whose amount is a phrase ("0.5 BTC",
+ * "1 unrecognised token"), holds something when a collateral leg does (2026-12-14). One test for the completeness
+ * assessment and for the count of assets with no price on the greyed Rebalance button.
+ */
+export function positionHoldsBalance(p: Pick<WalletPosition, "uiAmount" | "amount" | "source" | "legs">): boolean {
+  return (typeof p.uiAmount === "number" && p.uiAmount > 0) || (typeof p.amount === "string" && /^[1-9]/.test(p.amount))
+    || (p.source === "hubble" && !!p.legs?.some((l) => l.side !== "debt" && l.uiAmount > 0));
 }
 
 /** What a row is CALLED on screen: the verified listing's ticker when there is one, else the symbol. */

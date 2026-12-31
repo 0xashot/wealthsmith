@@ -9,6 +9,7 @@ import SupportPage from "../SupportPage";
 import VettingPage from "../VettingPage";
 import type { GoldCase } from "./goldCase";
 import { goldPortfolio, paxgRow, PAXG_CHECK, type GoldPortfolioSetup } from "./GoldPortfolioStage";
+import { NO_GOLD_GOAL } from "./GoldRailStage";
 
 /** The page opens at the Liquid Assets table. */
 const AT_TABLE = { scrollTo: PORT_DEPLOYMENT_TITLE };
@@ -40,7 +41,7 @@ const MANY = [
 ];
 const many = (paxg: number) => page({ wallet: { solUsd: 9000, usdcUsd: 9450, paxg, others: MANY } });
 
-/** The page's own function, called inside the scope, so it lists PAXG as it will when gold is released. */
+/** The page's own function, called inside the scope, so it lists PAXG as it does while gold is switched on. */
 function VettingInScope() {
   return withGoldClass(true, () => VettingPage({ mode: "connected", onNavigate: () => {}, onDisconnect: () => {} }));
 }
@@ -74,6 +75,53 @@ function SupportVettingAnswer() {
   return <SupportInScope />;
 }
 
+// ── A token with no price (owner, 2026-12-30: "As you recommend"). For every user, so RWA is off in these cases. ──
+/**
+ * A staked-SOL token as the wallet read names it from Sanctum's list (not one of the app's own). `usd` null: no price arrived
+ * for it — and, unless `priceReadFailed`, every price source answered and none had one (`noPriceConfirmed`, the mark the
+ * wallet read puts on such a row). `priceReadFailed`: a price call failed on this read, so nothing is known and the row
+ * carries no mark (UNPRICED_ASSET_RECORD.narrowedAfterReview).
+ */
+const listToken = (symbol: string, name: string, mint: string, tokens: number, usd: number | null, priceReadFailed = false): WalletPosition => ({
+  id: `gold-${symbol}`, source: "sanctum", type: "lst", symbol, name, mint, lstProgram: "Spl", amount: String(Math.round(tokens * 1e9)), uiAmount: tokens, decimals: 9,
+  detection: "recognized_lst_mint", priceUsd: usd == null ? null : usd / tokens, valueUsd: usd, apy: null, ...(usd == null && !priceReadFailed ? { noPriceConfirmed: true } : {}),
+} as WalletPosition);
+/** The wallet read of these rows, split as the app splits it: what counts, the tokens we couldn't verify, and the staking tokens with no price. */
+const NO_PRICE_READ = splitCountedPositions([listToken("BNSOL", "Binance Staked SOL", "BNso1VUJnh4zcfpZa6986Ea66P6TCp59hvtNJ8b1X85", 12, null), outside("MOON", "Moon Token", "MoonTokenMadeUpForThisPage11111111111111Moon", 5000, null)]);
+const PRICED_READ = splitCountedPositions([listToken("BNSOL", "Binance Staked SOL", "BNso1VUJnh4zcfpZa6986Ea66P6TCp59hvtNJ8b1X85", 12, 2400)]);
+/** The same token on a read whose price call failed: it is not known to have no price, so it stays counted. */
+const PRICE_FAILED_READ = splitCountedPositions([listToken("BNSOL", "Binance Staked SOL", "BNso1VUJnh4zcfpZa6986Ea66P6TCp59hvtNJ8b1X85", 12, null, true)]);
+/** The app's own tokens, with no price on this read: they stay counted. */
+const JITOSOL_NO_PRICE = { id: "gold-JitoSOL", source: "jito", type: "lst", symbol: "JitoSOL", name: "Jito Staked SOL", icon: "assets/icons/token/jitosol.svg", mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", protocol: "Jito", amount: "20000000000", uiAmount: 20, decimals: 9, detection: "recognized_lst_mint", priceUsd: null, valueUsd: null, apy: null } as unknown as WalletPosition;
+const JUP_NO_PRICE: WalletPosition = { ...known("JUP", "Jupiter", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", 6, 0.2, 2400), priceUsd: null, valueUsd: null };
+const MUCH_SOL = { solUsd: 26000, usdcUsd: 4000 };
+const NO_PRICE_CASES: GoldCase[] = [
+  { key: "port-list-token-no-price", title: "A staking token with no price: left out, nothing is blocked",
+    setup: "RWA is off. SOL $26,000, USDC $4,000 and 12 BNSOL, a staked-SOL token from Sanctum's list that is not one of ours. Both price sources answered and neither has a price for it. Until 2026-12-30 this greyed the Rebalance card for as long as the token was held.",
+    look: ["Both charts show $30,000: BNSOL is not in the totals.", "The Rebalance card on the right is active and sized on the $30,000: \"Swap $6,950 of excess SOL to USDC\".", "Scroll down to Staked Assets: the total is $0. BNSOL is listed with 12 and \"—\" for its value.", "Under the title: \"1 token without a price isn’t included in your totals.\"", "Press the More button of the BNSOL row: Add and Convert to SOL are still there. (Add is greyed on this page, as for any list token whose pool was not checked.)", "No Sell or Burn card is suggested for it."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: MUCH_SOL, unpriced: NO_PRICE_READ.unpriced }) },
+  { key: "port-list-token-priced", title: "The same token once it has a price: counted again",
+    setup: "The same wallet on a read that prices BNSOL: 12 BNSOL, $2,400.",
+    look: ["Both charts show $32,400.", "Staked Assets: $2,400, and the sentence about a token without a price is gone.", "The suggestions are worked out with it again; its own \"Convert BNSOL to SOL\" card is back."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: { ...MUCH_SOL, others: PRICED_READ.counted }, unpriced: PRICED_READ.unpriced }) },
+  { key: "port-list-token-price-failed", title: "The same token when a price source failed: counted, the grey card names it (proposed, not yet confirmed)",
+    setup: "The same wallet on a read where one of the two price sources did not answer. BNSOL has no value on this read, but nobody can say it has no price: it may be worth a lot. Proposed by the builder after review; the owner has not confirmed it.",
+    look: ["The Rebalance card is grey: \"Your allocation may be off target. We’ll suggest what to swap once all your assets have a price.\" and, in bold under it, \"Swap between crypto and stablecoins\". The second sentence and the bold line are new since 2026-12-31.", "Hover its Review button: \"BNSOL has no price right now, so we can’t measure your portfolio to size this swap.\"", "Both charts show \"—\" in place of a total.", "Staked Assets lists BNSOL with \"—\" and has no sentence about a token without a price.", "This is what the app showed before 2026-12-30, but for the name on the button and, since 2026-12-31, the card's second sentence and bold line."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: { ...MUCH_SOL, others: PRICE_FAILED_READ.counted }, unpriced: PRICE_FAILED_READ.unpriced }) },
+  { key: "port-both-left-out", title: "Two kinds of tokens that are not counted",
+    setup: "The wallet with BNSOL and no price, and also a token nobody has verified.",
+    look: ["Liquid Assets: \"1 token we couldn’t verify isn’t included in your totals.\" The unverified token is its last row.", "Staked Assets: \"1 token without a price isn’t included in your totals.\" BNSOL is its only row.", "Each sentence is in the card that lists its token. Neither token is in the other card."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: MUCH_SOL, unpriced: NO_PRICE_READ.unpriced, leftOut: { positions: NO_PRICE_READ.leftOut, dispositions: new Map() }, ...AT_TABLE }) },
+  { key: "port-own-token-no-price", title: "One of our own tokens has no price: the grey card names it",
+    setup: "RWA is off. SOL $26,000, USDC $4,000 and 20 JitoSOL, whose price did not arrive on this read. JitoSOL is one of our own tokens, so it stays counted, as before.",
+    look: ["The Rebalance card is grey: \"Your allocation may be off target. We’ll suggest what to swap once all your assets have a price.\" and, in bold under it, \"Swap between crypto and stablecoins\". The second sentence and the bold line are new since 2026-12-31.", "Hover its Review button: \"JitoSOL has no price right now, so we can’t measure your portfolio to size this swap.\" Before, it said \"Some of your assets have no price right now, so we can’t size this swap.\"", "Both charts show \"—\" in place of a total, as before."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: { ...MUCH_SOL, others: [JITOSOL_NO_PRICE] } }) },
+  { key: "port-own-tokens-no-price", title: "Several assets have no price",
+    setup: "The same wallet, with JitoSOL and JUP both without a price, and BNSOL without one too.",
+    look: ["The grey Rebalance card reads \"Your allocation may be off target. We’ll suggest what to swap once all your assets have a price.\" and, in bold under it, \"Swap between crypto and stablecoins\". The second sentence and the bold line are new since 2026-12-31.", "Hover the grey Rebalance card's Review button: \"JitoSOL and 1 more have no price right now, so we can’t measure your portfolio to size this swap.\"", "The first asset with no price is named, in the order the wallet lists them. BNSOL is not one of the \"1 more\": it is left out of the totals and holds nothing back."],
+    render: page({ goal: NO_GOLD_GOAL, wallet: { ...MUCH_SOL, others: [JITOSOL_NO_PRICE, JUP_NO_PRICE] }, unpriced: NO_PRICE_READ.unpriced }) },
+];
+
 export const PORTFOLIO_CASES: GoldCase[] = [
   { key: "port-normal", title: "Portfolio with PAXG",
     setup: "$27,000 in all: SOL, USDC and 0.3 PAXG ($1,080). It looks the same with RWA on or off.",
@@ -98,11 +146,11 @@ export const PORTFOLIO_CASES: GoldCase[] = [
     render: page({ openRow: "PAXG", paxgCheck: { verified: false } }) },
   { key: "port-check-cant-sell", title: "Token check for PAXG: Can't sell",
     setup: "The same drawer when our test sale of about $50 of PAXG for USDC finds no route at Jupiter.",
-    look: ["Only the red \"Can't sell\" chip in the drawer. The green \"Verified token\" is not shown beside it.", "Under the chip: \"We found no way to sell this token right now.\"", "The first line is \"Selling\", with \"Not possible now\" and \"Jupiter found no route to sell it for USDC.\"", "The PAXG row in the table has the \"Can't sell\" chip too."],
+    look: ["Only the red \"Can't sell\" chip in the drawer. The green \"Verified token\" is not shown beside it.", "No sentence under the chip. Hover the chip: \"We found no way to sell this token right now.\"", "The first line is \"Selling\", with \"Not possible now\" and \"Jupiter found no route to sell it for USDC.\"", "The PAXG row in the table has the \"Can't sell\" chip too."],
     render: page({ openRow: "PAXG", paxgCheck: { honeypot: true } }) },
   { key: "port-check-no-data", title: "Token check for PAXG: No market data",
     setup: "The same drawer if neither Jupiter nor DexScreener knows PAXG.",
-    look: ["Two chips: \"No market data\" and \"Verified token\".", "\"We found no market for this token, so there is nothing to check it against.\"", "The line \"Market data\" says \"None\" with \"No exchange we check lists this token.\"", "The row still counts: $1,080."],
+    look: ["Two chips: \"No market data\" and \"Verified token\".", "No sentence under the chips. Hover \"No market data\": \"We found no market for this token, so there is nothing to check it against.\"", "The line \"Market data\" says \"None\" with \"No exchange we check lists this token.\"", "The row still counts: $1,080."],
     render: page({ openRow: "PAXG", paxgCheck: { found: false } }) },
   { key: "port-no-check", title: "Token check for PAXG: it could not be loaded",
     setup: "The token check did not come back for PAXG. The PAXG row still opens.",
@@ -160,7 +208,7 @@ export const PORTFOLIO_CASES: GoldCase[] = [
     look: ["Gray shapes in place of both charts and the table.", "Each chart has two gray dots beside it, so the third one, RWA, appears only when the data arrives.", "The panel says \"Preparing your personalized suggestions\"."],
     render: page({ loading: true }) },
   { key: "port-vetting", title: "Vetting page: PAXG in the list",
-    setup: "The Vetting page with \"PAXG\" typed in the search. The entry appears only when gold is released.",
+    setup: "The Vetting page with \"PAXG\" typed in the search. The entry appears only while gold is switched on.",
     look: ["One row: Paxos, \"PAXG tokenized gold\", Dec 28, 2026, score 4.80 in amber.", "Clear the search and go to page 2: it is in its alphabetical place, between Orca and Raydium."],
     steps: ["Press the row to see its details."],
     render: () => <VettingSearched text="PAXG" /> },
@@ -179,7 +227,8 @@ export const PORTFOLIO_CASES: GoldCase[] = [
     steps: ["Close the drawer, then press the SOL and PAXG rows."],
     render: page({ openRow: "USDC", checksFail: true }) },
   { key: "port-support-vetting", title: "Support answer about vetting",
-    setup: "The Support page, with \"How are yield protocols (staking/vaults) vetted?\" open. This text shows only when gold is released.",
+    setup: "The Support page, with \"How are yield protocols (staking/vaults) vetted?\" open. This text shows only while gold is switched on.",
     look: ["The third paragraph now ends with \"unless the Vetting page explains why we made an exception.\""],
     render: () => <SupportVettingAnswer /> },
+  ...NO_PRICE_CASES,
 ];

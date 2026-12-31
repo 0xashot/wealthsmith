@@ -84,6 +84,8 @@ export interface DeriveOptions {
   walletReadPartial?: boolean;
   /** The token check says "Can't sell" about PAXG. */
   goldSellBlocked?: boolean;
+  /** Our quote server has refused the PAXG purchase on this visit (suggestions/goldPurchaseRefused.ts). */
+  goldPurchaseRefused?: boolean;
   countedRwaUnvalued?: boolean;
   goalKnownAtMs?: number;
   occasionalRequest?: OccasionalRequest | null;
@@ -110,6 +112,7 @@ export function deriveGoldRail(wallet: GoldWallet, record: ContributionPeriodRec
     ...(o.recordPending ? { contributionPeriodPending: true } : o.pricesFailed ? {} : { contributionSchedule: { nowMs, record, occasionalRequest: o.occasionalRequest ?? null } }),
     ...(o.walletReadPartial ? { walletReadPartial: true } : {}),
     ...(o.goldSellBlocked ? { goldSellBlocked: true } : {}),
+    ...(o.goldPurchaseRefused ? { goldPurchaseRefused: true } : {}),
     ...(o.countedRwaUnvalued ? { countedRwaUnvalued: true } : {}),
     ...(o.goalKnownAtMs != null ? { goalKnownAtMs: o.goalKnownAtMs } : {}),
     ...(sizing ? { goldSaleSizing: sizing } : {}),

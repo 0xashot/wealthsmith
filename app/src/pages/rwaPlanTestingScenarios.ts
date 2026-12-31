@@ -5,6 +5,9 @@
  *
  * THE GOLD CLASS AND THE PURCHASE BUTTON ARE OFF IN THE PRODUCT. Both are on here only inside `withGoldClass` /
  * `withGoldPurchaseButton`, for one synchronous run of the real rail. Nothing here is saved, sent or signed.
+ * SINCE 2026-12-30 THE THREE SWITCHES ARE ON IN THE PRODUCT (wallet/goldClass.ts, GOLD_TURN_ON_RECORD). Each case still names its own
+ * purchase button (on only where `purchaseButton` says so), and the suggested SALE is off unless the caller asks for it (`saleSuggestion`),
+ * as when these cases were drawn.
  *
  * Round fixture figures only (PAXG $3,600, SOL $150) — not quotes. No real wallet address is in this file.
  */
@@ -16,6 +19,7 @@ import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../suggestio
 import type { OccasionalRequest } from "../suggestions/occasionalContribution";
 import type { ContributionPeriodRecord } from "../suggestions/contributionSchedule";
 import { withGoldPurchaseButton } from "../suggestions/swapQuote/goldPurchaseSwapRule";
+import { withGoldSaleSuggestion } from "../suggestions/swapQuote/goldSaleSwapRule";
 import { deriveRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
 import { rwaGalleryPaxg as paxg, rwaGallerySol as sol, rwaGalleryUsdc as usdc } from "./rwaTargetTestingScenarios";
 
@@ -44,7 +48,7 @@ export interface RwaPlanScenario {
   positions: WalletPosition[];
   /** What the host kept from before: last month's record, or none. */
   record: ContributionPeriodRecord | null;
-  /** The purchase button's switch, on for this case only (it is off in the product). */
+  /** The purchase button's switch, on for this case; without it the case forces it off (it is on in the product since 2026-12-30). */
   purchaseButton?: boolean;
   /** The wallet read was incomplete. */
   walletReadPartial?: boolean;
@@ -64,7 +68,7 @@ export const RWA_PLAN_SCENARIOS: RwaPlanScenario[] = [
   {
     key: "part_blocked",
     label: "15 · Monthly plan: a PAXG part, purchase not possible",
-    when: "$40 waiting from before (set by hand on this page) + $40 = $80 of PAXG, off the top; the other $920 splits as before. The purchase button's switch is off (as in the product today), so it is disabled and \"Skip PAXG\" is beside it. Skip it here and the rest can close the month.",
+    when: "$40 waiting from before (set by hand on this page) + $40 = $80 of PAXG, off the top; the other $920 splits as before. The purchase button's switch is forced off for this case (it is on in the product since 2026-12-30), so it is disabled and \"Skip PAXG\" is beside it. Skip it here and the rest can close the month.",
     goal: GOAL, positions: [sol(16470), usdc(14000)], record: finishedNovember({ beforeUsd: 0, ownUsd: 40 }),
   },
   {
@@ -106,14 +110,14 @@ export const RWA_PLAN_SCENARIOS: RwaPlanScenario[] = [
 ];
 
 /** The real rail for one case, on 7 December 2026, with `record` as the host would hand it over. */
-export function runRwaPlanRail(sc: Pick<RwaPlanScenario, "goal" | "positions" | "purchaseButton" | "walletReadPartial" | "goalKnownAtMs" | "external">, record: ContributionPeriodRecord | null, nowMs: number = DEC, occasionalRequest?: OccasionalRequest): RailSuggestions {
-  const data = withGoldClass(true, () => withGoldPurchaseButton(sc.purchaseButton === true, () =>
+export function runRwaPlanRail(sc: Pick<RwaPlanScenario, "goal" | "positions" | "purchaseButton" | "walletReadPartial" | "goalKnownAtMs" | "external">, record: ContributionPeriodRecord | null, nowMs: number = DEC, occasionalRequest?: OccasionalRequest, saleSuggestion = false): RailSuggestions {
+  const data = withGoldClass(true, () => withGoldSaleSuggestion(saleSuggestion, () => withGoldPurchaseButton(sc.purchaseButton === true, () =>
     deriveRailSuggestions({
       positions: sc.positions, pricedAsOf: nowMs, goal: sc.goal, dataMode: "real_wallet", externalMeasurementPositions: sc.external ?? [],
       marketConditionsCacheInput: buildDemoMarketCacheInput(nowMs), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: nowMs,
       contributionSchedule: { nowMs, record, ...(occasionalRequest ? { occasionalRequest } : {}) },
       ...(sc.walletReadPartial ? { walletReadPartial: true } : {}),
       ...(sc.goalKnownAtMs != null ? { goalKnownAtMs: sc.goalKnownAtMs } : {}),
-    })));
+    }))));
   return { ...data, loading: false };
 }

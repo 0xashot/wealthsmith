@@ -5,6 +5,8 @@
  *
  * THE GOLD CLASS AND THE SALE'S SWITCH ARE OFF IN THE PRODUCT. Both are on here only inside `withGoldClass` /
  * `withGoldSaleSuggestion`, for one synchronous run of the real rail. Nothing here is quoted, saved, sent or signed.
+ * SINCE 2026-12-30 THE THREE SWITCHES ARE ON IN THE PRODUCT (wallet/goldClass.ts, GOLD_TURN_ON_RECORD). The sale's switch is still set by
+ * each run (`on`), and the PAXG PURCHASE button is forced off, as when these cases were drawn.
  *
  * Round fixture figures only (PAXG $3,600, SOL $150). THE COSTS ARE MADE UP to reach each state; they are not quotes. (The
  * quotes recorded on 2026-12-22 are replayed by fixture SL-2.) No real wallet address is in this file.
@@ -16,6 +18,7 @@ import { DEMO_GOAL } from "../suggestions/demoContributionScenario";
 import { buildDemoMarketCacheInput, DEMO_MARKET_CACHE_STATE } from "../suggestions/demoMarketConditions";
 import { stepGoldSale, type GoldSaleQuoteAnswer, type GoldSaleRequest, type GoldSaleSizing } from "../suggestions/goldSaleSizing";
 import { withGoldSaleSuggestion } from "../suggestions/swapQuote/goldSaleSwapRule";
+import { withGoldPurchaseButton } from "../suggestions/swapQuote/goldPurchaseSwapRule";
 import { deriveRailSuggestions, type RailSuggestions } from "../suggestions/useRailSuggestions";
 import { RWA_GALLERY_PRICED_AS_OF, rwaGalleryPaxg, rwaGallerySol as sol, rwaGalleryUsdc as usdc } from "./rwaTargetTestingScenarios";
 
@@ -62,11 +65,11 @@ export function sizeFromFixtureCost(request: GoldSaleRequest, cost: FixtureCost)
 /** The real rail with the sale switched on, and `sizing` as the host would hand it over (undefined: this host asks no quotes). */
 export function runRailWithSale(goal: SavedGoal, positions: WalletPosition[], sizing: GoldSaleSizing | undefined, on = true): RailSuggestions {
   const asOf = RWA_GALLERY_PRICED_AS_OF;
-  const data = withGoldClass(true, () => withGoldSaleSuggestion(on, () => deriveRailSuggestions({
+  const data = withGoldClass(true, () => withGoldPurchaseButton(false, () => withGoldSaleSuggestion(on, () => deriveRailSuggestions({
     positions, pricedAsOf: asOf, goal, dataMode: "real_wallet", externalMeasurementPositions: [],
     marketConditionsCacheInput: buildDemoMarketCacheInput(asOf), marketConditionsCacheState: DEMO_MARKET_CACHE_STATE, targetGeneratedAt: asOf,
     ...(sizing ? { goldSaleSizing: sizing } : {}),
-  })));
+  }))));
   return { ...data, loading: false };
 }
 
